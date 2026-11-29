@@ -124,7 +124,8 @@ def sdk() -> Any:
         import claude_agent_sdk
     except ImportError as exc:
         raise ClaudeCodeUnavailable(
-            "Claude Code support is not installed; run uv sync --extra claude-code") from exc
+            "Claude Code support is not installed: it is an optional personal-use extra, see "
+            "Claude Code in the Providers guide") from exc
     return claude_agent_sdk
 
 

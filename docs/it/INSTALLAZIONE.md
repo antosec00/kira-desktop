@@ -135,9 +135,11 @@ direttamente sul sistema, senza bisogno di WSL:
    estrae il sorgente, configura un ambiente Python 3.12 isolato in
    `%LOCALAPPDATA%\Programs\Kira Desktop` tramite `uv`, compila l'eseguibile
    dedicato `KiraDesktop.exe` con l'icona di Kira e crea i collegamenti
-   **Kira Desktop** sul Desktop e nel Menu Start. La prima installazione
-   richiede la connessione a Internet: se `uv` non è già presente viene
-   scaricato, e con esso Python 3.12 e le librerie di Kira.
+   **Kira Desktop** sul Desktop e nel Menu Start. Il programma contiene una
+   versione fissata di `uv`, verificata con la sua impronta SHA-256 quando
+   viene costruito. La prima installazione richiede la connessione a Internet:
+   `uv` scarica Python 3.12 e le librerie di Kira, che installa solo se
+   corrispondono alle impronte del file `requirements.lock.txt` incluso.
 3. Avvia **Kira Desktop** dal collegamento sul Desktop o dal Menu Start.
 
 Rispetto a Ubuntu, sull'installazione nativa di Windows cambia questo:
@@ -163,9 +165,10 @@ Rispetto a Ubuntu, sull'installazione nativa di Windows cambia questo:
 - **Comandi dell'agente.** Con **Host fidato** i comandi non hanno alcun blocco
   delle scritture, che esiste solo su Linux: vedi
   [Permessi e sicurezza](PERMESSI_E_SICUREZZA.md#che-cosa-limita-davvero-host-fidato).
-- **Claude Code.** L'installazione comprende già la libreria richiesta dal
-  provider **Claude Code · uso personale**; Claude Code va comunque installato
-  e autenticato a parte, come descritto in [Provider](PROVIDER.md).
+- **Claude Code.** L'installazione non comprende la libreria richiesta dal
+  provider **Claude Code · uso personale**, che resta quindi non disponibile.
+  Per il tuo solo uso puoi aggiungerla tu con la procedura per Windows in
+  [Provider](PROVIDER.md#claude-code--uso-personale-sperimentale).
 - **Aggiornamento e rimozione.** Vedi [Aggiornare da Kira](#aggiornare-da-kira)
   e [Cosa resta dopo la disinstallazione](#cosa-resta-dopo-la-disinstallazione).
 
@@ -228,8 +231,9 @@ uv run kira
 
 `uv sync --frozen` installa esattamente le versioni registrate in `uv.lock`, le
 stesse dei pacchetti. Il provider **Claude Code · uso personale** (sperimentale)
-richiede una dipendenza aggiuntiva che non è inclusa nei pacchetti `.deb`; dal
-sorgente la attivi con l'extra `claude-code`:
+richiede una dipendenza aggiuntiva che non è inclusa nei pacchetti `.deb` né
+nel programma di installazione per Windows; dal sorgente la attivi con l'extra
+`claude-code`:
 
 ```sh
 uv sync --frozen --extra claude-code
@@ -429,8 +433,10 @@ finestra, arresta il servizio con
 `"%LOCALAPPDATA%\Programs\Kira Desktop\kira.cmd" stop-service`, poi elimina la
 cartella `%LOCALAPPDATA%\Programs\Kira Desktop` e i collegamenti **Kira
 Desktop** sul Desktop e nel Menu Start. Anche qui i tuoi dati restano: sono in
-`%LOCALAPPDATA%\Kira` finché non elimini quella cartella. `uv` e il Python che
-ha scaricato appartengono al tuo utente e si rimuovono a parte.
+`%LOCALAPPDATA%\Kira` finché non elimini quella cartella. Il Python scaricato
+da `uv` (in `%APPDATA%\uv\python`) e la cache di `uv`
+(`%LOCALAPPDATA%\uv\cache`) appartengono al tuo utente e si rimuovono a parte,
+se non usi `uv` per altro.
 
 Attenzione a un dettaglio: i riferimenti ai file salvati nel database possono
 contenere percorsi assoluti. Se sposti un profilo in un'altra cartella o su

@@ -77,6 +77,18 @@ def test_restored_claude_code_chat_discovers_its_catalog_once(workspace):
     assert not discoveries(requests)
 
 
+def test_missing_extra_explains_how_to_enable_it(workspace):
+    space, requests = workspace
+    space._adopt_session(session())
+    discoveries(requests)[0][2]({"available": False, "models": [], "capabilities": {},
+                                 "error_code": "CLAUDE_CODE_MISSING",
+                                 "error": "Claude Code support is not installed"})
+    assert space.providerUnavailable and not space.models
+    assert str(space.providerText) == (
+        "[CLAUDE_CODE_MISSING] Claude Code non è installato in Kira: è un'aggiunta facoltativa, "
+        "solo per uso personale. Per attivarla segui «Claude Code · uso personale» nella guida Provider.")
+
+
 def test_models_page_shows_only_the_selected_provider_pane(workspace, qtbot, qtlog):
     space, _ = workspace
     engine = create_engine(space)

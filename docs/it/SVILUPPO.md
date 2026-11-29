@@ -273,6 +273,17 @@ intercambiabili. Dopo aver cambiato una dipendenza ricostruisci e ricontrolla
 entrambi gli artefatti; per identificare un pacchetto confronta il suo SHA256 e
 il contenuto Python/QML/asset con il sorgente, non il solo nome del file.
 
+Il programma di installazione Windows contiene il sorgente, `uv.exe` della
+versione fissata in `scripts/build_windows.py` (l'archivio scaricato al build
+deve avere l'impronta SHA-256 scritta lì) e `requirements.lock.txt`, esportato
+da `uv.lock` come per il `.deb`, quindi senza extra né Claude Code. Alla prima
+installazione lancia `uv` direttamente, senza shell, per creare l'ambiente con
+il Python fissato e installare solo wheel con `--require-hashes`; se un passo
+fallisce rimuove l'ambiente incompleto e segnala l'errore. Un aggiornamento riusa
+l'ambiente esistente senza installare né rimuovere librerie. `/DIR=<cartella>`
+installa in un'altra cartella, utile per provare il programma senza toccare
+un'installazione esistente.
+
 I timestamp riproducibili del pacchetto si appoggiano alla cache QML con chiave
 di contenuto: un pacchetto nuovo non deve mai riattivare una cache vecchia, le
 sovrascritture esplicite della cache vanno rispettate e le variabili d'ambiente

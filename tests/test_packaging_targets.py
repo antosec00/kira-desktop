@@ -104,11 +104,19 @@ def test_optional_claude_code_opentelemetry_floor_is_locked_across_targets():
     version = tuple(int(part) for part in otel_packages[0]["version"].split("."))
     assert version >= (1, 45, 2)
 
-    windows_script = (ROOT / "scripts/build_windows.py").read_text()
-    assert "claude-agent-sdk==0.2.182" in windows_script
-    assert 'opentelemetry-api>=1.45.2' in windows_script
-
     runtime_lock = (ROOT / "packaging/requirements.lock.txt").read_text()
     assert "claude-agent-sdk" not in runtime_lock
     assert "opentelemetry-api" not in runtime_lock
+
+
+def test_windows_claude_code_procedure_installs_the_locked_extra():
+    import tomllib
+
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text())
+    extra = pyproject["project"]["optional-dependencies"]["claude-code"]
+    for guide in ("docs/it/PROVIDER.md", "docs/en/PROVIDERS.md"):
+        text = (ROOT / guide).read_text()
+        install = next(line for line in text.splitlines() if "uv.exe\" pip install --python" in line)
+        assert all(f'"{spec}"' in install for spec in extra), guide
+        assert "uv.exe\" pip uninstall --python" in text and '"claude-agent-sdk"' in text, guide
 

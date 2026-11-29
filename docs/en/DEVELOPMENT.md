@@ -277,6 +277,17 @@ interchangeable. After changing a dependency, rebuild and recheck both
 artifacts; to identify a package compare its SHA256 and its Python/QML/asset
 content with the source, not just the file name.
 
+The Windows installer contains the source, the `uv.exe` of the version pinned
+in `scripts/build_windows.py` (the archive downloaded at build time must match
+the SHA-256 digest written there) and `requirements.lock.txt`, exported from
+`uv.lock` as for the `.deb`, so with no extras and no Claude Code. On a first
+install it runs `uv` directly, without a shell, to create the environment with
+the pinned Python and install only wheels with `--require-hashes`; if a step
+fails it removes the incomplete environment and reports the error. An update
+reuses the existing environment without installing or removing any library.
+`/DIR=<folder>` installs into another folder, useful to try the installer
+without touching an existing installation.
+
 The package's reproducible timestamps rely on the content-keyed QML cache: a
 new package must never reactivate an old cache, explicit cache overrides must
 be respected and temporary environment variables must be restored after the

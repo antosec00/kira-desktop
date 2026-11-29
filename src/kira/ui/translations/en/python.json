@@ -470,6 +470,7 @@
   "DeepSeek non ha confermato il salvataggio del token.": "DeepSeek did not confirm that the token was saved.",
   "Scegli un modello DeepSeek dal catalogo per il team.": "Choose a DeepSeek model from the catalog for the team.",
   "Claude Code non risulta collegato. Accedi da un terminale con claude e /login, poi aggiorna.": "Claude Code is not signed in. Sign in from a terminal with claude and /login, then refresh.",
+  "Claude Code non è installato in Kira: è un'aggiunta facoltativa, solo per uso personale. Per attivarla segui «Claude Code · uso personale» nella guida Provider.": "Claude Code is not installed in Kira: it is an optional add-on, for personal use only. To enable it, follow “Claude Code · personal use” in the Providers guide.",
   "Nessun modello Claude Code disponibile. Aggiorna dopo l'accesso a Claude Code.": "No Claude Code models are available. Refresh after signing in to Claude Code.",
   "{count} modelli · login di Claude Code · solo per uso personale": "{count} models · Claude Code sign-in · personal use only",
   "Modifica del file": "Editing the file",

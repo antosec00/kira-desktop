@@ -3569,6 +3569,11 @@ class Workspace(QObject):
             if generation != self._catalog_generation:
                 return
             self._catalog_pending.discard(key)
+            if backend == "claude_code" and catalog.get("error_code") == "CLAUDE_CODE_MISSING":
+                # The optional extra is not part of the packages or the Windows installer.
+                catalog = {**catalog, "error": tr(
+                    "Claude Code non è installato in Kira: è un'aggiunta facoltativa, solo per uso "
+                    "personale. Per attivarla segui «Claude Code · uso personale» nella guida Provider.")}
             if backend == "openai_chatgpt":
                 received_id = str((catalog.get("account") or {}).get("id") or account_id)
                 if account_id and received_id != account_id:

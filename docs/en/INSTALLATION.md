@@ -137,9 +137,11 @@ directly on the system, without needing WSL:
    source, sets up an isolated Python 3.12 environment in
    `%LOCALAPPDATA%\Programs\Kira Desktop` through `uv`, builds the dedicated
    `KiraDesktop.exe` launcher with Kira's icon and creates **Kira Desktop**
-   shortcuts on the Desktop and in the Start menu. The first installation
-   needs an Internet connection: if `uv` is not already present it is
-   downloaded, and with it Python 3.12 and Kira's libraries.
+   shortcuts on the Desktop and in the Start menu. The installer contains a
+   pinned version of `uv`, checked against its SHA-256 digest when the
+   installer is built. The first installation needs an Internet connection:
+   `uv` downloads Python 3.12 and Kira's libraries, and installs them only if
+   they match the digests of the included `requirements.lock.txt` file.
 3. Launch **Kira Desktop** from the Desktop shortcut or the Start menu.
 
 Compared with Ubuntu, this is what changes on the native Windows installation:
@@ -165,10 +167,10 @@ Compared with Ubuntu, this is what changes on the native Windows installation:
 - **Agent commands.** With **Trusted host** commands have no write block at
   all, which exists on Linux only: see
   [Permissions and security](PERMISSIONS_AND_SECURITY.md#what-trusted-host-really-restricts).
-- **Claude Code.** The installation already includes the library required by
-  the **Claude Code · personal use** provider; Claude Code still has to be
-  installed and signed in separately, as described in
-  [Providers](PROVIDERS.md).
+- **Claude Code.** The installation does not include the library required by
+  the **Claude Code · personal use** provider, which therefore stays
+  unavailable. For your own use only, you can add it yourself with the Windows
+  procedure in [Providers](PROVIDERS.md#claude-code--personal-use-experimental).
 - **Updating and removing.** See [Updating from Kira](#updating-from-kira) and
   [What remains after uninstalling](#what-remains-after-uninstalling).
 
@@ -232,7 +234,8 @@ uv run kira
 `uv sync --frozen` installs exactly the versions recorded in `uv.lock`, the
 same as the packages. The **Claude Code · personal use** (experimental)
 provider requires an additional dependency that is not included in the `.deb`
-packages; from source you enable it with the `claude-code` extra:
+packages or in the Windows installer; from source you enable it with the
+`claude-code` extra:
 
 ```sh
 uv sync --frozen --extra claude-code
@@ -431,8 +434,10 @@ remove Kira close the window, stop the service with
 `"%LOCALAPPDATA%\Programs\Kira Desktop\kira.cmd" stop-service`, then delete
 the `%LOCALAPPDATA%\Programs\Kira Desktop` folder and the **Kira Desktop**
 shortcuts on the Desktop and in the Start menu. Here too your data remains: it
-is in `%LOCALAPPDATA%\Kira` until you delete that folder. `uv` and the Python
-it downloaded belong to your user and are removed separately.
+is in `%LOCALAPPDATA%\Kira` until you delete that folder. The Python downloaded
+by `uv` (in `%APPDATA%\uv\python`) and the `uv` cache
+(`%LOCALAPPDATA%\uv\cache`) belong to your user and are removed separately,
+if you do not use `uv` for anything else.
 
 Mind one detail: the file references saved in the database may contain
 absolute paths. If you move a profile to another folder or another machine,

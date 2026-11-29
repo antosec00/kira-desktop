@@ -989,12 +989,15 @@ Kira riparte dall'ultimo messaggio confermato e passa al modello un estratto di
 richiesta e risultati, senza ripetere gli strumenti. **Rimuovi token web** lo
 scollega.
 
-**Claude Code · uso personale (sperimentale).** Disponibile solo dal sorgente
-con `uv sync --frozen --extra claude-code` (un `uv sync` senza l'extra lo
-rimuove). Kira usa l'accesso già fatto in Claude Code: non legge né conserva le
-credenziali e non ha un proprio pulsante di accesso. Se l'elenco dei modelli
-segnala che Claude Code non è collegato, esegui `claude` in un terminale, usa
-`/login` e poi **Aggiorna**. Usalo solo per il tuo lavoro. I permessi del
+**Claude Code · uso personale (sperimentale).** Non è compreso in nessun
+pacchetto di Kira: dal sorgente lo attivi con
+`uv sync --frozen --extra claude-code` (un `uv sync` senza l'extra lo rimuove),
+sull'installazione nativa di Windows con la procedura in
+[Provider](PROVIDER.md#claude-code--uso-personale-sperimentale). Kira usa
+l'accesso già fatto in Claude Code: non legge né conserva le credenziali e non
+ha un proprio pulsante di accesso. Se l'elenco dei modelli segnala che Claude
+Code non è collegato, esegui `claude` in un terminale, usa `/login` e poi
+**Aggiorna**. Usalo solo per il tuo lavoro. I permessi del
 progetto decidono gli strumenti; Kira blocca i percorsi fuori dal progetto
 (salvo **Accesso completo**) e mostra le azioni di Claude Code con le stesse
 etichette degli altri provider, con il nome nativo nei dati originali. I

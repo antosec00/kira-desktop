@@ -697,16 +697,66 @@ sul tuo computer.
 
 ### Installazione e accesso
 
-L'extra non fa parte del pacchetto `.deb`: serve un avvio dal sorgente.
+L'estensione non fa parte di nessun pacchetto di Kira: né dei `.deb` né del
+programma di installazione per Windows. La sua libreria, `claude-agent-sdk`,
+contiene anche l'eseguibile di Claude Code, che Kira usa per primo; se la
+libreria non lo contiene, usa `claude` nel `PATH`. Senza la libreria il provider
+resta non disponibile anche se `claude` è nel `PATH`: lo stato in **Modelli**
+lo dice e rimanda a questa sezione.
+
+**Dal sorgente:**
 
 ```sh
 uv sync --frozen --extra claude-code
 uv run kira-desktop
 ```
 
-Un `uv sync` senza `--extra claude-code` rimuove di nuovo il supporto. L'extra
-contiene anche l'eseguibile di Claude Code, che Kira usa per primo; se manca,
-usa `claude` nel `PATH`.
+Un `uv sync` senza `--extra claude-code` rimuove di nuovo il supporto.
+
+**Sulla tua installazione nativa di Windows:**
+
+1. Chiudi Kira e ferma il servizio in background da PowerShell:
+
+   ```powershell
+   & "$env:LOCALAPPDATA\Programs\Kira Desktop\kira.cmd" stop-service
+   ```
+
+2. Nella stessa finestra installa la libreria nell'ambiente Python di Kira con
+   il `uv` che l'installazione tiene in `tools\uv.exe`:
+
+   ```powershell
+   $kira = "$env:LOCALAPPDATA\Programs\Kira Desktop"
+   & "$kira\tools\uv.exe" pip install --python "$kira\venv\Scripts\python.exe" "claude-agent-sdk==0.2.182" "opentelemetry-api>=1.45.2"
+   ```
+
+   Le versioni sono quelle dell'extra `claude-code` in `app\pyproject.toml`,
+   dentro la cartella di installazione. Un aggiornamento di Kira non installa e
+   non rimuove questa libreria: se in quel file la versione cambia, ripeti il
+   comando con la versione nuova.
+
+3. Verifica che la libreria sia presente:
+
+   ```powershell
+   & "$kira\venv\Scripts\python.exe" -c "import claude_agent_sdk; print(claude_agent_sdk.__version__)"
+   ```
+
+   Il comando stampa la versione installata. Avvia Kira, apri **Modelli**,
+   scegli **Claude Code · uso personale** e premi **Aggiorna**: compare
+   l'elenco dei modelli, oppure l'invito ad accedere descritto qui sotto.
+   Anche `& "$kira\kira.cmd" doctor` riporta lo stato del provider nella voce
+   `claude_code`.
+
+Per togliere il supporto chiudi Kira, ferma il servizio come al passo 1 e, nella
+stessa finestra, rimuovi la libreria:
+
+```powershell
+$kira = "$env:LOCALAPPDATA\Programs\Kira Desktop"
+& "$kira\tools\uv.exe" pip uninstall --python "$kira\venv\Scripts\python.exe" "claude-agent-sdk"
+```
+
+Con la libreria se ne va anche l'eseguibile di Claude Code che contiene, e il
+provider torna non disponibile. Le librerie installate insieme a lei (come
+`mcp`) restano nell'ambiente, ma Kira non le usa.
 
 Kira non ha un pulsante di accesso per Claude Code e non legge, salva o
 inoltra le sue credenziali. Se l'elenco dei modelli segnala che Claude Code non è

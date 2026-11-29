@@ -19,6 +19,16 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ICON_PNG = REPO_ROOT / "src" / "kira" / "ui" / "assets" / "kira-mascot.png"
 
+# The uv release the installer carries; its archive is verified before use.
+UV_VERSION = "0.12.23"
+UV_WINDOWS_ARCHIVE = "uv-x86_64-pc-windows-msvc.zip"
+UV_WINDOWS_ARCHIVE_SHA256 = "75d05de6762778c31ee183398de7dd15093fad0ed90b1f236d8205ea5ec00c90"
+UV_WINDOWS_ARCHIVE_URL = (f"https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/"
+                          f"{UV_WINDOWS_ARCHIVE}")
+UV_LICENSE = REPO_ROOT / "packaging" / "windows" / "uv-LICENSE-MIT.txt"
+# The Python of a first install: uv verifies its own downloads of this build.
+WINDOWS_PYTHON = "3.12.15"
+
 
 def _detect_windows_user_dirs() -> tuple[Path, Path, Path]:
     """Return (localappdata, appdata, desktop) as host-accessible Paths."""
@@ -412,10 +422,8 @@ def _write_post_install_script(target_dir: Path) -> None:
 from __future__ import annotations
 
 import ctypes
-import os
 import shutil
 import struct
-import subprocess
 import sys
 from ctypes import wintypes
 from pathlib import Path
@@ -514,44 +522,10 @@ def ensure_browser_engine() -> None:
         pass
 
 
-def create_shortcuts() -> None:
-    appdata = Path(os.environ.get("APPDATA") or (Path.home() / "AppData" / "Roaming"))
-    desktop = Path.home() / "Desktop"
-    win_install = str(INSTALL_DIR)
-    win_exe = str(SCRIPTS_DIR / "KiraDesktop.exe")
-    if not Path(win_exe).is_file():
-        win_exe = str(SCRIPTS_DIR / "pythonw.exe")
-    win_launcher = str(INSTALL_DIR / "launch_kira.pyw")
-    win_ico = str(ICO_PATH)
-    shortcuts = [
-        str(desktop / "Kira Desktop.lnk"),
-        str(appdata / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Kira Desktop.lnk"),
-    ]
-    ps_lines = ["$ws = New-Object -ComObject WScript.Shell"]
-    for lnk in shortcuts:
-        ps_lines.extend([
-            f"$s = $ws.CreateShortcut('{lnk}')",
-            f"$s.TargetPath = '{win_exe}'",
-            f'$s.Arguments = \\'-I "{win_launcher}"\\'',
-            f"$s.WorkingDirectory = '{win_install}'",
-            f"$s.IconLocation = '{win_ico},0'",
-            "$s.Description = 'Kira Desktop'",
-            "$s.Save()",
-        ])
-    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-    subprocess.run(
-        ["powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "; ".join(ps_lines)],
-        check=False,
-        creationflags=creationflags,
-    )
-
-
 if __name__ == "__main__":
     patch_kira_executable()
     compile_translations()
     ensure_browser_engine()
-    if "--no-shortcuts" not in sys.argv:
-        create_shortcuts()
 ''',
         encoding="utf-8",
     )
@@ -709,8 +683,264 @@ def verify_installer(executable: Path) -> None:
                            + "; ".join(problems))
 
 
+# Helpers shared by the installer and its shortcut check. Plain C#: no braces are doubled.
+INSTALLER_HELPERS = r'''
+        // Run a bundled tool directly, without a shell; a failure stops the installation.
+        static void RunTool(string program, string arguments, string workingDirectory, string step) {
+            ProcessStartInfo psi = new ProcessStartInfo(program, arguments);
+            psi.WorkingDirectory = workingDirectory;
+            psi.CreateNoWindow = true;
+            psi.UseShellExecute = false;
+            psi.EnvironmentVariables["UV_NO_CONFIG"] = "1";
+            using (Process p = Process.Start(psi)) {
+                p.WaitForExit();
+                if (p.ExitCode != 0)
+                    throw new InvalidOperationException(step + " (codice " + p.ExitCode + "). Controlla la connessione a Internet e riprova.");
+            }
+        }
+
+        static void CreateShortcut(string path, string target, string arguments, string workingDirectory, string icon) {
+            Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType == null)
+                return;
+            object shell = Activator.CreateInstance(shellType);
+            object link = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { path });
+            Type linkType = link.GetType();
+            linkType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, link, new object[] { target });
+            linkType.InvokeMember("Arguments", BindingFlags.SetProperty, null, link, new object[] { arguments });
+            linkType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, link, new object[] { workingDirectory });
+            linkType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, link, new object[] { icon + ",0" });
+            linkType.InvokeMember("Description", BindingFlags.SetProperty, null, link, new object[] { "Kira Desktop" });
+            linkType.InvokeMember("Save", BindingFlags.InvokeMethod, null, link, null);
+        }
+
+        static string KiraExecutable(string installDir) {
+            string kiraExe = Path.Combine(installDir, @"venv\Scripts\KiraDesktop.exe");
+            return File.Exists(kiraExe) ? kiraExe : Path.Combine(installDir, @"venv\Scripts\pythonw.exe");
+        }
+
+        static void CreateShortcuts(string installDir) {
+            string target = KiraExecutable(installDir);
+            string arguments = "-I \"" + Path.Combine(installDir, "launch_kira.pyw") + "\"";
+            string icon = Path.Combine(installDir, "kira.ico");
+            string[] folders = {
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+            };
+            foreach (string folder in folders) {
+                if (string.IsNullOrEmpty(folder))
+                    continue;
+                try {
+                    Directory.CreateDirectory(folder);
+                    CreateShortcut(Path.Combine(folder, "Kira Desktop.lnk"), target, arguments, installDir, icon);
+                } catch {
+                }
+            }
+        }
+'''
+
+INSTALLER_TEMPLATE = r'''using System;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Reflection;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("Kira Desktop Setup")]
+[assembly: AssemblyDescription("Kira Desktop @VERSION@ Installer")]
+[assembly: AssemblyProduct("Kira Desktop")]
+[assembly: AssemblyVersion("@VERSION@.0")]
+[assembly: AssemblyFileVersion("@VERSION@.0")]
+
+namespace KiraDesktopSetup {
+    static class Program {
+@HELPERS@
+        [STAThread]
+        static int Main(string[] args) {
+            bool silent = false;
+            bool noRestart = false;
+            string installDir = null;
+            foreach (string arg in args) {
+                string value = arg ?? "";
+                string upper = value.ToUpperInvariant();
+                if (upper == "/VERYSILENT" || upper == "/SILENT" || upper == "/S" || upper == "-S")
+                    silent = true;
+                if (upper == "/NORESTART")
+                    noRestart = true;
+                if (upper.StartsWith("/DIR=") && value.Length > 5)
+                    // Trim(char[]): Mono offers Trim(char), which .NET Framework lacks.
+                    installDir = value.Substring(5).Trim(new char[] { '"' });
+            }
+            try {
+                if (string.IsNullOrEmpty(installDir)) {
+                    string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                    installDir = Path.Combine(Path.Combine(localAppData, "Programs"), "Kira Desktop");
+                }
+                installDir = Path.GetFullPath(installDir);
+                Directory.CreateDirectory(installDir);
+
+                string existingPython = Path.Combine(installDir, @"venv\Scripts\python.exe");
+                string existingSrc = Path.Combine(installDir, @"app\src");
+                if (File.Exists(existingPython) && Directory.Exists(existingSrc)) {
+                    try {
+                        string stopScript = "import sys; sys.path.insert(0, r'" + existingSrc + "'); from kira.cli import main; raise SystemExit(main(['stop-service']))";
+                        ProcessStartInfo stopPsi = new ProcessStartInfo(existingPython, "-I -c \"" + stopScript + "\"");
+                        stopPsi.WorkingDirectory = installDir;
+                        stopPsi.CreateNoWindow = true;
+                        stopPsi.UseShellExecute = false;
+                        using (Process sp = Process.Start(stopPsi)) {
+                            sp.WaitForExit(5000);
+                        }
+                    } catch {
+                    }
+                }
+
+                using (Stream res = Assembly.GetExecutingAssembly().GetManifestResourceStream("KiraPayload.zip")) {
+                    if (res == null)
+                        throw new InvalidOperationException("Missing embedded KiraPayload.zip resource.");
+                    using (ZipArchive archive = new ZipArchive(res, ZipArchiveMode.Read)) {
+                        foreach (ZipArchiveEntry entry in archive.Entries) {
+                            if (string.IsNullOrEmpty(entry.Name))
+                                continue;
+                            string destPath = Path.Combine(installDir, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
+                            string destDir = Path.GetDirectoryName(destPath);
+                            if (!string.IsNullOrEmpty(destDir))
+                                Directory.CreateDirectory(destDir);
+                            entry.ExtractToFile(destPath, true);
+                        }
+                    }
+                }
+
+                // First install only: the uv carried in the payload creates the environment
+                // and installs the hash-locked wheels of requirements.lock.txt. An update
+                // reuses the environment and changes no library.
+                string venvPython = Path.Combine(installDir, @"venv\Scripts\python.exe");
+                if (!File.Exists(venvPython)) {
+                    string uv = Path.Combine(installDir, @"tools\uv.exe");
+                    try {
+                        RunTool(uv, "venv --managed-python --python @PYTHON@ --clear venv", installDir,
+                                "Python @PYTHON@ non è stato preparato");
+                        RunTool(uv, "pip install --python venv\\Scripts\\python.exe --require-hashes --only-binary :all: -r requirements.lock.txt",
+                                installDir, "Le librerie di Kira non sono state installate");
+                    } catch {
+                        try {
+                            Directory.Delete(Path.Combine(installDir, "venv"), true);
+                        } catch {
+                        }
+                        throw;
+                    }
+                }
+
+                if (File.Exists(venvPython)) {
+                    string setupPy = Path.Combine(installDir, "setup_windows_env.py");
+                    ProcessStartInfo psi = new ProcessStartInfo(venvPython, "\"" + setupPy + "\"");
+                    psi.WorkingDirectory = installDir;
+                    psi.CreateNoWindow = true;
+                    psi.UseShellExecute = false;
+                    using (Process p = Process.Start(psi)) {
+                        p.WaitForExit();
+                    }
+                }
+
+                if (!silent) {
+                    CreateShortcuts(installDir);
+                    DialogResult dr = MessageBox.Show(
+                        "Kira Desktop @VERSION@ è stato installato con successo.\n\nVuoi avviare Kira Desktop adesso?",
+                        "Kira Desktop Setup",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Information
+                    );
+                    if (dr == DialogResult.Yes && !noRestart) {
+                        string kiraExe = KiraExecutable(installDir);
+                        string launcher = Path.Combine(installDir, "launch_kira.pyw");
+                        if (File.Exists(kiraExe) && File.Exists(launcher)) {
+                            ProcessStartInfo startPsi = new ProcessStartInfo(kiraExe, "-I \"" + launcher + "\"");
+                            startPsi.WorkingDirectory = installDir;
+                            startPsi.UseShellExecute = false;
+                            Process.Start(startPsi);
+                        }
+                    }
+                }
+                return 0;
+            } catch (Exception ex) {
+                if (!silent) {
+                    MessageBox.Show("Installazione non riuscita: " + ex.Message, "Kira Desktop Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                return 1;
+            }
+        }
+    }
+}
+'''
+
+
+def installer_source(version: str) -> str:
+    """The C# source of the installer: no shell, no downloaded script, no unpinned package."""
+    return (INSTALLER_TEMPLATE.replace("@HELPERS@", INSTALLER_HELPERS.strip("\n"))
+            .replace("@VERSION@", version).replace("@PYTHON@", WINDOWS_PYTHON))
+
+
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def fetch_uv_archive(cache_dir: Path, url: str = UV_WINDOWS_ARCHIVE_URL,
+                     sha256: str = UV_WINDOWS_ARCHIVE_SHA256) -> Path:
+    """The pinned uv archive for Windows, downloaded once and always checked against its SHA-256."""
+    import urllib.request
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    target = cache_dir / f"{sha256}-{UV_WINDOWS_ARCHIVE}"
+    if target.is_file() and _sha256(target) == sha256:
+        return target
+    partial = target.with_name(target.name + ".part")
+    with urllib.request.urlopen(url, timeout=120) as response, partial.open("wb") as stream:  # noqa: S310
+        shutil.copyfileobj(response, stream)
+    actual = _sha256(partial)
+    if actual != sha256:
+        partial.unlink()
+        raise RuntimeError(f"{UV_WINDOWS_ARCHIVE}: SHA-256 {actual} does not match the pinned {sha256}")
+    os.replace(partial, target)
+    return target
+
+
+def _stage_uv(stage_dir: Path, archive: Path) -> None:
+    import zipfile
+
+    if _sha256(archive) != UV_WINDOWS_ARCHIVE_SHA256:
+        raise RuntimeError(f"{archive} is not the pinned uv archive")
+    tools = stage_dir / "tools"
+    tools.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(archive) as bundle:
+        (tools / "uv.exe").write_bytes(bundle.read("uv.exe"))
+    shutil.copy2(UV_LICENSE, tools / "uv-LICENSE.txt")
+
+
+def _export_requirements(target: Path) -> None:
+    """Hash-locked runtime requirements from uv.lock, exported like the .deb lock (no extras)."""
+    if shutil.which("uv") is None:
+        raise RuntimeError("uv is required to export the hash-locked requirements")
+    environment = {**os.environ, "UV_NO_CONFIG": "1"}
+    subprocess.run(["uv", "export", "--frozen", "--no-dev", "--no-emit-project", "--format",
+                    "requirements-txt", "--no-header", "--quiet", "-o", str(target)],
+                   cwd=REPO_ROOT, env=environment, stdin=subprocess.DEVNULL, check=True)
+
+
 def _build_windows_installer(output_exe: Path) -> Path:
-    """Build the self-extracting native Windows installer kira-desktop_windows_amd64_setup.exe."""
+    """Build the self-extracting native Windows installer kira-desktop_windows_amd64_setup.exe.
+
+    The payload carries the source, a pinned and verified uv and the
+    hash-locked runtime requirements exported from uv.lock. A first install
+    creates the environment from them only: the optional personal-use Claude
+    Code extra is never installed. An update reuses the existing environment
+    and changes no package.
+    """
     import zipfile
 
     version = _read_version()
@@ -733,6 +963,9 @@ def _build_windows_installer(output_exe: Path) -> Path:
     shutil.copy2(ico_path, stage_dir / "app" / "src" / "kira" / "ui" / "assets" / "kira.ico")
     _write_launchers(stage_dir, "")
     _write_post_install_script(stage_dir)
+    _stage_uv(stage_dir, fetch_uv_archive(REPO_ROOT / "build" / "downloads"))
+    _export_requirements(stage_dir / "requirements.lock.txt")
+    shutil.copytree(REPO_ROOT / "packaging" / "licenses", stage_dir / "licenses")
 
     payload_zip = work_dir / "payload.zip"
     with zipfile.ZipFile(payload_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
@@ -741,136 +974,7 @@ def _build_windows_installer(output_exe: Path) -> Path:
                 zf.write(file_path, file_path.relative_to(stage_dir).as_posix())
 
     cs_source = work_dir / "KiraSetup.cs"
-    cs_source.write_text(
-        f"""using System;
-using System.Diagnostics;
-using System.IO;
-using System.IO.Compression;
-using System.Reflection;
-using System.Windows.Forms;
-
-[assembly: AssemblyTitle("Kira Desktop Setup")]
-[assembly: AssemblyDescription("Kira Desktop {version} Installer")]
-[assembly: AssemblyProduct("Kira Desktop")]
-[assembly: AssemblyVersion("{version}.0")]
-[assembly: AssemblyFileVersion("{version}.0")]
-
-namespace KiraDesktopSetup {{
-    static class Program {{
-        [STAThread]
-        static int Main(string[] args) {{
-            bool silent = false;
-            bool noRestart = false;
-            foreach (string arg in args) {{
-                string upper = (arg ?? "").ToUpperInvariant();
-                if (upper == "/VERYSILENT" || upper == "/SILENT" || upper == "/S" || upper == "-S")
-                    silent = true;
-                if (upper == "/NORESTART")
-                    noRestart = true;
-            }}
-            try {{
-                string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                string installDir = Path.Combine(Path.Combine(localAppData, "Programs"), "Kira Desktop");
-                Directory.CreateDirectory(installDir);
-
-                string existingPython = Path.Combine(installDir, @"venv\\Scripts\\python.exe");
-                string existingSrc = Path.Combine(installDir, @"app\\src");
-                if (File.Exists(existingPython) && Directory.Exists(existingSrc)) {{
-                    try {{
-                        string stopScript = "import sys; sys.path.insert(0, r'" + existingSrc.Replace("'", "\\'") + "'); from kira.cli import main; raise SystemExit(main(['stop-service']))";
-                        ProcessStartInfo stopPsi = new ProcessStartInfo(existingPython, "-I -c \\"" + stopScript + "\\"");
-                        stopPsi.WorkingDirectory = installDir;
-                        stopPsi.CreateNoWindow = true;
-                        stopPsi.UseShellExecute = false;
-                        using (Process sp = Process.Start(stopPsi)) {{
-                            sp.WaitForExit(5000);
-                        }}
-                    }} catch {{
-                    }}
-                }}
-
-                using (Stream res = Assembly.GetExecutingAssembly().GetManifestResourceStream("KiraPayload.zip")) {{
-                    if (res == null)
-                        throw new InvalidOperationException("Missing embedded KiraPayload.zip resource.");
-                    using (ZipArchive archive = new ZipArchive(res, ZipArchiveMode.Read)) {{
-                        foreach (ZipArchiveEntry entry in archive.Entries) {{
-                            if (string.IsNullOrEmpty(entry.Name))
-                                continue;
-                            string destPath = Path.Combine(installDir, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
-                            string destDir = Path.GetDirectoryName(destPath);
-                            if (!string.IsNullOrEmpty(destDir))
-                                Directory.CreateDirectory(destDir);
-                            entry.ExtractToFile(destPath, true);
-                        }}
-                    }}
-                }}
-
-                string venvPython = Path.Combine(installDir, @"venv\\Scripts\\python.exe");
-                if (!File.Exists(venvPython)) {{
-                    string psBootstrap =
-                        "$ErrorActionPreference = 'Stop'; " +
-                        "$uv = Join-Path $env:USERPROFILE '.local\\\\bin\\\\uv.exe'; " +
-                        "if (-not (Test-Path $uv)) {{ $uvCmd = Get-Command uv -ErrorAction SilentlyContinue; if ($uvCmd) {{ $uv = $uvCmd.Source }} }}; " +
-                        "if (-not (Test-Path $uv)) {{ irm https://astral.sh/uv/install.ps1 | iex; $uv = Join-Path $env:USERPROFILE '.local\\\\bin\\\\uv.exe' }}; " +
-                        "Set-Location -LiteralPath '" + installDir.Replace("'", "''") + "'; " +
-                        "& $uv venv --python 3.12 venv; " +
-                        "& $uv pip install --python venv\\\\Scripts\\\\python.exe " +
-                        "PySide6-Essentials==6.11.2 cryptography==50.0.2 httpx==0.28.1 markdown-it-py==4.0.0 " +
-                        "pydantic==2.12.5 PyJWT[crypto]==2.15.1 playwright==1.64.0 \\"wasmtime>=49.0.0\\" " +
-                        "claude-agent-sdk==0.2.182 \\"opentelemetry-api>=1.45.2\\"";
-                    ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \\"" + psBootstrap + "\\"");
-                    psi.CreateNoWindow = true;
-                    psi.UseShellExecute = false;
-                    using (Process p = Process.Start(psi)) {{
-                        p.WaitForExit();
-                    }}
-                }}
-
-                if (File.Exists(venvPython)) {{
-                    string setupPy = Path.Combine(installDir, "setup_windows_env.py");
-                    string setupArgs = "\\"" + setupPy + "\\"" + (silent ? " --no-shortcuts" : "");
-                    ProcessStartInfo psi = new ProcessStartInfo(venvPython, setupArgs);
-                    psi.WorkingDirectory = installDir;
-                    psi.CreateNoWindow = true;
-                    psi.UseShellExecute = false;
-                    using (Process p = Process.Start(psi)) {{
-                        p.WaitForExit();
-                    }}
-                }}
-
-                if (!silent) {{
-                    DialogResult dr = MessageBox.Show(
-                        "Kira Desktop {version} è stato installato con successo.\\n\\nVuoi avviare Kira Desktop adesso?",
-                        "Kira Desktop Setup",
-                        MessageBoxButtons.YesNo,
-                        MessageBoxIcon.Information
-                    );
-                    if (dr == DialogResult.Yes && !noRestart) {{
-                        string kiraExe = Path.Combine(installDir, @"venv\\Scripts\\KiraDesktop.exe");
-                        if (!File.Exists(kiraExe))
-                            kiraExe = Path.Combine(installDir, @"venv\\Scripts\\pythonw.exe");
-                        string launcher = Path.Combine(installDir, "launch_kira.pyw");
-                        if (File.Exists(kiraExe) && File.Exists(launcher)) {{
-                            ProcessStartInfo startPsi = new ProcessStartInfo(kiraExe, "-I \\"" + launcher + "\\"");
-                            startPsi.WorkingDirectory = installDir;
-                            startPsi.UseShellExecute = false;
-                            Process.Start(startPsi);
-                        }}
-                    }}
-                }}
-                return 0;
-            }} catch (Exception ex) {{
-                if (!silent) {{
-                    MessageBox.Show("Installazione non riuscita: " + ex.Message, "Kira Desktop Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }}
-                return 1;
-            }}
-        }}
-    }}
-}}
-""",
-        encoding="utf-8",
-    )
+    cs_source.write_text(installer_source(version), encoding="utf-8")
 
     res_path = work_dir / "KiraSetup.res"
     res_path.write_bytes(_installer_resources(ico_path, version, output_exe.name))

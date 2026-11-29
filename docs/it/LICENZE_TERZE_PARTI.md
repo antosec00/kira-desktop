@@ -49,14 +49,24 @@ WebAssembly descritto più avanti.
 
 Tutte le note complete restano nei metadati dei wheel installati.
 
+## uv nel programma di installazione Windows
+
+Il programma di installazione per Windows contiene `uv.exe` di
+[uv](https://github.com/astral-sh/uv) (Astral Software Inc., MIT oppure
+Apache-2.0), che crea l'ambiente Python e installa le dipendenze. Kira lo usa
+con la licenza MIT, il cui testo viene installato accanto a lui in
+`tools\uv-LICENSE.txt` ed è in `packaging/windows/` nel repository. Nella
+cartella `licenses` dell'installazione ci sono anche i testi di
+`packaging/licenses/`.
+
 ## Extra facoltativo: Claude Code
 
 `claude-agent-sdk` (MIT) è un extra facoltativo (`uv sync --extra claude-code`)
 che pilota Claude Code per il provider **Claude Code · uso personale**. Non fa
-parte del pacchetto `.deb`. Il suo wheel, scaricato da PyPI, contiene anche
-l'eseguibile di Claude Code, che Anthropic distribuisce con i propri termini: Kira
-usa quell'eseguibile, oppure `claude` nel `PATH` se il wheel non lo contiene, e
-non lo ridistribuisce. L'extra installa anche le dipendenze dell'SDK (tra cui
+parte dei pacchetti `.deb` né del programma di installazione per Windows. Il
+suo wheel, scaricato da PyPI, contiene anche l'eseguibile di Claude Code, che
+Anthropic distribuisce con i propri termini: Kira usa quell'eseguibile, oppure
+`claude` nel `PATH` se il wheel non lo contiene, e non lo ridistribuisce. L'extra installa anche le dipendenze dell'SDK (tra cui
 `mcp` e `jsonschema`), ciascuna con la propria licenza.
 
 ## Modulo WebAssembly per DeepSeek Web

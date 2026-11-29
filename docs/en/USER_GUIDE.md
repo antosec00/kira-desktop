@@ -956,12 +956,14 @@ if the service was interrupted during a turn, on continuation Kira restarts
 from the last confirmed message and passes the model an excerpt of request and
 results, without repeating the tools. **Remove web token** disconnects it.
 
-**Claude Code · personal use (experimental).** Available only from source with
+**Claude Code · personal use (experimental).** It is not included in any Kira
+package: from source you enable it with
 `uv sync --frozen --extra claude-code` (a `uv sync` without the extra removes
-it). Kira uses the sign-in already done in Claude Code: it neither reads nor
-stores the credentials and has no sign-in button of its own. If the model list
-reports that Claude Code is not connected, run `claude` in a terminal, use
-`/login` and then **Refresh**. Use it only for your own work. The project
+it), on the native Windows installation with the procedure in
+[Providers](PROVIDERS.md#claude-code--personal-use-experimental). Kira uses
+the sign-in already done in Claude Code: it neither reads nor stores the
+credentials and has no sign-in button of its own. If the model list that Claude Code is not connected, run `claude` in a terminal, use `/login`
+and then **Refresh**. Use it only for your own work. The project
 permissions decide the tools; Kira blocks paths outside the project (except
 with **Full access**) and shows Claude Code's actions with the same labels as
 the other providers, with the native name in the original data. Background
