@@ -1,28 +1,28 @@
-## Novità in Kira Desktop 0.32.2
+## Novità in Kira Desktop 0.32.3
 
-- **Sicurezza su Windows: gli strumenti di file di Kira restano nel progetto**:
-  - **Che cosa cambia**: su Windows nativo, con un permesso diverso da **Accesso completo**, in alcuni casi un percorso richiesto dal modello veniva risolto fuori dalla cartella del progetto: gli strumenti di file di Kira potevano così leggere e, con un permesso di scrittura, scrivere file esterni al progetto. Ora un percorso viene accettato o rifiutato in base al suo testo, prima di toccare il disco, e la cartella raggiunta deve trovarsi davvero dentro il progetto. Lo stesso esame del testo vale per `@file`, `@folder` e per i file che il Canvas carica dal progetto. Aggiornamento consigliato a chi usa Kira su Windows.
-  - **A che cosa si applica**: agli strumenti di file eseguiti da Kira, cioè con i provider in cui è Kira a eseguire gli strumenti (colonna «Chi esegue gli strumenti» in [Provider](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/PROVIDER.md#panoramica)). Con Codex e Claude Code file e comandi li esegue il programma del provider, con le proprie regole, che questa versione non cambia.
-  - **Protezione di `.git`**: fuori da **Accesso completo** lo strumento di scrittura di Kira non modifica i metadati Git. Il rifiuto ora riconosce ogni grafia con cui un disco riconduce un nome a `.git`, su ogni sistema, compresi i dischi di Windows usati da WSL2.
-  - **Giunzioni, dispositivi e flussi alternativi**: su Windows, fuori da **Accesso completo**, gli strumenti di file di Kira rifiutano le giunzioni come i collegamenti simbolici; in ogni permesso rifiutano i nomi che il sistema aprirebbe come un dispositivo e i flussi alternativi.
-  - Su Linux e in WSL2 gli strumenti di file di Kira non uscivano dal progetto. Dettagli in [Permessi e sicurezza](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/PERMESSI_E_SICUREZZA.md#accesso-completo).
-- **Due cambi di comportamento su Windows**:
-  - **Anche con Accesso completo** gli strumenti di file di Kira rifiutano i nomi di dispositivo, i flussi alternativi e i nomi che terminano con un punto o uno spazio: non indicano un file o una cartella normali.
-  - **Giunzioni come collegamenti**: `list_files` mostra le giunzioni come collegamenti e la ricerca nei file non le attraversa.
+- **Sicurezza: Git senza programmi del progetto**:
+  - **Che cosa cambia**: Kira non esegue più alcun programma indicato dalla configurazione Git di un progetto quando lancia Git per il pannello **Modifiche**, le menzioni `@git` e `@git:log`, i blocchi del Canvas e i checkpoint. Una cartella che si limita a sembrare un repository viene rifiutata. Aggiornamento consigliato a chi apre in Kira cartelle scaricate o condivise.
+  - **Git 2.38 o successivo**: serve per queste funzioni; con una versione precedente risultano non disponibili. Ubuntu 24.04 e 26.04 hanno già una versione adatta.
+  - **Metadati Git**: fuori da **Accesso completo** lo strumento di scrittura di Kira, e ora anche quelli di Claude Code, non crea più metadati Git, compreso un file `HEAD`. Dettagli in [Permessi e sicurezza](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/PERMESSI_E_SICUREZZA.md#pagine-web-e-file-come-dati-non-fidati).
+- **Anteprima Markdown del Canvas senza download**: l'anteprima usa lo stesso renderer della chat. Le immagini compaiono come testo e nessun indirizzo viene contattato senza un tuo clic; il motore dell'interfaccia carica soltanto risorse locali.
+- **Codex con i permessi più bassi**:
+  - **Su Linux** (anche in WSL2) con Codex 0.162.1 o successivo, in **Sola lettura** e **Scrittura nel progetto** i comandi eseguiti da Codex leggono e scrivono solo nel progetto. Se Codex non conferma questo limite, la richiesta non parte. Kira toglie a fine turno le cartelle vuote che la sandbox di Codex crea nel progetto.
+  - **Nella chat** Kira indica quando Codex esegue comandi nella sua sandbox e, su Windows nativo, che quei comandi possono leggere tutti i file del tuo utente. Con versioni di Codex precedenti alla 0.162.1 vale lo stesso anche su Linux. Dettagli in [Permessi e sicurezza](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/PERMESSI_E_SICUREZZA.md#codex-con-i-permessi-più-bassi).
+- **Installer Windows a 64 bit**: l'installer è ora un programma a 64 bit con un manifest che non chiede diritti di amministratore. La build si ferma se uno dei due manca.
 
 ---
 
-## What's New in Kira Desktop 0.32.2
+## What's New in Kira Desktop 0.32.3
 
-- **Security on Windows: Kira's file tools stay inside the project**:
-  - **What changes**: on native Windows, with a permission other than **Full access**, in some cases a path requested by the model was resolved outside the project folder: Kira's file tools could then read and, with a write permission, write files outside the project. A path is now accepted or refused from its text, before the disk is touched, and the folder reached must really lie inside the project. The same examination of the text applies to `@file`, `@folder` and to the files the Canvas loads from the project. Updating is recommended to everyone who uses Kira on Windows.
-  - **What it applies to**: the file tools executed by Kira, that is, with the providers where Kira executes the tools (the "Who executes the tools" column in [Providers](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/en/PROVIDERS.md#overview)). With Codex and Claude Code files and commands are handled by the provider's own program, under its own rules, which this version does not change.
-  - **Protection of `.git`**: outside **Full access** Kira's write tool does not change Git metadata. The refusal now recognizes every spelling a drive resolves to `.git`, on every system, including Windows drives used from WSL2.
-  - **Junctions, devices and alternate streams**: on Windows, outside **Full access**, Kira's file tools refuse junctions like symbolic links; with every permission they refuse names that the system would open as a device and alternate data streams.
-  - On Linux and in WSL2 Kira's file tools did not leave the project. Details in [Permissions and security](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/en/PERMISSIONS_AND_SECURITY.md#full-access).
-- **Two behavior changes on Windows**:
-  - **With Full access too** Kira's file tools refuse device names, alternate data streams and names that end with a dot or a space: they do not name an ordinary file or folder.
-  - **Junctions as links**: `list_files` shows junctions as links and the file search does not go through them.
+- **Security: Git without project programs**:
+  - **What changes**: Kira no longer runs any program named by a project's Git configuration when it runs Git for the **Changes** panel, the `@git` and `@git:log` mentions, Canvas hunks and checkpoints. A folder that merely looks like a repository is refused. Updating is recommended to everyone who opens downloaded or shared folders in Kira.
+  - **Git 2.38 or later**: required for these features; with an earlier version they are unavailable. Ubuntu 24.04 and 26.04 already ship a suitable version.
+  - **Git metadata**: outside **Full access** Kira's write tool, and now Claude Code's write tools too, no longer create Git metadata, including a `HEAD` file. Details in [Permissions and security](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/en/PERMISSIONS_AND_SECURITY.md#web-pages-and-files-as-untrusted-data).
+- **Canvas Markdown preview without downloads**: the preview uses the same renderer as the chat. Images appear as text and no address is contacted without your click; the interface engine loads only local resources.
+- **Codex with the lowest permissions**:
+  - **On Linux** (also in WSL2) with Codex 0.162.1 or later, in **Read only** and **Project write** the commands run by Codex read and write only inside the project. If Codex does not confirm this limit, the request does not start. At the end of the turn Kira removes the empty folders that the Codex sandbox creates in the project.
+  - **In the chat** Kira says when Codex runs commands in its sandbox and, on native Windows, that those commands can read every file of your user. With Codex versions before 0.162.1 the same applies on Linux. Details in [Permissions and security](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/en/PERMISSIONS_AND_SECURITY.md#codex-with-the-lowest-permissions).
+- **64-bit Windows installer**: the installer is now a 64-bit program with a manifest that does not ask for administrator rights. The build stops if either is missing.
 
 ---
 
