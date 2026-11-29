@@ -1,18 +1,28 @@
-## Novità in Kira Desktop 0.32.4
+## Novità in Kira Desktop 0.33.0
 
-- **Installer Windows**:
-  - **Niente PowerShell né script scaricati**: l'installer contiene una versione fissata di `uv`, verificata con la sua impronta SHA-256 durante la build, e installa solo pacchetti con impronte bloccate, dallo stesso blocco delle dipendenze del pacchetto `.deb`.
-  - **Errori segnalati**: se un passo dell'installazione non riesce, l'installer lo dice invece di annunciare un'installazione riuscita.
-  - **Senza la libreria di Claude Code**: l'installer non la include più; le installazioni esistenti conservano ciò che hanno. Per usare su Windows il provider **Claude Code · uso personale** segui i passi in [Provider](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/PROVIDER.md#claude-code--uso-personale-sperimentale).
+- **Installer Windows guidato**:
+  - **Procedura in italiano o in inglese**: benvenuto, licenza, privacy con la casella per il conteggio delle installazioni (la scelta diventa l'impostazione di Kira), cartella di installazione solo per il tuo utente e senza diritti di amministratore, collegamenti a scelta sul Desktop e nel menu Start, avanzamento e fine con l'avvio di Kira.
+  - **Disinstallazione**: Kira compare in **Impostazioni → App → App installate** e si disinstalla da lì; i tuoi dati restano, a meno che tu non scelga di eliminarli.
+  - **Nessun download durante l'installazione**: l'installer contiene Kira, il suo Python 3.12 e tutte le librerie, accettati alla build solo se corrispondono alle impronte SHA-256 fissate nel repository. Pesa circa 110 MB.
+  - **Aggiornamento completo**: ogni aggiornamento sostituisce programma, Python e librerie con quelli della nuova versione e conserva cartella, collegamenti, dati e impostazioni. Da questa versione in poi, l'aggiornamento dall'app chiude Kira, l'installer aggiorna i file e la riapre; se qualcosa non riesce, lo dice e lascia la versione installata com'era.
+  - **Niente PowerShell né script**: durante l'installazione gira solo il Python incluso.
+  - Dopo l'aggiornamento da una versione precedente Kira elimina da sola il vecchio ambiente; il Python scaricato allora da `uv` si può togliere a parte, come spiegato in [Installazione](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/INSTALLAZIONE.md#cosa-resta-dopo-la-disinstallazione).
+- **Claude Code non è più nell'installer Windows**: il provider **Claude Code · uso personale** resta non disponibile finché non aggiungi tu la sua libreria con la procedura in [Provider](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/PROVIDER.md#claude-code--uso-personale-sperimentale). Ogni aggiornamento reinstalla solo le librerie di Kira: se usavi Claude Code su Windows, ripeti la procedura dopo questo aggiornamento e dopo i prossimi.
+- **Browser isolato su Windows**: il motore Chromium non è nell'installer; Kira lo scarica la prima volta che una chat apre il browser e lo tiene solo se la sua impronta SHA-256 corrisponde a quella fissata nel codice.
 
 ---
 
-## What's New in Kira Desktop 0.32.4
+## What's New in Kira Desktop 0.33.0
 
-- **Windows installer**:
-  - **No PowerShell or downloaded scripts**: the installer carries a pinned `uv`, verified against its SHA-256 digest at build time, and installs only hash-locked wheels, from the same dependency lock as the `.deb` package.
-  - **Failures reported**: if a setup step fails, the installer says so instead of claiming success.
-  - **Without the Claude Code library**: the installer no longer includes it; existing installations keep what they have. To use the **Claude Code · personal use** provider on Windows, follow the steps in [Providers](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/en/PROVIDERS.md#claude-code--personal-use-experimental).
+- **Guided Windows installer**:
+  - **Wizard in Italian or English**: welcome, license, privacy page with the installation count checkbox (your choice becomes Kira's setting), installation folder for your user only and without administrator rights, optional shortcuts on the Desktop and in the Start menu, progress, and a finish page that can start Kira.
+  - **Uninstalling**: Kira appears in **Settings → Apps → Installed apps** and is uninstalled from there; your data stays unless you choose to delete it.
+  - **Nothing downloaded during installation**: the installer carries Kira, its Python 3.12 and all libraries, accepted at build time only if they match the SHA-256 digests pinned in the repository. It is about 110 MB.
+  - **Complete updates**: every update replaces program, Python and libraries with those of the new version and keeps folder, shortcuts, data and settings. From this version on, an update from the app closes Kira, the installer updates the files and opens it again; if something fails, it says so and leaves the installed version as it was.
+  - **No PowerShell or scripts**: only the bundled Python runs during installation.
+  - After an update from an earlier version Kira removes the old environment by itself; the Python that `uv` downloaded back then can be removed separately, as explained in [Installation](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/en/INSTALLATION.md#what-remains-after-uninstalling).
+- **Claude Code is no longer in the Windows installer**: the **Claude Code · personal use** provider stays unavailable until you add its library yourself with the procedure in [Providers](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/en/PROVIDERS.md#claude-code--personal-use-experimental). Every update reinstalls only Kira's own libraries: if you used Claude Code on Windows, repeat the procedure after this update and after the next ones.
+- **Isolated browser on Windows**: the Chromium engine is not in the installer; Kira downloads it the first time a chat opens the browser and keeps it only if its SHA-256 digest matches the one pinned in the code.
 
 ---
 

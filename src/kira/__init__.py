@@ -4,4 +4,4 @@ from kira.domain.compat import install_windows_compat
 
 install_windows_compat()
 
-__version__ = "0.32.4"
+__version__ = "0.33.0"
