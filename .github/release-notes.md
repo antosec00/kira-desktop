@@ -1,28 +1,18 @@
-## Novità in Kira Desktop 0.32.3
+## Novità in Kira Desktop 0.32.4
 
-- **Sicurezza: Git senza programmi del progetto**:
-  - **Che cosa cambia**: Kira non esegue più alcun programma indicato dalla configurazione Git di un progetto quando lancia Git per il pannello **Modifiche**, le menzioni `@git` e `@git:log`, i blocchi del Canvas e i checkpoint. Una cartella che si limita a sembrare un repository viene rifiutata. Aggiornamento consigliato a chi apre in Kira cartelle scaricate o condivise.
-  - **Git 2.38 o successivo**: serve per queste funzioni; con una versione precedente risultano non disponibili. Ubuntu 24.04 e 26.04 hanno già una versione adatta.
-  - **Metadati Git**: fuori da **Accesso completo** lo strumento di scrittura di Kira, e ora anche quelli di Claude Code, non crea più metadati Git, compreso un file `HEAD`. Dettagli in [Permessi e sicurezza](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/PERMESSI_E_SICUREZZA.md#pagine-web-e-file-come-dati-non-fidati).
-- **Anteprima Markdown del Canvas senza download**: l'anteprima usa lo stesso renderer della chat. Le immagini compaiono come testo e nessun indirizzo viene contattato senza un tuo clic; il motore dell'interfaccia carica soltanto risorse locali.
-- **Codex con i permessi più bassi**:
-  - **Su Linux** (anche in WSL2) con Codex 0.162.1 o successivo, in **Sola lettura** e **Scrittura nel progetto** i comandi eseguiti da Codex leggono e scrivono solo nel progetto. Se Codex non conferma questo limite, la richiesta non parte. Kira toglie a fine turno le cartelle vuote che la sandbox di Codex crea nel progetto.
-  - **Nella chat** Kira indica quando Codex esegue comandi nella sua sandbox e, su Windows nativo, che quei comandi possono leggere tutti i file del tuo utente. Con versioni di Codex precedenti alla 0.162.1 vale lo stesso anche su Linux. Dettagli in [Permessi e sicurezza](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/PERMESSI_E_SICUREZZA.md#codex-con-i-permessi-più-bassi).
-- **Installer Windows a 64 bit**: l'installer è ora un programma a 64 bit con un manifest che non chiede diritti di amministratore. La build si ferma se uno dei due manca.
+- **Installer Windows**:
+  - **Niente PowerShell né script scaricati**: l'installer contiene una versione fissata di `uv`, verificata con la sua impronta SHA-256 durante la build, e installa solo pacchetti con impronte bloccate, dallo stesso blocco delle dipendenze del pacchetto `.deb`.
+  - **Errori segnalati**: se un passo dell'installazione non riesce, l'installer lo dice invece di annunciare un'installazione riuscita.
+  - **Senza la libreria di Claude Code**: l'installer non la include più; le installazioni esistenti conservano ciò che hanno. Per usare su Windows il provider **Claude Code · uso personale** segui i passi in [Provider](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/PROVIDER.md#claude-code--uso-personale-sperimentale).
 
 ---
 
-## What's New in Kira Desktop 0.32.3
+## What's New in Kira Desktop 0.32.4
 
-- **Security: Git without project programs**:
-  - **What changes**: Kira no longer runs any program named by a project's Git configuration when it runs Git for the **Changes** panel, the `@git` and `@git:log` mentions, Canvas hunks and checkpoints. A folder that merely looks like a repository is refused. Updating is recommended to everyone who opens downloaded or shared folders in Kira.
-  - **Git 2.38 or later**: required for these features; with an earlier version they are unavailable. Ubuntu 24.04 and 26.04 already ship a suitable version.
-  - **Git metadata**: outside **Full access** Kira's write tool, and now Claude Code's write tools too, no longer create Git metadata, including a `HEAD` file. Details in [Permissions and security](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/en/PERMISSIONS_AND_SECURITY.md#web-pages-and-files-as-untrusted-data).
-- **Canvas Markdown preview without downloads**: the preview uses the same renderer as the chat. Images appear as text and no address is contacted without your click; the interface engine loads only local resources.
-- **Codex with the lowest permissions**:
-  - **On Linux** (also in WSL2) with Codex 0.162.1 or later, in **Read only** and **Project write** the commands run by Codex read and write only inside the project. If Codex does not confirm this limit, the request does not start. At the end of the turn Kira removes the empty folders that the Codex sandbox creates in the project.
-  - **In the chat** Kira says when Codex runs commands in its sandbox and, on native Windows, that those commands can read every file of your user. With Codex versions before 0.162.1 the same applies on Linux. Details in [Permissions and security](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/en/PERMISSIONS_AND_SECURITY.md#codex-with-the-lowest-permissions).
-- **64-bit Windows installer**: the installer is now a 64-bit program with a manifest that does not ask for administrator rights. The build stops if either is missing.
+- **Windows installer**:
+  - **No PowerShell or downloaded scripts**: the installer carries a pinned `uv`, verified against its SHA-256 digest at build time, and installs only hash-locked wheels, from the same dependency lock as the `.deb` package.
+  - **Failures reported**: if a setup step fails, the installer says so instead of claiming success.
+  - **Without the Claude Code library**: the installer no longer includes it; existing installations keep what they have. To use the **Claude Code · personal use** provider on Windows, follow the steps in [Providers](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/en/PROVIDERS.md#claude-code--personal-use-experimental).
 
 ---
 
