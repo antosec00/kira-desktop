@@ -168,15 +168,20 @@ contesto ispezionabile; nessuno dei due avvia un ciclo automatico.
 
 La ricerca dei file del progetto e l'anteprima Git girano in **worker limitati**
 fuori dal ciclo di eventi del servizio. La ricerca esclude link simbolici,
-percorsi sensibili di default e percorsi ignorati. L'ispezione Git disabilita
-helper esterni di diff e conversione e gli hook, non applica modifiche e limita
-sia l'output del sottoprocesso sia la dimensione della risposta IPC.
+percorsi sensibili di default e percorsi ignorati. Ogni Git lanciato da Kira
+(anteprima delle modifiche, menzioni, blocchi del Canvas, checkpoint) passa da
+un solo punto, `domain/safe_git.py`, che disattiva monitor del file system, hook,
+filtri, convertitori, diff esterni, pager, verifica delle firme e trasporti,
+rifiuta le cartelle che solo sembrano un repository, non applica modifiche e
+limita sia l'output del sottoprocesso sia la dimensione della risposta IPC.
 
 ## Presentazione e archiviazione
 
 Il Markdown dell'assistente passa da un **renderer limitato** nell'interfaccia.
 Il contenuto di strumenti e approvazioni è letterale; script generati, QML e HTML
-grezzo non vengono mai valutati e il rendering non scarica immagini. I link
+grezzo non vengono mai valutati e il rendering non scarica immagini; lo stesso
+renderer mostra l'anteprima Markdown del Canvas, e il motore QML non raggiunge
+la rete, perché carica soltanto risorse locali. I link
 espliciti a documenti locali sono validati contro il progetto corrente. Le
 anteprime compatte degli strumenti non cambiano il contenuto durevole.
 L'inserimento da appunti o da file produce percorsi modificabili; le immagini

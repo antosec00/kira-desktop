@@ -310,16 +310,18 @@ ogni richiesta:
 
 | Permesso Kira | Sandbox Codex | Effetto |
 | --- | --- | --- |
-| **Sola lettura** | `read-only` | Nessuna scrittura, rete disattivata |
-| **Scrittura nel progetto** | `workspace-write` | Scrittura solo nella radice del progetto, rete disattivata, cartelle temporanee escluse |
+| **Sola lettura** | Profilo di permessi di sola lettura (su Windows e con Codex precedente alla 0.162.1: `read-only`) | Nessuna scrittura, rete disattivata; su Linux con Codex 0.162.1 o successivo i comandi leggono solo il progetto |
+| **Scrittura nel progetto** | Profilo di permessi con scrittura nel progetto (su Windows e con Codex precedente alla 0.162.1: `workspace-write`) | Scrittura solo nella radice del progetto, mai in `.git` né `.codex`, rete disattivata, cartelle temporanee escluse; su Linux con Codex 0.162.1 o successivo i comandi leggono solo il progetto |
 | **Host fidato** / **Accesso completo** | `danger-full-access` | Comandi eseguiti come il tuo utente, senza contenimento del file system |
 
-Le sandbox di sola lettura e di scrittura limitano scritture e rete secondo il
-runtime installato; non promettono che i dati del progetto siano gli unici
-leggibili. Con host fidato non c'è alcun contenimento.
+Anche con i permessi più bassi Codex esegue comandi: su Windows, e con versioni
+di Codex precedenti alla 0.162.1, quei comandi possono leggere tutti i file del
+tuo utente. Sotto la chat Kira lo ricorda; i dettagli sono in
+[Permessi e sicurezza](PERMESSI_E_SICUREZZA.md#codex-con-i-permessi-più-bassi).
+Con host fidato non c'è alcun contenimento.
 
-Modello, livello di ragionamento, cartella e sandbox vengono controllati prima di
-ogni turno; non esiste un modello di riserva né un livello di servizio scelto
+Modello, livello di ragionamento, cartella, sandbox e profilo di permessi vengono
+controllati prima di ogni turno; non esiste un modello di riserva né un livello di servizio scelto
 da Kira. L'ambiente del processo figlio è limitato all'insieme di base previsto
 da Codex.
 
@@ -737,8 +739,10 @@ integrati vengono offerti:
 
 Sub-agenti e altri strumenti integrati non vengono offerti. Tutto ciò che non è
 nell'elenco viene negato, e un controllo prima di ogni strumento blocca i
-percorsi di file e i pattern che escono dal progetto, salvo **Accesso completo**.
-Questo controllo riguarda gli strumenti di file: un comando lanciato con `Bash`
+percorsi di file e i pattern che escono dal progetto, salvo **Accesso completo**;
+con **Scrittura nel progetto** blocca anche le scritture nei metadati Git (`.git`,
+un file `HEAD` o una cartella che lo contiene), come lo strumento di scrittura di
+Kira. Questo controllo riguarda gli strumenti di file: un comando lanciato con `Bash`
 gira con il tuo utente e può raggiungere il resto del sistema, senza il blocco
 delle scritture che Kira applica ai propri comandi.
 

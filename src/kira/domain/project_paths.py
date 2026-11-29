@@ -69,6 +69,17 @@ def git_metadata_name(name: str) -> bool:
     return plain == ".git" or _GIT_SHORT_NAME.fullmatch(plain) is not None
 
 
+def git_head_name(name: str) -> bool:
+    """Whether ``name`` can reach a ``HEAD`` entry, the mark of a Git directory.
+
+    Git takes any folder holding ``HEAD``, ``objects`` and ``refs`` for a bare
+    repository and runs the programs its ``config`` names. ``HEAD`` is the one
+    entry every Git directory needs; a case-insensitive file system also
+    reaches it as ``head``, and NTFS through a trailing dot, space or stream.
+    """
+    return name.split(":", 1)[0].rstrip(". ").casefold() == "head"
+
+
 def project_relative_parts(value: str, root: PurePath | str, *, windows: bool | None = None,
                            allow_parent: bool = False) -> tuple[str, ...]:
     """Names of the entries that lead from the project ``root`` to ``value``.

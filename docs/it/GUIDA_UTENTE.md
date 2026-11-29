@@ -129,8 +129,8 @@ mostrarlo di nuovo da **Impostazioni → Lavoro**.
 
 | Permesso | Che cosa consente |
 | --- | --- |
-| **Sola lettura** | Lettura e ricerca nei file del progetto. Modifiche e comandi vengono rifiutati dal servizio. Codex usa la propria modalità di sola lettura. |
-| **Scrittura nel progetto** | Lettura e scrittura dei file del progetto. Codex usa la propria sandbox di lavoro. I comandi eseguiti da Kira non sono autorizzati. |
+| **Sola lettura** | Lettura e ricerca nei file del progetto. Modifiche e comandi vengono rifiutati dal servizio. Con Codex i comandi girano comunque, nella sandbox di sola lettura di Codex ([che cosa garantisce](PERMESSI_E_SICUREZZA.md#codex-con-i-permessi-più-bassi)). |
+| **Scrittura nel progetto** | Lettura e scrittura dei file del progetto. I comandi eseguiti da Kira non sono autorizzati; con Codex i comandi girano nella sandbox di Codex, che scrive solo nel progetto ([che cosa garantisce](PERMESSI_E_SICUREZZA.md#codex-con-i-permessi-più-bassi)). |
 | **Host fidato** | Come sopra, più comandi eseguiti con i permessi del tuo utente sul sistema dove gira Kira. Gli strumenti di file restano nel progetto, ma la cartella di lavoro non è una sandbox: un comando può leggere il resto del sistema e usare la rete. Su Linux, quando il sistema lo permette, Kira blocca le scritture fuori dal progetto per i comandi che esegue lei; non lo fa su Windows né per i comandi di Codex e Claude Code. |
 | **Accesso completo** | Come Host fidato, più lettura, ricerca e scrittura anche fuori dal progetto, nelle cartelle accessibili al tuo utente. Valgono i permessi del sistema operativo, senza privilegi amministrativi automatici. |
 

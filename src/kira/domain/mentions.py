@@ -5,9 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 import os
 import re
-import subprocess
 from typing import Any
 
+from kira.domain import safe_git
 from kira.domain.contracts import KiraError
 from kira.domain.project_paths import project_relative_parts
 
@@ -547,30 +547,26 @@ def _resolve_safe_project_path(project_root: Path | None, rel_path: str) -> Path
 
 
 def _run_git_command(project_root: Path | None, args: list[str], max_chars: int) -> str:
+    """Bounded Git output for a mention, with every protection of ``safe_git``.
+
+    The project's Git configuration is data: a mention never runs a program it
+    names (monitor, hooks, filters, converters, pager, signature verifier).
+    """
     if project_root is None:
         return ""
     try:
         root = project_root.resolve(strict=True)
         if not root.is_dir():
             return ""
-        proc = subprocess.run(
-            ["git", *args],
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=3.0,
-            check=False,
-        )
-        out = (proc.stdout or "").strip()
-        err = (proc.stderr or "").strip()
-        combined = out if out else err
-        if len(combined) > max_chars:
-            return combined[:max_chars].rstrip() + "\n… [Output Git troncato]"
-        return combined
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, RuntimeError):
         return ""
+    code, output, truncated = safe_git.run(root, args, maximum=max_chars * 4 + 4, timeout=3.0)
+    if code != 0 and not truncated:
+        return ""
+    combined = output.decode("utf-8", "replace").strip()
+    if truncated or len(combined) > max_chars:
+        return combined[:max_chars].rstrip() + "\n… [Output Git troncato]"
+    return combined
 
 
 def resolve_mention_context(
@@ -621,7 +617,7 @@ def resolve_mention_context(
         return f"[Contesto @folder `{rel}`]\n```\n{body}\n```"
 
     if kind == "git":
-        status = _run_git_command(project_root, ["status", "--short", "--branch"], 2_000)
+        status = _run_git_command(project_root, ["status", "--short", "--branch", "--ignore-submodules=all"], 2_000)
         diff = _run_git_command(project_root, ["diff", "HEAD"], MAX_GIT_MENTION_CHARS)
         if not status and not diff:
             return "[Contesto @git · Nessuna modifica Git rilevata o repository non inizializzato]"

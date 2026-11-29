@@ -31,6 +31,7 @@ from kira import __version__
 from kira.backends.openai_web import MAX_SCREENSHOT_IMAGE_BYTES, is_browser_image_tool
 from kira.backends.client_tools import ClientToolBridge, ClientToolError, encoded, validate_tools
 from kira.domain.contracts import HOST_PERMISSIONS, WRITE_PERMISSIONS, Json, KiraError, RunContext
+from kira.domain.project_paths import git_head_name, git_metadata_name
 from kira.domain.questions import question_tool_specs, validate_request
 from kira.domain.text_match import split_supplied_context
 
@@ -164,6 +165,30 @@ def inside(value: Any, root: Path) -> bool:
     except ValueError:
         return False
     return True
+
+
+def touches_git_metadata(value: str, root: Path) -> bool:
+    """Whether writing ``value`` would change Git metadata inside the project.
+
+    The same rule as Kira's own write tool: no ``.git`` entry under any
+    spelling, no ``HEAD`` file, and nothing inside a folder that holds one,
+    because Git takes such a folder for a repository and runs the programs
+    its configuration names. ``value`` has already passed ``inside``.
+    """
+    base = Path(os.path.realpath(root))
+    target = Path(value) if os.path.isabs(value) else base / value
+    try:
+        names = Path(os.path.realpath(target)).relative_to(base).parts
+    except ValueError:
+        return True
+    if any(git_metadata_name(name) or git_head_name(name) for name in names):
+        return True
+    folder = base
+    for name in ("", *names[:-1]):
+        folder = folder / name if name else folder
+        if os.path.lexists(folder / "HEAD"):
+            return True
+    return False
 
 
 def launcher_source(python: str) -> str:
@@ -471,6 +496,9 @@ class ClaudeCodeBackend:
             if not inside(value, root):
                 return deny("The path is outside the Kira project. Ask the user to grant "
                             "full access when work outside the project is required.")
+            if name in WRITE_TOOLS and touches_git_metadata(str(value), root):
+                return deny("Git metadata (.git, or a folder with a HEAD file) can only be "
+                            "changed with Full access.")
             pattern = tool_input.get("pattern") if name == "Glob" else None
             if isinstance(pattern, str) and (os.path.isabs(pattern) or ".." in Path(pattern).parts
                                              or reinterpreted(pattern)):

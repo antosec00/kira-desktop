@@ -6,20 +6,16 @@ uncertain effect is never automatically retried.
 """
 
 import asyncio
-import contextlib
 import hashlib
 import itertools
 import json
 import os
-import selectors
-import signal
 import stat
-import subprocess
-import tempfile
 import time
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 
+from kira.domain import safe_git
 from kira.domain.contracts import Json, KiraError
 from kira.domain.paths import Paths
 from kira.service.desktop import private_directory
@@ -80,102 +76,15 @@ def _private(path: str) -> bool:
         or part.lower().endswith((".pem", ".key", ".p12", ".pfx")) for part in parts)
 
 
-def _filter_drivers(root: Path, env: dict[str, str]) -> set[str] | None:
-    """Name every configured clean/smudge filter driver, or None if unknown.
-
-    Reading configuration runs no project code; running a filter does.
-    """
-    try:
-        listing = subprocess.run(
-            ["git", "--no-pager", "config", "--includes", "--null", "--name-only",
-             "--get-regexp", r"^filter\."],
-            cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=5,
-            check=False, start_new_session=True)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if listing.returncode == 1 and not listing.stdout:
-        return set()
-    if listing.returncode:
-        return None
-    drivers = set()
-    for raw in listing.stdout.split(b"\0"):
-        name = raw.decode("utf-8", "surrogateescape")
-        if name.count(".") >= 2:
-            drivers.add(name[len("filter."):].rsplit(".", 1)[0])
-    return drivers
-
-
 def _git(root: Path, args: list[str], *, input_data: bytes = b"",
          maximum: int = MAX_GIT_OUTPUT) -> tuple[int, bytes, bool]:
     """Bound output/time and disable Git helpers that can execute project code."""
-    env = {key: value for key, value in os.environ.items()
-           if not key.startswith("GIT_") and key not in {"PAGER", "GIT_PAGER"}}
-    env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
-    # Filter drivers from repository or user configuration run commands during
-    # status/diff. Neutralize each one through environment-scoped configuration,
-    # which needs no quoting even for unusual driver names.
-    drivers = _filter_drivers(root, env)
-    if drivers is None:
-        return 128, b"", False
-    overrides = [(f"filter.{driver}.{key}", value) for driver in sorted(drivers)
-                 for key, value in (("clean", ""), ("smudge", ""), ("process", ""),
-                                    ("required", "false"))]
-    env["GIT_CONFIG_COUNT"] = str(len(overrides))
-    for index, (key, value) in enumerate(overrides):
-        env[f"GIT_CONFIG_KEY_{index}"] = key
-        env[f"GIT_CONFIG_VALUE_{index}"] = value
     # check-ignore stdin already names literal paths and rejects pathspec magic.
-    path_mode = [] if args[0] == "check-ignore" else ["--literal-pathspecs"]
     # Rename detection is forced on: hiding a renamed private file (".env" moved to
     # an ordinary name) must not depend on the user's own Git configuration.
-    argv = ["git", "--no-pager", *path_mode, "-c", "core.fsmonitor=false", "-c",
-            "core.untrackedCache=false", "-c", "diff.external=", "-c",
-            "core.hooksPath=/dev/null", "-c", "core.quotePath=false", "-c", "status.renames=true",
-            "-c", "diff.renames=true", *args]
-    with tempfile.TemporaryFile() as source:
-        source.write(input_data)
-        source.seek(0)
-        try:
-            process = subprocess.Popen(argv, cwd=root, env=env, stdin=source,
-                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                       start_new_session=True)
-        except (FileNotFoundError, PermissionError):
-            return 127, b"", False
-        output = bytearray()
-        truncated = False
-        assert process.stdout is not None
-        deadline = time.monotonic() + 5
-        try:
-            with selectors.DefaultSelector() as selector:
-                selector.register(process.stdout, selectors.EVENT_READ)
-                while True:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
-                        truncated = True
-                        break
-                    ready = selector.select(min(remaining, 0.2))
-                    if not ready:
-                        continue
-                    chunk = os.read(process.stdout.fileno(), 65_536)
-                    if not chunk:
-                        break
-                    room = maximum - len(output)
-                    output.extend(chunk[:room])
-                    if len(chunk) > room:
-                        truncated = True
-                        break
-            if truncated:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
-            process.wait(timeout=1)
-        except BaseException:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
-            raise
-        finally:
-            process.stdout.close()
-        return process.returncode, bytes(output), truncated
+    return safe_git.run(root, args, input_data=input_data, maximum=maximum,
+                        literal_pathspecs=args[0] != "check-ignore",
+                        prefix=("-c", "status.renames=true", "-c", "diff.renames=true"))
 
 
 def _safe_file(root: Path, relative: str, *, missing: bool = False) -> bool:

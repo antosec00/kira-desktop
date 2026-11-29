@@ -126,7 +126,7 @@ def test_active_team_conversation_is_enabled_from_scoped_service_metadata(ui, qt
     prompt.setProperty("text", "Explain the current team results")
     qtbot.wait(40)
     assert "Team al lavoro" in window.findChild(QObject, "activityLabel").property("text")
-    assert window.findChild(QObject, "chatPermissionSummary").property("text") == "Conversazione in sola lettura"
+    assert window.findChild(QObject, "chatPermissionSummary").property("level") == "Conversazione in sola lettura"
     click(window, window.findChild(QObject, "sendButton"))
     start = wb.request(calls, "run.start")
     assert start[1]["session_id"] == "chat" and start[1]["prompt"] == "Explain the current team results"

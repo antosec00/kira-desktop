@@ -163,15 +163,20 @@ copied branch are inspectable context; neither starts an automatic loop.
 
 Project file search and the Git preview run in **bounded workers** outside the
 service's event loop. Search excludes symbolic links, sensitive paths by
-default and ignored paths. Git inspection disables external diff and conversion
-helpers and hooks, applies no changes and limits both the subprocess output and
-the size of the IPC response.
+default and ignored paths. Every Git run by Kira (changes preview, mentions,
+Canvas hunks, checkpoints) goes through one place, `domain/safe_git.py`, which
+turns off file system monitor, hooks, filters, converters, external diff, pager,
+signature verification and transports, refuses folders that merely look like a
+repository, applies no changes and limits both the subprocess output and the
+size of the IPC response.
 
 ## Presentation and storage
 
 The assistant's Markdown goes through a **restricted renderer** in the
 interface. Tool and approval content is literal; generated scripts, QML and raw
-HTML are never evaluated and rendering does not download images. Explicit links
+HTML are never evaluated and rendering does not download images; the same
+renderer shows the Canvas Markdown preview, and the QML engine does not reach
+the network, because it loads only local resources. Explicit links
 to local documents are validated against the current project. Compact tool
 previews do not change durable content. Pasting from the clipboard or from a
 file produces editable paths; imported images are private PNGs and grant no new

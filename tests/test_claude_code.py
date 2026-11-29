@@ -157,6 +157,33 @@ async def test_guard_denies_tools_and_paths_outside_the_project(tmp_path):
                             "t10", {}) == {}
 
 
+async def test_guard_denies_writes_to_git_metadata_below_full_access(tmp_path):
+    ctx, _, root = context(tmp_path)
+    (root / ".git").mkdir()
+    (root / "bare").mkdir()
+    (root / "bare" / "HEAD").write_text("ref: refs/heads/main\n")
+    guard = ClaudeCodeBackend(runtime(tmp_path))._guard(ctx, set(claude_code.tool_set("project_write")))
+
+    def denied(output):
+        return output.get("hookSpecificOutput", {}).get("permissionDecision") == "deny"
+
+    for tool, path in (("Write", ".git/config"), ("Edit", ".GIT/hooks/pre-commit"),
+                       ("Write", "GIT~1/config"), ("Write", "docs/HEAD"), ("Write", "docs/head"),
+                       ("Write", "bare/config"), ("Edit", "bare/objects/info/alternates"),
+                       ("NotebookEdit", "bare/sub/notes.ipynb")):
+        field = "notebook_path" if tool == "NotebookEdit" else "file_path"
+        assert denied(await guard({"tool_name": tool, "tool_input": {field: path}}, "t", {})), path
+    assert await guard({"tool_name": "Write", "tool_input": {"file_path": "config/settings.py"}},
+                       "t", {}) == {}
+    # Reading Git metadata stays possible, as with Kira's own file tools.
+    assert await guard({"tool_name": "Read", "tool_input": {"file_path": "bare/HEAD"}}, "t", {}) == {}
+    full, _, full_root = context(tmp_path / "full", permission="full_access")
+    full_guard = ClaudeCodeBackend(runtime(tmp_path / "full"))._guard(
+        full, set(claude_code.tool_set("full_access")))
+    assert await full_guard({"tool_name": "Write", "tool_input": {
+        "file_path": str(full_root / ".git" / "config")}}, "t", {}) == {}
+
+
 def test_launcher_starts_a_new_session_with_a_reduced_environment(tmp_path):
     directory = runtime(tmp_path)
     launcher = ClaudeCodeBackend(directory)._launcher_path()

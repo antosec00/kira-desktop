@@ -16,6 +16,7 @@ from kira.domain import compat
 from kira.domain.contracts import KiraError
 from kira.domain.project_paths import (
     OUTSIDE_PROJECT,
+    git_head_name,
     git_metadata_name,
     host_parts,
     project_relative_parts,
@@ -30,7 +31,8 @@ MAX_REPORTED_SKIPS = 20
 NEW_FILE_MODE = 0o644
 NEW_DIRECTORY_MODE = 0o755
 SYMLINK_REFUSED = "Symbolic links are not followed; use the real file or directory path"
-GIT_REFUSED = "Git metadata (.git) can only be changed with Full access"
+GIT_REFUSED = ("Git metadata (.git, or a folder with a HEAD file) can only be changed "
+               "with Full access")
 # Reparse tag of a Windows junction or mounted folder: a directory that leads elsewhere.
 MOUNT_POINT_TAG = 0xA0000003
 # link() errors meaning that the filesystem has no hard links (FAT, exFAT, some FUSE).
@@ -178,6 +180,8 @@ class FileTools:
         components = (*prefix, *names)
         descriptor = os.open(anchor, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
+            if refuse_git and not prefix:
+                self._refuse_git_directory(descriptor)
             for index, part in enumerate(components):
                 final = index == len(components) - 1
                 flags = (os.O_RDONLY if readable and final else os.O_PATH) | os.O_DIRECTORY
@@ -195,6 +199,8 @@ class FileTools:
                     child = self._open_at(descriptor, part, flags)
                 os.close(descriptor)
                 descriptor = child
+                if refuse_git and index >= len(prefix) - 1:
+                    self._refuse_git_directory(descriptor)
             if readable and not components:
                 child = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=descriptor)
                 os.close(descriptor)
@@ -238,6 +244,22 @@ class FileTools:
         real = _real_path(reached)
         if real != self._real_root and self._real_root not in real.parents:
             raise KiraError("PATH_DENIED", OUTSIDE_PROJECT)
+
+    @staticmethod
+    def _refuse_git_directory(descriptor: int) -> None:
+        """Refuse a directory that Git can take for a repository of its own.
+
+        Git opens ``HEAD`` in a folder to decide whether the folder is a Git
+        directory; the same lookup here sees what Git would see, whatever the
+        case sensitivity of the file system.
+        """
+        try:
+            os.stat("HEAD", dir_fd=descriptor, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        except OSError:
+            pass  # Present but unreadable, or not a directory entry Git would skip.
+        raise KiraError("PATH_DENIED", GIT_REFUSED)
 
     @staticmethod
     def _names_git_metadata(parent: int, name: str) -> bool:
@@ -343,10 +365,11 @@ class FileTools:
         if not self._anchored(parts)[1] or not isinstance(content, str):
             raise KiraError("INVALID_ARGUMENT", "write_file requires a path and string content")
         guard_git = not self.allow_external
-        if guard_git and any(git_metadata_name(part) for part in parts):
+        if guard_git and any(git_metadata_name(part) or git_head_name(part) for part in parts):
             # Git metadata can define hooks and filter commands that later run
             # as the user; project-scoped writing must not reach it, whatever
-            # spelling a file system resolves to ".git".
+            # spelling a file system resolves to ".git", and must not create a
+            # HEAD file, which turns a folder into a Git directory.
             raise KiraError("PATH_DENIED", GIT_REFUSED)
         if expected is not None and (not isinstance(expected, str) or len(expected) != 64):
             raise KiraError("INVALID_ARGUMENT", "expected_sha256 must be a SHA-256 string or null")

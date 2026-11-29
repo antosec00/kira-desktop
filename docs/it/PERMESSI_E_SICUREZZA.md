@@ -40,8 +40,8 @@ ampio da sola.
 
 | Permesso | Strumenti di file di Kira | Comandi | Con Codex |
 | --- | --- | --- | --- |
-| **Sola lettura** | Lettura e ricerca dentro il progetto; le modifiche sono rifiutate | Negati | Modalità di sola lettura di Codex |
-| **Scrittura nel progetto** | Lettura e scrittura dentro il progetto | Negati | Sandbox workspace di Codex |
+| **Sola lettura** | Lettura e ricerca dentro il progetto; le modifiche sono rifiutate | Negati | Comandi eseguiti da Codex nella sua sandbox di sola lettura, senza rete (vedi [Codex con i permessi più bassi](#codex-con-i-permessi-più-bassi)) |
+| **Scrittura nel progetto** | Lettura e scrittura dentro il progetto | Negati | Comandi eseguiti da Codex nella sua sandbox, con scrittura solo nel progetto e senza rete (vedi [Codex con i permessi più bassi](#codex-con-i-permessi-più-bassi)) |
 | **Host fidato** | Lettura e scrittura dentro il progetto | Eseguiti con il tuo utente. Su Linux, quando il sistema lo permette, Kira blocca le scritture fuori dal progetto per i comandi che esegue lei; lettura e rete non sono mai limitate (vedi [Che cosa limita davvero Host fidato](#che-cosa-limita-davvero-host-fidato)) | Accesso completo di Codex, senza sandbox |
 | **Accesso completo** | Lettura e scrittura in tutti i percorsi accessibili al tuo utente, anche fuori dal progetto | Eseguiti con il tuo utente, senza alcuna limitazione aggiunta da Kira | Accesso completo di Codex, senza sandbox |
 
@@ -57,15 +57,20 @@ Alcune precisazioni importanti:
   [Che cosa limita davvero Host fidato](#che-cosa-limita-davvero-host-fidato).
   Scegli questo permesso solo per progetti e modelli di cui ti fidi.
 - Fuori da **Accesso completo**, lo strumento di scrittura di Kira rifiuta con
-  `PATH_DENIED` i percorsi dentro `.git`: i metadati Git contengono hook e filtri
-  che Git esegue poi con il tuo utente. Il rifiuto vale comunque sia scritto il
-  nome, compresi quelli che un disco di Windows riconduce a `.git` (per
-  esempio `.git.` o il nome corto `GIT~1`). Con **Host fidato** i comandi
-  restano comunque liberi di modificare la cartella del progetto.
-- Le politiche di Codex limitano scritture e rete secondo il suo runtime, ma non
-  promettono che solo la cartella del progetto sia leggibile. Codex tratta
-  **Host fidato** e **Accesso completo** allo stesso modo; la differenza fra i
-  due vale per gli strumenti di file e per i comandi gestiti da Kira.
+  `PATH_DENIED` i metadati Git, che contengono hook, filtri e altri comandi che
+  Git esegue poi con il tuo utente: i percorsi dentro `.git`, comunque sia
+  scritto il nome (compresi quelli che un disco di Windows riconduce a `.git`,
+  per esempio `.git.` o il nome corto `GIT~1`), un file chiamato `HEAD` e ogni
+  file dentro una cartella che contiene `HEAD`, perché Git tratta come un
+  repository una cartella con `HEAD`, `objects` e `refs`. Lo stesso rifiuto
+  vale per gli strumenti di scrittura di Claude Code. Con **Host fidato** i
+  comandi restano comunque liberi di modificare la cartella del progetto.
+- Con **Codex** i comandi non sono negati con nessun permesso: li esegue Codex
+  nella sua sandbox. Che cosa garantisce e che cosa no è descritto in
+  [Codex con i permessi più bassi](#codex-con-i-permessi-più-bassi). Codex
+  tratta **Host fidato** e **Accesso completo** allo stesso modo; la
+  differenza fra i due vale per gli strumenti di file e per i comandi gestiti
+  da Kira.
 - Con **OpenAI diretto · ChatGPT**, **Google Cloud · Vertex AI**,
   **Kira Cloud**, **OpenRouter**, **Ollama**, **DeepSeek** e **Claude Code** il
   modello riceve solo gli strumenti ammessi dal permesso: in sola lettura non
@@ -124,6 +129,27 @@ applica:
 
 Anche un server MCP esterno di tipo `stdio` è un programma avviato con il tuo
 utente, senza queste limitazioni.
+
+### Codex con i permessi più bassi
+
+Con **Sola lettura** e **Scrittura nel progetto**, e nelle modalità in sola
+lettura, gli altri provider non possono eseguire comandi. Codex invece esegue
+comandi in ogni permesso: li lancia il programma di Codex dentro la propria
+sandbox, e Kira ne riceve le ricevute. Sotto la chat Kira ricorda questa
+differenza finché il provider della chat è Codex.
+
+| Sistema | Che cosa garantisce la sandbox di Codex |
+| --- | --- |
+| Linux (anche dentro WSL2) con Codex 0.162.1 o successivo | A ogni richiesta Kira chiede a Codex un profilo di permessi: i comandi leggono soltanto la cartella del progetto, i file di sistema indispensabili per avviare i programmi e il programma di Codex, e non usano la rete. Con **Sola lettura** non modificano nulla; con **Scrittura nel progetto** modificano solo il progetto, mai `.git` né `.codex`. Se Codex non conferma il profilo, la richiesta non parte. |
+| Linux con una versione precedente di Codex | La sandbox di sola lettura o di scrittura nel progetto di Codex: le scritture sono limitate come sopra e la rete è disattivata, ma i comandi possono leggere tutti i file del tuo utente. |
+| Windows nativo | Codex su Windows non sa limitare la lettura a una sola cartella. I comandi possono leggere tutti i file del tuo utente; scritture e rete sono limitate quanto lo consente la sandbox di Codex configurata sul tuo PC. |
+
+In nessun caso questi limiti riguardano gli altri strumenti nativi di Codex (per
+esempio la ricerca web, la generazione di immagini, i server MCP e i plugin
+configurati in Codex): valgono le regole di Codex. Con **Claude Code**, invece,
+sotto **Host fidato** il modello riceve solo gli strumenti di file (lettura,
+ricerca e, con **Scrittura nel progetto**, scrittura), senza comandi, e Kira
+controlla che ogni percorso stia nel progetto.
 
 ## Accesso completo
 
@@ -455,6 +481,25 @@ nell'interfaccia. Il modello può comunque farsi influenzare da quel testo nel
 decidere che cosa proporre; per questo gli strumenti di scrittura e i comandi
 restano vincolati al permesso del progetto e le azioni nel browser al tuo
 consenso.
+
+Anche la configurazione Git di un progetto è un dato non fidato: una cartella
+scaricata o condivisa può contenere un repository preparato. Quando Kira lancia
+Git (pannello **Modifiche**, menzioni `@git` e `@git:log`, blocchi del Canvas,
+checkpoint) disattiva tutti i programmi che il repository potrebbe indicare:
+monitor del file system, hook, filtri, convertitori e strumenti di diff esterni,
+pager, verifica delle firme e trasporti di rete. Rifiuta una cartella che si
+limita a sembrare un repository, cerca Git solo nelle cartelle del `PATH`
+indicate con un percorso assoluto e richiede Git 2.38 o successivo: con una
+versione precedente queste funzioni risultano non disponibili. I checkpoint
+ignorano anche la configurazione Git globale e di sistema. Un Git lanciato da
+te, dal prompt della shell o da un editor non ha queste protezioni: per questo
+lo strumento di scrittura non crea metadati Git.
+
+Il testo che l'interfaccia mostra, nella chat come nell'anteprima Markdown del
+Canvas, non contatta alcun indirizzo: le immagini compaiono come testo e un
+collegamento si apre solo con un tuo clic, dopo la stessa verifica dei
+collegamenti della chat. Il motore dell'interfaccia carica soltanto risorse
+locali.
 
 Le pagine nel browser integrato girano in un profilo isolato, attraverso un
 proxy locale del servizio, senza ereditare le credenziali dei provider né i

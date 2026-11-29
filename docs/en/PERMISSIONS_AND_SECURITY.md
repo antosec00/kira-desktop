@@ -41,8 +41,8 @@ own choice. Kira never promotes a project to a wider permission on its own.
 
 | Permission | Kira's file tools | Commands | With Codex |
 | --- | --- | --- | --- |
-| **Read only** | Reading and searching inside the project; changes are refused | Denied | Codex read-only mode |
-| **Project write** | Reading and writing inside the project | Denied | Codex workspace sandbox |
+| **Read only** | Reading and searching inside the project; changes are refused | Denied | Commands run by Codex in its read-only sandbox, without network (see [Codex with the lowest permissions](#codex-with-the-lowest-permissions)) |
+| **Project write** | Reading and writing inside the project | Denied | Commands run by Codex in its sandbox, writing only inside the project and without network (see [Codex with the lowest permissions](#codex-with-the-lowest-permissions)) |
 | **Trusted host** | Reading and writing inside the project | Run as your user. On Linux, when the system allows it, Kira blocks writes outside the project for the commands it runs itself; reads and network access are never restricted (see [What Trusted host really restricts](#what-trusted-host-really-restricts)) | Codex full access, no sandbox |
 | **Full access** | Reading and writing in every path your user can reach, including outside the project | Run as your user, with no restriction added by Kira | Codex full access, no sandbox |
 
@@ -57,16 +57,20 @@ Some important clarifications:
   access: the details are in
   [What Trusted host really restricts](#what-trusted-host-really-restricts).
   Choose this permission only for projects and models you trust.
-- Outside **Full access**, Kira's write tool refuses paths inside `.git` with
-  `PATH_DENIED`: Git metadata holds hooks and filters that Git later runs as
-  your user. The refusal holds however the name is spelled, including the
-  names a Windows drive resolves to `.git` (for example `.git.` or the short
-  name `GIT~1`). With **Trusted host** commands remain free to change the
-  project folder.
-- Codex policies restrict writes and network access according to its runtime,
-  but they do not promise that only the project folder is readable. Codex
-  treats **Trusted host** and **Full access** the same way; the difference
-  between the two applies to the file tools and commands managed by Kira.
+- Outside **Full access**, Kira's write tool refuses Git metadata with
+  `PATH_DENIED`, because it holds hooks, filters and other commands that Git
+  later runs as your user: paths inside `.git`, however the name is spelled
+  (including the names a Windows drive resolves to `.git`, for example `.git.`
+  or the short name `GIT~1`), a file named `HEAD` and every file inside a
+  folder that holds `HEAD`, because Git treats a folder with `HEAD`, `objects`
+  and `refs` as a repository. The same refusal applies to Claude Code's write
+  tools. With **Trusted host** commands remain free to change the project
+  folder.
+- With **Codex** commands are not denied under any permission: Codex runs them
+  in its own sandbox. What that guarantees and what it does not is described in
+  [Codex with the lowest permissions](#codex-with-the-lowest-permissions). Codex treats **Trusted host** and **Full access** the same way; the
+  difference between the two applies to the file tools and commands managed by
+  Kira.
 - With **Direct OpenAI · ChatGPT**, **Google Cloud · Vertex AI**,
   **Kira Cloud**, **OpenRouter**, **Ollama**, **DeepSeek** and **Claude Code**
   the model only receives the tools the permission allows: in read only it does
@@ -122,6 +126,27 @@ above does not apply:
 
 An external `stdio` MCP server is also a program started as your user, without
 these restrictions.
+
+### Codex with the lowest permissions
+
+With **Read only** and **Project write**, and in the read-only modes, the other
+providers cannot run commands. Codex instead runs commands under every
+permission: the Codex program launches them inside its own sandbox, and Kira
+receives their receipts. Below the chat Kira recalls this difference while the
+chat's provider is Codex.
+
+| System | What the Codex sandbox guarantees |
+| --- | --- |
+| Linux (also inside WSL2) with Codex 0.162.1 or later | On every request Kira asks Codex for a permission profile: commands read only the project folder, the system files needed to start programs and the Codex program, and do not use the network. With **Read only** they change nothing; with **Project write** they change only the project, never `.git` or `.codex`. If Codex does not confirm the profile, the request does not start. |
+| Linux with an earlier Codex version | Codex's read-only or project-write sandbox: writes are limited as above and the network is disabled, but commands can read every file of your user. |
+| Native Windows | Codex on Windows cannot limit reading to a single folder. Commands can read every file of your user; writing and network are limited only as far as the Codex sandbox set up on your PC allows. |
+
+In no case do these limits cover Codex's other native tools (for example web
+search, image generation, and the MCP servers and plugins configured in Codex):
+Codex's own rules apply. With **Claude Code**, instead, below **Trusted host**
+the model receives only the file tools (reading, searching and, with **Project
+write**, writing), no commands, and Kira checks that every path stays inside the
+project.
 
 ## Full access
 
@@ -439,6 +464,23 @@ only from your commands in the interface. The model can still be influenced by
 that text when deciding what to propose; that is why the write tools and the
 commands remain bound to the project permission and the browser actions to
 your consent.
+
+A project's Git configuration is untrusted data as well: a downloaded or shared
+folder can contain a prepared repository. When Kira runs Git (the **Changes**
+panel, the `@git` and `@git:log` mentions, Canvas hunks, checkpoints) it turns
+off every program the repository could name: file system monitor, hooks,
+filters, converters and external diff tools, pager, signature verification and
+network transports. It refuses a folder that merely looks like a repository,
+looks for Git only in `PATH` folders given as absolute paths and requires Git
+2.38 or later: with an earlier version these features are unavailable.
+Checkpoints also ignore the global and system Git configuration. A Git you run
+yourself, your shell prompt or an editor has none of these protections: that is
+why the write tool does not create Git metadata.
+
+The text the interface shows, in the chat as in the Canvas Markdown preview,
+contacts no address: images appear as text and a link opens only when you
+click it, after the same link check as in the chat. The interface engine loads
+only local resources.
 
 Pages in the integrated browser run in an isolated profile, through a local
 proxy of the service, without inheriting the providers' credentials or the

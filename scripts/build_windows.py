@@ -557,6 +557,158 @@ if __name__ == "__main__":
     )
 
 
+# Windows applies "installer detection" to an executable without a manifest
+# whose name says setup/install/update, and asks for administrator rights. The
+# installer writes only to the user's profile, so it declares asInvoker; the
+# Mono compiler used by the release workflow adds no manifest of its own.
+INSTALLER_MANIFEST = b"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+</assembly>
+"""
+RT_ICON, RT_GROUP_ICON, RT_VERSION, RT_MANIFEST = 3, 14, 16, 24
+IMAGE_FILE_MACHINE_AMD64 = 0x8664
+
+
+def _res_entry(resource_type: int, name: int, data: bytes, flags: int) -> bytes:
+    """One entry of a 32-bit Win32 .res file, with ordinal type and name."""
+    header = struct.pack("<IIHHHHIHHII", len(data), 32, 0xFFFF, resource_type, 0xFFFF, name,
+                         0, flags, 0, 0, 0)
+    return header + data + b"\0" * (-len(data) % 4)
+
+
+def _version_node(key: str, value: bytes, value_words: int, text: bool,
+                  children: list[bytes]) -> bytes:
+    body = struct.pack("<HHH", 0, value_words, 1 if text else 0) + (key + "\0").encode("utf-16-le")
+    body += b"\0" * (-len(body) % 4) + value
+    for child in children:
+        body += b"\0" * (-len(body) % 4) + child
+    return struct.pack("<H", len(body)) + body[2:]
+
+
+def _version_resource(version: str, original_filename: str) -> bytes:
+    """VS_VERSIONINFO with the same fields the assembly attributes describe."""
+    parts = [int(part) for part in (version.split(".") + ["0", "0", "0"])[:4]]
+    ms, ls = (parts[0] << 16) | parts[1], (parts[2] << 16) | parts[3]
+    fixed = struct.pack("<13I", 0xFEEF04BD, 0x00010000, ms, ls, ms, ls, 0x3F, 0,
+                        0x00040004, 1, 0, 0, 0)
+    dotted = ".".join(map(str, parts))
+    strings = [("FileDescription", "Kira Desktop Setup"), ("FileVersion", dotted),
+               ("InternalName", "KiraSetup"), ("OriginalFilename", original_filename),
+               ("ProductName", "Kira Desktop"), ("ProductVersion", dotted),
+               ("Comments", f"Kira Desktop {version} Installer")]
+    table = [_version_node(key, (value + "\0").encode("utf-16-le"), len(value) + 1, True, [])
+             for key, value in strings]
+    string_info = _version_node("StringFileInfo", b"", 0, True,
+                                [_version_node("000004b0", b"", 0, True, table)])
+    var_info = _version_node("VarFileInfo", b"", 0, True,
+                             [_version_node("Translation", struct.pack("<HH", 0, 1200), 4, False, [])])
+    return _version_node("VS_VERSION_INFO", fixed, len(fixed), False, [string_info, var_info])
+
+
+def _installer_resources(ico_path: Path, version: str, original_filename: str) -> bytes:
+    """A .res file with the icon, the version information and the asInvoker manifest.
+
+    Both compilers take it with ``win32res``, so the csc and Mono builds carry
+    the same resources; Mono has no option to embed a manifest by itself.
+    """
+    ico = ico_path.read_bytes()
+    _reserved, kind, count = struct.unpack_from("<HHH", ico, 0)
+    if kind != 1 or not count:
+        raise ValueError(f"Not an icon file: {ico_path}")
+    entries = [_res_entry(0, 0, b"", 0)[:32]]
+    group = struct.pack("<HHH", 0, 1, count)
+    for index in range(count):
+        width, height, colors, _r, planes, bits, size, offset = struct.unpack_from(
+            "<BBBBHHII", ico, 6 + 16 * index)
+        entries.append(_res_entry(RT_ICON, index + 1, ico[offset:offset + size], 0x1010))
+        group += struct.pack("<BBBBHHIH", width, height, colors, 0, planes, bits, size, index + 1)
+    entries.append(_res_entry(RT_GROUP_ICON, 1, group, 0x1030))
+    entries.append(_res_entry(RT_VERSION, 1, _version_resource(version, original_filename), 0x0030))
+    entries.append(_res_entry(RT_MANIFEST, 1, INSTALLER_MANIFEST, 0x0030))
+    return b"".join(entries)
+
+
+def installer_properties(executable: Path) -> dict[str, object]:
+    """Architecture and resource types of a built installer, read from its PE headers.
+
+    Nothing is executed. ``manifest`` is the embedded RT_MANIFEST text, if any.
+    """
+    data = executable.read_bytes()
+    if data[:2] != b"MZ":
+        raise RuntimeError(f"{executable} is not a Windows executable")
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[pe:pe + 4] != b"PE\0\0":
+        raise RuntimeError(f"{executable} has no PE header")
+    machine, sections, _, _, _, optional_size, _ = struct.unpack_from("<HHIIIHH", data, pe + 4)
+    optional = pe + 24
+    magic = struct.unpack_from("<H", data, optional)[0]
+    directories = optional + (112 if magic == 0x20B else 96)
+    resource_rva, resource_size = struct.unpack_from("<II", data, directories + 2 * 8)
+    table = optional + optional_size
+    layout = [struct.unpack_from("<IIII", data, table + 40 * i + 8) for i in range(sections)]
+
+    def offset(rva: int) -> int:
+        for virtual_size, address, raw_size, raw_offset in layout:
+            if address <= rva < address + max(virtual_size, raw_size):
+                return raw_offset + rva - address
+        raise RuntimeError("Resource address outside every section")
+
+    types: dict[int, list[bytes]] = {}
+    if resource_rva and resource_size:
+        base = offset(resource_rva)
+
+        def entries(directory: int) -> list[tuple[int, int]]:
+            named, ids = struct.unpack_from("<HH", data, base + directory + 12)
+            return [struct.unpack_from("<II", data, base + directory + 16 + 8 * i)
+                    for i in range(named + ids)]
+
+        def leaves(directory: int) -> list[bytes]:
+            found = []
+            for _name, target in entries(directory):
+                if target & 0x80000000:
+                    found.extend(leaves(target & 0x7FFFFFFF))
+                else:
+                    rva, size = struct.unpack_from("<II", data, base + target)
+                    found.append(data[offset(rva):offset(rva) + size])
+            return found
+
+        for name, target in entries(0):
+            if not name & 0x80000000 and target & 0x80000000:
+                types[name] = leaves(target & 0x7FFFFFFF)
+    manifests = types.get(RT_MANIFEST, [])
+    return {"machine": machine, "pe32_plus": magic == 0x20B, "resource_types": sorted(types),
+            "manifest": manifests[0].decode("utf-8", "replace") if manifests else None}
+
+
+def verify_installer(executable: Path) -> None:
+    """Refuse an installer that Windows would elevate or run as a 32-bit program."""
+    properties = installer_properties(executable)
+    problems = []
+    if properties["machine"] != IMAGE_FILE_MACHINE_AMD64 or not properties["pe32_plus"]:
+        problems.append("it is not a 64-bit (PE32+, x64) executable")
+    manifest = properties["manifest"]
+    if not isinstance(manifest, str) or 'level="asInvoker"' not in manifest:
+        problems.append("it has no embedded asInvoker manifest")
+    for resource_type, label in ((RT_GROUP_ICON, "icon"), (RT_VERSION, "version information")):
+        if resource_type not in properties["resource_types"]:  # type: ignore[operator]
+            problems.append(f"it has no {label}")
+    if problems:
+        raise RuntimeError(f"Windows installer {executable.name} is not releasable: "
+                           + "; ".join(problems))
+
+
 def _build_windows_installer(output_exe: Path) -> Path:
     """Build the self-extracting native Windows installer kira-desktop_windows_amd64_setup.exe."""
     import zipfile
@@ -720,6 +872,9 @@ namespace KiraDesktopSetup {{
         encoding="utf-8",
     )
 
+    res_path = work_dir / "KiraSetup.res"
+    res_path.write_bytes(_installer_resources(ico_path, version, output_exe.name))
+
     csc_candidates = [
         Path("/mnt/c/Windows/Microsoft.NET/Framework64/v4.0.30319/csc.exe"),
         Path(r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"),
@@ -727,7 +882,7 @@ namespace KiraDesktopSetup {{
     csc = next((p for p in csc_candidates if p.is_file()), None)
     if csc is not None:
         win_out = _to_windows_path(output_exe)
-        win_ico = _to_windows_path(ico_path)
+        win_res = _to_windows_path(res_path)
         win_zip = _to_windows_path(payload_zip)
         win_cs = _to_windows_path(cs_source)
         subprocess.run(
@@ -735,9 +890,10 @@ namespace KiraDesktopSetup {{
                 str(csc),
                 "/nologo",
                 "/target:winexe",
+                "/platform:x64",
                 "/optimize+",
                 f"/out:{win_out}",
-                f"/win32icon:{win_ico}",
+                f"/win32res:{win_res}",
                 f"/resource:{win_zip},KiraPayload.zip",
                 "/r:System.IO.Compression.dll",
                 "/r:System.IO.Compression.FileSystem.dll",
@@ -753,9 +909,10 @@ namespace KiraDesktopSetup {{
             [
                 "mcs",
                 "-target:winexe",
+                "-platform:x64",
                 "-optimize+",
                 f"-out:{output_exe}",
-                f"-win32icon:{ico_path}",
+                f"-win32res:{res_path}",
                 f"-resource:{payload_zip},KiraPayload.zip",
                 "-r:System.IO.Compression.dll",
                 "-r:System.IO.Compression.FileSystem.dll",
@@ -767,6 +924,7 @@ namespace KiraDesktopSetup {{
         )
     else:
         raise RuntimeError("Nessun compilatore C# trovato (csc.exe o mono-mcs)")
+    verify_installer(output_exe)
     return output_exe
 
 

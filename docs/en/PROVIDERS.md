@@ -296,15 +296,17 @@ every request:
 
 | Kira permission | Codex sandbox | Effect |
 | --- | --- | --- |
-| **Read only** | `read-only` | No writes, network disabled |
-| **Project write** | `workspace-write` | Writes only inside the project root, network disabled, temporary folders excluded |
+| **Read only** | Read-only permission profile (on Windows and with Codex before 0.162.1: `read-only`) | No writes, network disabled; on Linux with Codex 0.162.1 or later commands read only the project |
+| **Project write** | Project-write permission profile (on Windows and with Codex before 0.162.1: `workspace-write`) | Writes only inside the project root, never in `.git` or `.codex`, network disabled, temporary folders excluded; on Linux with Codex 0.162.1 or later commands read only the project |
 | **Trusted host** / **Full access** | `danger-full-access` | Commands run as your user, with no file system containment |
 
-The read-only and write sandboxes restrict writes and network according to the
-installed runtime; they do not promise that the project data is the only data
-readable. With trusted host there is no containment at all.
+Codex runs commands even with the lowest permissions: on Windows, and with Codex
+versions before 0.162.1, those commands can read every file of your user. Kira
+recalls this below the chat; the details are in
+[Permissions and security](PERMISSIONS_AND_SECURITY.md#codex-with-the-lowest-permissions).
+With trusted host there is no containment at all.
 
-Model, reasoning level, folder and sandbox are checked before every turn; there
+Model, reasoning level, folder, sandbox and permission profile are checked before every turn; there
 is no fallback model and no service tier chosen by Kira. The child process
 environment is limited to the base set expected by Codex.
 
@@ -708,7 +710,9 @@ permission decides which built-in tools are offered:
 
 Sub-agents and other built-in tools are not offered. Anything not in the list
 is denied, and a check before every tool blocks file paths and patterns that
-leave the project, except with **Full access**. This check covers the file
+leave the project, except with **Full access**; with **Project write** it also
+blocks writes to Git metadata (`.git`, a `HEAD` file or a folder that holds one),
+like Kira's write tool. This check covers the file
 tools: a command launched with `Bash` runs as your user and can reach the rest
 of the system, without the write block Kira applies to its own commands.
 

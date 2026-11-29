@@ -274,8 +274,8 @@ compaction (see [Context and memory](CONTEXT_AND_MEMORY.md)).
 **Actions → Changes** shows the project files changed according to Git: staged
 changes, local changes and new files, with a read-only diff. You can pick a
 file for a focused view. Sensitive content, unreadable files and size limits
-can reduce what you see. This screen does not run repository hooks and does not
-use external diff tools. **Request review** prepares in the field a draft in
+can reduce what you see. This screen runs no program named by the repository's
+Git configuration (hooks, filters, converters, external diff tools). **Request review** prepares in the field a draft in
 **Review** mode with the diff preview: check it and send it. It also works with
 local providers that cannot run Git on their own.
 
@@ -330,7 +330,9 @@ through the `kira.canvas` tool:
   `classDiagram`, `erDiagram`), **SVG** graphics (sanitized by stripping `<script>`,
   `<foreignObject>`, `on*` event attributes and external URLs), **HTML / UI**
   mockups (with both a safe vector wireframe preview and a CSP-sandboxed `.html`
-  preview file) and **Markdown / Code** documents.
+  preview file) and **Markdown / Code** documents. Markdown is rendered as in
+  the chat: images appear as text and no address is contacted without your
+  click.
 - **Editor and collaborative inline line selection**: in the **Editor & Line
   Selection** tab you can edit the source and save versioned revisions, or specify
   a line range (**From line / To line**) and click **Ask Kira about selection**

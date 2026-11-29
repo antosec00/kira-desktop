@@ -127,8 +127,8 @@ Kira remembers the choice and you can show it again from **Settings → Work**.
 
 | Permission | What it allows |
 | --- | --- |
-| **Read only** | Reading and searching the project files. Changes and commands are refused by the service. Codex uses its own read-only mode. |
-| **Project write** | Reading and writing the project files. Codex uses its own working sandbox. Commands run by Kira are not authorized. |
+| **Read only** | Reading and searching the project files. Changes and commands are refused by the service. With Codex commands still run, in Codex's read-only sandbox ([what it guarantees](PERMISSIONS_AND_SECURITY.md#codex-with-the-lowest-permissions)). |
+| **Project write** | Reading and writing the project files. Commands run by Kira are not authorized; with Codex commands run in the Codex sandbox, which writes only inside the project ([what it guarantees](PERMISSIONS_AND_SECURITY.md#codex-with-the-lowest-permissions)). |
 | **Trusted host** | As above, plus commands run with your user's permissions on the system where Kira runs. File tools stay within the project, but the working folder is not a sandbox: a command can read the rest of the system and use the network. On Linux, when the system allows it, Kira blocks writes outside the project for the commands it runs itself; it does not on Windows, nor for Codex and Claude Code commands. |
 | **Full access** | Like Trusted host, plus reading, searching and writing outside the project too, in the folders accessible to your user. Operating-system permissions apply, with no automatic administrative privileges. |
 

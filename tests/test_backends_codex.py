@@ -51,6 +51,13 @@ class FakeServer:
         self.requests.append((method, params))
         if method == "thread/goal/get":
             return {"goal": None}
+        if method in {"thread/start", "thread/resume"} and "permissions" in params:
+            # A Kira permission profile: Codex reports the legacy kind beside its id.
+            kind = "readOnly" if "-read-only-" in params["permissions"] else "workspaceWrite"
+            return {"thread": {"id": "thread-fixture"}, "model": self.resolved_model,
+                    "reasoningEffort": self.resolved_effort,
+                    "sandbox": {"type": kind, "networkAccess": False},
+                    "activePermissionProfile": {"id": params["permissions"], "extends": None}}
         if method in {"thread/start", "thread/resume"}:
             return {"thread": {"id": "thread-fixture"}, "model": self.resolved_model,
                     "reasoningEffort": self.resolved_effort, "sandbox": {"type": {"read-only": "readOnly", "workspace-write": "workspaceWrite",
@@ -496,3 +503,138 @@ async def test_discover_exposes_sanitized_workspace_name_without_email(monkeypat
         "workspace_name": "Acme Engineering",
     }
     assert "private@example.test" not in json.dumps(catalog)
+
+
+class UnixServer(FakeServer):
+    """Codex 0.162.1 on Linux: it reports its platform and supports permission profiles."""
+    initialize_result = {"userAgent": "kira_desktop/0.162.1 (Ubuntu 24.4.0; x86_64)",
+                         "platformFamily": "unix", "platformOs": "linux"}
+    confirmed_profile = True
+
+    async def request(self, method, params, timeout=30):
+        result = await super().request(method, params, timeout)
+        if method in {"thread/start", "thread/resume"} and not self.confirmed_profile:
+            result.pop("activePermissionProfile", None)
+        return result
+
+
+@pytest.fixture
+def unix(fake, monkeypatch):
+    monkeypatch.setattr(UnixServer, "confirmed_profile", True)
+    monkeypatch.setattr(codex, "AppServer", UnixServer)
+    monkeypatch.setattr(codex, "READ_CONFINEMENT", True)
+    monkeypatch.setattr(codex, "codex_program_roots", lambda binary: ["/opt/fixture-codex"])
+    return UnixServer
+
+
+@pytest.mark.parametrize(("permission", "workspace", "kind"), [
+    ("read_only", {".": "read"}, "readOnly"),
+    ("project_write", {".": "write", ".git": "read", ".codex": "read"}, "workspaceWrite")])
+async def test_codex_commands_read_only_the_project_through_a_permission_profile(
+        tmp_path, unix, permission, workspace, kind):
+    unix.queued = [terminal("completed")]
+    ctx, events, _, _ = context(tmp_path, permission)
+    assert (await codex.CodexBackend().run(ctx))["state"] == "completed"
+    calls = dict(unix.instances[0].requests)
+    start, turn = calls["thread/start"], calls["turn/start"]
+    identifier = start["permissions"]
+    assert identifier.startswith(f"kira-desktop-{permission.replace('_', '-')}-")
+    assert "sandbox" not in start and "sandboxPolicy" not in turn
+    assert turn["permissions"] == identifier
+    profile = start["config"]["permissions"][identifier]
+    assert start["config"]["default_permissions"] == identifier
+    assert profile == {"filesystem": {":root": "deny", ":minimal": "read",
+                                      "/opt/fixture-codex": "read", ":workspace_roots": workspace},
+                       "network": {"enabled": False}}
+    notice = next(p for k, p in events if k == "backend.notice" and p.get("permission_profile"))
+    assert notice["permission_profile"] == identifier and notice["read_confinement"] == "project"
+    # A new identifier for every run: no profile of the user's configuration extends it.
+    unix.queued = [terminal("completed")]
+    await codex.CodexBackend().run(context(tmp_path, permission)[0])
+    assert dict(unix.instances[1].requests)["thread/start"]["permissions"] != identifier
+
+
+async def test_codex_turn_never_starts_without_the_confirmed_profile(tmp_path, unix):
+    unix.confirmed_profile = False
+    ctx, _, _, _ = context(tmp_path, "read_only")
+    result = await codex.CodexBackend().run(ctx)
+    assert result["state"] == "failed"
+    assert not any(method == "turn/start" for method, _ in unix.instances[0].requests)
+
+
+@pytest.mark.parametrize("permission", ["trusted_host", "full_access"])
+async def test_host_permissions_keep_codex_without_sandbox(tmp_path, unix, permission):
+    unix.queued = [terminal("completed")]
+    ctx, _, _, _ = context(tmp_path, permission)
+    assert (await codex.CodexBackend().run(ctx))["state"] == "completed"
+    calls = dict(unix.instances[0].requests)
+    assert calls["thread/start"]["sandbox"] == "danger-full-access"
+    assert "permissions" not in calls["thread/start"]
+
+
+async def test_windows_keeps_the_legacy_codex_sandbox(tmp_path, unix, monkeypatch):
+    # Native Windows refuses split read restrictions; the interface warns instead.
+    monkeypatch.setattr(codex, "READ_CONFINEMENT", False)
+    unix.queued = [terminal("completed")]
+    ctx, _, _, _ = context(tmp_path, "read_only")
+    assert (await codex.CodexBackend().run(ctx))["state"] == "completed"
+    calls = dict(unix.instances[0].requests)
+    assert calls["thread/start"]["sandbox"] == "read-only"
+    assert calls["turn/start"]["sandboxPolicy"] == {"type": "readOnly", "networkAccess": False}
+
+
+def test_profile_fields_exist_in_the_generated_official_schema():
+    root = Path(__file__).resolve().parents[1] / "protocol-schema/codex-app-server-0.162.1"
+    turn = json.loads((root / "v2/TurnStartParams.json").read_text())["properties"]
+    resume = json.loads((root / "v2/ThreadResumeParams.json").read_text())["properties"]
+    assert "permissions" in turn and "permissions" in resume and "config" in resume
+
+
+def test_codex_program_roots_open_only_the_codex_package(tmp_path, monkeypatch):
+    package = tmp_path / "lib" / "node_modules" / "@openai" / "codex"
+    (package / "bin").mkdir(parents=True)
+    (package / "node_modules").mkdir()
+    (package / "package.json").write_text("{}")
+    (package / "bin" / "codex.js").write_text("#!/usr/bin/env node\n")
+    shims = tmp_path / "bin"
+    shims.mkdir()
+    (shims / "codex").symlink_to(package / "bin" / "codex.js")
+    assert codex.codex_program_roots(str(shims / "codex")) == [str(package.resolve())]
+    native = tmp_path / "standalone" / "codex"
+    native.parent.mkdir()
+    native.write_bytes(b"\x7fELF")
+    assert codex.codex_program_roots(str(native)) == [str(native.parent.resolve())]
+    monkeypatch.setenv("PATH", str(tmp_path / "nowhere"))
+    assert codex.codex_program_roots("codex") == []
+
+
+@pytest.mark.parametrize(("result", "expected"), [
+    ({"userAgent": "kira_desktop/0.162.1 (Ubuntu)", "platformFamily": "unix"}, True),
+    ({"userAgent": "kira_desktop/0.170.0", "platformFamily": "unix"}, True),
+    ({"userAgent": "kira_desktop/0.161.9 (Ubuntu)", "platformFamily": "unix"}, False),
+    ({"userAgent": "kira_desktop/0.167.0 (Windows)", "platformFamily": "windows"}, False),
+    ({"platformFamily": "unix"}, False), ({}, False), (None, False)])
+def test_profiles_need_codex_0_162_1_on_unix(monkeypatch, result, expected):
+    monkeypatch.setattr(codex, "READ_CONFINEMENT", True)
+    assert codex.profiles_supported(result) is expected
+
+
+async def test_empty_folders_left_by_the_codex_sandbox_are_removed(tmp_path, unix, monkeypatch):
+    # Codex's sandbox creates empty mount points for protected folders that do not exist.
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+
+    class MountingServer(UnixServer):
+        async def request(self, method, params, timeout=30):
+            if method == "turn/start":
+                for name in (".git", ".codex", ".agents", ".aws"):
+                    (tmp_path / name).mkdir(exist_ok=True)
+                (tmp_path / ".aws" / "kept.txt").write_text("written during the run")
+            return await super().request(method, params, timeout)
+
+    monkeypatch.setattr(codex, "AppServer", MountingServer)
+    unix.queued = [terminal("completed")]
+    ctx, _, _, _ = context(tmp_path, "project_write")
+    assert (await codex.CodexBackend().run(ctx))["state"] == "completed"
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == [".aws", ".git"]
+    assert (tmp_path / ".git" / "HEAD").exists() and (tmp_path / ".aws" / "kept.txt").exists()

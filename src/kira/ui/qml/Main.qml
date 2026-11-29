@@ -2538,15 +2538,25 @@ ApplicationWindow {
                                         readonly property bool modeReadOnly: !workspace.selectedActiveRunId && workbench.mode !== "execute"
                                         readonly property bool readOnly: workbench.conversationReadOnly || modeReadOnly
                                         readonly property bool hostAccess: !readOnly && ["trusted_host", "full_access"].indexOf(workspace.project.permission) >= 0
+                                        // Below Host fidato Codex still runs commands itself, in its own
+                                        // sandbox: the line says so and its tooltip what is not guaranteed.
+                                        readonly property bool codexCommands: workspace.backend === "codex" && !hostAccess
                                         Layout.fillWidth: true; spacing: 5
-                                        KIcon { name: "lock"; ink: chatPermissionRow.hostAccess ? appearance.colors.warning : muted; Layout.preferredWidth: 12; Layout.preferredHeight: 12 }
+                                        KIcon { name: "lock"; ink: chatPermissionRow.hostAccess || chatPermissionRow.codexCommands ? appearance.colors.warning : muted; Layout.preferredWidth: 12; Layout.preferredHeight: 12 }
                                         Text {
                                             objectName: "chatPermissionSummary"
                                             font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText
-                                            text: workbench.conversationReadOnly ? qsTr("Conversazione in sola lettura") : chatPermissionRow.modeReadOnly ? qsTr("Modalità in sola lettura") : workspace.project.permission === "full_access" ? qsTr("Accesso completo · file oltre il progetto e comandi come il tuo utente") : workspace.project.permission === "trusted_host" ? qsTr("Host fidato · file nel progetto, comandi come il tuo utente") : workspace.project.permission === "project_write" ? qsTr("Scrittura nel progetto · comandi Kira non autorizzati") : qsTr("Sola lettura")
+                                            readonly property string level: workbench.conversationReadOnly ? qsTr("Conversazione in sola lettura") : chatPermissionRow.modeReadOnly ? qsTr("Modalità in sola lettura") : workspace.project.permission === "full_access" ? qsTr("Accesso completo · file oltre il progetto e comandi come il tuo utente") : workspace.project.permission === "trusted_host" ? qsTr("Host fidato · file nel progetto, comandi come il tuo utente") : workspace.project.permission === "project_write" ? (chatPermissionRow.codexCommands ? qsTr("Scrittura nel progetto") : qsTr("Scrittura nel progetto · comandi Kira non autorizzati")) : qsTr("Sola lettura")
+                                            readonly property string codexNotice: Qt.platform.os === "windows"
+                                                ? qsTr("Con Codex i comandi non sono negati come con gli altri provider: li esegue Codex nella sua sandbox. Su Windows possono leggere tutti i file del tuo utente, non solo il progetto; scritture e rete sono limitate quanto lo consente la sandbox di Codex configurata sul tuo PC.")
+                                                : qsTr("Con Codex i comandi non sono negati come con gli altri provider: li esegue Codex nella sua sandbox, senza rete. In Sola lettura non modificano file, in Scrittura nel progetto solo quelli del progetto. Leggono solo il progetto con Codex 0.162.1 o successivo; con versioni precedenti possono leggere tutti i tuoi file.")
+                                            text: chatPermissionRow.codexCommands ? level + " · " + (Qt.platform.os === "windows" ? qsTr("comandi eseguiti da Codex, che può leggere tutti i tuoi file") : qsTr("comandi eseguiti da Codex nella sua sandbox")) : level
                                             font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 3)
-                                            color: chatPermissionRow.hostAccess ? appearance.colors.warning : muted
+                                            color: chatPermissionRow.hostAccess || chatPermissionRow.codexCommands ? appearance.colors.warning : muted
                                             Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                            Accessible.description: chatPermissionRow.codexCommands ? codexNotice : ""
+                                            HoverHandler { id: permissionSummaryHover; enabled: chatPermissionRow.codexCommands }
+                                            KToolTip { objectName: "codexPermissionNotice"; visible: chatPermissionRow.codexCommands && permissionSummaryHover.hovered; text: parent.codexNotice }
                                         }
                                     }
                                     RowLayout {

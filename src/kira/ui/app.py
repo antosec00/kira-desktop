@@ -21,11 +21,16 @@ from kira.ui.graphics import configure_graphics
 from kira.ui.i18n import Localization
 from kira.ui.knowledge_controller import KnowledgeController
 from kira.ui.soul_controller import SoulController
+from kira.ui.local_network import LocalOnlyNetworkFactory
 from kira.ui.markdown import MarkdownRenderer
 from kira.ui.metrics import MetricsPresenter
 from kira.ui.qml_cache import qml_disk_cache
 from kira.ui.research_controller import ResearchController
 from kira.ui.updates import Updates
+
+
+# One stateless factory serves every engine; the engine does not own it.
+NETWORK_FACTORY = LocalOnlyNetworkFactory()
 
 
 class MascotImageProvider(QQuickImageProvider):
@@ -172,6 +177,8 @@ def create_engine(workspace: Workspace) -> QQmlApplicationEngine:
     assets = Path(__file__).parent / "assets"
     with qml_disk_cache(directory, "Kira Desktop"):
         engine = QQmlApplicationEngine()
+        # Displayed content never contacts a host by being displayed.
+        engine.setNetworkAccessManagerFactory(NETWORK_FACTORY)
         engine.addImageProvider("kira-mascot", MascotImageProvider(assets / "kira-mascot.png"))
         engine.addImageProvider("kira-browser", BrowserFrames(workspace.web.frames))
         engine.addImageProvider("kira-canvas", BrowserFrames(workspace.canvas.frames))

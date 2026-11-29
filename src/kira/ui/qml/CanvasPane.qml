@@ -589,8 +589,13 @@ Rectangle {
                                 bottomPadding: 28
                                 leftPadding: 16
                                 rightPadding: 16
-                                text: canvas.currentContent
-                                textFormat: canvas.currentKind === "markdown" ? TextEdit.MarkdownText : TextEdit.PlainText
+                                // Markdown goes through the chat's renderer: images stay text
+                                // and nothing is fetched until the user opens a link.
+                                text: canvas.currentKind === "markdown"
+                                      ? markdownRenderer.renderForAppearance(canvas.currentContent, appearance.revision)
+                                      : canvas.currentContent
+                                textFormat: canvas.currentKind === "markdown" ? TextEdit.RichText : TextEdit.PlainText
+                                onLinkActivated: function(link) { workspace.openMessageLink(link) }
                                 font: canvas.currentKind === "code" ? appearance.codeFont : appearance.uiFont
                                 color: appearance.colors.text
                                 wrapMode: TextEdit.Wrap

@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import sys
@@ -304,6 +305,90 @@ def permission_overlay(ctx: RunContext) -> tuple[str, Json]:
     raise ProtocolError("Unsupported project permission")
 
 
+# Codex's legacy read-only and workspace-write sandboxes let commands read the
+# whole disk. Its permission profiles confine reads too, but native Windows
+# cannot enforce split read restrictions (Codex refuses them, or requires read
+# access to the whole disk), so there the legacy sandbox stays and the
+# interface says what it does not guarantee.
+READ_CONFINEMENT = sys.platform != "win32"
+PROFILE_PREFIX = "kira-desktop-"
+
+
+def codex_program_roots(binary: str) -> list[str]:
+    """Folders of the Codex program, which its own sandbox re-executes.
+
+    An npm installation runs a JavaScript launcher in ``<package>/bin`` and the
+    native program under ``<package>/node_modules``; any other installation
+    runs the program found on PATH. Nothing else of the user's folders is
+    opened to sandboxed commands.
+    """
+    found = binary if os.path.isabs(binary) else shutil.which(
+        binary, path=child_environment(binary).get("PATH"))
+    if not found:
+        return []
+    real = Path(os.path.realpath(found))
+    package = real.parent.parent
+    if real.parent.name == "bin" and (package / "package.json").is_file() \
+            and (package / "node_modules").is_dir():
+        return [str(package)]
+    return [str(real.parent)]
+
+
+PROFILE_VERSION = (0, 162, 1)
+
+
+def profiles_supported(initialize_result: Json | None) -> bool:
+    """Whether this Codex enforces Kira's permission profiles: 0.162.1 or later on Unix.
+
+    Older releases, and Codex on Windows, keep the legacy sandbox, which does
+    not confine reads; the interface says so.
+    """
+    result = initialize_result if isinstance(initialize_result, dict) else {}
+    version = re.match(r"^kira_desktop/(\d+)\.(\d+)\.(\d+)(?:[\s+-]|$)",
+                       str(result.get("userAgent", "")))
+    return (READ_CONFINEMENT and result.get("platformFamily") == "unix" and version is not None
+            and tuple(map(int, version.groups())) >= PROFILE_VERSION)
+
+
+def permission_profile(ctx: RunContext, program_roots: list[str]) -> tuple[str, Json] | None:
+    """A Codex permission profile that matches Kira's project permission, or None.
+
+    Commands read only the project, the minimal system paths programs need
+    and the Codex program itself, never the rest of the disk, and have no
+    network. Read-only writes nothing; project writing writes only inside the
+    project, never into ``.git`` or ``.codex``. The identifier is new for each
+    run, so no profile of the user's Codex configuration can extend it.
+    """
+    if not READ_CONFINEMENT or ctx.permission not in {"read_only", "project_write"}:
+        return None
+    workspace: Json = {".": "read"}
+    if ctx.permission == "project_write":
+        workspace = {".": "write", ".git": "read", ".codex": "read"}
+    filesystem: Json = {":root": "deny", ":minimal": "read",
+                        **dict.fromkeys(program_roots, "read"), ":workspace_roots": workspace}
+    identifier = f"{PROFILE_PREFIX}{ctx.permission.replace('_', '-')}-{secrets.token_hex(4)}"
+    return identifier, {"filesystem": filesystem, "network": {"enabled": False}}
+
+
+# Codex's Linux sandbox mounts its protected folders read-only inside the
+# project; when one does not exist it creates an empty folder to mount on and
+# leaves it there. Kira removes those it can prove Codex made.
+SANDBOX_MOUNT_POINTS = (".git", ".codex", ".agents", ".aws")
+
+
+def absent_mount_points(root: Path) -> list[str]:
+    return [name for name in SANDBOX_MOUNT_POINTS if not os.path.lexists(root / name)]
+
+
+def remove_empty_mount_points(root: Path, names: list[str]) -> None:
+    """Remove folders from ``names`` that appeared during the run and are still empty."""
+    for name in names:
+        path = root / name
+        with contextlib.suppress(OSError):
+            if not path.is_symlink() and path.is_dir():
+                path.rmdir()  # Fails, and keeps the folder, unless it is empty.
+
+
 class CodexBackend:
     def __init__(self, binary: str = "codex") -> None:
         self.binary = binary
@@ -454,6 +539,7 @@ class CodexBackend:
         turn_started = False
         control_active = False
         assistant_relay: KiraMcpRelay | None = None
+        mount_points: list[str] = []
         try:
             if ctx.cancel.is_set():
                 return {"state": "cancelled", "outcome": {"started": False}}
@@ -482,6 +568,16 @@ class CodexBackend:
             thread_params: Json = {"model": ctx.model, "cwd": str(ctx.root),
                 "sandbox": sandbox, "approvalPolicy": "never", "approvalsReviewer": "user",
                 "config": {"shell_environment_policy": {"inherit": "core"}}}
+            profile = (permission_profile(ctx, codex_program_roots(self.binary))
+                       if profiles_supported(getattr(rpc, "initialize_result", None)) else None)
+            if profile is not None and ctx.permission == "project_write":
+                mount_points = absent_mount_points(ctx.root)
+            if profile is not None:
+                # A named profile replaces the legacy sandbox; both cannot be sent.
+                del thread_params["sandbox"]
+                thread_params["permissions"] = profile[0]
+                thread_params["config"]["permissions"] = {profile[0]: profile[1]}
+                thread_params["config"]["default_permissions"] = profile[0]
             if ctx.assistant_instructions:
                 if not isinstance(ctx.assistant_instructions, str) or len(
                         ctx.assistant_instructions.encode("utf-8")) > MAX_CONTROL_TEXT_BYTES:
@@ -532,6 +628,11 @@ class CodexBackend:
             actual_sandbox = thread_response.get("sandbox", {})
             if actual_sandbox.get("type") != policy["type"]:
                 raise ProtocolError("Codex resolved a different permission boundary; turn not started")
+            if profile is not None and (thread_response.get("activePermissionProfile") or {}).get(
+                    "id") != profile[0]:
+                raise ProtocolError("Codex did not confirm Kira's permission profile, which keeps "
+                                    "its commands inside the project (Codex 0.162.1 or later is "
+                                    "required); turn not started")
             if ctx.permission not in HOST_PERMISSIONS and \
                     actual_sandbox.get("networkAccess", False) is not False:
                 raise ProtocolError("Codex enabled network access outside the project permission")
@@ -556,6 +657,8 @@ class CodexBackend:
                             "reasoning_effort": thread_response.get("reasoningEffort"),
                             "permission": ctx.permission,
                             "sandbox": thread_response.get("sandbox"),
+                            **({"permission_profile": profile[0], "read_confinement": "project"}
+                               if profile is not None else {}),
                             "native_tools": "observed_only",
                             **({"native_agents": "disabled_and_verified"} if disable_native_agents
                                else {}),
@@ -590,7 +693,9 @@ class CodexBackend:
                           "permissions. Never request passwords, tokens or other secrets.\n\n"
                           + prompt)
             params: Json = {"threadId": thread_id, "model": ctx.model,
-                            "cwd": str(ctx.root), "sandboxPolicy": policy,
+                            "cwd": str(ctx.root),
+                            **({"permissions": profile[0]} if profile is not None
+                               else {"sandboxPolicy": policy}),
                             "approvalPolicy": "never", "approvalsReviewer": "user",
                             "input": [{"type": "text", "text": prompt}, *images],
                             "clientUserMessageId": ctx.run_id, "summary": "auto"}
@@ -695,6 +800,7 @@ class CodexBackend:
                     await rpc.close()
                 finally:
                     self._active.discard(rpc)
+                    remove_empty_mount_points(ctx.root, mount_points)
                     if assistant_relay is not None:
                         await assistant_relay.close()
 

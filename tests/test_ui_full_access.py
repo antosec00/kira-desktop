@@ -118,7 +118,8 @@ def test_full_access_footer_honors_next_request_read_only_mode(ui, qtbot, mode):
     assert "Accesso completo" in summary.property("text")
     workspace.workbench.setMode(mode)
     qtbot.wait(20)
-    assert summary.property("text") == "Modalità in sola lettura"
+    # The permission level; a Codex chat adds that Codex still runs commands.
+    assert summary.property("level") == "Modalità in sola lettura"
     assert workspace.project["permission"] == "full_access"
     workspace.workbench.setMode("execute")
     qtbot.wait(20)
@@ -133,7 +134,7 @@ def test_full_access_footer_uses_active_team_lane_even_after_team_ends(ui, qtbot
                                    "effective_permission": "read_only"}}
     workspace.changed.emit()
     qtbot.wait(20)
-    assert window.findChild(QObject, "chatPermissionSummary").property("text") == "Conversazione in sola lettura"
+    assert window.findChild(QObject, "chatPermissionSummary").property("level") == "Conversazione in sola lettura"
     assert workspace.project["permission"] == "full_access" and not workspace.teams.busy
 
 

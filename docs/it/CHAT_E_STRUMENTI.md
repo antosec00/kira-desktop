@@ -279,7 +279,8 @@ provider e non sostituisce la compattazione (vedi
 nell'indice, modifiche locali e file nuovi, con il diff in sola lettura. Puoi
 scegliere un file per una vista mirata. Contenuti sensibili, file non leggibili
 e limiti di dimensione possono ridurre ciò che vedi. Questa schermata non
-esegue hook del repository e non usa strumenti di diff esterni. **Richiedi
+esegue alcun programma indicato dalla configurazione Git del repository (hook,
+filtri, convertitori, strumenti di diff esterni). **Richiedi
 revisione** prepara nel campo una bozza in modalità **Revisione** con
 l'anteprima delle differenze: controllala e inviala. Funziona anche con provider
 locali che non possono eseguire Git da soli.
@@ -336,7 +337,9 @@ gestibili anche dagli agenti tramite lo strumento `kira.canvas`:
   `classDiagram`, `erDiagram`), grafici **SVG** (sanitizzati rimuovendo `<script>`,
   `<foreignObject>`, attributi `on*` e URL esterni), mockup **HTML / UI** (con
   anteprima vettoriale sicura e file HTML isolato da Content-Security-Policy) e
-  documenti **Markdown / Codice**.
+  documenti **Markdown / Codice**. Il Markdown è reso come nella chat: le
+  immagini compaiono come testo e nessun indirizzo viene contattato senza un
+  tuo clic.
 - **Editor e selezione righe collaborativa inline**: nella scheda **Editor &
   Selezione Righe** puoi modificare il codice sorgente salvando nuove revisioni
   versionate oppure selezionare un intervallo di righe (**Da riga / A riga**) e

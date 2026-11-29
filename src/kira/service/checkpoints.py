@@ -8,12 +8,12 @@ import itertools
 import json
 import os
 from pathlib import Path
-import shutil
 import stat
 import subprocess
 from typing import TYPE_CHECKING, Any
 import uuid
 
+from kira.domain import safe_git
 from kira.domain.contracts import WRITE_PERMISSIONS, Json, KiraError
 from kira.service.desktop import private_directory
 from kira.service.storage import encode, new_id, now
@@ -52,23 +52,19 @@ def _fields(params: Json, allowed: set[str]) -> None:
 
 
 def _git_env(git_dir: Path, index_file: Path) -> dict[str, str]:
-    env = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith("GIT_") and key not in {"PAGER", "GIT_PAGER"}
+    """Variables that point Git at Kira's own shadow repository and identity."""
+    return {
+        "GIT_DIR": str(git_dir),
+        "GIT_INDEX_FILE": str(index_file),
+        "GIT_AUTHOR_NAME": "Kira Shadow Checkpoint",
+        "GIT_AUTHOR_EMAIL": "checkpoints@kira.local",
+        "GIT_COMMITTER_NAME": "Kira Shadow Checkpoint",
+        "GIT_COMMITTER_EMAIL": "checkpoints@kira.local",
     }
-    env.update(
-        GIT_DIR=str(git_dir),
-        GIT_INDEX_FILE=str(index_file),
-        GIT_OPTIONAL_LOCKS="0",
-        GIT_TERMINAL_PROMPT="0",
-        GIT_AUTHOR_NAME="Kira Shadow Checkpoint",
-        GIT_AUTHOR_EMAIL="checkpoints@kira.local",
-        GIT_COMMITTER_NAME="Kira Shadow Checkpoint",
-        GIT_COMMITTER_EMAIL="checkpoints@kira.local",
-        LC_ALL="C",
-    )
-    return env
+
+
+# Blobs, trees and diffs of a checkpoint stay below the checkpoint size bounds.
+MAX_SHADOW_OUTPUT = MAX_CHECKPOINT_TOTAL_BYTES + 1_048_576
 
 
 def _run_shadow_git(
@@ -80,39 +76,24 @@ def _run_shadow_git(
     input_data: bytes = b"",
     timeout: float = 15.0,
 ) -> subprocess.CompletedProcess[bytes]:
-    binary = shutil.which("git")
-    if not binary:
-        raise KiraError("UNAVAILABLE", "git is required for workspace checkpoints")
-    argv = [
-        binary,
-        "--no-pager",
-        "-c", "core.bare=false",
-        "-c", "core.hooksPath=/dev/null",
-        "-c", "core.fsmonitor=false",
-        "-c", "core.untrackedCache=false",
-        "-c", "core.quotePath=false",
-        "-c", "core.autocrlf=false",
-        "-c", "core.safecrlf=false",
-        "-c", "gc.auto=0",
-    ]
+    """Run Git on the shadow repository, isolated from user and project configuration.
+
+    The shadow repository is Kira's own: global and system configuration and
+    attributes are ignored, and every program Git could start from
+    configuration is disabled as for any project command (``safe_git``).
+    """
+    prefix = ["-c", "core.bare=false", "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"]
     if work_tree is not None:
-        argv.extend([f"--work-tree={work_tree}", "--literal-pathspecs"])
-    argv.extend(args)
-    try:
-        return subprocess.run(
-            argv,
-            cwd=work_tree or git_dir,
-            env=_git_env(git_dir, index_file),
-            input=input_data,
-            capture_output=True,
-            timeout=timeout,
-            check=False,
-            start_new_session=True,
-        )
-    except subprocess.TimeoutExpired as exc:
-        raise KiraError("TIMEOUT", "Shadow checkpoint git operation timed out") from exc
-    except OSError as exc:
-        raise KiraError("FILE_ERROR", f"Shadow checkpoint git failed: {exc}") from exc
+        prefix.append(f"--work-tree={work_tree}")
+    code, output, truncated = safe_git.run(
+        work_tree or git_dir, args, input_data=input_data, maximum=MAX_SHADOW_OUTPUT,
+        timeout=timeout, literal_pathspecs=work_tree is not None, isolated=True,
+        env=_git_env(git_dir, index_file), prefix=prefix)
+    if code == 127:
+        raise KiraError("UNAVAILABLE", "git is required for workspace checkpoints")
+    if truncated:
+        raise KiraError("TIMEOUT", "Shadow checkpoint git operation timed out")
+    return subprocess.CompletedProcess(args, code, output, b"")
 
 
 def _walk_safe_project_files(root: Path) -> list[str]:
@@ -250,17 +231,8 @@ class Checkpoints:
             raise KiraError("UNSAFE_PATH", "Checkpoint storage must not contain symlinks")
         if not (git_dir / "HEAD").exists():
             git_dir.mkdir(mode=0o700, exist_ok=True)
-            binary = shutil.which("git")
-            if not binary:
-                raise KiraError("UNAVAILABLE", "git is required for workspace checkpoints")
-            res = subprocess.run(
-                [binary, f"--git-dir={git_dir}", "init", "--bare", "--quiet"],
-                cwd=git_dir,
-                env=_git_env(git_dir, index_file),
-                capture_output=True,
-                timeout=10,
-                check=False,
-            )
+            res = _run_shadow_git(git_dir, index_file, None,
+                                  ["init", "--bare", "--quiet", "--template="], timeout=10)
             if res.returncode != 0:
                 raise KiraError("FILE_ERROR", "Could not initialize shadow checkpoint repository")
         return git_dir, index_file, meta_file
@@ -523,7 +495,7 @@ class Checkpoints:
         """Capture pre-run shadow tree for writable execute runs."""
         if mode != "execute" or project.get("permission") not in WRITE_PERMISSIONS:
             return
-        if shutil.which("git") is None:
+        if safe_git.usable_git() is None:
             return
         project_id = str(project["id"])
         root = Path(project["root"])
