@@ -102,7 +102,7 @@ def test_privacy_page_offers_the_installation_count_and_records_the_choice(nsi):
     for language in ("ITALIAN", "ENGLISH"):
         text = re.search(rf'LangString PrivacyText \$\{{LANG_{language}\}} "([^"]+)"', nsi)[1]
         assert "$\\r$\\n" in text
-    assert "Invia il conteggio delle installazioni (identificativo casuale, nessun dato personale)" in nsi
+    assert "Invia il conteggio delle installazioni" in nsi
     assert "Impostazioni → Dati locali → Aggiornamenti" in nsi
     # The checkbox becomes Kira's anonymous_telemetry setting.
     assert 'configure "$INSTDIR\\app\\src"$1' in nsi and 'StrCpy $1 " --telemetry $TelemetryArg"' in nsi

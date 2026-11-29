@@ -138,7 +138,7 @@ direttamente sul sistema, senza bisogno di WSL:
    - **Licenza**: la licenza MIT di Kira e dove trovare le licenze dei
      componenti di terze parti;
    - **Privacy**: che cosa resta sul computer e la casella **Invia il conteggio
-     delle installazioni (identificativo casuale, nessun dato personale)**. La casella parte dall'impostazione attuale di
+     delle installazioni**. La casella parte dall'impostazione attuale di
      Kira (attiva in una nuova installazione) e la tua scelta diventa
      l'impostazione **Statistiche anonime di versione** in
      **Impostazioni → Dati locali → Aggiornamenti**;

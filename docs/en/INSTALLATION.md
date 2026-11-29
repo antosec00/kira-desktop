@@ -141,7 +141,7 @@ directly on the system, without needing WSL:
    - **License**: Kira's MIT License and where to find the licenses of the
      third-party components;
    - **Privacy**: what stays on the computer and the **Send the installation
-     count (random identifier, no personal data)** checkbox. The checkbox starts from Kira's current
+     count** checkbox. The checkbox starts from Kira's current
      setting (on for a new installation) and your choice becomes the
      **Anonymous version statistics** setting in
      **Settings → Local data → Updates**;
