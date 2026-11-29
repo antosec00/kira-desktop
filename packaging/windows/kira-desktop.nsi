@@ -230,6 +230,10 @@ LangString UnFinishText ${LANG_ITALIAN} "Kira Desktop è stata rimossa dal compu
 LangString UnFinishText ${LANG_ENGLISH} "Kira Desktop has been removed from your computer.$\r$\n$\r$\nClick Finish to close."
 LangString UnDataKept ${LANG_ITALIAN} "I dati in ${DATA_DIR} sono stati conservati."
 LangString UnDataKept ${LANG_ENGLISH} "The data in ${DATA_DIR} were kept."
+LangString UnStepStop ${LANG_ITALIAN} "Chiusura di Kira Desktop..."
+LangString UnStepStop ${LANG_ENGLISH} "Closing Kira Desktop..."
+LangString UnStepRemove ${LANG_ITALIAN} "Rimozione di Kira Desktop..."
+LangString UnStepRemove ${LANG_ENGLISH} "Removing Kira Desktop..."
 
 ; ---------------------------------------------------------------- shared steps
 
@@ -280,7 +284,10 @@ Function ${UN}StopKira
     File "${STAGE}/app/kira_setup.py"
     SetOutPath "$INSTDIR"
     ExecWait '"$1" -I "$PLUGINSDIR\kira_setup.py" stop-service "$INSTDIR\app\src"' $2
+    ; Exit code for "Show details" only: the status line keeps the step shown to the user.
+    SetDetailsPrint listonly
     DetailPrint "stop-service: $2"
+    SetDetailsPrint both
   ${EndIf}
 FunctionEnd
 !macroend
@@ -774,7 +781,9 @@ Section "-Kira Desktop"
     StrCpy $1 " --telemetry $TelemetryArg"
   ${EndIf}
   ExecWait '"$INSTDIR\runtime\Scripts\pythonw.exe" -I "$INSTDIR\app\kira_setup.py" configure "$INSTDIR\app\src"$1' $0
+  SetDetailsPrint listonly
   DetailPrint "configure: $0"
+  SetDetailsPrint both
   ${If} $0 != 0
   ${AndIf} $TelemetryArg != ""
     MessageBox MB_OK|MB_ICONEXCLAMATION "$(ErrorTelemetry)" /SD IDOK
@@ -856,10 +865,12 @@ FunctionEnd
 
 Section "Uninstall"
   SetOutPath "$TEMP"
+  DetailPrint "$(UnStepStop)"
   Call un.StopKira
   Call un.EnsureClosed
   SetOutPath "$TEMP"
 
+  DetailPrint "$(UnStepRemove)"
   RMDir /r "$INSTDIR\runtime"
   RMDir /r "$INSTDIR\runtime.new"
   RMDir /r "$INSTDIR\runtime.old"
