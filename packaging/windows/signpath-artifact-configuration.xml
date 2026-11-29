@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "windows-executable" used by release.yml.
+     The workflow uploads one Windows program (the uninstaller, then the
+     installer) as a GitHub artifact, which is a zip file; SignPath signs it
+     with Authenticode and returns it under the same name. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="*.exe" max-matches="1">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

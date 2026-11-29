@@ -244,8 +244,8 @@ python3 scripts/build_windows.py --package        # Windows 10/11 (64-bit), .exe
 
 The noble build requires `/usr/bin/python3` 3.12 and `dpkg-deb` on the host;
 resolute uses the separate recipe in `packaging/resolute/` (Dockerfile, build
-requirements lock); the Windows installer uses `csc.exe` (on Windows/WSL2) or
-`mcs` (`mono-mcs` on Ubuntu). The `check_deb.py` checks run in throwaway containers,
+requirements lock); the Windows installer uses NSIS 3 (`nsis` on Ubuntu), `uv`
+and a host Python 3.12 to precompile the modules. The `check_deb.py` checks run in throwaway containers,
 launch the application from outside the checkout and exercise the package
 lifecycle and data preservation. Docker is needed for these checks and for the
 resolute build, not for using Kira. Outputs go to `dist/`
@@ -277,16 +277,24 @@ interchangeable. After changing a dependency, rebuild and recheck both
 artifacts; to identify a package compare its SHA256 and its Python/QML/asset
 content with the source, not just the file name.
 
-The Windows installer contains the source, the `uv.exe` of the version pinned
-in `scripts/build_windows.py` (the archive downloaded at build time must match
-the SHA-256 digest written there) and `requirements.lock.txt`, exported from
-`uv.lock` as for the `.deb`, so with no extras and no Claude Code. On a first
-install it runs `uv` directly, without a shell, to create the environment with
-the pinned Python and install only wheels with `--require-hashes`; if a step
-fails it removes the incomplete environment and reports the error. An update
-reuses the existing environment without installing or removing any library.
-`/DIR=<folder>` installs into another folder, useful to try the installer
-without touching an existing installation.
+The Windows installer is an NSIS project (`packaging/windows/kira-desktop.nsi`,
+with the images and the icon next to it) and contains everything it installs:
+the source; in `runtime\` the python-build-standalone CPython of the version
+pinned in `scripts/build_windows.py` (archive accepted only with the SHA-256
+digest written there, without Tk, tests and pip) with the `win_amd64` wheels of
+`requirements.lock.txt`, exported from `uv.lock` as for the `.deb` and
+installed at build time with `--require-hashes --only-binary :all:`, so with no
+extras and no Claude Code; `KiraDesktop.exe`, a copy of `pythonw.exe` to which
+the build adds an icon and version information; `uv.exe` of the pinned version,
+only for the manual Claude Code procedure. Nothing is downloaded and no shell
+runs during the installation: the installer runs only the bundled Python, with
+`packaging/windows/kira_setup.py`, to stop the service and record the choice of
+the privacy page. An update unpacks program and Python next to the installed
+ones and swaps them only after Kira has stopped, so the libraries always follow
+the new version's lock. `tests/test_windows_installer_bootstrap.py` fails if
+downloads, PowerShell or `.vbs` scripts come back into the project, or if the
+uninstaller, the privacy page or another wizard page goes missing. Authenticode
+signing follows the [code signing policy](../../CODE_SIGNING_POLICY.md).
 
 The package's reproducible timestamps rely on the content-keyed QML cache: a
 new package must never reactivate an old cache, explicit cache overrides must

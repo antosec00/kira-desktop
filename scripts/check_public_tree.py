@@ -41,6 +41,14 @@ REVIEWED_BINARY = {
         "6700fa06fd33ec6bc62c7f782015637f6aa789fc0b520dccc3f40f04f573b1e6",
     "docs/images/kira-showcase.gif":
         "1761dca7cf89e76ae5c40cd49ce019c05845c47dac1022cee96c07371907e70d",
+    # Windows installer artwork and icon rendered from the mascot by
+    # scripts/render_installer_images.py.
+    "packaging/windows/installer-welcome.bmp":
+        "1d9cb10a24bb03fe24fad33fd09a5ebbbc9739aa0e2e14a753cb762d9479b058",
+    "packaging/windows/installer-header.bmp":
+        "68e16cbaf04e52207e9b23f221a415b3bf2f3dbdfc3da226d05db1efd5e73146",
+    "packaging/windows/kira.ico":
+        "356d7063b675911ffd79281764ad444c0c66a0e079d1b0357703fbf884b87ac5",
     # Proof-of-work helper for the DeepSeek Web endpoint: the unmodified v1.0.0
     # release of AmanCode22/deepseek_pow_solver (MIT), a Rust-built module with no
     # imports (pure computation inside wasmtime). See docs/en/THIRD_PARTY_LICENSES.md.

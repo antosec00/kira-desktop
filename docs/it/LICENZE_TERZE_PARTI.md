@@ -49,14 +49,28 @@ WebAssembly descritto più avanti.
 
 Tutte le note complete restano nei metadati dei wheel installati.
 
-## uv nel programma di installazione Windows
+## Programma di installazione Windows
 
-Il programma di installazione per Windows contiene `uv.exe` di
-[uv](https://github.com/astral-sh/uv) (Astral Software Inc., MIT oppure
-Apache-2.0), che crea l'ambiente Python e installa le dipendenze. Kira lo usa
-con la licenza MIT, il cui testo viene installato accanto a lui in
-`tools\uv-LICENSE.txt` ed è in `packaging/windows/` nel repository. Nella
-cartella `licenses` dell'installazione ci sono anche i testi di
+Il programma di installazione per Windows è costruito con
+[NSIS](https://nsis.sourceforge.io/) (licenza zlib/libpng, che non chiede nulla
+a chi distribuisce i programmi di installazione) e contiene:
+
+- **CPython 3.12** di [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
+  (licenza PSF, in `runtime\LICENSE.txt` e in copia in
+  `licenses\Python-LICENSE.txt`) con le librerie native che incorpora: OpenSSL
+  (Apache-2.0), SQLite (pubblico dominio), libffi ed expat (MIT), XZ (0BSD),
+  bzip2, zlib e mpdecimal. I loro testi sono in `licenses\Python-LICENSE.*.txt`
+  e nel repository in `packaging/windows/python-licenses/`, presi dall'archivio
+  completo della stessa release di python-build-standalone. `KiraDesktop.exe` è il suo
+  `pythonw.exe` con l'icona e le informazioni di versione di Kira;
+- le librerie Python di `requirements.lock.txt`, con le loro licenze nelle
+  cartelle `*.dist-info` sotto `runtime\Lib\site-packages`;
+- `uv.exe` di [uv](https://github.com/astral-sh/uv) (Astral Software Inc., MIT
+  oppure Apache-2.0), usato solo dalla procedura facoltativa per Claude Code.
+  Kira lo usa con la licenza MIT, il cui testo viene installato accanto a lui in
+  `tools\uv-LICENSE.txt` ed è in `packaging/windows/` nel repository.
+
+Nella cartella `licenses` dell'installazione ci sono anche i testi di
 `packaging/licenses/`.
 
 ## Extra facoltativo: Claude Code

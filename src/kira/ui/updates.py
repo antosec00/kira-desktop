@@ -91,6 +91,10 @@ def install_kind(module_file: Path | None = None) -> tuple[str, Path | None]:
         ):
             if str(win_pkg_dir) and package_dir.is_relative_to(win_pkg_dir):
                 return "package", win_pkg_dir
+        # The installer lets the user choose the folder: <folder>\app\src\kira with its launcher.
+        installed = package_dir.parents[2]
+        if package_dir == installed / "app" / "src" / "kira" and (installed / "launch_kira.pyw").is_file():
+            return "package", installed
     for root in package_dir.parents:
         pyproject = root / "pyproject.toml"
         if pyproject.is_file() and (root / ".git").exists():
@@ -372,6 +376,19 @@ def prepare_package(client: httpx.Client, release: Json, version_id: str, cache:
         target.unlink(missing_ok=True)
         raise UpdateError(tr("L'impronta del pacchetto scaricato non corrisponde: non installo nulla."))
     return target
+
+
+def windows_installer_command(package: Path, pid: int) -> list[str]:
+    """The verified installer in update mode: it waits for this Kira to close, shows its
+    progress, keeps the folder, shortcuts and privacy choice, then starts the new Kira."""
+    return [str(package), "/UPDATE", f"/WAITPID={pid}"]
+
+
+def start_windows_installer(package: Path) -> None:
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen(windows_installer_command(package, os.getpid()), stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+                     creationflags=flags)
 
 
 def run(command: list[str], *, cwd: Path | None = None, timeout: int = 120) -> str:
@@ -725,12 +742,14 @@ class Updates(QObject):
 
             def work() -> str:
                 if sys.platform == "win32":
-                    completed = subprocess.run([str(package), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
-                                               capture_output=True, text=True, timeout=1800, check=False)
-                    if completed.returncode != 0:
-                        detail = (completed.stderr or completed.stdout).strip().splitlines()[-1:] or [""]
-                        raise UpdateError(tr("L'installazione non è riuscita: {error}", error=detail[0][:200]))
-                    return "installed"
+                    # The running Kira holds its own files open: the installer replaces them
+                    # after this Kira has closed, and starts the new version itself.
+                    try:
+                        start_windows_installer(package)
+                    except OSError as error:
+                        raise UpdateError(tr("L'installazione non è riuscita: {error}",
+                                             error=type(error).__name__)) from error
+                    return "handoff"
                 if shutil.which("pkexec") is None:
                     return "manual"
                 completed = subprocess.run(["pkexec", "apt-get", "install", "-y", "--no-remove", str(package)],
@@ -758,6 +777,11 @@ class Updates(QObject):
             # The previous version stays installed: its service starts again.
             self._fail("install", str(value) if isinstance(value, UpdateError) else tr("Installazione non riuscita."),
                        resume_service=True)
+            return
+        if value == "handoff":
+            self._steps.update(install="done", restart="running")
+            self._set(message=tr("Kira si chiude: il programma di installazione aggiorna i file e la riapre."))
+            QCoreApplication.exit(0)
             return
         if value == "manual":
             self._steps.update(install="manual")

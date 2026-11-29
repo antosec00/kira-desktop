@@ -5,6 +5,11 @@ name: Release packages
 # release for the version in pyproject.toml, with SHA256SUMS signed for the
 # in-app update. Publishing the draft (which creates the tag) stays a manual
 # step on GitHub.
+#
+# Authenticode signing of the Windows installer and uninstaller (SignPath) is
+# prepared and off: it runs only on main and only when the repository variable
+# SIGNPATH_SIGNING is "true" (see CODE_SIGNING_POLICY.md). Every job that leads
+# to it runs on runners hosted by GitHub.
 on:
   workflow_dispatch:
 permissions:
@@ -20,6 +25,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
+    env:
+      SIGN_WINDOWS: ${{ github.ref == 'refs/heads/main' && vars.SIGNPATH_SIGNING == 'true' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -50,14 +57,69 @@ jobs:
       - name: Validate the Ubuntu 26.04 package
         run: python3 scripts/check_deb.py --target resolute
       - name: Build the Windows 10/11 x64 installer
+        # NSIS (zlib licence) from Ubuntu; the payload holds only pinned, verified files.
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y \
-            mono-mcs \
-            libmono-system-io-compression4.0-cil \
-            libmono-system-io-compression-filesystem4.0-cil \
-            libmono-system-windows-forms4.0-cil \
-            libmono-system-drawing4.0-cil
+          sudo apt-get update -qq && sudo apt-get install -y nsis osslsigncode
           python3 scripts/build_windows.py --package
+      # Signing, when switched on. The uninstaller is signed first and put back
+      # into the installer, then the installer is signed; SHA256SUMS below is
+      # computed on the signed file.
+      - name: Upload the uninstaller for signing
+        id: unsigned-uninstaller
+        if: env.SIGN_WINDOWS == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-uninstaller-unsigned
+          path: build/windows-installer/uninstaller/Uninstall Kira Desktop.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign the uninstaller
+        if: env.SIGN_WINDOWS == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-executable
+          github-artifact-id: ${{ steps.unsigned-uninstaller.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: build/signed/uninstaller
+      - name: Rebuild the installer around the signed uninstaller
+        if: env.SIGN_WINDOWS == 'true'
+        run: |
+          osslsigncode verify -CAfile /etc/ssl/certs/ca-certificates.crt -in "build/signed/uninstaller/Uninstall Kira Desktop.exe"
+          python3 scripts/build_windows.py --package \
+            --signed-uninstaller "build/signed/uninstaller/Uninstall Kira Desktop.exe"
+      - name: Upload the installer for signing
+        id: unsigned-installer
+        if: env.SIGN_WINDOWS == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-installer-unsigned
+          path: dist/kira-desktop_${{ steps.version.outputs.version }}_windows_amd64_setup.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign the installer
+        if: env.SIGN_WINDOWS == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-executable
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: build/signed/installer
+      - name: Use the signed installer
+        if: env.SIGN_WINDOWS == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          signed="build/signed/installer/kira-desktop_${VERSION}_windows_amd64_setup.exe"
+          osslsigncode verify -CAfile /etc/ssl/certs/ca-certificates.crt -in "$signed"
+          cp "$signed" "dist/kira-desktop_${VERSION}_windows_amd64_setup.exe"
       - name: Show validation logs
         if: failure()
         run: tail -n 200 build/releases/*/*/package/package-validation.log || true

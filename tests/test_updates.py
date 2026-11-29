@@ -419,6 +419,43 @@ def test_a_failed_install_brings_the_installed_service_back(flow, monkeypatch):
     assert flow["held"] == [True, False] and not flow["launched"]
 
 
+def test_windows_hands_the_update_to_the_installer_and_closes(flow, monkeypatch):
+    started = []
+    monkeypatch.setattr(updates_module, "start_windows_installer", lambda package: started.append(package))
+    updates, requests = flow["updates"], flow["requests"]
+    updates.check()
+    updates.install()
+    answer(requests, "database.backup", {"path": "/synthetic/backup.sqlite3"})
+    monkeypatch.setattr(sys, "platform", "win32")
+    try:
+        answer(requests, "service.shutdown", {"stopping": True})
+    finally:
+        monkeypatch.setattr(sys, "platform", "linux")
+    # The running Kira holds its files open: the installer replaces them after it closes
+    # and starts the new Kira itself.
+    assert started == [flow["package"]] and flow["exits"] == [0] and not flow["launched"]
+    assert {step["key"]: step["status"] for step in updates.steps}["install"] == "done"
+
+
+def test_the_windows_installer_waits_for_this_kira(tmp_path):
+    package = tmp_path / "kira-desktop_9.9.9_windows_amd64_setup.exe"
+    assert updates_module.windows_installer_command(package, 4321) == [str(package), "/UPDATE", "/WAITPID=4321"]
+
+
+def test_an_installation_in_a_chosen_folder_is_a_package(tmp_path, monkeypatch):
+    folder = tmp_path / "Kira altrove"
+    module = folder / "app/src/kira/__init__.py"
+    module.parent.mkdir(parents=True)
+    module.write_text("")
+    monkeypatch.setattr(sys, "platform", "win32")
+    try:
+        assert install_kind(module) == ("other", None)
+        (folder / "launch_kira.pyw").write_text("")
+        assert install_kind(module) == ("package", folder)
+    finally:
+        monkeypatch.setattr(sys, "platform", "linux")
+
+
 def test_a_source_checkout_restarts_from_its_folder(flow, monkeypatch, tmp_path):
     applied = []
     monkeypatch.setattr(updates_module, "source_status", lambda root: {

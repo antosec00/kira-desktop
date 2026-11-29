@@ -127,7 +127,7 @@ Invoke-WebRequest -Uri "https://github.com/antosec00/kira-desktop/releases/lates
 Start-Process -FilePath "$env:TEMP\kira-desktop_setup.exe" -Wait
 ```
 
-The installer sets up Kira in `%LOCALAPPDATA%\Programs\Kira Desktop` without administrator privileges and creates **Kira Desktop** shortcuts on your Desktop and in the Start Menu ([Installation → Native installation on Windows 10 and 11](docs/en/INSTALLATION.md#native-installation-on-windows-10-and-11)).
+A guided installer (Italian or English) installs Kira with its own Python in `%LOCALAPPDATA%\Programs\Kira Desktop`, for your user only and without administrator privileges; it downloads nothing, lets you choose the shortcuts and the anonymous installation count, and adds Kira to **Settings → Apps → Installed apps**, from where you can uninstall it ([Installation → Native installation on Windows 10 and 11](docs/en/INSTALLATION.md#native-installation-on-windows-10-and-11)).
 
 **From the package on Linux (Ubuntu 24.04):**
 

@@ -19,16 +19,17 @@ both for **Ubuntu Linux** (`.deb` packages) and for **Windows 10 and 11**
 | --- | --- | --- | --- |
 | Ubuntu 24.04 LTS (noble) | 3.12 (system) | `kira-desktop_ubuntu24.04_amd64.deb` | `dist/kira-desktop_<version>_amd64.deb` |
 | Ubuntu 26.04 LTS (resolute) | 3.14 (system) | `kira-desktop_ubuntu26.04_amd64.deb` | `dist/resolute/kira-desktop_<version>_amd64.deb` |
-| Windows 10 / 11 (64-bit, native) | 3.12 (isolated with `uv`) | `kira-desktop_windows_amd64_setup.exe` | `dist/kira-desktop_<version>_windows_amd64_setup.exe` |
+| Windows 10 / 11 (64-bit, native) | 3.12 (private, included in the installer) | `kira-desktop_windows_amd64_setup.exe` | `dist/kira-desktop_<version>_windows_amd64_setup.exe` |
 
 The two `.deb` packages contain the same application code and the same
 Qt/PySide6 6.11.2 libraries, but each is bound to the Python interpreter of its
 own system: **they are not interchangeable**. The package for Ubuntu 26.04
 requires Python 3.14 and does not install on Ubuntu 24.04; the one for Ubuntu
-24.04 requires Python 3.12. On Windows 10 and 11 the `.exe` installer configures
-an isolated native Python 3.12 environment under
-`%LOCALAPPDATA%\Programs\Kira Desktop` without requiring WSL and without
-modifying any Python installations already present on the system.
+24.04 requires Python 3.12. On Windows 10 and 11 the `.exe` installer carries a
+private Python 3.12 with all the libraries and installs it under
+`%LOCALAPPDATA%\Programs\Kira Desktop`, without requiring WSL, without
+downloading anything and without touching any Python installations already
+present on the system.
 
 On Windows you can choose between [native installation](#native-installation-on-windows-10-and-11)
 and running the Linux build inside [WSL2 with WSLg](#on-windows-with-wsl). On
@@ -133,16 +134,61 @@ directly on the system, without needing WSL:
    Get-Content .\SHA256SUMS
    ```
 
-2. Run `kira-desktop_windows_amd64_setup.exe`: the installer extracts the
-   source, sets up an isolated Python 3.12 environment in
-   `%LOCALAPPDATA%\Programs\Kira Desktop` through `uv`, builds the dedicated
-   `KiraDesktop.exe` launcher with Kira's icon and creates **Kira Desktop**
-   shortcuts on the Desktop and in the Start menu. The installer contains a
-   pinned version of `uv`, checked against its SHA-256 digest when the
-   installer is built. The first installation needs an Internet connection:
-   `uv` downloads Python 3.12 and Kira's libraries, and installs them only if
-   they match the digests of the included `requirements.lock.txt` file.
-3. Launch **Kira Desktop** from the Desktop shortcut or the Start menu.
+2. Run `kira-desktop_windows_amd64_setup.exe`. The wizard, in Italian or in
+   English depending on the Windows language, has these pages:
+   - **Welcome**, with the version you are installing; if Kira is already
+     installed, the page says which version it updates;
+   - **License**: Kira's MIT License and where to find the licenses of the
+     third-party components;
+   - **Privacy**: what stays on the computer and the **Send the installation
+     count (random identifier, no personal data)** checkbox. The checkbox starts from Kira's current
+     setting (on for a new installation) and your choice becomes the
+     **Anonymous version statistics** setting in
+     **Settings → Local data → Updates**;
+   - **Installation folder**: `%LOCALAPPDATA%\Programs\Kira Desktop` unless you
+     choose another; the installation is for your user only and asks for no
+     administrator rights. The folder path cannot exceed about 110
+     characters, so that Kira's files stay within the Windows limit. On an
+     update the page does not appear and the earlier folder is kept;
+   - **Shortcuts**: on the Desktop and in the Start menu, each one optional;
+   - **Installation**, with the progress bar;
+   - **Finish**, with the **Start Kira Desktop** checkbox.
+
+   Everything needed is inside the installer, which downloads nothing: Kira,
+   its Python 3.12 (CPython from python-build-standalone at a pinned version)
+   and the libraries listed with their digests in `requirements.lock.txt`. The
+   build accepts Python and libraries only when they match the SHA-256 digests
+   pinned in the repository. The installer is about 110 MB and the
+   installation takes about 470 MB.
+3. Launch **Kira Desktop** from the Start menu or the Desktop.
+
+The installation folder contains:
+
+| Path | Contents |
+| --- | --- |
+| `runtime\` | Kira's private Python with its libraries, laid out as a virtual environment. In `runtime\Scripts\`, `KiraDesktop.exe` is the program of Kira's window (`pythonw.exe` with Kira's name and icon). |
+| `app\` | Kira's code. |
+| `launch_kira.pyw`, `kira.cmd`, `Kira Desktop (Console).cmd` | Starting the interface, the terminal commands and a start with a console for diagnostics. |
+| `tools\uv.exe` | `uv` at a pinned version: only the optional Claude Code procedure in [Providers](PROVIDERS.md#claude-code--personal-use-experimental) uses it. |
+| `licenses\`, `requirements.lock.txt` | The licenses of the third-party components and the list of libraries with their digests. |
+| `Uninstall Kira Desktop.exe` | The uninstaller. |
+
+Kira's Python is private: it does not see the packages installed for your user
+(`pip install --user`) or other Python environments on the system, and does not
+change them.
+
+**Installing without windows.** For scripts the installer accepts `/S`
+(silent: default folder, Start menu shortcut), `/D=<folder>` (as the last
+argument, without quotes) for another folder and `/TELEMETRY=off` or
+`/TELEMETRY=on` for the choice of the **Privacy** page; without that option
+Kira's setting stays as it is. `/VERYSILENT` and `/DIR=<folder>` are accepted
+too. The exit code is 0 when the installation succeeded, 1 when it was
+cancelled, 2 when it failed (for example because Kira is still running): the
+installed version then stays as it was. For example, from PowerShell:
+
+```powershell
+Start-Process .\kira-desktop_windows_amd64_setup.exe -ArgumentList '/S','/TELEMETRY=off' -Wait
+```
 
 Compared with Ubuntu, this is what changes on the native Windows installation:
 
@@ -160,10 +206,11 @@ Compared with Ubuntu, this is what changes on the native Windows installation:
 - **Data.** The profile lives in `%LOCALAPPDATA%\Kira` (see
   [Where the data lives](#where-the-data-lives)); `KIRA_HOME` works on Windows
   too.
-- **Isolated browser.** The Chromium engine is downloaded by itself the first
-  time a chat opens the browser and runs without a window: `browser-install` is
-  not needed and the virtual screen used on Linux does not exist (see
-  [Isolated browser](#isolated-browser)).
+- **Isolated browser.** The Chromium engine is not in the installer: Kira
+  downloads it the first time a chat opens the browser and keeps it only if its
+  SHA-256 digest matches the one pinned in the code. It runs without a window:
+  `browser-install` is not needed and the virtual screen used on Linux does not
+  exist (see [Isolated browser](#isolated-browser)).
 - **Agent commands.** With **Trusted host** commands have no write block at
   all, which exists on Linux only: see
   [Permissions and security](PERMISSIONS_AND_SECURITY.md#what-trusted-host-really-restricts).
@@ -171,8 +218,12 @@ Compared with Ubuntu, this is what changes on the native Windows installation:
   the **Claude Code · personal use** provider, which therefore stays
   unavailable. For your own use only, you can add it yourself with the Windows
   procedure in [Providers](PROVIDERS.md#claude-code--personal-use-experimental).
+  Every Kira update installs its Python again with only the listed libraries:
+  after an update, repeat the procedure.
 - **Updating and removing.** See [Updating from Kira](#updating-from-kira) and
-  [What remains after uninstalling](#what-remains-after-uninstalling).
+  [What remains after uninstalling](#what-remains-after-uninstalling). Kira
+  appears in Windows **Settings → Apps → Installed apps** with its icon, version
+  and the publisher "Kira Desktop".
 
 If you work from source (on Windows or from WSL2 on Windows), you can also
 build or update the local Windows installation directly with:
@@ -429,15 +480,18 @@ the command no longer exists after the removal. Finally remove by hand the
 folders listed above. Codex and Claude Code, instead, keep their own sign-ins in
 their own configuration, which Kira does not touch.
 
-On native Windows the installer adds no uninstall entry to Windows Settings. To
-remove Kira close the window, stop the service with
-`"%LOCALAPPDATA%\Programs\Kira Desktop\kira.cmd" stop-service`, then delete
-the `%LOCALAPPDATA%\Programs\Kira Desktop` folder and the **Kira Desktop**
-shortcuts on the Desktop and in the Start menu. Here too your data remains: it
-is in `%LOCALAPPDATA%\Kira` until you delete that folder. The Python downloaded
-by `uv` (in `%APPDATA%\uv\python`) and the `uv` cache
-(`%LOCALAPPDATA%\uv\cache`) belong to your user and are removed separately,
-if you do not use `uv` for anything else.
+On native Windows you uninstall Kira from **Settings → Apps → Installed apps →
+Kira Desktop → Uninstall** (or with `Uninstall Kira Desktop.exe` in the
+installation folder). Uninstalling stops the service, removes the program, the
+shortcuts and the Windows entry, and asks what to do with the data: **Keep my
+data** (the default) leaves `%LOCALAPPDATA%\Kira` as it is, **Also delete my
+data** deletes it. If you had set `KIRA_HOME`, that folder is never touched. If
+you put files of your own into the installation folder, the folder stays with
+those files. Without windows: `"Uninstall Kira Desktop.exe" /S` keeps the data,
+`/S /PURGE` deletes it. Earlier versions, installed without this wizard, used a
+Python downloaded by `uv` into `%APPDATA%\uv\python` with its cache in
+`%LOCALAPPDATA%\uv\cache`: Kira no longer uses them and, if you do not use `uv`
+for anything else, you can remove them separately.
 
 Mind one detail: the file references saved in the database may contain
 absolute paths. If you move a profile to another folder or another machine,
@@ -453,7 +507,13 @@ neither included in the package nor downloaded automatically on first launch:
 you install it, once per profile. On native Windows the engine is downloaded by
 itself the first time a chat opens the browser, into the same `browser-engine`
 folder, and runs without a window, because the virtual display does not exist:
-the command below is not needed.
+the command below is not needed. On Windows Kira downloads the Chrome for
+Testing archive that Google publishes for the Playwright version it uses
+(otherwise its copy on Playwright's server) and keeps it only if its SHA-256
+digest matches the one pinned in Kira's code; otherwise it installs nothing.
+The engine stays in the profile, so a Kira update downloads it again only when
+the Playwright version changes. It is not in the installer because it weighs
+about 200 MB and only those who use the browser need it.
 
 ```sh
 kira-desktop browser-install
@@ -584,10 +644,16 @@ What is checked and how the update works depends on the installation:
   without a signature, with an invalid signature or with a different checksum is
   refused and nothing is installed. The downloaded package stays in `updates/`:
   you can delete it after the update.
-- **Windows installation** (code in `%LOCALAPPDATA%\Programs\Kira Desktop`):
-  the same check and the same signature and checksum verification. Kira
-  downloads `kira-desktop_windows_amd64_setup.exe` into `updates\` and runs it
-  in silent mode, with no password prompt.
+- **Windows installation** (code in the installation folder, usually
+  `%LOCALAPPDATA%\Programs\Kira Desktop`): the same check and the same
+  signature and checksum verification. Kira downloads
+  `kira-desktop_windows_amd64_setup.exe` into `updates\`, starts the installer
+  in update mode and closes, because files in use cannot be replaced. The
+  installer waits for Kira to close, shows only its progress window, replaces
+  program, Python and libraries with those of the new version, keeps folder,
+  shortcuts, data and the choice about the installation count, and opens Kira
+  again. If something goes wrong it shows the error, leaves the installed
+  version as it was and opens it again.
 - **Source checkout** (a git clone with Kira's `pyproject.toml`): Kira runs
   `git fetch` and shows the subjects of the new commits on the remote branch the
   checkout tracks. It updates with `git merge --ff-only` and `uv sync --frozen`,
@@ -614,9 +680,11 @@ What is checked and how the update works depends on the installation:
    changes and you can try again when it has finished.
 4. **Installation**: for the package
    `pkexec apt-get install -y --no-remove <package>`, with the system password
-   prompt; on Windows the silent run of the downloaded installer; for the
-   checkout the branch fast-forward and the sync described above.
-5. **Restarting Kira** on the new version, with the same profile.
+   prompt; on Windows the downloaded installer, which works after Kira has
+   closed; for the checkout the branch fast-forward and the sync described
+   above.
+5. **Restarting Kira** on the new version, with the same profile (on Windows
+   the installer opens it again).
 
 If `pkexec` is missing, or the password prompt is dismissed or cannot appear
 (as usually in WSL), Kira shows the command
@@ -673,7 +741,8 @@ This procedure applies to both the package and the source.
    running, it says so without starting one.
 7. **Update the code**: download and install the new package as in
    [Installing from the package](#installing-from-the-package) (on Windows run
-   the new installer, which replaces the application and keeps the data), or
+   the new installer: it stops the service, replaces program, Python and
+   libraries and keeps folder, shortcuts, data and settings), or
    update the
    checkout and repeat `uv sync --frozen`, with `--extra claude-code` if you
    use Claude Code: without the extra the command removes its support.
@@ -749,16 +818,25 @@ of the table at the top together with their `SHA256SUMS` (see
 
 ### Installer for Windows 10 and 11
 
-The standalone installer for 64-bit Windows 10 and 11 is built from Windows,
-from WSL2 or from Ubuntu Linux (with `mono-mcs` installed):
+The installer for 64-bit Windows 10 and 11 is built on Ubuntu Linux (or in
+WSL2) with NSIS 3 (`sudo apt install nsis`), `uv` and Python 3.12:
 
 ```sh
 python3 scripts/build_windows.py --package
 ```
 
-The result is `dist/kira-desktop_<version>_windows_amd64_setup.exe`, published
-on the Releases page under the stable name
-`kira-desktop_windows_amd64_setup.exe`.
+The script downloads, once and into `build/downloads/`, the Python for Windows
+and `uv` at their pinned versions, and uses them only if their SHA-256 digest
+matches the one written in the script; it installs the Windows libraries from
+the `uv.lock` lock with `--require-hashes`; it compiles the installer from
+`packaging/windows/kira-desktop.nsi`. The result is
+`dist/kira-desktop_<version>_windows_amd64_setup.exe`, published on the Releases
+page under the stable name `kira-desktop_windows_amd64_setup.exe`. The generated
+uninstaller is also left in `build/windows-installer/uninstaller/`, for signing;
+with `--signed-uninstaller <file>` the script compiles the installer again
+around the signed uninstaller. Code signing follows the
+[code signing policy](../../CODE_SIGNING_POLICY.md). The wizard images and the
+icon are rendered with `uv run python scripts/render_installer_images.py`.
 
 ### Checking a package
 

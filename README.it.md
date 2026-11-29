@@ -126,7 +126,7 @@ Invoke-WebRequest -Uri "https://github.com/antosec00/kira-desktop/releases/lates
 Start-Process -FilePath "$env:TEMP\kira-desktop_setup.exe" -Wait
 ```
 
-L'installer configura Kira in `%LOCALAPPDATA%\Programs\Kira Desktop` senza richiedere privilegi di amministratore e crea i collegamenti **Kira Desktop** sul Desktop e nel Menu Start ([Installazione → Installazione nativa su Windows 10 e 11](docs/it/INSTALLAZIONE.md#installazione-nativa-su-windows-10-e-11)).
+Una procedura guidata (in italiano o in inglese) installa Kira con il suo Python in `%LOCALAPPDATA%\Programs\Kira Desktop`, solo per il tuo utente e senza privilegi di amministratore; non scarica nulla, ti fa scegliere i collegamenti e il conteggio anonimo delle installazioni e aggiunge Kira a **Impostazioni → App → App installate**, da dove puoi disinstallarla ([Installazione → Installazione nativa su Windows 10 e 11](docs/it/INSTALLAZIONE.md#installazione-nativa-su-windows-10-e-11)).
 
 **Dal pacchetto su Linux (Ubuntu 24.04):**
 

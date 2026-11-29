@@ -396,7 +396,7 @@ ora**: Kira fa prima un backup coerente del database, accetta il pacchetto solo
 se la firma Ed25519 di `SHA256SUMS` è valida per la chiave integrata nell'app e
 l'impronta SHA-256 corrisponde, procede solo se il servizio inattivo accetta di
 fermarsi e installa con `pkexec apt-get install -y --no-remove` (o l'installer
-silenzioso firmato su Windows), oppure ti mostra il comando `sudo apt install`
+in modalità silenziosa su Windows), oppure ti mostra il comando `sudo apt install`
 da eseguire tu. I passi sono in [Installazione](INSTALLAZIONE.md#aggiornare-da-kira).
 
 ### Credenziali

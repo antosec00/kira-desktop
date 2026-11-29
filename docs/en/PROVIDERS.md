@@ -699,18 +699,19 @@ A `uv sync` without `--extra claude-code` removes the support again.
 
    ```powershell
    $kira = "$env:LOCALAPPDATA\Programs\Kira Desktop"
-   & "$kira\tools\uv.exe" pip install --python "$kira\venv\Scripts\python.exe" "claude-agent-sdk==0.2.182" "opentelemetry-api>=1.45.2"
+   & "$kira\tools\uv.exe" pip install --python "$kira\runtime\Scripts\python.exe" "claude-agent-sdk==0.2.182" "opentelemetry-api>=1.45.2"
    ```
 
    The versions are those of the `claude-code` extra in `app\pyproject.toml`,
-   inside the installation folder. A Kira update neither installs nor removes
-   this library: if the version in that file changes, repeat the command with
-   the new version.
+   inside the installation folder. Every Kira update installs its Python again
+   with only the package's libraries, so it removes this one too: after an
+   update, repeat steps 1 to 3 with the versions written in the new
+   `app\pyproject.toml`.
 
 3. Check that the library is present:
 
    ```powershell
-   & "$kira\venv\Scripts\python.exe" -c "import claude_agent_sdk; print(claude_agent_sdk.__version__)"
+   & "$kira\runtime\Scripts\python.exe" -c "import claude_agent_sdk; print(claude_agent_sdk.__version__)"
    ```
 
    The command prints the installed version. Start Kira, open **Models**,
@@ -724,7 +725,7 @@ same window, remove the library:
 
 ```powershell
 $kira = "$env:LOCALAPPDATA\Programs\Kira Desktop"
-& "$kira\tools\uv.exe" pip uninstall --python "$kira\venv\Scripts\python.exe" "claude-agent-sdk"
+& "$kira\tools\uv.exe" pip uninstall --python "$kira\runtime\Scripts\python.exe" "claude-agent-sdk"
 ```
 
 The Claude Code executable it contains goes with the library, and the provider

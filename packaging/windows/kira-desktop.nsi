@@ -1,0 +1,895 @@
+; Kira Desktop installer for Windows 10 and 11 (x64), compiled with NSIS 3 by
+; scripts/build_windows.py --package. Per-user installation without
+; administrator rights. Every file Kira needs is inside this program: it
+; downloads nothing, runs no shell and no script other than Kira's own Python.
+;
+; Switches: /S silent; /D=<folder> (last) or /DIR=<folder> installation folder;
+; /TELEMETRY=on|off the privacy choice in silent mode (otherwise left as it is);
+; /UPDATE /WAITPID=<pid> used by Kira's own update: wait for that Kira to close,
+; show only the progress page, keep folder, shortcuts and privacy choice, then
+; start the new Kira. /VERYSILENT, /SILENT, /SUPPRESSMSGBOXES and /NORESTART
+; are accepted from the in-app update of earlier Kira versions. /LANG=IT|EN
+; chooses the language instead of the one of Windows.
+; Uninstaller: /S silent, /PURGE also deletes the user data.
+
+Unicode true
+Target amd64-unicode
+ManifestDPIAware true
+ManifestSupportedOS all
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+SetCompressorDictSize 64
+CRCCheck force
+AllowSkipFiles off
+XPStyle on
+
+!ifndef VERSION | STAGE | OUTFILE | OUTNAME | ASSETS | ICON | LICENSE_IT | LICENSE_EN | PYTHON_VERSION | MAX_INSTDIR_LENGTH
+  !error "Compile with scripts/build_windows.py --package"
+!endif
+
+; The uninstaller as a separate file, to be signed and put back (see release.yml).
+!ifdef SIGNED_UNINSTALLER
+  !uninstfinalize 'cp "${SIGNED_UNINSTALLER}" "%1"'
+!else ifdef UNINSTALLER_EXPORT
+  !uninstfinalize 'cp "%1" "${UNINSTALLER_EXPORT}"'
+!endif
+
+!define PRODUCT "Kira Desktop"
+!define PUBLISHER "Kira Desktop"
+!define UNINSTALLER "Uninstall Kira Desktop.exe"
+!define PRIVACY_URL "https://kiradesktop.com/privacy/"
+; Where the installation writes outside its folder. Release builds use the
+; defaults; an isolated test build (-D on the makensis command line) points
+; them elsewhere so that it never touches the tester's own Kira.
+!ifndef UNINSTALL_KEY
+  !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\KiraDesktop"
+!endif
+!ifndef SETTINGS_KEY
+  !define SETTINGS_KEY "Software\Kira Desktop"
+!endif
+!ifndef DESKTOP_DIR
+  !define DESKTOP_DIR "$DESKTOP"
+!endif
+!ifndef STARTMENU_DIR
+  !define STARTMENU_DIR "$SMPROGRAMS"
+!endif
+!ifndef PINNED
+  !define PINNED "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
+!endif
+!ifndef DATA_DIR
+  !define DATA_DIR "$LOCALAPPDATA\Kira"
+!endif
+!ifndef DEFAULT_INSTDIR
+  !define DEFAULT_INSTDIR "$LOCALAPPDATA\Programs\Kira Desktop"
+!endif
+
+Name "${PRODUCT}"
+OutFile "${OUTFILE}"
+InstallDir "${DEFAULT_INSTDIR}"
+InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
+BrandingText "${PRODUCT} ${VERSION}"
+ShowInstDetails hide
+ShowUninstDetails hide
+
+!include MUI2.nsh
+!include nsDialogs.nsh
+!include LogicLib.nsh
+!include FileFunc.nsh
+!include StrFunc.nsh
+${StrStr}
+
+Var Existing        ; 1 when Kira is already installed in $INSTDIR
+Var OldVersion
+Var WelcomeText
+Var Legacy          ; 1 when started by the in-app update of an earlier version
+Var Update          ; 1 when started by this Kira's in-app update
+Var WaitPid
+Var TelemetryState  ; ${BST_CHECKED} or ${BST_UNCHECKED}
+Var TelemetryArg    ; on, off or empty (leave the setting as it is)
+Var PrivacyCheck
+Var WantDesktop
+Var WantStart
+Var DesktopCheck
+Var StartCheck
+Var PurgeData
+Var KeepRadio
+
+!define MUI_ICON "${ICON}"
+!define MUI_UNICON "${ICON}"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "${ASSETS}/installer-welcome.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${ASSETS}/installer-welcome.bmp"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "${ASSETS}/installer-header.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "${ASSETS}/installer-header.bmp"
+!define MUI_ABORTWARNING
+!define MUI_UNABORTWARNING
+
+; ---------------------------------------------------------------- pages
+
+!define MUI_PAGE_CUSTOMFUNCTION_PRE WelcomePre
+!define MUI_WELCOMEPAGE_TITLE "$(WelcomeTitle)"
+!define MUI_WELCOMEPAGE_TEXT "$WelcomeText"
+!insertmacro MUI_PAGE_WELCOME
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenUpdating
+!insertmacro MUI_PAGE_LICENSE "$(LicenseFile)"
+Page custom PrivacyPage PrivacyLeave
+!define MUI_PAGE_CUSTOMFUNCTION_PRE DirectoryPre
+!insertmacro MUI_PAGE_DIRECTORY
+Page custom OptionsPage OptionsLeave
+!insertmacro MUI_PAGE_INSTFILES
+!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipWhenUpdating
+!define MUI_FINISHPAGE_TITLE "$(FinishTitle)"
+!define MUI_FINISHPAGE_TEXT "$(FinishText)"
+!define MUI_FINISHPAGE_RUN
+!define MUI_FINISHPAGE_RUN_TEXT "$(FinishRun)"
+!define MUI_FINISHPAGE_RUN_FUNCTION LaunchKira
+!insertmacro MUI_PAGE_FINISH
+
+UninstPage custom un.DataPage un.DataLeave
+!insertmacro MUI_UNPAGE_INSTFILES
+!define MUI_FINISHPAGE_TITLE "$(UnFinishTitle)"
+!define MUI_FINISHPAGE_TEXT "$(UnFinishText)"
+!insertmacro MUI_UNPAGE_FINISH
+
+; English first: it is the language of a Windows in neither Italian nor English.
+!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "Italian"
+
+LicenseLangString LicenseFile ${LANG_ENGLISH} "${LICENSE_EN}"
+LicenseLangString LicenseFile ${LANG_ITALIAN} "${LICENSE_IT}"
+
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductName" "${PRODUCT}"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "CompanyName" "${PUBLISHER}"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "Kira Desktop Setup"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "Copyright (c) 2026 Kira Desktop contributors. MIT License."
+VIAddVersionKey /LANG=${LANG_ENGLISH} "OriginalFilename" "${OUTNAME}"
+
+; ---------------------------------------------------------------- texts
+
+LangString WelcomeTitle ${LANG_ITALIAN} "Benvenuto in Kira Desktop"
+LangString WelcomeTitle ${LANG_ENGLISH} "Welcome to Kira Desktop"
+LangString WelcomeFresh ${LANG_ITALIAN} "Questa procedura installa Kira Desktop ${VERSION} sul computer.$\r$\n$\r$\nKira si installa solo per il tuo utente e non chiede diritti di amministratore. Tutto ciò che serve è già qui dentro: durante l'installazione non viene scaricato nulla da Internet.$\r$\n$\r$\nFai clic su Avanti per continuare."
+LangString WelcomeFresh ${LANG_ENGLISH} "This wizard installs Kira Desktop ${VERSION} on your computer.$\r$\n$\r$\nKira is installed for your user only and needs no administrator rights. Everything it needs is already in here: nothing is downloaded from the Internet during the installation.$\r$\n$\r$\nClick Next to continue."
+LangString WelcomeUpgrade ${LANG_ITALIAN} "Kira Desktop $OldVersion è già installato: questa procedura lo aggiorna alla versione ${VERSION}.$\r$\n$\r$\nProgetti, chat e impostazioni restano dove sono. Se Kira è aperta, chiudila prima di continuare: il servizio in background si ferma da solo.$\r$\n$\r$\nFai clic su Avanti per continuare."
+LangString WelcomeUpgrade ${LANG_ENGLISH} "Kira Desktop $OldVersion is already installed: this wizard updates it to version ${VERSION}.$\r$\n$\r$\nProjects, chats and settings stay where they are. If Kira is open, close it before you continue: the background service stops by itself.$\r$\n$\r$\nClick Next to continue."
+LangString PreviousVersion ${LANG_ITALIAN} "(versione precedente)"
+LangString PreviousVersion ${LANG_ENGLISH} "(earlier version)"
+
+LangString PrivacyTitle ${LANG_ITALIAN} "Privacy"
+LangString PrivacyTitle ${LANG_ENGLISH} "Privacy"
+LangString PrivacySubtitle ${LANG_ITALIAN} "Cosa resta sul tuo computer e cosa puoi scegliere."
+LangString PrivacySubtitle ${LANG_ENGLISH} "What stays on your computer and what you can choose."
+LangString PrivacyText ${LANG_ITALIAN} "Progetti, chat, file e impostazioni restano sul tuo computer. Kira non invia i tuoi contenuti a nessuno: le richieste ai modelli vanno solo al provider che scegli tu.$\r$\n$\r$\nPer sapere quante persone usano Kira, all'avvio e una volta al giorno, durante il controllo degli aggiornamenti, Kira può inviare un conteggio delle installazioni con quattro dati: un identificativo casuale creato sul tuo computer, la versione di Kira, il sistema operativo e il tipo di installazione. Nessun nome, indirizzo email, percorso o contenuto."
+LangString PrivacyText ${LANG_ENGLISH} "Projects, chats, files and settings stay on your computer. Kira sends your content to no one: requests to models go only to the provider you choose.$\r$\n$\r$\nTo know how many people use Kira, at startup and once a day, while checking for updates, Kira can send an installation count with four items: a random identifier created on your computer, the Kira version, the operating system and the installation type. No name, email address, path or content."
+LangString PrivacyCheckbox ${LANG_ITALIAN} "Invia il conteggio delle installazioni (identificativo casuale, nessun dato personale)"
+LangString PrivacyCheckbox ${LANG_ENGLISH} "Send the installation count (random identifier, no personal data)"
+LangString PrivacyHint ${LANG_ITALIAN} "Puoi cambiare idea quando vuoi in Kira: Impostazioni → Dati locali → Aggiornamenti."
+LangString PrivacyHint ${LANG_ENGLISH} "You can change your mind at any time in Kira: Settings → Local data → Updates."
+LangString PrivacyLink ${LANG_ITALIAN} "Leggi l'informativa sulla privacy completa"
+LangString PrivacyLink ${LANG_ENGLISH} "Read the full privacy policy"
+
+LangString OptionsTitle ${LANG_ITALIAN} "Collegamenti"
+LangString OptionsTitle ${LANG_ENGLISH} "Shortcuts"
+LangString OptionsSubtitle ${LANG_ITALIAN} "Scegli da dove vuoi aprire Kira Desktop."
+LangString OptionsSubtitle ${LANG_ENGLISH} "Choose where you want to open Kira Desktop from."
+LangString OptionsDesktop ${LANG_ITALIAN} "Crea un collegamento sul Desktop"
+LangString OptionsDesktop ${LANG_ENGLISH} "Create a Desktop shortcut"
+LangString OptionsStart ${LANG_ITALIAN} "Aggiungi Kira Desktop al menu Start"
+LangString OptionsStart ${LANG_ENGLISH} "Add Kira Desktop to the Start menu"
+LangString OptionsFolder ${LANG_ITALIAN} "Kira verrà installata in:$\r$\n$INSTDIR"
+LangString OptionsFolder ${LANG_ENGLISH} "Kira will be installed in:$\r$\n$INSTDIR"
+
+LangString StepStop ${LANG_ITALIAN} "Arresto del servizio di Kira in esecuzione..."
+LangString StepStop ${LANG_ENGLISH} "Stopping the running Kira service..."
+LangString StepFiles ${LANG_ITALIAN} "Copia di Kira Desktop e del suo Python..."
+LangString StepFiles ${LANG_ENGLISH} "Copying Kira Desktop and its Python..."
+LangString StepSwap ${LANG_ITALIAN} "Sostituzione della versione precedente..."
+LangString StepSwap ${LANG_ENGLISH} "Replacing the earlier version..."
+LangString StepConfigure ${LANG_ITALIAN} "Registrazione delle tue scelte..."
+LangString StepConfigure ${LANG_ENGLISH} "Saving your choices..."
+LangString StepShortcuts ${LANG_ITALIAN} "Creazione dei collegamenti e della voce di disinstallazione..."
+LangString StepShortcuts ${LANG_ENGLISH} "Creating shortcuts and the uninstall entry..."
+
+LangString CloseKira ${LANG_ITALIAN} "Kira Desktop è ancora aperta. Chiudi tutte le sue finestre, poi fai clic su Riprova."
+LangString CloseKira ${LANG_ENGLISH} "Kira Desktop is still open. Close all its windows, then click Retry."
+LangString ErrorRunning ${LANG_ITALIAN} "Kira Desktop è ancora in esecuzione: non ho cambiato nulla. Chiudila e riprova."
+LangString ErrorRunning ${LANG_ENGLISH} "Kira Desktop is still running: nothing was changed. Close it and try again."
+LangString ErrorInUse ${LANG_ITALIAN} "Alcuni file di Kira Desktop sono in uso: la versione installata è rimasta com'era. Chiudi Kira e riprova."
+LangString ErrorInUse ${LANG_ENGLISH} "Some Kira Desktop files are in use: the installed version was left as it was. Close Kira and try again."
+LangString ErrorLongPath ${LANG_ITALIAN} "Il percorso della cartella di installazione è troppo lungo per Windows: scegline uno più corto ($INSTDIR)."
+LangString ErrorLongPath ${LANG_ENGLISH} "The installation folder path is too long for Windows: choose a shorter one ($INSTDIR)."
+LangString ErrorTelemetry ${LANG_ITALIAN} "Kira è installata, ma la scelta sul conteggio delle installazioni non è stata salvata. Controllala in Kira: Impostazioni → Dati locali → Aggiornamenti."
+LangString ErrorTelemetry ${LANG_ENGLISH} "Kira is installed, but the choice about the installation count was not saved. Check it in Kira: Settings → Local data → Updates."
+LangString ShortcutComment ${LANG_ITALIAN} "Agente AI per i tuoi progetti"
+LangString ShortcutComment ${LANG_ENGLISH} "AI agent for your projects"
+
+LangString FinishTitle ${LANG_ITALIAN} "Kira Desktop è pronta"
+LangString FinishTitle ${LANG_ENGLISH} "Kira Desktop is ready"
+LangString FinishText ${LANG_ITALIAN} "Kira Desktop ${VERSION} è installata.$\r$\n$\r$\nPuoi aprirla dal menu Start o dal Desktop. Per toglierla usa Impostazioni di Windows → App → App installate."
+LangString FinishText ${LANG_ENGLISH} "Kira Desktop ${VERSION} is installed.$\r$\n$\r$\nOpen it from the Start menu or the Desktop. To remove it, use Windows Settings → Apps → Installed apps."
+LangString FinishRun ${LANG_ITALIAN} "Avvia Kira Desktop"
+LangString FinishRun ${LANG_ENGLISH} "Start Kira Desktop"
+
+LangString UnTitle ${LANG_ITALIAN} "Disinstalla Kira Desktop"
+LangString UnTitle ${LANG_ENGLISH} "Uninstall Kira Desktop"
+LangString UnSubtitle ${LANG_ITALIAN} "Scegli cosa fare dei tuoi dati."
+LangString UnSubtitle ${LANG_ENGLISH} "Choose what to do with your data."
+LangString UnText ${LANG_ITALIAN} "Il programma verrà rimosso da:$\r$\n$INSTDIR$\r$\n$\r$\nI tuoi progetti, le chat, le impostazioni e gli accessi salvati sono in:$\r$\n${DATA_DIR}"
+LangString UnText ${LANG_ENGLISH} "The program will be removed from:$\r$\n$INSTDIR$\r$\n$\r$\nYour projects, chats, settings and saved sign-ins are in:$\r$\n${DATA_DIR}"
+LangString UnKeep ${LANG_ITALIAN} "Conserva i miei dati (consigliato): se reinstalli Kira ritrovi tutto."
+LangString UnKeep ${LANG_ENGLISH} "Keep my data (recommended): if you reinstall Kira, everything is still there."
+LangString UnPurge ${LANG_ITALIAN} "Elimina anche i miei dati. Non si possono recuperare."
+LangString UnPurge ${LANG_ENGLISH} "Also delete my data. It cannot be recovered."
+LangString UnFinishTitle ${LANG_ITALIAN} "Kira Desktop è stata disinstallata"
+LangString UnFinishTitle ${LANG_ENGLISH} "Kira Desktop has been uninstalled"
+LangString UnFinishText ${LANG_ITALIAN} "Kira Desktop è stata rimossa dal computer.$\r$\n$\r$\nFai clic su Chiudi per uscire."
+LangString UnFinishText ${LANG_ENGLISH} "Kira Desktop has been removed from your computer.$\r$\n$\r$\nClick Finish to close."
+LangString UnDataKept ${LANG_ITALIAN} "I dati in ${DATA_DIR} sono stati conservati."
+LangString UnDataKept ${LANG_ENGLISH} "The data in ${DATA_DIR} were kept."
+
+; ---------------------------------------------------------------- shared steps
+
+; $0 = 1 when a Kira process of this installation is running. A running
+; program keeps its interpreter DLL open, so the DLL cannot be opened for writing.
+!macro KiraInUse UN
+Function ${UN}KiraInUse
+  StrCpy $0 0
+  ${If} ${FileExists} "$INSTDIR\runtime\Scripts\python312.dll"
+    ClearErrors
+    FileOpen $1 "$INSTDIR\runtime\Scripts\python312.dll" a
+    ${If} ${Errors}
+      StrCpy $0 1
+    ${Else}
+      FileClose $1
+    ${EndIf}
+  ${EndIf}
+  ; An earlier layout; skipped when that earlier Kira itself started the update and waits for it.
+  ${If} $0 == 0
+  ${AndIf} $Legacy != 1
+  ${AndIf} ${FileExists} "$INSTDIR\venv\Scripts\KiraDesktop.exe"
+    ClearErrors
+    FileOpen $1 "$INSTDIR\venv\Scripts\KiraDesktop.exe" a
+    ${If} ${Errors}
+      StrCpy $0 1
+    ${Else}
+      FileClose $1
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+!macroend
+!insertmacro KiraInUse ""
+!insertmacro KiraInUse "un."
+
+; Stop an idle service with the Python and the Kira source already installed.
+!macro StopKira UN
+Function ${UN}StopKira
+  StrCpy $1 ""
+  ${If} ${FileExists} "$INSTDIR\runtime\Scripts\pythonw.exe"
+    StrCpy $1 "$INSTDIR\runtime\Scripts\pythonw.exe"
+  ${ElseIf} ${FileExists} "$INSTDIR\venv\Scripts\pythonw.exe"
+    StrCpy $1 "$INSTDIR\venv\Scripts\pythonw.exe"
+  ${EndIf}
+  ${If} $1 != ""
+  ${AndIf} ${FileExists} "$INSTDIR\app\src\kira\__init__.py"
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR"
+    File "${STAGE}/app/kira_setup.py"
+    SetOutPath "$INSTDIR"
+    ExecWait '"$1" -I "$PLUGINSDIR\kira_setup.py" stop-service "$INSTDIR\app\src"' $2
+    DetailPrint "stop-service: $2"
+  ${EndIf}
+FunctionEnd
+!macroend
+!insertmacro StopKira ""
+!insertmacro StopKira "un."
+
+; Wait until no Kira process of this installation runs: up to ten seconds after
+; the service stops, then ask to close the windows (or give up when silent).
+!macro EnsureClosed UN
+Function ${UN}EnsureClosed
+  StrCpy $3 0
+  check:
+    Call ${UN}KiraInUse
+    ${If} $0 == 0
+      Return
+    ${EndIf}
+    IntOp $3 $3 + 1
+    ${If} $3 < 20
+      Sleep 500
+      Goto check
+    ${EndIf}
+    ${IfNot} ${Silent}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(CloseKira)" IDCANCEL give_up
+      Call ${UN}StopKira
+      StrCpy $3 0
+      Goto check
+    ${EndIf}
+  give_up:
+    StrCpy $0 "$(ErrorRunning)"
+    Call ${UN}Fail
+FunctionEnd
+!macroend
+
+!macro Fail UN
+Function ${UN}Fail
+  DetailPrint "$0"
+  MessageBox MB_OK|MB_ICONSTOP "$0" /SD IDOK
+  SetErrorLevel 2
+  Abort
+FunctionEnd
+!macroend
+!insertmacro Fail ""
+!insertmacro Fail "un."
+!insertmacro EnsureClosed ""
+!insertmacro EnsureClosed "un."
+
+; ---------------------------------------------------------------- installer
+
+Function .onInit
+  StrCpy $Legacy 0
+  StrCpy $Update 0
+  StrCpy $TelemetryArg ""
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/LANG=" $R1
+  ${IfNot} ${Errors}
+    ${If} $R1 == "IT"
+      StrCpy $LANGUAGE ${LANG_ITALIAN}
+    ${ElseIf} $R1 == "EN"
+      StrCpy $LANGUAGE ${LANG_ENGLISH}
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/VERYSILENT" $R1
+  ${IfNot} ${Errors}
+    StrCpy $Legacy 1
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/SILENT" $R1
+  ${IfNot} ${Errors}
+    StrCpy $Legacy 1
+  ${EndIf}
+  ${If} $Legacy == 1
+    SetSilent silent
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/UPDATE" $R1
+  ${IfNot} ${Errors}
+  ${AndIfNot} ${Silent}
+    ; Only the progress page shows; it closes by itself when the update is done.
+    StrCpy $Update 1
+    StrCpy $Legacy 0
+    SetAutoClose true
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/WAITPID=" $WaitPid
+  ClearErrors
+  ${GetOptions} $R0 "/DIR=" $R1
+  ${IfNot} ${Errors}
+  ${AndIf} $R1 != ""
+    ${GetOptions} $R0 "/DIR=" $R1
+    ${StrStr} $R2 $R1 '"'
+    ${If} $R2 == $R1
+      StrCpy $R1 $R1 "" 1
+    ${EndIf}
+    StrCpy $R2 $R1 1 -1
+    ${If} $R2 == '"'
+      StrCpy $R1 $R1 -1
+    ${EndIf}
+    StrCpy $INSTDIR $R1
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/TELEMETRY=" $R1
+  ${IfNot} ${Errors}
+    ${If} $R1 == "on"
+    ${OrIf} $R1 == "off"
+      StrCpy $TelemetryArg $R1
+    ${EndIf}
+  ${EndIf}
+
+  ; An installation already in this folder: earlier versions wrote no registry entry.
+  StrCpy $Existing 0
+  ${If} ${FileExists} "$INSTDIR\app\src\kira\__init__.py"
+    StrCpy $Existing 1
+  ${EndIf}
+  StrCpy $OldVersion ""
+  ${If} $Existing == 1
+    Call ReadInstalledVersion
+  ${EndIf}
+
+  ; Shortcuts: both on a new installation; on an update, the ones that exist.
+  StrCpy $WantDesktop 1
+  StrCpy $WantStart 1
+  ${If} $Existing == 1
+    StrCpy $WantDesktop 0
+    StrCpy $WantStart 0
+    ${If} ${FileExists} "${DESKTOP_DIR}\Kira Desktop.lnk"
+      StrCpy $WantDesktop 1
+    ${EndIf}
+    ${If} ${FileExists} "${STARTMENU_DIR}\Kira Desktop.lnk"
+      StrCpy $WantStart 1
+    ${EndIf}
+    ${If} $WantDesktop == 0
+    ${AndIf} $WantStart == 0
+    ${AndIf} $Update != 1
+    ${AndIfNot} ${Silent}
+      StrCpy $WantStart 1
+    ${EndIf}
+  ${ElseIf} ${Silent}
+    StrCpy $WantDesktop 0
+  ${EndIf}
+
+  Call ReadTelemetryChoice
+FunctionEnd
+
+; The version in the installed source: __version__ = "x.y.z".
+Function ReadInstalledVersion
+  ClearErrors
+  FileOpen $1 "$INSTDIR\app\src\kira\__init__.py" r
+  ${If} ${Errors}
+    Return
+  ${EndIf}
+  read:
+    ClearErrors
+    FileRead $1 $2
+    ${If} ${Errors}
+      Goto done
+    ${EndIf}
+    StrCpy $3 $2 15
+    ${If} $3 == '__version__ = "'
+      StrCpy $2 $2 "" 15
+      ${StrStr} $3 $2 '"'
+      StrLen $4 $3
+      StrLen $5 $2
+      IntOp $5 $5 - $4
+      StrCpy $OldVersion $2 $5
+      Goto done
+    ${EndIf}
+    Goto read
+  done:
+    FileClose $1
+FunctionEnd
+
+; The privacy checkbox starts from Kira's current setting: off only when the
+; settings file says so (Kira writes it as "anonymous_telemetry": false).
+Function ReadTelemetryChoice
+  StrCpy $TelemetryState ${BST_CHECKED}
+  ${If} $TelemetryArg == "off"
+    StrCpy $TelemetryState ${BST_UNCHECKED}
+    Return
+  ${ElseIf} $TelemetryArg == "on"
+    Return
+  ${EndIf}
+  ReadEnvStr $1 KIRA_HOME
+  ${If} $1 != ""
+    StrCpy $1 "$1\config\ui.json"
+  ${Else}
+    StrCpy $1 "${DATA_DIR}\config\ui.json"
+  ${EndIf}
+  ClearErrors
+  FileOpen $2 $1 r
+  ${If} ${Errors}
+    Return
+  ${EndIf}
+  StrCpy $3 ""
+  chunk:
+    ClearErrors
+    FileRead $2 $4 512
+    ${If} ${Errors}
+      Goto done
+    ${EndIf}
+    StrCpy $5 "$3$4"
+    ${StrStr} $6 $5 '"anonymous_telemetry": false'
+    ${If} $6 != ""
+      StrCpy $TelemetryState ${BST_UNCHECKED}
+      Goto done
+    ${EndIf}
+    StrCpy $3 $5 "" -40
+    Goto chunk
+  done:
+    FileClose $2
+FunctionEnd
+
+Function SkipWhenUpdating
+  ${If} $Update == 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; Language strings are chosen here, not in .onInit: the language (/LANG= or
+; Windows) applies only once .onInit has returned.
+Function WelcomePre
+  Call SkipWhenUpdating
+  ${If} $OldVersion == ""
+    StrCpy $OldVersion "$(PreviousVersion)"
+  ${EndIf}
+  ${If} $Existing == 1
+    StrCpy $WelcomeText "$(WelcomeUpgrade)"
+  ${Else}
+    StrCpy $WelcomeText "$(WelcomeFresh)"
+  ${EndIf}
+FunctionEnd
+
+Function PrivacyPage
+  Call SkipWhenUpdating
+  !insertmacro MUI_HEADER_TEXT "$(PrivacyTitle)" "$(PrivacySubtitle)"
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 84u "$(PrivacyText)"
+  Pop $1
+  ${NSD_CreateCheckbox} 0 88u 100% 12u "$(PrivacyCheckbox)"
+  Pop $PrivacyCheck
+  ${NSD_SetState} $PrivacyCheck $TelemetryState
+  ${NSD_CreateLabel} 0 104u 100% 12u "$(PrivacyHint)"
+  Pop $1
+  ${NSD_CreateLink} 0 120u 100% 12u "$(PrivacyLink)"
+  Pop $1
+  ${NSD_OnClick} $1 OpenPrivacyPolicy
+  nsDialogs::Show
+FunctionEnd
+
+Function PrivacyLeave
+  ${NSD_GetState} $PrivacyCheck $TelemetryState
+FunctionEnd
+
+Function OpenPrivacyPolicy
+  ExecShell "open" "${PRIVACY_URL}"
+FunctionEnd
+
+; Windows paths stay under 260 characters: a folder longer than the payload
+; allows (MAX_INSTDIR_LENGTH, computed by the build) keeps Next disabled.
+Function .onVerifyInstDir
+  StrLen $0 $INSTDIR
+  ${If} $0 > ${MAX_INSTDIR_LENGTH}
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; An update keeps the folder it is in: a second copy elsewhere would be another installation.
+Function DirectoryPre
+  ${If} $Existing == 1
+  ${OrIf} $Update == 1
+    Abort
+  ${EndIf}
+FunctionEnd
+
+Function OptionsPage
+  Call SkipWhenUpdating
+  !insertmacro MUI_HEADER_TEXT "$(OptionsTitle)" "$(OptionsSubtitle)"
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateCheckbox} 0 4u 100% 12u "$(OptionsDesktop)"
+  Pop $DesktopCheck
+  ${If} $WantDesktop == 1
+    ${NSD_Check} $DesktopCheck
+  ${EndIf}
+  ${NSD_CreateCheckbox} 0 22u 100% 12u "$(OptionsStart)"
+  Pop $StartCheck
+  ${If} $WantStart == 1
+    ${NSD_Check} $StartCheck
+  ${EndIf}
+  ${NSD_CreateLabel} 0 50u 100% 24u "$(OptionsFolder)"
+  Pop $1
+  nsDialogs::Show
+FunctionEnd
+
+Function OptionsLeave
+  ${NSD_GetState} $DesktopCheck $0
+  ${NSD_GetState} $StartCheck $1
+  StrCpy $WantDesktop 0
+  StrCpy $WantStart 0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $WantDesktop 1
+  ${EndIf}
+  ${If} $1 == ${BST_CHECKED}
+    StrCpy $WantStart 1
+  ${EndIf}
+FunctionEnd
+
+; Kira's in-app update starts this program and closes: wait for it to be gone.
+Function WaitForKira
+  ${If} $WaitPid == ""
+    Return
+  ${EndIf}
+  System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i $WaitPid) p.r1'
+  ${If} $1 P<> 0
+    System::Call 'kernel32::WaitForSingleObject(p r1, i 60000) i.r2'
+    System::Call 'kernel32::CloseHandle(p r1)'
+  ${EndIf}
+FunctionEnd
+
+; Move the new runtime and app folders into place. The earlier ones are moved
+; aside first, so a failure leaves the installed version as it was.
+Function SwapFolders
+  RMDir /r "$INSTDIR\runtime.old"
+  RMDir /r "$INSTDIR\app.old"
+  ClearErrors
+  ${If} ${FileExists} "$INSTDIR\runtime\*.*"
+    Rename "$INSTDIR\runtime" "$INSTDIR\runtime.old"
+    ${If} ${Errors}
+      Goto in_use
+    ${EndIf}
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\app\*.*"
+    Rename "$INSTDIR\app" "$INSTDIR\app.old"
+    ${If} ${Errors}
+      ; An earlier Kira that is waiting for this update may keep a source file
+      ; open: its folder is then refreshed in place.
+      ClearErrors
+      RMDir /r "$INSTDIR\app"
+      CopyFiles /SILENT "$INSTDIR\app.new\*.*" "$INSTDIR\app"
+      ${If} ${Errors}
+        ${If} ${FileExists} "$INSTDIR\runtime.old\*.*"
+          Rename "$INSTDIR\runtime.old" "$INSTDIR\runtime"
+        ${EndIf}
+        Goto in_use
+      ${EndIf}
+      RMDir /r "$INSTDIR\app.new"
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+  Rename "$INSTDIR\runtime.new" "$INSTDIR\runtime"
+  ${If} ${FileExists} "$INSTDIR\app.new\*.*"
+    Rename "$INSTDIR\app.new" "$INSTDIR\app"
+  ${EndIf}
+  ${If} ${Errors}
+  ${OrIfNot} ${FileExists} "$INSTDIR\runtime\Scripts\KiraDesktop.exe"
+  ${OrIfNot} ${FileExists} "$INSTDIR\app\src\kira\__init__.py"
+    ; Put the earlier version back if it was moved aside.
+    ${If} ${FileExists} "$INSTDIR\runtime.old\*.*"
+    ${AndIfNot} ${FileExists} "$INSTDIR\runtime\*.*"
+      Rename "$INSTDIR\runtime.old" "$INSTDIR\runtime"
+    ${EndIf}
+    ${If} ${FileExists} "$INSTDIR\app.old\*.*"
+    ${AndIfNot} ${FileExists} "$INSTDIR\app\*.*"
+      Rename "$INSTDIR\app.old" "$INSTDIR\app"
+    ${EndIf}
+    Goto in_use
+  ${EndIf}
+  RMDir /r "$INSTDIR\runtime.old"
+  RMDir /r "$INSTDIR\app.old"
+  Return
+  in_use:
+    RMDir /r "$INSTDIR\runtime.new"
+    RMDir /r "$INSTDIR\app.new"
+    StrCpy $0 "$(ErrorInUse)"
+    Call Fail
+FunctionEnd
+
+!macro KiraShortcut LINK
+  CreateShortcut "${LINK}" "$INSTDIR\runtime\Scripts\KiraDesktop.exe" '-I "$INSTDIR\launch_kira.pyw"' \
+    "$INSTDIR\kira.ico" 0 SW_SHOWNORMAL "" "$(ShortcutComment)"
+!macroend
+
+Function WriteShortcuts
+  SetOutPath "$INSTDIR"
+  ${If} $WantDesktop == 1
+    !insertmacro KiraShortcut "${DESKTOP_DIR}\Kira Desktop.lnk"
+  ${Else}
+    Delete "${DESKTOP_DIR}\Kira Desktop.lnk"
+  ${EndIf}
+  ${If} $WantStart == 1
+    !insertmacro KiraShortcut "${STARTMENU_DIR}\Kira Desktop.lnk"
+  ${Else}
+    Delete "${STARTMENU_DIR}\Kira Desktop.lnk"
+  ${EndIf}
+  ; A taskbar pin made from an earlier version points to its old program.
+  ${If} ${FileExists} "${PINNED}\Kira Desktop.lnk"
+    !insertmacro KiraShortcut "${PINNED}\Kira Desktop.lnk"
+  ${EndIf}
+FunctionEnd
+
+Function WriteRegistry
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "${PRODUCT}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "Publisher" "${PUBLISHER}"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\kira.ico"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\${UNINSTALLER}"'
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\${UNINSTALLER}" /S'
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "URLInfoAbout" "https://kiradesktop.com"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "HelpLink" "https://kiradesktop.com"
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  IntFmt $0 "0x%08X" $0
+  WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" "$0"
+  WriteRegStr HKCU "${SETTINGS_KEY}" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "${SETTINGS_KEY}" "Version" "${VERSION}"
+  WriteRegStr HKCU "${SETTINGS_KEY}" "Language" "$LANGUAGE"
+FunctionEnd
+
+Section "-Kira Desktop"
+  StrLen $0 $INSTDIR
+  ${If} $0 > ${MAX_INSTDIR_LENGTH}
+    StrCpy $0 "$(ErrorLongPath)"
+    Call Fail
+  ${EndIf}
+  SetOutPath "$INSTDIR"
+  Call WaitForKira
+  DetailPrint "$(StepStop)"
+  Call StopKira
+  Call EnsureClosed
+
+  DetailPrint "$(StepFiles)"
+  RMDir /r "$INSTDIR\runtime.new"
+  RMDir /r "$INSTDIR\app.new"
+  SetOutPath "$INSTDIR\runtime.new"
+  File /r "${STAGE}/runtime/*"
+  ; Kira's Python is private: no user site-packages, no other environment (the
+; programs are in runtime\Scripts, the usual layout of a Windows virtual environment).
+  FileOpen $0 "$INSTDIR\runtime.new\pyvenv.cfg" w
+  FileWrite $0 "home = $INSTDIR\runtime$\r$\ninclude-system-site-packages = false$\r$\nversion = ${PYTHON_VERSION}$\r$\n"
+  FileClose $0
+  SetOutPath "$INSTDIR\app.new"
+  File /r "${STAGE}/app/*"
+
+  DetailPrint "$(StepSwap)"
+  ; Windows renames no folder that is a process's working directory (SetOutPath sets it).
+  SetOutPath "$INSTDIR"
+  Call SwapFolders
+  File "${STAGE}/launch_kira.pyw"
+  File "${STAGE}/kira.ico"
+  File "${STAGE}/kira.cmd"
+  File "${STAGE}/Kira Desktop (Console).cmd"
+  File "${STAGE}/requirements.lock.txt"
+  RMDir /r "$INSTDIR\licenses"
+  SetOutPath "$INSTDIR\licenses"
+  File /r "${STAGE}/licenses/*"
+  SetOutPath "$INSTDIR\tools"
+  File "${STAGE}/tools/uv.exe"
+  File "${STAGE}/tools/uv-LICENSE.txt"
+  SetOutPath "$INSTDIR"
+  ; Files of earlier installers that this layout no longer uses. An earlier Kira
+  ; that started this update still runs from venv: Kira removes it at its next start.
+  Delete "$INSTDIR\Kira Desktop.vbs"
+  Delete "$INSTDIR\setup_windows_env.py"
+  ${If} $Legacy != 1
+    RMDir /r "$INSTDIR\venv"
+    ; Its libraries may hold paths over 260 characters: remove those with an extended-length path.
+    RMDir /r "\\?\$INSTDIR\venv"
+  ${EndIf}
+
+  DetailPrint "$(StepConfigure)"
+  StrCpy $1 ""
+  ${If} $Update != 1
+  ${AndIfNot} ${Silent}
+    ${If} $TelemetryState == ${BST_CHECKED}
+      StrCpy $TelemetryArg "on"
+    ${Else}
+      StrCpy $TelemetryArg "off"
+    ${EndIf}
+  ${EndIf}
+  ${If} $TelemetryArg != ""
+    StrCpy $1 " --telemetry $TelemetryArg"
+  ${EndIf}
+  ExecWait '"$INSTDIR\runtime\Scripts\pythonw.exe" -I "$INSTDIR\app\kira_setup.py" configure "$INSTDIR\app\src"$1' $0
+  DetailPrint "configure: $0"
+  ${If} $0 != 0
+  ${AndIf} $TelemetryArg != ""
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(ErrorTelemetry)" /SD IDOK
+  ${EndIf}
+
+  DetailPrint "$(StepShortcuts)"
+  Call WriteShortcuts
+  WriteUninstaller "$INSTDIR\${UNINSTALLER}"
+  Call WriteRegistry
+SectionEnd
+
+Function LaunchKira
+  SetOutPath "$INSTDIR"
+  Exec '"$INSTDIR\runtime\Scripts\KiraDesktop.exe" -I "$INSTDIR\launch_kira.pyw"'
+FunctionEnd
+
+Function .onInstSuccess
+  ${If} $Update == 1
+    Call LaunchKira
+  ${EndIf}
+FunctionEnd
+
+; A failed update leaves the earlier version in place: start it again.
+Function .onInstFailed
+  ${If} $Update == 1
+    ${If} ${FileExists} "$INSTDIR\runtime\Scripts\KiraDesktop.exe"
+      Call LaunchKira
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; ---------------------------------------------------------------- uninstaller
+
+Function un.onInit
+  ReadRegStr $0 HKCU "${SETTINGS_KEY}" "Language"
+  ${If} $0 != ""
+    StrCpy $LANGUAGE $0
+  ${EndIf}
+  StrCpy $Legacy 0
+  StrCpy $Update 0
+  StrCpy $PurgeData 0
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/PURGE" $R1
+  ${IfNot} ${Errors}
+    StrCpy $PurgeData 1
+  ${EndIf}
+FunctionEnd
+
+Function un.DataPage
+  !insertmacro MUI_HEADER_TEXT "$(UnTitle)" "$(UnSubtitle)"
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 64u "$(UnText)"
+  Pop $1
+  ${NSD_CreateFirstRadioButton} 0 72u 100% 14u "$(UnKeep)"
+  Pop $KeepRadio
+  ${NSD_CreateAdditionalRadioButton} 0 90u 100% 14u "$(UnPurge)"
+  Pop $1
+  ${If} $PurgeData == 1
+    ${NSD_Check} $1
+  ${Else}
+    ${NSD_Check} $KeepRadio
+  ${EndIf}
+  nsDialogs::Show
+FunctionEnd
+
+Function un.DataLeave
+  ${NSD_GetState} $KeepRadio $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $PurgeData 0
+  ${Else}
+    StrCpy $PurgeData 1
+  ${EndIf}
+FunctionEnd
+
+Section "Uninstall"
+  SetOutPath "$TEMP"
+  Call un.StopKira
+  Call un.EnsureClosed
+  SetOutPath "$TEMP"
+
+  RMDir /r "$INSTDIR\runtime"
+  RMDir /r "$INSTDIR\runtime.new"
+  RMDir /r "$INSTDIR\runtime.old"
+  RMDir /r "$INSTDIR\app"
+  RMDir /r "$INSTDIR\app.new"
+  RMDir /r "$INSTDIR\app.old"
+  RMDir /r "$INSTDIR\venv"
+  RMDir /r "\\?\$INSTDIR\venv"
+  RMDir /r "$INSTDIR\licenses"
+  RMDir /r "$INSTDIR\tools"
+  Delete "$INSTDIR\launch_kira.pyw"
+  Delete "$INSTDIR\kira.ico"
+  Delete "$INSTDIR\kira.cmd"
+  Delete "$INSTDIR\Kira Desktop (Console).cmd"
+  Delete "$INSTDIR\requirements.lock.txt"
+  Delete "$INSTDIR\Kira Desktop.vbs"
+  Delete "$INSTDIR\setup_windows_env.py"
+  Delete "$INSTDIR\${UNINSTALLER}"
+  ; Only an empty folder is removed: nothing the user put there is deleted.
+  RMDir "$INSTDIR"
+
+  Delete "${DESKTOP_DIR}\Kira Desktop.lnk"
+  Delete "${STARTMENU_DIR}\Kira Desktop.lnk"
+  Delete "${PINNED}\Kira Desktop.lnk"
+  DeleteRegKey HKCU "${UNINSTALL_KEY}"
+  DeleteRegKey HKCU "${SETTINGS_KEY}"
+
+  ${If} $PurgeData == 1
+    RMDir /r "${DATA_DIR}"
+  ${Else}
+    DetailPrint "$(UnDataKept)"
+  ${EndIf}
+SectionEnd

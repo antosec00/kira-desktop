@@ -51,14 +51,29 @@ WebAssembly module described below.
 
 All full notices remain in the metadata of the installed wheels.
 
-## uv in the Windows installer
+## Windows installer
 
-The Windows installer contains `uv.exe` from
-[uv](https://github.com/astral-sh/uv) (Astral Software Inc., MIT or
-Apache-2.0), which creates the Python environment and installs the
-dependencies. Kira uses it under the MIT license, whose text is installed next
-to it as `tools\uv-LICENSE.txt` and is in `packaging/windows/` in the
-repository. The `licenses` folder of the installation also holds the texts of
+The Windows installer is built with [NSIS](https://nsis.sourceforge.io/)
+(zlib/libpng license, which asks nothing of those who distribute installers)
+and contains:
+
+- **CPython 3.12** from [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
+  (PSF license, in `runtime\LICENSE.txt` and as a copy in
+  `licenses\Python-LICENSE.txt`) with the native libraries it embeds: OpenSSL
+  (Apache-2.0), SQLite (public domain), libffi and expat (MIT), XZ (0BSD),
+  bzip2, zlib and mpdecimal. Their texts are in `licenses\Python-LICENSE.*.txt`
+  and in the repository in `packaging/windows/python-licenses/`, taken from the
+  full archive of the same python-build-standalone release.
+  `KiraDesktop.exe` is its `pythonw.exe` with Kira's icon and version
+  information;
+- the Python libraries of `requirements.lock.txt`, with their licenses in the
+  `*.dist-info` folders under `runtime\Lib\site-packages`;
+- `uv.exe` from [uv](https://github.com/astral-sh/uv) (Astral Software Inc., MIT
+  or Apache-2.0), used only by the optional Claude Code procedure. Kira uses it
+  under the MIT license, whose text is installed next to it as
+  `tools\uv-LICENSE.txt` and is in `packaging/windows/` in the repository.
+
+The `licenses` folder of the installation also holds the texts of
 `packaging/licenses/`.
 
 ## Optional extra: Claude Code
