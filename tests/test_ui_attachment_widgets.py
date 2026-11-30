@@ -326,7 +326,9 @@ def test_raw_png_drop_is_routed_to_its_own_window_with_two_engines(editor, qtbot
                           Qt.KeyboardModifier.NoModifier)
         QCoreApplication.sendEvent(window, drop)
         assert drop.isAccepted()
-        qtbot.waitUntil(lambda: not area.property("attachmentBusy"))
+        # The import runs on a worker thread; with two engines loaded it can take several seconds
+        # on a busy machine. Wait for its result (the saved file named in the text), not a fixed time.
+        qtbot.waitUntil(lambda: not area.property("attachmentBusy") and bool(area.property("text")), timeout=60_000)
         path = Path(area.property("text"))
         assert path.parent == workspace.paths.data / "attachments"
         assert QImage(str(path)).size() == image.size()

@@ -44,6 +44,8 @@ from kira.service.provider_routing import (
 )
 from kira.service.image_attachments import ImageAttachments
 from kira.service.attachment_inputs import AttachmentInputs
+from kira.domain.voice import validate_options as validate_voice_options
+from kira.service.generated_audio import GeneratedAudio
 from kira.service.generated_images import GeneratedImages
 from kira.service.portable_history import portable_history
 
@@ -284,6 +286,7 @@ class Service:
             self.account_usage = AccountUsage(self)
             self.image_inputs = AttachmentInputs(self.store, ImageAttachments(self.paths.data / "image-attachments"))
             self.generated_images = GeneratedImages(self)
+            self.generated_audio = GeneratedAudio(self)
             self.contexts = DirectContexts(self)
             self.contexts.recover()
             self.research = Research(self)
@@ -828,13 +831,28 @@ class Service:
                                           (identifier, project["id"], soul_id, now()))
             return {"session": ProjectChats(self.store).enrich(self.store.one("sessions", identifier))}
         if method == "session.configure":
-            fields(params, {"project_id", "session_id", "model", "reasoning_effort", "num_ctx", "think"})
+            fields(params, {"project_id", "session_id", "model", "reasoning_effort", "num_ctx", "think", "voice"})
             project_id = string(params, "project_id", maximum=128)
             configured_session_id = string(params, "session_id", maximum=128)
             chats = ProjectChats(self.store)
             session = chats.owned_session(project_id, configured_session_id)
             if chats.enrich(session)["archived"]:
                 raise KiraError("ARCHIVED", "Restore this chat before changing its model")
+            if "voice" in params:
+                # A voice model's choices (voice, speed, style) change only what the next
+                # message sounds like: no provider state, no queue or browser to settle.
+                if session["backend"] != KIRA_CLOUD_BACKEND:
+                    raise KiraError("INVALID_ARGUMENT", "voice settings are supported only by Kira Cloud chats")
+                if set(params) - {"project_id", "session_id", "model", "voice"} or params.get("model") != session["model"]:
+                    raise KiraError("INVALID_ARGUMENT", "voice settings are saved on their own, for the chat's model")
+                try:
+                    chosen = validate_voice_options(params["voice"])
+                except ValueError as exc:
+                    raise KiraError("INVALID_ARGUMENT", str(exc)) from exc
+                config = {**session["settings"], "voice": chosen}
+                self.store.db.execute("UPDATE sessions SET settings=? WHERE id=? AND project_id=?",
+                                      (encode(self.redactor.clean(config)), configured_session_id, project_id))
+                return {"session": chats.enrich(self.store.one("sessions", configured_session_id))}
             project = self.store.one("projects", project_id)
             self.workbench._idle(project)
             if self.store.db.execute(
@@ -1113,6 +1131,10 @@ class Service:
             elif method == "backend.account":
                 allowed |= {"action", "account_id", "url", "api_key", "enabled", "token", "code",
                             "auth_mode", "project_id", "location", "custom_models", "strict_model"}
+            if params.get("backend") == KIRA_CLOUD_BACKEND:
+                # The interface language (catalog texts, default voice) and the voice estimate.
+                allowed |= {"language"} if method == "backend.discover" else (
+                    {"model", "text", "voice"} if method == "backend.account" else set())
             fields(params, allowed)
             name = string(params, "backend", maximum=32)
             if name not in PROVIDER_SETTINGS:
@@ -1142,6 +1164,14 @@ class Service:
             if name == KIRA_CLOUD_BACKEND:
                 if "account_id" in params:
                     raise KiraError("INVALID_ARGUMENT", "Kira Cloud account selection is not supported")
+                if "language" in params:
+                    # The interface language: catalog texts and the default voice follow it.
+                    language = string(params, "language", maximum=8)
+                    if language in {"it", "en"} and language != self.kira_cloud_accounts.auth.language:
+                        self.kira_cloud_accounts.auth.language = language
+                        provider = self._control_backends.get(name)
+                        if isinstance(provider, KiraCloudBackend):
+                            provider._catalog_loaded_at = 0.0
                 if method == "backend.discover":
                     provider = self._control_backends.get(name)
                     if provider is None:
@@ -1149,6 +1179,24 @@ class Service:
                         self._control_backends[name] = provider
                     return dict(self.redactor.clean(await provider.discover()))
                 action = "login" if method == "backend.login" else string(params, "action", maximum=30)
+                if action == "voice_estimate":
+                    # The service's estimate of a message for a voice model: nothing held or charged.
+                    await self.kira_cloud_accounts.prepare()
+                    provider = self._control_backends.get(name)
+                    if provider is None:
+                        provider = self._backend(name)
+                        self._control_backends[name] = provider
+                    saved = params.get("voice")
+                    if saved is not None:
+                        try:
+                            saved = validate_voice_options(saved)
+                        except ValueError as exc:
+                            raise KiraError("INVALID_ARGUMENT", str(exc)) from exc
+                    if not isinstance(provider, KiraCloudBackend):
+                        return {}
+                    return dict(self.redactor.clean(await provider.voice_estimate(
+                        string(params, "model", maximum=200), string(params, "text", maximum=100_000, empty=True),
+                        saved)))
                 result = await self.kira_cloud_accounts.dispatch(action, params)
                 return dict(result)
             if name == "deepseek_web":
@@ -1446,8 +1494,13 @@ class Service:
     def _validate_session_settings(self, config: Json) -> None:
         fields(config, {"reasoning_effort", "service_tier", "tools", "num_ctx", "temperature",
                         "seed", "think", "max_tool_rounds", "max_output_bytes", "openai_account_id",
-                        "token_budget", "cost_budget_usd"} | WEB_SETTINGS)
+                        "token_budget", "cost_budget_usd", "voice"} | WEB_SETTINGS)
         validate_web_settings(config)
+        if "voice" in config:
+            try:
+                config["voice"] = validate_voice_options(config["voice"])
+            except ValueError as exc:
+                raise KiraError("INVALID_ARGUMENT", str(exc)) from exc
         for key in ("reasoning_effort", "service_tier", "openai_account_id"):
             if key in config:
                 string(config, key, maximum=80)
@@ -1550,7 +1603,10 @@ class Service:
                 produced = payload.get("attachments") if row["type"] == "message.completed" else None
                 if not isinstance(produced, list):
                     produced = None
-                if text or produced:
+                spoken = payload.get("audio") if row["type"] == "message.completed" else None
+                if not isinstance(spoken, dict):
+                    spoken = None
+                if text or produced or spoken:
                     if message is None:
                         message = {"run_id": run["id"], "role": "assistant", "item_id": item}
                         messages.append(message)
@@ -1558,6 +1614,9 @@ class Service:
                     if produced:
                         # An answer can consist of generated images alone.
                         message["attachments"] = produced
+                    if spoken:
+                        # Or of the audio a voice model read aloud.
+                        message["audio"] = spoken
                     if row["type"] == "message.delta":
                         pending[item] = message
                 elif message is not None:
@@ -2020,6 +2079,7 @@ class Service:
             tool_mode = "review" if lane.get("lane") == "team_conversation" else selected_mode
             context_options = self.web.attach(session, project, run_id, cancel, tool_mode, context_options or {})
             context_options = self.generated_images.attach(session, project, run_id, tool_mode, context_options)
+            context_options = self.generated_audio.attach(session, project, run_id, tool_mode, context_options)
             if not managed_member:
                 context_options = self.research.attach(project, session, run_id, context_options)
                 context_options = self.project_tools.attach(session, project, run_id, cancel, tool_mode, context_options)

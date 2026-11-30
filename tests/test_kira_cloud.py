@@ -262,7 +262,7 @@ async def test_chat_with_tools_returns_the_opaque_state_untouched(tmp_path: Path
                                         "content-length", "user-agent", "authorization",
                                         "x-kira-features"}, set(request.headers)
         # The app declares what it can show; the service offers image models only to apps that do.
-        assert request.headers["X-Kira-Features"] == "image-output"
+        assert request.headers["X-Kira-Features"] == "image-output, audio-output"
         requests.append(json.loads(request.content))
         if len(requests) == 1:
             return sse(
@@ -507,7 +507,7 @@ async def test_image_models_are_listed_as_picture_makers_without_tools(tmp_path:
     backend = await connected_backend(tmp_path, lambda request: httpx.Response(404), monkeypatch, IMAGE_MODELS)
     try:
         # Asking for the catalog declares the feature too: without it image models are not listed.
-        assert backend.account.headers()["X-Kira-Features"] == "image-output"
+        assert backend.account.headers()["X-Kira-Features"] == "image-output, audio-output"
         rows = {row["id"]: row for row in (await backend.discover())["models"]}
         picture = rows["kira-image"]
         assert picture["capabilities"]["image_generation"] is True and picture["capabilities"]["images"] is True

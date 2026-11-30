@@ -734,7 +734,11 @@ def test_qml_resume_limit_zero_uses_keyboard_and_explicit_resume(assistant_works
             assert bounds.top() >= 0 and bounds.bottom() <= window.height()
         center = button.mapToScene(button.boundingRect().center())
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, pos=QPoint(round(center.x()), round(center.y())))
-        assert replies.calls[-1][0] == "assistant.resume" and replies.calls[-1][1]["round_limit"] == 0
+        # Periodic requests of the workspace (resource usage every 15 s) may arrive in between on a
+        # slow machine: the click must have produced exactly one resume, the latest assistant request.
+        assistant_calls = [(name, params) for name, params in replies.calls if name.startswith("assistant.")]
+        assert assistant_calls[-1][0] == "assistant.resume" and assistant_calls[-1][1]["round_limit"] == 0
+        assert sum(name == "assistant.resume" for name, _ in replies.calls) == 1
     finally:
         window.setProperty("closeConfirmed", True)
         window.close()

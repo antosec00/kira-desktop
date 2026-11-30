@@ -37,7 +37,6 @@ XPStyle on
 !define PRODUCT "Kira Desktop"
 !define PUBLISHER "Kira Desktop"
 !define UNINSTALLER "Uninstall Kira Desktop.exe"
-!define PRIVACY_URL "https://kiradesktop.com/privacy/"
 ; Where the installation writes outside its folder. Release builds use the
 ; defaults; an isolated test build (-D on the makensis command line) points
 ; them elsewhere so that it never touches the tester's own Kira.
@@ -171,6 +170,9 @@ LangString PrivacyHint ${LANG_ITALIAN} "Puoi cambiare idea quando vuoi in Kira: 
 LangString PrivacyHint ${LANG_ENGLISH} "You can change your mind at any time in Kira: Settings → Local data → Updates."
 LangString PrivacyLink ${LANG_ITALIAN} "Leggi l'informativa sulla privacy completa"
 LangString PrivacyLink ${LANG_ENGLISH} "Read the full privacy policy"
+; The policy in the installer's language, at the paragraph about the installation count.
+LangString PrivacyUrl ${LANG_ITALIAN} "https://kiradesktop.com/privacy#conteggio-installazioni"
+LangString PrivacyUrl ${LANG_ENGLISH} "https://kiradesktop.com/en/privacy#installation-count"
 
 LangString OptionsTitle ${LANG_ITALIAN} "Collegamenti"
 LangString OptionsTitle ${LANG_ENGLISH} "Shortcuts"
@@ -547,7 +549,7 @@ Function PrivacyLeave
 FunctionEnd
 
 Function OpenPrivacyPolicy
-  ExecShell "open" "${PRIVACY_URL}"
+  ExecShell "open" "$(PrivacyUrl)"
 FunctionEnd
 
 ; Windows paths stay under 260 characters: a folder longer than the payload

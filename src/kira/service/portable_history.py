@@ -1,6 +1,7 @@
 """Bounded, inert context across provider segments; durable transcript stays intact."""
 
 from kira.domain.contracts import Json
+from kira.domain.voice import spoken_note
 from kira.service.storage import Store, encode
 
 MAX_RUNS = 30
@@ -95,6 +96,9 @@ def portable_history(store: Store, session_id: str, current_run_id: str, *,
                     content += (("\n" if content else "") + f"[This recorded answer included {len(produced)} "
                                 "generated image(s). Their pixels are available only when explicitly "
                                 "included in this request.]")
+                spoken = payload.get("audio")
+                if isinstance(spoken, dict) and spoken:
+                    content += ("\n" if content else "") + spoken_note(spoken)
                 group.append({"role": "assistant", "content": content})
             elif event["type"] == "tool.completed":
                 tools.append(len(group))

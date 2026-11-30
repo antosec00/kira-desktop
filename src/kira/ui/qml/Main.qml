@@ -1561,6 +1561,7 @@ ApplicationWindow {
                                         required property string command
                                         required property string raw
                                         required property var attachments
+                                        required property var audio
                                         required property bool toolGroupStart
                                         required property int toolGroupCount
                                         required property bool toolGroupExpanded
@@ -1710,6 +1711,12 @@ ApplicationWindow {
                                                     KButton { objectName: "messageCopy_" + entry.index; text: qsTr("Copia"); subtle: true; implicitHeight: 23 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: Math.ceil(48 * appearance.uiFont.pixelSize / 13); visible: entry.body.length > 0; onClicked: workspace.copy(entry.body); Accessible.name: qsTr("Copia messaggio o risultato originale") }
                                                 }
                                                 ImageAttachments { objectName: "messageImages_" + entry.index; images: entry.attachments; generated: entry.kind === "assistant"; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight }
+                                                AudioClip {
+                                                    objectName: "messageAudio_" + entry.index
+                                                    audio: entry.kind === "assistant" && entry.audio ? entry.audio : ({})
+                                                    Layout.fillWidth: true; Layout.maximumWidth: 760; Layout.preferredHeight: implicitHeight
+                                                    onSaveRequested: function(clip) { audioSaveDialog.audio = clip; audioSaveDialog.suggestedName = String(clip.name || "kira-audio.wav"); audioSaveDialog.open() }
+                                                }
                                                 ReadText {
                                                     id: messageText
                                                     objectName: "messageText_" + entry.index
@@ -2127,7 +2134,7 @@ ApplicationWindow {
                                             imageAttachments: workspace.imageInputsEnabled
                                             width: composerScroll.availableWidth
                                             height: composerScroll.inputHeight
-                                            placeholderText: workbench.guidanceMode ? qsTr("Aggiungi indicazioni al turno in corso…") : workspace.imageGenerationSelected ? qsTr("Descrivi l'immagine da creare, o allegane una da modificare…") : qsTr("Descrivi il prossimo passo… (@ per contesto, / per comandi)")
+                                            placeholderText: workbench.guidanceMode ? qsTr("Aggiungi indicazioni al turno in corso…") : workspace.audioGenerationSelected ? qsTr("Scrivi il testo da leggere ad alta voce…") : workspace.imageGenerationSelected ? qsTr("Descrivi l'immagine da creare, o allegane una da modificare…") : qsTr("Descrivi il prossimo passo… (@ per contesto, / per comandi)")
                                             onTextChanged: {
                                                 workspace.setDraftText(text)
                                                 if (!activeFocus || window.restoringDraft) return
@@ -2190,6 +2197,7 @@ ApplicationWindow {
                                         color: prompt.attachmentBusy ? muted : appearance.colors.danger
                                         font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); textFormat: Text.PlainText; wrapMode: Text.Wrap
                                     }
+                                    VoiceBar { target: prompt; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight }
                                     // Two groups: what the message carries, then how it goes out.
                                     // Narrow columns stack them instead of overflowing the card.
                                     GridLayout {
@@ -2404,6 +2412,7 @@ ApplicationWindow {
                                                 id: modelBox; objectName: "modelBox"; model: workspace.organizedModels; textRole: "name"; valueRole: "id"
                                                 Layout.fillWidth: true; implicitHeight: 35
                                                 // Who makes each model and what it costs, beside its name.
+                                                iconFor: function(row) { const item = row && row.modelData !== undefined ? row.modelData : row; return item && item.capabilities && item.capabilities.audio_generation === true ? "wave" : item && item.capabilities && item.capabilities.image_generation === true ? "image" : "" }
                                                 detailFor: function(row) { return kformat.modelDetail(row && row.modelData !== undefined ? row.modelData : row) }
                                                 // Read from the list being shown, so a new order never points at another model.
                                                 currentIndex: { const rows = workspace.organizedModels; for (let i = 0; i < rows.length; i++) if (rows[i].id === workspace.selectedModel) return i; return -1 }
@@ -2416,7 +2425,7 @@ ApplicationWindow {
                                                 palette.dark: window.muted
                                                 id: effortBox; objectName: "effortBox"; model: [qsTr("Predefinito del provider")].concat(workspace.efforts)
                                                 Layout.preferredWidth: chatColumn.width < 650 ? 122 : 150; implicitHeight: 35
-                                                visible: kformat.offersEffort(workspace.backend)
+                                                visible: kformat.offersEffort(workspace.backend) && !workspace.audioGenerationSelected
                                                 currentIndex: Math.max(0, workspace.efforts.indexOf(workspace.selectedEffort) + 1)
                                                 displayText: currentIndex === 0 && workspace.selectedEffort.length > 0 ? qsTr("%1 · salvato").arg(workspace.selectedEffort) : currentText
                                                 onActivated: workspace.setEffort(currentIndex === 0 ? "" : currentText)
@@ -2823,9 +2832,9 @@ ApplicationWindow {
                                         }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelMaker_" + modelCard.modelData.id; text: modelsPage.shownView.sort !== "recommended" && modelCard.modelData.group !== "__quick__" ? kformat.modelGroupLabel(modelCard.modelData.group) : ""; visible: text.length > 0; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); Layout.fillWidth: true; elide: Text.ElideRight }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelDescription_" + modelCard.modelData.id; text: String(modelCard.modelData.description || ""); visible: text.length > 0; color: appearance.colors.text; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }
-                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelCapability_" + modelCard.modelData.id; text: modelsPage.shownBackend === "claude_code" ? qsTr("Agente Claude Code · azioni native osservate da Kira") : modelsPage.shownBackend === "deepseek_web" ? qsTr("Strumenti mediati da Kira · protocollo sperimentale") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.image_generation === true ? (modelCard.modelData.capabilities.images === true ? qsTr("Crea e modifica immagini · descrivi l'immagine o allegane una da modificare") : qsTr("Crea immagini da una descrizione")) : modelCard.modelData.tools_verified ? qsTr("Strumenti verificati") : modelCard.modelData.tools_metadata ? qsTr("Supporto strumenti dichiarato · verifica al primo uso") : modelsPage.shownBackend === "codex" ? qsTr("Agente Codex · l'accesso va confermato con un turno reale") : ["kira_cloud", "openai_chatgpt", "deepseek_account", "google_cloud", "openrouter"].indexOf(modelsPage.shownBackend) >= 0 ? qsTr("Strumenti gestiti da Kira · verifica al primo uso") : qsTr("Conversazione"); color: appearance.colors.textSecondary; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }
+                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelCapability_" + modelCard.modelData.id; text: modelsPage.shownBackend === "claude_code" ? qsTr("Agente Claude Code · azioni native osservate da Kira") : modelsPage.shownBackend === "deepseek_web" ? qsTr("Strumenti mediati da Kira · protocollo sperimentale") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.audio_generation === true ? qsTr("Legge ad alta voce il testo del messaggio · nessuno strumento, nessuna cronologia inviata") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.image_generation === true ? (modelCard.modelData.capabilities.images === true ? qsTr("Crea e modifica immagini · descrivi l'immagine o allegane una da modificare") : qsTr("Crea immagini da una descrizione")) : modelCard.modelData.tools_verified ? qsTr("Strumenti verificati") : modelCard.modelData.tools_metadata ? qsTr("Supporto strumenti dichiarato · verifica al primo uso") : modelsPage.shownBackend === "codex" ? qsTr("Agente Codex · l'accesso va confermato con un turno reale") : ["kira_cloud", "openai_chatgpt", "deepseek_account", "google_cloud", "openrouter"].indexOf(modelsPage.shownBackend) >= 0 ? qsTr("Strumenti gestiti da Kira · verifica al primo uso") : qsTr("Conversazione"); color: appearance.colors.textSecondary; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelSize_" + modelCard.modelData.id; visible: !!modelCard.modelData.size_bytes || modelsPage.shownBackend === "ollama"; text: modelCard.modelData.size_bytes ? qsTr("Dimensione modello: %1 GiB").arg(Number(modelCard.modelData.size_bytes / 1073741824).toLocaleString(Qt.locale(localization.language), "f", 2)) : qsTr("Dimensione / VRAM: consulta i dati disponibili sotto"); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true; wrapMode: Text.Wrap }
-                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelPrice_" + modelCard.modelData.id; readonly property var pricing: modelCard.modelData.pricing || null; readonly property string unit: pricing && pricing.currency === "USD" ? "$" : "€"; readonly property bool perImage: !!pricing && pricing.per_image > 0; visible: !!pricing && (perImage || pricing.input_per_1m > 0 || pricing.output_per_1m > 0); text: !visible ? "" : perImage ? qsTr("Costo indicativo: da %1 per immagine").arg(Number(pricing.per_image).toLocaleString(kformat.uiLocale(), "f", pricing.per_image < 0.1 ? 3 : 2) + " " + unit) : qsTr("Costo per 1M di token: %1 in ingresso · %2 in uscita").arg(Number(pricing.input_per_1m).toLocaleString(kformat.uiLocale(), "f", 2) + " " + unit).arg(Number(pricing.output_per_1m).toLocaleString(kformat.uiLocale(), "f", 2) + " " + unit); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); wrapMode: Text.Wrap; Layout.fillWidth: true }
+                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelPrice_" + modelCard.modelData.id; readonly property var pricing: modelCard.modelData.pricing || null; readonly property string unit: pricing && pricing.currency === "USD" ? "$" : "€"; readonly property bool perImage: !!pricing && pricing.per_image > 0; readonly property bool spoken: !!modelCard.modelData.capabilities && modelCard.modelData.capabilities.audio_generation === true; readonly property string voicePrice: spoken && pricing ? kformat.voicePrice(pricing) : ""; visible: !!pricing && (perImage || voicePrice.length > 0 || pricing.input_per_1m > 0 || pricing.output_per_1m > 0); text: !visible ? "" : spoken ? qsTr("Costo indicativo: %1").arg(voicePrice) + (modelCard.modelData.premium === true ? " · " + qsTr("Premium") : "") + (modelCard.modelData.audio && modelCard.modelData.audio.free_lane === true ? " · " + qsTr("gratis quando disponibile") : "") : perImage ? qsTr("Costo indicativo: da %1 per immagine").arg(Number(pricing.per_image).toLocaleString(kformat.uiLocale(), "f", pricing.per_image < 0.1 ? 3 : 2) + " " + unit) : qsTr("Costo per 1M di token: %1 in ingresso · %2 in uscita").arg(Number(pricing.input_per_1m).toLocaleString(kformat.uiLocale(), "f", 2) + " " + unit).arg(Number(pricing.output_per_1m).toLocaleString(kformat.uiLocale(), "f", 2) + " " + unit); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); wrapMode: Text.Wrap; Layout.fillWidth: true }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelScore_" + modelCard.modelData.id; readonly property real score: kformat.modelScore(modelCard.modelData); visible: score > 0; text: visible ? qsTr("Indice di capacità: %1 · da test indipendenti").arg(Number(score).toLocaleString(kformat.uiLocale(), "f", 0)) : ""; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); wrapMode: Text.Wrap; Layout.fillWidth: true }
                                         Flow {
                                             visible: modelCard.efforts.length > 0
@@ -4226,6 +4235,31 @@ ApplicationWindow {
             Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; font.pixelSize: appearance.uiFont.pixelSize; textFormat: Text.PlainText; text: (workspace.busy || teams.busy || assistant.active) ? qsTr("Puoi chiudere la finestra e riconnetterti alla cronologia. Per interrompere il lavoro usa Ferma. Spegnere il computer o arrestare WSL interrompe anche il servizio.") : qsTr("La cronologia è conservata. Chiudere questa finestra lascia disponibile il servizio locale."); color: muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
             RowLayout { Item { Layout.fillWidth: true } KButton { text: qsTr("Resta"); onClicked: closeDialog.close() } KButton { text: qsTr("Chiudi finestra"); primary: true; onClicked: { window.closeConfirmed = true; window.close() } } }
         }
+    }
+    KiraFileDialog {
+        id: audioSaveDialog; objectName: "audioSaveDialog"
+        property var audio: ({})
+        mode: "save"; purpose: "audio"; title: qsTr("Salva audio")
+        nameFilters: String(audio.name || "").toLowerCase().endsWith(".mp3") ? [qsTr("Audio MP3 (*.mp3)")] : [qsTr("Audio WAV (*.wav)")]
+        defaultSuffix: String(audio.name || "").toLowerCase().endsWith(".mp3") ? "mp3" : "wav"
+        onAccepted: audioPlayer.saveAs(audio, selectedFile.toString())
+    }
+    Dialog {
+        font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; font.pixelSize: appearance.uiFont.pixelSize
+        id: voiceCostDialog; objectName: "voiceCostConfirmation"; title: qsTr("Confermi l'audio?"); modal: true
+        property string message: ""
+        anchors.centerIn: parent; width: 470
+        background: Rectangle { color: appearance.colors.surfaceAlt; radius: 12; border.color: appearance.colors.border }
+        onRejected: voice.cancelSend()
+        ColumnLayout {
+            width: parent.width; spacing: 18
+            Text { font: appearance.uiFont; textFormat: Text.PlainText; text: voiceCostDialog.message; color: appearance.colors.text; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            RowLayout { Item { Layout.fillWidth: true } KButton { objectName: "voiceCostCancel"; text: qsTr("Annulla"); onClicked: voiceCostDialog.reject() } KButton { objectName: "voiceCostSend"; text: qsTr("Invia"); primary: true; onClicked: { voiceCostDialog.close(); voice.confirmSend() } } }
+        }
+    }
+    Connections {
+        target: voice
+        function onConfirmationRequested(message) { voiceCostDialog.message = message; voiceCostDialog.open() }
     }
     KiraAccountDialog {
         id: kiraAccountDialog

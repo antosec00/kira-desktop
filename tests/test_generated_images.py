@@ -246,7 +246,7 @@ async def test_whole_chain_with_the_real_cloud_backend_and_a_stand_in_service(mo
                 "capabilities": {"vision": True, "tools": False, "image_output": True},
                 "max_reference_images": 3,
                 "pricing": {"eur": {"per_image": 0.046}, "usd": {"per_image": 0.05}}}]})
-        assert request.headers["X-Kira-Features"] == "image-output"
+        assert request.headers["X-Kira-Features"] == "image-output, audio-output"
         requests.append(json.loads(request.content))
         url = "data:image/png;base64," + base64.b64encode(replies.pop(0)).decode("ascii")
         records = [{"id": "kira-1", "choices": [{"index": 0, "finish_reason": "stop", "delta": {

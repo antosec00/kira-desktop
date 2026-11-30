@@ -1011,8 +1011,10 @@ altro provider.
 
 Il catalogo viene letto dal servizio e può cambiare nel tempo. Per ogni modello
 l'applicazione mostra la finestra di contesto, le capacità (strumenti,
-immagini, ragionamento, creazione di immagini) e il costo: per milione di
-token, oppure indicativo per immagine per i modelli che creano immagini. Puoi
+immagini, ragionamento, creazione di immagini, voce) e il costo: per milione di
+token, indicativo per immagine per i modelli che creano immagini, oppure al
+minuto o per 1.000 caratteri per i modelli vocali. Le descrizioni seguono la
+lingua dell'interfaccia. Puoi
 scegliere un modello diverso per ogni chat, cambiarlo a metà conversazione e usare più
 modelli in parallelo in chat diverse, entro il limite di richieste
 contemporanee del piano. `kira-auto` e `kira-eco` sono due scelte rapide: un
@@ -1072,12 +1074,74 @@ che il servizio dichiara non riuscite per sovraccarico; in ogni altro caso
 **non ripete la richiesta**, per non rischiare un doppio addebito: decidi tu
 se inviarla di nuovo.
 
+### Voce: testo letto ad alta voce
+
+Alcuni modelli del catalogo sono **modelli vocali**: leggono ad alta voce il
+testo che scrivi e rispondono con un audio. In **Modelli** li trovi con il
+filtro **Audio**; nel selettore della chat hanno l'icona a onda. Si usano come
+gli altri modelli: scegli il modello nella chat e scrivi il testo da leggere.
+
+Con un modello vocale sotto il messaggio compare la barra **Voce**. Mostra solo
+i controlli che quel modello offre, come li dichiara il catalogo:
+
+- **Voce**: l'elenco delle voci, con lingua e genere dove sono noti. Alcune
+  voci leggono qualunque lingua, altre solo la propria: con molte voci puoi
+  filtrarle per lingua. Alcuni modelli hanno una sola voce, quella predefinita.
+- **Lingua**: per i modelli che permettono di indicarla; **Automatica** la
+  lascia decidere al modello.
+- **Velocità**: un cursore entro i limiti del modello.
+- **Indicazioni di stile**: una frase come «tono calmo e caldo, ritmo lento».
+- **Espressioni**: una tavolozza di pause, suoni, emozioni e modi di dire, che
+  Kira inserisce nel testo **nella sintassi di quel modello** (per esempio
+  `[pause]`, `<laugh>` o `<whisper>…</whisper>`), nel punto del cursore o
+  attorno al testo selezionato. Alcuni modelli accettano anche indicazioni
+  scritte con parole tue.
+- **Dialogo**, solo per i modelli che lo prevedono: due voci, A e B, che si
+  alternano. Scrivi una battuta per riga, «A: …» e «B: …»; un'indicazione per
+  la singola battuta va tra parentesi, per esempio «B (sorpreso): Sei tu?».
+
+Sotto la barra vedi i caratteri usati sul massimo del modello, il **costo
+stimato** e la durata indicativa. La stima compare subito; dopo una breve pausa
+nella scrittura Kira chiede a Kira Cloud la sua stima, che non blocca né
+addebita nulla. Per i modelli il cui prezzo dipende dalla durata dell'audio la
+stima è indicativa («circa»). Espressioni e indicazioni di stile **si pagano
+come testo**. Sopra 0,10 € a messaggio Kira chiede conferma prima di inviare.
+Un testo più lungo del massimo del modello non viene inviato: Kira ti chiede di
+dividerlo in messaggi più brevi.
+
+La risposta è un **lettore** nella chat: riproduci, metti in pausa e riprendi,
+**Salva con nome…** per tenerne una copia dove vuoi. Sotto il lettore ci sono la
+ricevuta (voce, caratteri, costo addebitato) e la dicitura **Voce sintetica
+generata con AI**. Quando il progetto consente la scrittura e la richiesta è in
+modalità **Esegui**, il file viene salvato in `generated_audio/` nella cartella
+del progetto e registrato tra gli artefatti, come le immagini in
+`generated_images/`. Negli altri casi (progetto in sola lettura, modalità
+**Pianifica** o **Revisione**) resta nei dati privati di Kira e si ascolta
+comunque dalla chat. Il file WAV contiene nei metadati la marcatura «voce
+sintetica generata con intelligenza artificiale»: si perde se converti il file
+in un altro formato.
+
+La riproduzione non richiede componenti aggiuntivi: su Windows usa il modulo
+`winsound` di Python, su Linux il primo programma disponibile tra `pw-play`
+(PipeWire), `paplay` (PulseAudio) e `aplay` (alsa-utils). Se nessuno è
+presente, Kira lo dice: salva il file e aprilo con un altro lettore.
+
+Un modello vocale legge e basta: riceve solo il testo del messaggio e le scelte
+della barra **Voce**, non i messaggi precedenti, le istruzioni dell'agente, il
+contesto del progetto né gli strumenti. Puoi alternarlo ai modelli di testo
+nella stessa chat: un modello di testo scelto dopo sa che quel testo è stato
+letto ad alta voce. Non sono disponibili la clonazione della voce né l'uso di
+audio di riferimento. Se il catalogo indica per un modello una **corsia
+gratuita**, quando è disponibile l'audio non costa nulla e la ricevuta lo dice;
+la stima mostra sempre il prezzo pieno. Come per le immagini, Kira ripete da sola soltanto le
+richieste che il servizio dichiara non riuscite per sovraccarico.
+
 ### Che cosa viene inviato
 
 Kira Cloud riceve il contenuto delle richieste che invii (testo, file e
 immagini che scegli di allegare, immagini generate riusate come riferimento,
-risultati degli strumenti) per generare la
-risposta. I file dei tuoi progetti, la memoria e le impostazioni restano sul
+risultati degli strumenti, testo da leggere e scelte della barra **Voce**) per
+generare la risposta, e la lingua dell'interfaccia. I file dei tuoi progetti, la memoria e le impostazioni restano sul
 tuo computer. L'informativa completa è su
 [kiradesktop.com/privacy](https://kiradesktop.com/privacy).
 

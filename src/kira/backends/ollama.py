@@ -28,6 +28,7 @@ from kira.backends.client_tools import (
     validate_tools,
 )
 from kira.backends.guidance import BoundaryGuidance, deferred_tool_result
+from kira.domain import voice
 from kira.domain.contracts import HOST_PERMISSIONS, WRITE_PERMISSIONS, Json, KiraError, RunContext
 from kira.domain.questions import question_tool_specs, validate_request
 
@@ -746,8 +747,9 @@ class OllamaBackend:
                    and "tools" in detail.get("capabilities", []))
         if enabled:
             enabled = await self._probe_tools(ctx.model, ctx)
-        # A model that answers with pictures has no tools by design: nothing to warn about.
-        if not enabled and tools_requested and "image_output" not in detail.get("capabilities", []):
+        # A model that answers with pictures or audio has no tools by design: nothing to warn about.
+        if (not enabled and tools_requested
+                and not {"image_output", "audio_output"} & set(detail.get("capabilities", []))):
             await ctx.emit("backend.notice", {"message": "Chat-only mode: tool capability was "
                             "not verified", "model": ctx.model, "tools_verified": False})
         elif enabled:
@@ -930,14 +932,20 @@ class OllamaBackend:
             else:
                 messages.append(message)
             public_message = {k: v for k, v in message.items()
-                              if k not in {"thinking", "reasoning_details", "reasoning_state", "attachments"}}
+                              if k not in {"thinking", "reasoning_details", "reasoning_state", "attachments", "audio"}}
             calls = message.get("tool_calls", [])
             # Images the model produced: private normalized copies saved by the service.
             produced = message.get("attachments")
+            # Audio a voice model produced: the saved file, played in the conversation.
+            spoken = message.get("audio")
+            if isinstance(spoken, dict) and spoken and not public_message.get("content"):
+                # What a later model of this chat reads in the history: the text was read aloud.
+                public_message = {**public_message, "content": voice.spoken_note(spoken)}
             await ctx.emit("message.completed", {"content": message.get("content", ""),
                             "item_id": item_id,
                             "provider_messages": [public_message],
-                            **({"attachments": produced} if isinstance(produced, list) and produced else {})})
+                            **({"attachments": produced} if isinstance(produced, list) and produced else {}),
+                            **({"audio": spoken} if isinstance(spoken, dict) and spoken else {})})
             if terminal.get("tool_input_incomplete") is True:
                 return {"state": "interrupted", "error": f"{provider} returned incomplete tool arguments; no tool from that response was executed. Continue explicitly.",
                         "outcome": {"done_reason": "tool_input_incomplete",

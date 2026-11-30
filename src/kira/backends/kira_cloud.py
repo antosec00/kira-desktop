@@ -39,6 +39,8 @@ from kira.backends.ollama import (
     _json_size,
     _model_name,
 )
+from kira.domain import voice
+from kira.domain.audio_files import MAX_AUDIO_BYTES, audio_type
 from kira.domain.contracts import Json, KiraError, RunContext
 from kira.domain.pricing import ModelPricing, register_dynamic_model_pricing
 
@@ -81,8 +83,14 @@ _GENERATED_DATA_URL = re.compile(r"data:(image/(?:png|jpe?g|webp|gif|svg\+xml));
 _ASPECT_RATIOS = frozenset({"1:1", "1:2", "2:1", "1:3", "3:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4",
                             "9:16", "16:9", "9:21", "21:9"})
 _ASPECT_RATIO = re.compile(r"(?<![\d:.])(\d{1,2}):(\d{1,2})(?![:.,]?\d)")
-#: What this app can show. The service offers image models only to apps that declare it.
-FEATURES = "image-output"
+#: Voice models. One request reads one message aloud; the answer is a whole audio file.
+AUDIO_TOOL = "kira_cloud.audio_generation"
+#: The service waits up to its own audio timeout (150-300 s by model), plus up to 45 s on a free lane.
+AUDIO_READ_TIMEOUT = 400.0
+ESTIMATE_TIMEOUT = 15.0
+#: What this app can show. The service offers image and voice models only to apps that declare it.
+FEATURES = "image-output, audio-output"
+LANGUAGES = frozenset({"it", "en"})
 
 KIRA_CLOUD_CAPABILITIES: Json = {
     **CAPABILITIES,
@@ -219,6 +227,8 @@ class KiraCloudAccount:
         self.token: str = ""
         self.config: Json = {}
         self.session_expired = False
+        #: The interface language, sent so the service answers in it (catalog texts, default voice).
+        self.language = ""
         self._refreshed_at = 0.0
         self._load()
 
@@ -301,6 +311,8 @@ class KiraCloudAccount:
     def headers(self, *, auth: bool = True) -> dict[str, str]:
         headers = {"User-Agent": f"Kira-Desktop/{__version__}", "Accept": "application/json",
                    "X-Kira-Features": FEATURES}
+        if self.language in LANGUAGES:
+            headers["X-Kira-Lang"] = self.language
         if auth and self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
@@ -581,6 +593,19 @@ def _model_detail(row: Json) -> Json:
     )
     supports_reasoning = capabilities.get("reasoning") is True
     image_output = capabilities.get("image_output") is True
+    # A voice model reads a message aloud: it has no tools and never sees the conversation.
+    audio = voice.audio_spec(row) if not image_output else None
+    raw_descriptions = row.get("descriptions")
+    descriptions = {key: " ".join(text.split())[:240] for key, text in raw_descriptions.items()
+                    if key in LANGUAGES and isinstance(text, str) and text.strip()} \
+        if isinstance(raw_descriptions, dict) else {}
+    audio_block: Json = row["audio"] if isinstance(row.get("audio"), dict) else {}
+    notice = audio_block.get("pricing_notices") or audio_block.get("pricing_notice") or row.get("pricing_notice")
+    pricing_notice = ({key: " ".join(text.split())[:200] for key, text in notice.items()
+                       if key in LANGUAGES and isinstance(text, str) and text.strip()}
+                      if isinstance(notice, dict) else
+                      {"it": " ".join(notice.split())[:200], "en": " ".join(notice.split())[:200]}
+                      if isinstance(notice, str) and notice.strip() else {})
     reference_limit = row.get("max_reference_images")
     scores = {key: float(value) for key, value in _mapping(row.get("scores")).items()
               if isinstance(key, str) and len(key) <= 40 and type(value) in (int, float) and 0 < value < 1e6}
@@ -595,13 +620,20 @@ def _model_detail(row: Json) -> Json:
         # How many reference pictures one request may carry; None when the catalog does not say.
         "max_reference_images": reference_limit if type(reference_limit) is int and reference_limit >= 0 else None,
         "description": str(row.get("description") or "")[:240],
+        "descriptions": descriptions,
+        "audio": audio,
+        "premium": row.get("premium") is True,
+        "pricing_notice": pricing_notice,
+        "audio_prices": {"eur": voice.audio_prices(row, "eur"), "usd": voice.audio_prices(row, "usd")}
+        if audio is not None else {},
         "context_window": context_window,
         "max_output_tokens": max_output_tokens,
         "capabilities": [
             # A model that answers with pictures never drives Kira's tool loop.
-            *(["tools"] if capabilities.get("tools") is True and not image_output else []),
-            *(["vision"] if capabilities.get("vision") is True else []),
+            *(["tools"] if capabilities.get("tools") is True and not image_output and audio is None else []),
+            *(["vision"] if capabilities.get("vision") is True and audio is None else []),
             *(["image_output"] if image_output else []),
+            *(["audio_output"] if audio is not None else []),
         ],
         "supports_reasoning": supports_reasoning,
         "supports_temperature": capabilities.get("temperature") is not False,
@@ -1007,10 +1039,12 @@ class KiraCloudBackend(OllamaBackend):
             has_tools = "tools" in caps
             prices = _mapping(_mapping(detail.get("model_info")).get("pricing"))
             suffix = "usd" if currency == "USD" else "eur"
+            audio_prices = _mapping(_mapping(detail.get("audio_prices")).get(suffix))
             models.append({
                 "id": model_id,
                 "name": detail["name"],
                 "description": detail.get("description", ""),
+                "descriptions": dict(detail.get("descriptions") or {}),
                 "family": detail.get("family", ""),
                 "maker": detail.get("maker", ""),
                 "recommended": bool(detail.get("recommended")),
@@ -1021,7 +1055,11 @@ class KiraCloudBackend(OllamaBackend):
                     "images": "vision" in caps,
                     "reasoning": bool(detail.get("supports_reasoning")),
                     "image_generation": "image_output" in caps,
+                    "audio_generation": "audio_output" in caps,
                 },
+                **({"audio": detail["audio"], "premium": bool(detail.get("premium")),
+                    "pricing_notice": dict(detail.get("pricing_notice") or {})}
+                   if detail.get("audio") is not None else {}),
                 "tools_metadata": has_tools,
                 "tools_verified": has_tools,
                 "tool_probe": "passed" if has_tools else "not_run",
@@ -1038,6 +1076,9 @@ class KiraCloudBackend(OllamaBackend):
                     "output_per_1m_usd": prices.get("output_per_1m_usd", 0.0),
                     "cached_input_per_1m_usd": prices.get("cached_input_per_1m_usd", 0.0),
                     "per_image": prices.get(f"per_image_{suffix}", 0.0),
+                    **({"per_kchar": audio_prices.get("per_kchar", 0.0),
+                        "per_minute": audio_prices.get("per_minute_est", 0.0),
+                        "per_second": audio_prices.get("per_second", 0.0)} if detail.get("audio") is not None else {}),
                 },
             })
         result: Json = {"available": True, "models": models, "capabilities": KIRA_CLOUD_CAPABILITIES,
@@ -1056,6 +1097,8 @@ class KiraCloudBackend(OllamaBackend):
         ctx_model = ctx.session.get("model") if ctx and isinstance(ctx.session, dict) else None
         model_id = _model_name(str(body.get("model") or ctx_model or "kira-auto"))
         detail = await self._show(model_id)
+        if ctx is not None and "audio_output" in detail.get("capabilities", []):
+            return await self._audio_turn(base, model_id, detail, ctx, item_id)
         if ctx is not None and "image_output" in detail.get("capabilities", []):
             return await self._image_turn(base, model_id, detail, body, ctx, item_id)
         return await self._exchange(base, model_id, detail, body, ctx, item_id)
@@ -1145,6 +1188,218 @@ class KiraCloudBackend(OllamaBackend):
             # Private normalized copies: what the interface shows and a later edit starts from.
             message["attachments"] = previews
         return message, terminal
+
+    async def _audio_turn(self, base: str, model_id: str, detail: Json, ctx: RunContext,
+                          item_id: str | None) -> tuple[Json, Json]:
+        """One request to a voice model: the message text is read aloud and kept as a file.
+
+        Nothing else is sent: no instructions of Kira's agent, no project context, no earlier
+        turns. The chat's voice choices (voice, language, speed, style) come from its settings.
+        """
+        if any(isinstance(space, dict) and space.get("name") == "goal" for space in ctx.client_tools):
+            raise StreamError("In questa chat è attivo un obiettivo autonomo, che richiede un modello con "
+                              "strumenti. Scegli un modello di testo, oppure fai leggere il testo in un'altra chat.")
+        if ctx.image_inputs.get(ctx.run_id):
+            raise StreamError("Un modello vocale legge solo il testo del messaggio: rimuovi le immagini allegate "
+                              "e invia di nuovo.")
+        spec = detail.get("audio")
+        if not isinstance(spec, dict):
+            raise StreamError(f"Il modello Kira Cloud selezionato ({model_id}) non è più disponibile come voce.")
+        lang = self.account.language if self.account.language in LANGUAGES else "it"
+        planned = voice.plan(spec, ctx.prompt.strip(), voice.options_for(model_id, ctx.settings.get("voice")),
+                             lang=lang)
+        problem = planned["problem"]
+        if problem == "empty":
+            raise StreamError("Scrivi il testo da leggere: un modello vocale legge ad alta voce il tuo messaggio.")
+        if problem == "too_long":
+            raise StreamError(f"Il testo da leggere ha {planned['chars']} caratteri: questo modello ne legge al "
+                              f"massimo {planned['limit']} per messaggio. Dividilo in messaggi più brevi.")
+        if problem == "dialogue_turns":
+            raise StreamError(f"Il dialogo ha più di {planned['limit']} battute: dividilo in più messaggi.")
+        if problem == "dialogue_voices":
+            raise StreamError("Per il dialogo servono due voci diverse: scegline due nella barra Voce.")
+        if problem == "instructions_too_long":
+            raise StreamError(f"Le indicazioni di stile superano i {planned['limit']} caratteri: accorciale.")
+        body: Json = {"model": model_id, **planned["body"]}
+        names = {item["id"]: item["name"] for item in spec.get("voices", [])}
+        chosen = ([turn["voice"] for turn in body["input"]] if isinstance(body["input"], list)
+                  else [body["voice"]] if body.get("voice") else [])
+        voices = list(dict.fromkeys(chosen))
+        tool_id = f"{item_id or ctx.run_id}:audio"
+        arguments: Json = {"model": model_id, "chars": planned["chars"], "text": ctx.prompt.strip()[:2000]}
+        if voices:
+            arguments["voice"] = ", ".join(names.get(item, item) for item in voices)
+        for key in ("speed", "instructions"):
+            if key in body:
+                arguments[key] = body[key]
+        if "options" in body:
+            arguments["language"] = body["options"]["language"]
+        if planned["dialogue"]:
+            arguments["turns"] = planned["turns"]
+        await ctx.emit("tool.started", {"tool_id": tool_id, "name": AUDIO_TOOL, "source": BACKEND,
+                                        "arguments": arguments})
+
+        async def completed(result: Json) -> None:
+            await ctx.emit("tool.completed", {"tool_id": tool_id, "name": AUDIO_TOOL, "result": result})
+
+        try:
+            status_headers, data = await self._speech(base, body, ctx, model_id)
+            kind = audio_type(data)
+            if kind is None:
+                raise StreamError("Kira Cloud ha restituito un audio non valido: non è stato salvato. Riprova.")
+            if ctx.save_generated_audio is None:
+                raise StreamError("Il salvataggio dell'audio non è disponibile per questa richiesta.")
+            record = await ctx.save_generated_audio(data, kind[1], tool_id)
+        except (httpx.HTTPError, StreamError, KiraError) as exc:
+            code = getattr(exc, "code", "")
+            reason = getattr(exc, "safe_detail", "") or str(exc)
+            await completed({"ok": False, "error": {
+                "code": code if isinstance(code, str) and code else "audio_failed",
+                "message": " ".join(str(reason).split())[:400]}})
+            if isinstance(exc, KiraError):
+                raise StreamError(str(exc)) from exc
+            raise
+
+        def header_number(name: str) -> float | None:
+            raw = status_headers.get(name.lower(), "")
+            with contextlib.suppress(ValueError):
+                value = float(raw)
+                if value == value and 0 <= value < 1e7:
+                    return value
+            return None
+
+        seconds = header_number("X-Kira-Audio-Seconds") or float(record.get("seconds") or 0.0)
+        cost_eur = header_number("X-Kira-Cost-EUR")
+        cost_usd = header_number("X-Kira-Cost-USD")
+        used_voice = status_headers.get("x-kira-voice", "")[:100] or (voices[0] if len(voices) == 1 else "")
+        voice_label = (", ".join(names.get(item, item) for item in voices) if len(voices) > 1
+                       else names.get(used_voice, used_voice))
+        counted = header_number("X-Kira-Input-Chars")
+        clip: Json = {
+            **{key: record[key] for key in ("path", "name", "in_project", "mime", "bytes", "sha256") if key in record},
+            "seconds": round(seconds, 3), "model": model_id, "model_name": detail.get("name") or model_id,
+            "voice": voice_label[:200], "chars": int(counted) if counted is not None else planned["chars"],
+            "ai_generated": status_headers.get("x-kira-ai-generated", "") == "1",
+        }
+        if cost_eur is not None:
+            clip["cost_eur"] = round(cost_eur, 6)
+        if cost_usd is not None:
+            clip["cost_usd"] = round(cost_usd, 6)
+        if status_headers.get("x-kira-free-lane", "") == "1" or (spec.get("free_lane") and cost_eur == 0):
+            clip["free_lane"] = True
+        await completed({"ok": True, **clip})
+        refresh = asyncio.get_running_loop().create_task(self.account.refresh_if_stale())
+        refresh.add_done_callback(lambda task: task.cancelled() or task.exception())
+        terminal: Json = {"done": True, "done_reason": "stop", "prompt_eval_count": None,
+                          "cached_input_tokens": None, "eval_count": None, "reasoning_output_tokens": None,
+                          "total_tokens": None, "max_output_tokens": 0, "tool_input_incomplete": False}
+        if cost_usd is not None:
+            terminal["charged_usd"] = cost_usd
+        return {"role": "assistant", "content": "", "audio": clip}, terminal
+
+    async def _speech(self, base: str, body: Json, ctx: RunContext, model_id: str) -> tuple[dict[str, str], bytes]:
+        """POST one speech request; retry only what the service reports as safe to retry."""
+        retries = 0
+        waiting_notice_sent = False
+        headers = {**self.account.headers(), "Accept": "audio/wav, audio/mpeg, application/json"}
+
+        async def fetch() -> tuple[int, dict[str, str], bytes]:
+            async with self.client.stream(
+                    "POST", f"{base}/audio/speech", json=body, headers=headers,
+                    timeout=httpx.Timeout(AUDIO_READ_TIMEOUT, connect=20.0)) as response:
+                limit = 65_536 if response.status_code >= 400 else MAX_AUDIO_BYTES
+                received = bytearray()
+                async for chunk in response.aiter_bytes():
+                    received.extend(chunk)
+                    if len(received) > limit:
+                        if response.status_code >= 400:
+                            break
+                        raise StreamError("L'audio restituito da Kira Cloud supera la dimensione consentita.")
+                kept = {key.lower(): value for key, value in response.headers.items()
+                        if key.lower().startswith("x-kira-") or key.lower() == "content-type"}
+                if response.status_code >= 400:
+                    code, message = _service_error(response, bytes(received[:65_536]))
+                    raise KiraCloudHTTPError(response, code, message)
+                return response.status_code, kept, bytes(received)
+
+        while True:
+            request = asyncio.ensure_future(fetch())
+            stop = asyncio.ensure_future(ctx.cancel.wait())
+            try:
+                await asyncio.wait({request, stop}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                stop.cancel()
+            if not request.done():
+                # Closing the connection before the audio is ready cancels it upstream: nothing is charged.
+                request.cancel()
+                with contextlib.suppress(BaseException):
+                    await request
+                raise asyncio.CancelledError
+            try:
+                _status, kept, data = request.result()
+                return kept, data
+            except KiraCloudHTTPError as exc:
+                if exc.code == "invalid_token":
+                    self.account.expire()
+                    raise KiraCloudAuthError(exc.safe_detail) from exc
+                if exc.code in _RETRYABLE_CODES and retries < len(self._backoff_delays):
+                    delay = self._backoff_delays[retries]
+                    retries += 1
+                    if exc.code == "too_many_concurrent" and not waiting_notice_sent:
+                        waiting_notice_sent = True
+                        await ctx.emit("backend.notice", {"message": exc.safe_detail, "model": model_id})
+                    if await _cancelable_sleep(delay, ctx):
+                        continue
+                    raise asyncio.CancelledError from exc
+                raise
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                # Nothing reached the service: sending again cannot produce a second audio.
+                if retries < len(self._backoff_delays):
+                    delay = self._backoff_delays[retries]
+                    retries += 1
+                    if await _cancelable_sleep(delay, ctx):
+                        continue
+                    raise asyncio.CancelledError from exc
+                raise StreamError("Impossibile contattare Kira Cloud. Controlla la connessione e riprova.") from exc
+            except httpx.TimeoutException as exc:
+                raise StreamError(f"Il modello {model_id} su Kira Cloud non ha consegnato l'audio in tempo. "
+                                  "Riprova tra poco.") from exc
+            except httpx.TransportError as exc:
+                raise StreamError("La connessione con Kira Cloud si è interrotta durante l'audio. Riprova.") from exc
+
+    async def voice_estimate(self, model_id: str, text: str, saved: Any) -> Json:
+        """The service's own estimate for reading `text` with the chat's voice choices.
+
+        Nothing is held or charged and no model is called (`estimate_only`). Returns {} when the
+        text cannot be sent as it is (empty, too long): the interface says why on its own.
+        """
+        base, _token = self._require_service()
+        detail = await self._show(model_id)
+        spec = detail.get("audio")
+        if not isinstance(spec, dict):
+            return {}
+        lang = self.account.language if self.account.language in LANGUAGES else "it"
+        planned = voice.plan(spec, text.strip(), voice.options_for(model_id, saved), lang=lang)
+        if planned["problem"] or planned["body"] is None:
+            return {}
+        response = await self.client.post(
+            f"{base}/audio/speech", json={"model": model_id, **planned["body"], "estimate_only": True},
+            headers=self.account.headers(), timeout=ESTIMATE_TIMEOUT)
+        if response.status_code == 401:
+            self.account.expire()
+            raise KiraCloudAuthError("Sessione Kira Cloud scaduta. Accedi di nuovo dal pannello Modelli.")
+        if response.status_code != 200 or len(response.content) > 65_536:
+            code, message = _service_error(response, response.content[:65_536])
+            return {"error": {"code": code, "message": message}}
+        payload = _mapping(response.json())
+        if payload.get("object") != "audio.estimate":
+            return {}
+        result: Json = {key: round(_price(payload, key), 6) for key in (
+            "cost_eur_est", "cost_usd_est", "max_cost_eur", "max_cost_usd", "seconds_est")}
+        result.update(billable_units=_count(payload.get("billable_units")),
+                      free_lane=payload.get("free_lane") is True,
+                      over_request_cap=payload.get("over_request_cap") is True)
+        return result
 
     async def _exchange(self, base: str, model_id: str, detail: Json, body: Json,
                         ctx: RunContext | None, item_id: str | None,

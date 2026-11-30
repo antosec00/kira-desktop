@@ -970,8 +970,10 @@ you can keep working with any other provider.
 
 The catalog is read from the service and may change over time. For each model
 the application shows the context window, capabilities (tools, images,
-reasoning, image creation) and the cost: per million tokens, or an indicative
-cost per image for the models that create images. You can choose a different model
+reasoning, image creation, voice) and the cost: per million tokens, an
+indicative cost per image for the models that create images, or per minute or
+per 1,000 characters for voice models. Descriptions follow the interface
+language. You can choose a different model
 for each chat, switch it mid-conversation and use several models in parallel
 in different chats, within the plan's simultaneous request limit. `kira-auto`
 and `kira-eco` are two quick choices: a balanced model for everyday work and a
@@ -1026,13 +1028,73 @@ failed because it was overloaded; in every other case it **does not repeat
 the request**, to avoid the risk of a double charge: you decide whether to
 send it again.
 
+### Voice: text read aloud
+
+Some catalog models are **voice models**: they read aloud the text you write
+and answer with audio. In **Models** you find them with the **Audio** filter;
+in the chat's model picker they carry a wave icon. They are used like the other
+models: choose the model in the chat and write the text to read.
+
+With a voice model, the **Voice** bar appears under the message. It shows only
+the controls that model offers, as the catalog declares them:
+
+- **Voice**: the list of voices, with language and gender where known. Some
+  voices read any language, others only their own: with many voices you can
+  filter them by language. Some models have a single voice, their default one.
+- **Language**: for the models that let you set it; **Automatic** leaves it to
+  the model.
+- **Speed**: a slider within the model's limits.
+- **Style directions**: a sentence such as "calm and warm tone, slow pace".
+- **Expressions**: a palette of pauses, sounds, emotions and delivery that Kira
+  inserts into the text **in that model's own syntax** (for example `[pause]`,
+  `<laugh>` or `<whisper>…</whisper>`), at the cursor or around the selected
+  text. Some models also accept directions in your own words.
+- **Dialogue**, only for the models that support it: two voices, A and B, that
+  take turns. Write one line per turn, "A: …" and "B: …"; a direction for a
+  single line goes in brackets, for example "B (surprised): Is it you?".
+
+Under the bar you see the characters used against the model's maximum, the
+**estimated cost** and the approximate duration. The estimate appears at once;
+after a short pause in typing Kira asks Kira Cloud for its own estimate, which
+holds and charges nothing. For models priced by the length of the audio the
+estimate is approximate ("about"). Expressions and style directions **are paid
+as text**. Above 0.10 € per message Kira asks for confirmation before sending.
+A text longer than the model's maximum is not sent: Kira asks you to split it
+into shorter messages.
+
+The answer is a **player** in the chat: play, pause and resume, **Save as…** to
+keep a copy wherever you want. Under the player there are the receipt (voice,
+characters, amount charged) and the label **AI-generated synthetic voice**.
+When the project allows writing and the request runs in **Execute** mode, the
+file is saved in `generated_audio/` inside the project folder and registered
+among the artifacts, like pictures in `generated_images/`. Otherwise
+(read-only project, **Plan** or **Review** mode) it stays in Kira's private
+data and can still be played from the chat. The WAV file carries the
+"AI-generated synthetic speech" marking in its metadata: it is lost if you
+convert the file to another format.
+
+Playback needs no extra components: on Windows it uses Python's `winsound`
+module, on Linux the first program available among `pw-play` (PipeWire),
+`paplay` (PulseAudio) and `aplay` (alsa-utils). If none is present, Kira says
+so: save the file and open it with another player.
+
+A voice model only reads: it receives just the text of the message and the
+choices of the **Voice** bar, not the earlier messages, the agent instructions,
+the project context or the tools. You can alternate it with text models in the
+same chat: a text model chosen afterwards knows that the text was read aloud.
+Voice cloning and reference audio are not available. If the catalog gives a
+model a **free lane**, when it is available the audio costs nothing and the
+receipt says so; the estimate always shows the full price. As with images, Kira repeats on its
+own only the requests the service declares failed because it was overloaded.
+
 ### What is sent
 
 Kira Cloud receives the content of the requests you send (text, files and
 images you choose to attach, generated images reused as a reference, tool
-results) in order to generate the answer.
+results, text to read aloud and the choices of the **Voice** bar) in order to
+generate the answer, and the interface language.
 Your project files, memory and settings stay on your computer. The full
-policy is at [kiradesktop.com/privacy](https://kiradesktop.com/privacy).
+policy is at [kiradesktop.com/en/privacy](https://kiradesktop.com/en/privacy).
 
 ## OpenRouter
 

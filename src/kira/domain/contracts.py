@@ -34,6 +34,8 @@ ToolImage = Callable[[str], Awaitable[Json]]
 SaveGeneratedImage = Callable[[bytes, str, str], Awaitable[Json]]
 #: The latest images generated in this chat, as provider image parts for a follow-up edit.
 GeneratedImageInputs = Callable[[], Awaitable[list[Json]]]
+#: Persist one audio file produced by a voice model: (bytes, declared media type, tool id) -> record.
+SaveGeneratedAudio = Callable[[bytes, str, str], Awaitable[Json]]
 
 
 @dataclass
@@ -67,6 +69,7 @@ class RunContext:
     tool_image: ToolImage | None = None
     save_generated_image: SaveGeneratedImage | None = None
     generated_image_inputs: GeneratedImageInputs | None = None
+    save_generated_audio: SaveGeneratedAudio | None = None
 
     @property
     def root(self) -> Path:

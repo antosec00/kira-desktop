@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, QPointF
 from PySide6.QtGui import QGuiApplication, QImage
@@ -32,16 +33,59 @@ WIDTH, HEIGHT = 1380, 900
 TIMESTAMP = "2026-10-14T09:00:00+00:00"
 GIB = 1024 ** 3
 
-# Neutral fixture data: fictional projects and files, a local Ollama provider.
-PROJECT = {"id": "guida", "name": "Guida di viaggio", "root": "~/Documenti/Guida di viaggio",
-           "permission": "project_write", "memory": {}}
-PROJECTS = [PROJECT, {"id": "ricettario", "name": "Ricettario", "root": "~/Documenti/Ricettario",
-                      "permission": "read_only", "memory": {}}]
-CHATS = [{"id": f"chat-{index}", "project_id": "guida", "title": title, "backend": "ollama",
-          "model": "qwen3:8b", "settings": {"tools": True}}
-         for index, title in enumerate(("Capitolo sulle Dolomiti", "Revisione delle fonti",
-                                        "Itinerario di tre giorni"), 1)]
-CHAT = CHATS[0]
+# Neutral fixture data: fictional projects and files, a local Ollama provider. The visible
+# texts exist in each interface language, so a screenshot never mixes two languages.
+TEXTS: dict[str, dict[str, Any]] = {
+    "it": {
+        "projects": (("Guida di viaggio", "~/Documenti/Guida di viaggio"),
+                     ("Ricettario", "~/Documenti/Ricettario")),
+        "chats": ("Capitolo sulle Dolomiti", "Revisione delle fonti", "Itinerario di tre giorni"),
+        "prompt": "Rileggi il capitolo sulle Dolomiti e segnala i passaggi da verificare "
+                  "con le fonti.",
+        "tools": (("read_file", {"path": "capitoli/dolomiti.md"}),
+                  ("search_files", {"path": "fonti", "query": "rifugio"}),
+                  ("read_file", {"path": "fonti/rifugi-e-sentieri.md"})),
+        "answer": """\
+Ho letto il capitolo e confrontato i riferimenti con le schede delle fonti. \
+Ecco i passaggi verificati:
+
+| Passaggio | Nel capitolo | Fonte registrata | Azione proposta |
+| :--- | :--- | :--- | :--- |
+| **Altitudine del rifugio** | `2.120 m` | `2.045 m` (*rifugi-e-sentieri.md*) | Correggere la quota |
+| **Orari della funivia** | Assenti | `08:30–17:15` (*Trasporti*) | Aggiungere nota oraria |
+| **Nome del sentiero** | Due grafie | `Alta Via n. 2` | Uniformare il testo |
+
+Vuoi che applichi direttamente queste tre correzioni nel capitolo?""",
+        "auto": "Il modello consigliato da Kira per la maggior parte dei lavori.",
+        "eco": "Veloce ed economico, per attività leggere.",
+        "models": {"reasoning": "Ragiona", "image": "Immagine", "sketch": "Schizzo"},
+    },
+    "en": {
+        "projects": (("Travel Guide", "~/Documents/Travel Guide"),
+                     ("Recipe Book", "~/Documents/Recipe Book")),
+        "chats": ("Dolomites chapter", "Source review", "Three-day itinerary"),
+        "prompt": "Reread the Dolomites chapter and flag the passages to check against "
+                  "the sources.",
+        "tools": (("read_file", {"path": "chapters/dolomites.md"}),
+                  ("search_files", {"path": "sources", "query": "hut"}),
+                  ("read_file", {"path": "sources/huts-and-trails.md"})),
+        "answer": """\
+I read the chapter and compared its references with the source notes. \
+Here are the passages I checked:
+
+| Passage | In the chapter | Recorded source | Proposed action |
+| :--- | :--- | :--- | :--- |
+| **Hut altitude** | `2,120 m` | `2,045 m` (*huts-and-trails.md*) | Correct the altitude |
+| **Cable car hours** | Missing | `08:30–17:15` (*Transport*) | Add a timetable note |
+| **Trail name** | Two spellings | `Alta Via n. 2` | Use one spelling |
+
+Shall I apply these three corrections to the chapter directly?""",
+        "auto": "Kira's recommended model for most work.",
+        "eco": "Fast and inexpensive, for light tasks.",
+        "models": {"reasoning": "Reasoning", "image": "Image", "sketch": "Sketch"},
+    },
+}
+LANGUAGES = tuple(TEXTS)
 OLLAMA = {"available": True, "models": [
     {"id": "qwen3:8b", "name": "qwen3:8b", "size_bytes": round(4.87 * GIB),
      "tools_metadata": True, "tools_verified": True},
@@ -51,11 +95,11 @@ OLLAMA = {"available": True, "models": [
 ]}
 
 
-def _cloud_model(identity: str, name: str, maker: str, read: float = 0.0, written: float = 0.0, *,
+def _cloud_model(name: str, maker: str, read: float = 0.0, written: float = 0.0, *,
                  per_image: float = 0.0, references: bool = True, quick: str = "") -> dict:
     image = per_image > 0
-    return {"id": identity, "name": name, "family": maker, "maker": "", "description": quick,
-            "recommended": bool(quick), "scores": {},
+    return {"id": name.lower().replace(" ", "-"), "name": name, "family": maker, "maker": "",
+            "description": quick, "recommended": bool(quick), "scores": {},
             "tools_metadata": not image, "tools_verified": not image,
             "context_window": 65_536 if image else 400_000,
             "max_reference_images": (4 if references else 0) if image else None,
@@ -78,75 +122,82 @@ CLOUD_ACCOUNT = {
     "credits_limit": 0.0, "credits_used": 0.0, "credits_remaining": 0.0, "total_remaining": 14.2,
     "max_concurrent": 3, "max_rpm": 40, "max_output_tokens": 16000,
 }
-CLOUD = {"available": True, "account": CLOUD_ACCOUNT, "models": [
-    _cloud_model("kira-auto", "Kira Auto", "Atlante", 1.0, 5.0,
-                 quick="Il modello consigliato da Kira per la maggior parte dei lavori."),
-    _cloud_model("kira-eco", "Kira Eco", "Borea", 0.1, 0.4,
-                 quick="Veloce ed economico, per attività leggere."),
-    _cloud_model("atlante-pro", "Atlante Pro", "Atlante", 3.0, 15.0),
-    _cloud_model("atlante", "Atlante", "Atlante", 1.0, 5.0),
-    _cloud_model("atlante-mini", "Atlante Mini", "Atlante", 0.25, 1.25),
-    _cloud_model("borea-max", "Borea Max", "Borea", 5.0, 25.0),
-    _cloud_model("borea", "Borea", "Borea", 1.5, 7.5),
-    _cloud_model("borea-flash", "Borea Flash", "Borea", 0.1, 0.4),
-    _cloud_model("cassiopea-ragiona", "Cassiopea Ragiona", "Cassiopea", 2.0, 8.0),
-    _cloud_model("cassiopea-lite", "Cassiopea Lite", "Cassiopea", 0.2, 0.8),
-    _cloud_model("cassiopea-immagine-pro", "Cassiopea Immagine Pro", "Cassiopea", per_image=0.12),
-    _cloud_model("cassiopea-immagine", "Cassiopea Immagine", "Cassiopea", per_image=0.04),
-    _cloud_model("delfino-studio", "Delfino Studio", "Delfino", per_image=0.08),
-    _cloud_model("delfino-schizzo", "Delfino Schizzo", "Delfino", per_image=0.02, references=False),
-]}
-CLOUD_CHATS = [{**chat, "backend": "kira_cloud", "model": "kira-auto", "settings": {}} for chat in CHATS]
-RUN = {"id": "run-1", "project_id": "guida", "session_id": CHAT["id"], "state": "completed",
-       "prompt": "Rileggi il capitolo sulle Dolomiti e segnala i passaggi da verificare "
-                 "con le fonti.",
-       "created_at": TIMESTAMP, "updated_at": TIMESTAMP}
-TOOLS = [("read_file", {"path": "capitoli/dolomiti.md"}),
-         ("search_files", {"path": "fonti", "query": "rifugio"}),
-         ("read_file", {"path": "fonti/rifugi-e-sentieri.md"})]
-ANSWER = """\
-Ho letto il capitolo e confrontato i riferimenti con le schede delle fonti. \
-Ecco i passaggi verificati:
 
-| Passaggio | Nel capitolo | Fonte registrata | Azione proposta |
-| :--- | :--- | :--- | :--- |
-| **Altitudine del rifugio** | `2.120 m` | `2.045 m` (*rifugi-e-sentieri.md*) | Correggere la quota |
-| **Orari della funivia** | Assenti | `08:30–17:15` (*Trasporti*) | Aggiungere nota oraria |
-| **Nome del sentiero** | Due grafie | `Alta Via n. 2` | Uniformare il testo |
 
-Vuoi che applichi direttamente queste tre correzioni nel capitolo?"""
+def cloud_catalog(texts: dict) -> dict:
+    words = texts["models"]
+    return {"available": True, "account": CLOUD_ACCOUNT, "models": [
+        _cloud_model("Kira Auto", "Atlante", 1.0, 5.0, quick=texts["auto"]),
+        _cloud_model("Kira Eco", "Borea", 0.1, 0.4, quick=texts["eco"]),
+        _cloud_model("Atlante Pro", "Atlante", 3.0, 15.0),
+        _cloud_model("Atlante", "Atlante", 1.0, 5.0),
+        _cloud_model("Atlante Mini", "Atlante", 0.25, 1.25),
+        _cloud_model("Borea Max", "Borea", 5.0, 25.0),
+        _cloud_model("Borea", "Borea", 1.5, 7.5),
+        _cloud_model("Borea Flash", "Borea", 0.1, 0.4),
+        _cloud_model(f"Cassiopea {words['reasoning']}", "Cassiopea", 2.0, 8.0),
+        _cloud_model("Cassiopea Lite", "Cassiopea", 0.2, 0.8),
+        _cloud_model(f"Cassiopea {words['image']} Pro", "Cassiopea", per_image=0.12),
+        _cloud_model(f"Cassiopea {words['image']}", "Cassiopea", per_image=0.04),
+        _cloud_model("Delfino Studio", "Delfino", per_image=0.08),
+        _cloud_model(f"Delfino {words['sketch']}", "Delfino", per_image=0.02, references=False),
+    ]}
+
+
+def fixture(language: str) -> dict:
+    """Projects, chats, the one recorded request and the hosted catalog in one language."""
+    texts = TEXTS[language]
+    projects = [{"id": identity, "name": name, "root": root, "permission": permission,
+                 "memory": {}}
+                for identity, permission, (name, root) in zip(
+                    ("guida", "ricettario"), ("project_write", "read_only"), texts["projects"])]
+    chats = [{"id": f"chat-{index}", "project_id": "guida", "title": title, "backend": "ollama",
+              "model": "qwen3:8b", "settings": {"tools": True}}
+             for index, title in enumerate(texts["chats"], 1)]
+    run = {"id": "run-1", "project_id": "guida", "session_id": chats[0]["id"],
+           "state": "completed", "prompt": texts["prompt"],
+           "created_at": TIMESTAMP, "updated_at": TIMESTAMP}
+    return {"language": language, "projects": projects, "chats": chats,
+            "cloud_chats": [{**chat, "backend": "kira_cloud", "model": "kira-auto",
+                             "settings": {}} for chat in chats],
+            "cloud": cloud_catalog(texts), "run": run, "tools": texts["tools"],
+            "answer": texts["answer"]}
+
 
 # One file per composition: theme, page (0 chat, 1 Models, 3 Settings) and extras.
-SHOTS = {
+SHOTS: dict[str, dict[str, Any]] = {
     "chat-dark.png": {"mode": "dark"},
     "chat-light.png": {"mode": "light"},
     "model-popover.png": {"sidebar": "rail", "popover": True},
     "models.png": {"page": 1},
-    "model-filters.png": {"page": 1, "cloud": True},
+    "model-filters.png": {"page": 1, "cloud": True, "scroll_to": "pageModelFilters"},
     "settings.png": {"page": 3},
 }
 
 
-def run_events() -> list[dict]:
+def run_events(data: dict) -> list[dict]:
     """The durable events of the one completed request, in recorded order."""
-    payloads = [("message.user", {"content": RUN["prompt"]})]
-    for index, (name, arguments) in enumerate(TOOLS, 1):
+    run = data["run"]
+    payloads = [("message.user", {"content": run["prompt"]})]
+    for index, (name, arguments) in enumerate(data["tools"], 1):
         tool = {"tool_id": f"tool-{index}", "name": name}
         payloads += [("tool.started", {**tool, "arguments": arguments}),
                      ("tool.completed", {**tool, "result": {"ok": True, **arguments}})]
-    payloads += [("message.completed", {"item_id": "answer", "content": ANSWER}),
+    payloads += [("message.completed", {"item_id": "answer", "content": data["answer"]}),
                  ("run.state", {"state": "completed"})]
-    return [{"run_id": RUN["id"], "seq": seq, "type": kind, "timestamp": TIMESTAMP,
+    return [{"run_id": run["id"], "seq": seq, "type": kind, "timestamp": TIMESTAMP,
              "payload": payload} for seq, (kind, payload) in enumerate(payloads, 1)]
 
 
-def synthetic_client(chat: dict):
+def synthetic_client(chat: dict, data: dict):
     """Stand-in for LocalClient.request: the fixture chat replays, nothing else is answered."""
+    run = data["run"]
+
     def request(method, params, callback=None, failed=None, **_options) -> bool:
         if method == "session.snapshot" and params.get("session_id") == chat["id"]:
-            callback({"session": chat, "runs": [RUN], "artifacts": []})
-        elif method == "run.subscribe" and params.get("run_id") == RUN["id"]:
-            callback({"events": run_events(), "has_more": False})
+            callback({"session": chat, "runs": [run], "artifacts": []})
+        elif method == "run.subscribe" and params.get("run_id") == run["id"]:
+            callback({"events": run_events(data), "has_more": False})
         return True
     return request
 
@@ -163,22 +214,24 @@ def wait_until(condition, timeout: float = 10.0) -> None:
         QTest.qWait(20)
 
 
-def render(profile: Path, *, mode: str = "dark", page: int = 0, sidebar: str = "full",
-           popover: bool = False, cloud: bool = False) -> QImage:
+def render(profile: Path, data: dict, *, mode: str = "dark", page: int = 0,
+           sidebar: str = "full", popover: bool = False, cloud: bool = False,
+           scroll_to: str = "") -> QImage:
+    """One screenshot of the fixture `data`; `scroll_to` names the item brought to the top."""
     paths = Paths(*(profile / part for part in ("config", "data", "state", "runtime")))
-    chats = CLOUD_CHATS if cloud else CHATS
+    chats = data["cloud_chats"] if cloud else data["chats"]
     workspace = Workspace(paths)
-    workspace.client.request = synthetic_client(chats[0])
+    workspace.client.request = synthetic_client(chats[0], data)
     workspace.client.connect_service = refuse_connection
     workspace._connected_value = True
     workspace._status = tr("Servizio connesso")
-    workspace._projects, workspace._project = PROJECTS, PROJECT
+    workspace._projects, workspace._project = data["projects"], data["projects"][0]
     workspace._sessions = list(chats)
     workspace._catalogs = {"ollama": OLLAMA}
     if cloud:
-        workspace._catalogs["kira_cloud"] = CLOUD
-        workspace.kiraCloudAccount._status = dict(CLOUD_ACCOUNT)
-    workspace._preferences.update(language="it", onboarding_complete=True,
+        workspace._catalogs["kira_cloud"] = data["cloud"]
+        workspace.kiraCloudAccount._status = dict(data["cloud"]["account"])
+    workspace._preferences.update(language=data["language"], onboarding_complete=True,
                                   resume_hint_visible=False, sidebar_mode=sidebar)
     workspace._preferences["appearance"]["mode"] = mode
     engine = create_engine(workspace)
@@ -190,7 +243,7 @@ def render(profile: Path, *, mode: str = "dark", page: int = 0, sidebar: str = "
 
     # Open the chat in the laid-out window, as a click in the sidebar would, and
     # unfold its recorded tool operations, as a click on their group would.
-    workspace.selectSession(CHAT["id"])
+    workspace.selectSession(chats[0]["id"])
     group = next(index for index, row in enumerate(workspace.transcript.rows)
                  if row["toolGroupStart"])
     workspace.transcript.setToolGroupExpanded(group, True)
@@ -198,10 +251,10 @@ def render(profile: Path, *, mode: str = "dark", page: int = 0, sidebar: str = "
     wait_until(lambda: conversation.property("historyReady")
                and conversation.property("count") == len(workspace.transcript.rows))
     window.setProperty("page", page)
-    if cloud:
-        # Bring the list aids to the top of the page, as scrolling down to the models would.
+    if scroll_to:
+        # Bring the named item to the top of the page, as scrolling down to it would.
         QTest.qWait(200)
-        aids = window.findChild(QObject, "pageModelFilters")
+        aids = window.findChild(QObject, scroll_to)
         flickable = aids.parentItem()
         while flickable.metaObject().indexOfProperty("contentY") < 0:
             flickable = flickable.parentItem()
@@ -226,9 +279,18 @@ def render(profile: Path, *, mode: str = "dark", page: int = 0, sidebar: str = "
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--output", type=Path, default=ROOT / "docs" / "images",
-                        help="directory for the PNG files (default: docs/images)")
+    parser.add_argument("--output", type=Path,
+                        help="directory for the PNG files (default: docs/images, which holds "
+                             "the Italian ones)")
+    parser.add_argument("--language", choices=LANGUAGES, default="it",
+                        help="interface and fixture language (default: it)")
     args = parser.parse_args()
+    if args.output is None:
+        if args.language != "it":
+            parser.error("--output is required for a language other than it: docs/images "
+                         "holds the Italian screenshots")
+        args.output = ROOT / "docs" / "images"
+    data = fixture(args.language)
     with tempfile.TemporaryDirectory(prefix="kira-screenshots-") as temporary:
         scratch = Path(temporary)
         # Offscreen software rendering at scale 1 in UTC, without the desktop
@@ -244,11 +306,11 @@ def main() -> int:
         app = QGuiApplication([sys.argv[0]])
         args.output.mkdir(parents=True, exist_ok=True)
         for name, options in SHOTS.items():
-            image = render(scratch / "profiles" / Path(name).stem, **options)
+            image = render(scratch / "profiles" / Path(name).stem, data, **options)
             if (image.width(), image.height()) != (WIDTH, HEIGHT):
                 raise RuntimeError(f"{name}: rendered {image.width()}x{image.height()}")
             target = args.output / name
-            if not image.save(str(target), "PNG"):
+            if not image.save(str(target)):
                 raise RuntimeError(f"{name}: could not write {target}")
             print(hashlib.sha256(target.read_bytes()).hexdigest(), target)
         del app

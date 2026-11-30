@@ -8,6 +8,8 @@ ComboBox {
     property bool chip: false
     // Optional: a function giving one line of muted detail for a row (shown at its right).
     property var detailFor: null
+    // Optional: a function giving the name of a small icon drawn before a row (for example "wave").
+    property var iconFor: null
     palette.dark: appearance.colors.muted
     hoverEnabled: true
     HoverHandler { cursorShape: appearance.pointerCursors && control.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -24,6 +26,7 @@ ComboBox {
     // while the list stays open; the outside press only closes the list.
     popup: Popup {
         id: list
+        objectName: "comboPopup"
         y: control.height + 4
         width: Math.max(control.width, 120)
         implicitHeight: Math.min(view.contentHeight + topPadding + bottomPadding, 360)
@@ -57,7 +60,8 @@ ComboBox {
         readonly property bool current: control.currentIndex === index
         width: ListView.view.width
         height: Math.max(34, appearance.uiFont.pixelSize + 20)
-        leftPadding: 12; rightPadding: rowDetail.visible ? rowDetail.width + 24 : 12
+        readonly property string rowIcon: control.iconFor ? String(control.iconFor(entry.model) || "") : ""
+        leftPadding: rowIcon.length > 0 ? 34 : 12; rightPadding: rowDetail.visible ? rowDetail.width + 24 : 12
         text: model[control.textRole]
         Accessible.name: text
         palette.base: control.palette.base
@@ -68,6 +72,15 @@ ComboBox {
         highlighted: control.highlightedIndex === index
         hoverEnabled: control.hoverEnabled
         HoverHandler { cursorShape: appearance.pointerCursors && entry.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        KIcon {
+            objectName: "comboRowIcon"
+            visible: entry.rowIcon.length > 0
+            name: entry.rowIcon
+            ink: entry.emphasized ? entry.palette.highlightedText : appearance.colors.accent
+            width: 16; height: 16
+            anchors.left: parent.left; anchors.leftMargin: 11
+            anchors.verticalCenter: parent.verticalCenter
+        }
         Text {
             id: rowDetail
             objectName: "comboRowDetail"

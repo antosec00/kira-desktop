@@ -5,6 +5,9 @@
 This policy covers the Authenticode signature of the Windows programs of Kira
 Desktop. It applies to every signed release.
 
+**Status.** Today the installers are not signed: our application to the SignPath
+Foundation has not been accepted for now. We will apply again.
+
 ## What is signed
 
 - The Windows installer `kira-desktop_windows_amd64_setup.exe` published on the
@@ -65,7 +68,7 @@ type). The installer shows this on its privacy page with a checkbox to turn it
 off; it can also be turned off at any time in **Settings → Local data →
 Updates**, together with the update check itself. Requests to AI models go only
 to the providers the user chooses. The privacy policy is at
-[kiradesktop.com/privacy](https://kiradesktop.com/privacy/).
+[kiradesktop.com/en/privacy](https://kiradesktop.com/en/privacy).
 
 ## Checking a file
 

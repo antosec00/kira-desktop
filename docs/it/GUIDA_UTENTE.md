@@ -283,11 +283,13 @@ per trovarne uno, gli stessi della pagina **Modelli**:
 
 - **Cerca un modello**: scrivi parte del nome o della casa produttrice;
   **Invio** apre l'elenco dei risultati.
-- **Tutti · Testo · Immagini**: mostra solo i modelli che scrivono oppure solo
-  quelli che creano immagini.
+- **Tutti · Testo · Immagini · Audio**: mostra solo i modelli che scrivono,
+  quelli che creano immagini oppure quelli che leggono il testo ad alta voce.
+  Compaiono solo i tipi che il provider offre.
 - **Ordina**: **Consigliati** segue l'ordine proposto dal provider; **Più
   economici** e **Più costosi** ordinano per prezzo (per il testo il costo di
-  tre parti lette e una scritta, per le immagini il costo di un'immagine);
+  tre parti lette e una scritta, per le immagini il costo di un'immagine, per
+  le voci il costo di 1.000 caratteri letti);
   **Più capaci** compare quando il provider comunica un indice di capacità
   misurato da test indipendenti. L'ordine scelto viene ricordato.
 - **Casa produttrice**: un pulsante per ogni casa, con il numero dei suoi
@@ -484,6 +486,18 @@ davvero procedere con una richiesta distinta dopo un esito incerto, controlla
 prima chat, coda e **Attività**; **Gestisci chat → Consenti nuove richieste
 separate…** chiede conferma, non invia nulla e abilita una nuova richiesta che
 potrebbe duplicare un effetto precedente.
+
+### Far leggere un testo ad alta voce
+
+Con **Kira Cloud** puoi scegliere nella chat un **modello vocale** (filtro
+**Audio**, icona a onda): il messaggio che scrivi viene letto ad alta voce e la
+risposta è un audio con un lettore. Sotto il messaggio compare la barra **Voce**
+con i controlli del modello (voce, lingua, velocità, indicazioni di stile,
+**Espressioni**, **Dialogo**), il numero di caratteri, il costo stimato e la
+durata; sopra 0,10 € a messaggio Kira chiede conferma. Nel lettore puoi
+riprodurre, mettere in pausa, riprendere e **Salvare con nome**; se il progetto
+consente la scrittura il file va anche in `generated_audio/`. Tutti i dettagli
+sono in [Provider](PROVIDER.md#voce-testo-letto-ad-alta-voce).
 
 ### Allegare file e immagini
 

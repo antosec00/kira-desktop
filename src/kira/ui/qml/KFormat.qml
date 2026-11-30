@@ -31,6 +31,7 @@ QtObject {
         switch (String(kind || "")) {
         case "text": return qsTr("Testo")
         case "image": return qsTr("Immagini")
+        case "audio": return qsTr("Audio")
         }
         return qsTr("Tutti")
     }
@@ -47,6 +48,7 @@ QtObject {
         case "__quick__": return qsTr("Scelte rapide")
         case "__text__": return qsTr("Modelli di testo")
         case "__image__": return qsTr("Modelli per immagini")
+        case "__audio__": return qsTr("Modelli vocali")
         }
         return String(group || "")
     }
@@ -62,8 +64,16 @@ QtObject {
         const pricing = row && row.pricing ? row.pricing : null
         if (!pricing) return ""
         if (pricing.per_image > 0) return qsTr("da %1 a immagine").arg(money(pricing.per_image, pricing.currency, pricing.per_image < 0.1 ? 3 : 2))
+        if (row.capabilities && row.capabilities.audio_generation === true) return voicePrice(pricing)
         if (!(pricing.input_per_1m > 0) && !(pricing.output_per_1m > 0)) return ""
         return qsTr("%1 / %2 per 1M").arg(Number(pricing.input_per_1m).toLocaleString(uiLocale(), "f", 2)).arg(money(pricing.output_per_1m, pricing.currency, 2))
+    }
+    // A voice is priced per second of audio (an upper bound) or per minute of speech.
+    function voicePrice(pricing) {
+        if (pricing.per_second > 0) return qsTr("%1 al minuto").arg(money(pricing.per_second * 60, pricing.currency, 2))
+        if (pricing.per_minute > 0) return qsTr("circa %1 al minuto").arg(money(pricing.per_minute, pricing.currency, pricing.per_minute < 0.01 ? 4 : 3))
+        if (pricing.per_kchar > 0) return qsTr("%1 per 1.000 caratteri").arg(money(pricing.per_kchar, pricing.currency, 3))
+        return ""
     }
     function modelScore(row) {
         const scores = row && row.scores ? row.scores : null

@@ -5,6 +5,9 @@
 Questa politica riguarda la firma Authenticode dei programmi Windows di Kira
 Desktop e vale per ogni release firmata.
 
+**Stato.** Oggi gli installer non sono firmati: la domanda a SignPath Foundation
+non è stata accolta, per ora. La ripresenteremo.
+
 ## Cosa si firma
 
 - Il programma di installazione per Windows `kira-desktop_windows_amd64_setup.exe`
@@ -70,7 +73,7 @@ nella sua pagina sulla privacy, con una casella per spegnerlo; si può spegnere
 in qualsiasi momento anche in **Impostazioni → Dati locali → Aggiornamenti**,
 insieme al controllo degli aggiornamenti. Le richieste ai modelli AI vanno solo
 ai provider scelti da chi usa Kira. L'informativa sulla privacy è su
-[kiradesktop.com/privacy](https://kiradesktop.com/privacy/).
+[kiradesktop.com/privacy](https://kiradesktop.com/privacy).
 
 ## Controllare un file
 

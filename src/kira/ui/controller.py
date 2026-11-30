@@ -26,6 +26,7 @@ from kira.domain.contracts import RUN_STATES, TERMINAL_STATES
 from kira.domain.paths import Paths
 from kira.domain.pricing import register_catalog_pricing
 from kira.domain.providers import WEB_BACKENDS
+from kira.ui.i18n import current_language
 from kira.ui.presentation import join_ui, refresh_ui, tr
 from kira.ui.input_controller import InputController
 from kira.ui.assistant_controller import AssistantController, delegation_card, delegation_identity
@@ -57,6 +58,8 @@ from kira.ui.updates import installation_id, submit_diagnostic_report
 from kira.ui.canvas_controller import CanvasController
 from kira.ui.mcp_controller import McpController
 from kira.ui.ambient_controller import AmbientController
+from kira.ui.audio_playback import AudioPlayback
+from kira.ui.voice_controller import VoiceController
 from kira.ui.mentions_controller import MentionsController
 
 Json = dict[str, Any]
@@ -730,6 +733,8 @@ class Workspace(QObject):
         self._reasoning = ReasoningController(self)
         self._ambient = AmbientController(self)
         self._mentions = MentionsController(self)
+        self._voice = VoiceController(self)
+        self._audio = AudioPlayback(self)
         self.chatChanged.connect(self.draftImagesChanged.emit)
 
     @qt_property(QObject, constant=True)
@@ -755,6 +760,14 @@ class Workspace(QObject):
     @qt_property(QObject, constant=True)
     def ambient(self) -> AmbientController:
         return self._ambient
+
+    @qt_property(QObject, constant=True)
+    def voice(self) -> VoiceController:
+        return self._voice
+
+    @qt_property(QObject, constant=True)
+    def audio(self) -> AudioPlayback:
+        return self._audio
 
     @qt_property(QObject, constant=True)
     def mentions(self) -> MentionsController:
@@ -1751,7 +1764,13 @@ class Workspace(QObject):
 
     @qt_property("QVariantList", notify=changed)
     def models(self) -> list[Json]:
-        return list((self.provider_catalog() or {}).get("models", []))
+        rows = (self.provider_catalog() or {}).get("models", [])
+        language = current_language()
+        # Descriptions the catalog gives in several languages follow the interface.
+        return [{**row, "description": row["descriptions"][language]}
+                if isinstance(row, dict) and isinstance(row.get("descriptions"), dict)
+                and isinstance(row["descriptions"].get(language), str) and row["descriptions"][language]
+                else row for row in rows] if isinstance(rows, list) else []
 
     @qt_property(bool, notify=changed)
     def imageInputsEnabled(self) -> bool:
@@ -1769,6 +1788,11 @@ class Workspace(QObject):
         capabilities = model.get("capabilities", {})
         return (self._backend == "kira_cloud" and isinstance(capabilities, dict)
                 and capabilities.get("image_generation") is True)
+
+    @qt_property(bool, notify=changed)
+    def audioGenerationSelected(self) -> bool:
+        """The chat's model reads the message aloud instead of answering it."""
+        return self._voice.active
 
     @qt_property(int, notify=changed)
     def referenceImageLimit(self) -> int:
@@ -3603,6 +3627,9 @@ class Workspace(QObject):
         params = {"backend": backend}
         if backend == "openai_chatgpt" and account_id:
             params["account_id"] = account_id
+        if backend == "kira_cloud":
+            # Catalog texts and the default voice follow the interface language.
+            params["language"] = current_language()
         self.client.request("backend.discover", params, received, failed)
 
     @Slot()
@@ -3648,12 +3675,23 @@ class Workspace(QObject):
         if self.draft_image_ids() and not self.imageInputsEnabled:
             self._problem(tr("Il modello selezionato non supporta immagini. Cambia modello o rimuovi le immagini prima di inviare."))
             return
+        if self._voice.active and self.draft_image_ids():
+            self._problem(tr("Un modello vocale legge solo il testo: rimuovi le immagini prima di inviare."))
+            return
+        if not self._voice.check_send(prompt, mode):
+            return
         limit = self.referenceImageLimit
         if 0 < limit < len(self.draft_image_ids()):
             # Said here, while the images are still in the draft: nothing is sent or charged.
             self._problem(tr("Questo modello accetta al massimo {count} immagini di riferimento per richiesta. Rimuovi quelle in più prima di inviare.", count=limit)
                           if limit > 1 else tr("Questo modello accetta una sola immagine di riferimento per richiesta. Rimuovi le altre prima di inviare."))
             return
+        if self._session and self._voice.active and not self._session.get("team_id"):
+            wanted = self._voice.saved_setting()
+            if (self._session.get("settings") or {}).get("voice") != wanted:
+                # The chat's voice choices are saved first; the message follows once they are.
+                self._save_voice_then_send(wanted, prompt, mode)
+                return
         if self._session:
             effective_prompt = self._ambient.consume_for_prompt(prompt) if self._ambient.hasCapturedContext else prompt
             if self._mentions.has_mentions(effective_prompt):
@@ -3708,6 +3746,8 @@ class Workspace(QObject):
             settings["reasoning_effort"] = self._effort
         if self._num_ctx and self._backend == "ollama":
             settings["num_ctx"] = self._num_ctx
+        if self._voice.active:
+            settings["voice"] = self._voice.saved_setting()
         if self._think is not None and self._backend == "ollama":
             settings["think"] = self._think
         params: Json = {"project_id": self._project["id"], "backend": self._backend, "model": self._model,
@@ -3716,6 +3756,24 @@ class Workspace(QObject):
         if soul:
             params["soul_id"] = soul
         return params, soul
+
+    def _save_voice_then_send(self, wanted: Json, prompt: str, mode: str) -> None:
+        project_id, session_id = str(self._project.get("id", "")), self.sessionId
+
+        def done(result: Json) -> None:
+            session = result.get("session", {})
+            if session.get("id") != session_id or project_id != self._project.get("id") or session_id != self.sessionId:
+                return
+            self._session = session
+            self._sessions = [session if row.get("id") == session_id else row for row in self._sessions]
+            if (session.get("settings") or {}).get("voice") == wanted:
+                self.sendMode(prompt, mode)
+
+        def failed(error: Json) -> None:
+            self._problem(service_error_text(error, tr("Le scelte della voce non sono state salvate.")))
+
+        self.client.request("session.configure", {"project_id": project_id, "session_id": session_id,
+                                                  "model": self._model, "voice": wanted}, done, failed)
 
     def consume_new_chat_soul(self, project_id: str, soul: str) -> None:
         if soul and self._soul_controller is not None:
@@ -3735,6 +3793,7 @@ class Workspace(QObject):
             self._session_cache.pop(str(submitted["session_id"]), None)
             self._pending_start = None
             self._pending_raw_prompt = ""
+            self._voice.started()
             self.workbench._settle_intent(str(submitted["request_id"]))
             # Acknowledgement must not erase text typed while the request was in flight.
             if self.draftText in {submitted["prompt"], raw_prompt}:
@@ -3929,16 +3988,21 @@ class Workspace(QObject):
             produced = payload.get("attachments")
             produced = [dict(item) for item in produced[:4] if isinstance(item, dict)] \
                 if isinstance(produced, list) else []
+            # Audio a voice model read aloud: the saved file, played in the conversation.
+            spoken = payload.get("audio")
+            spoken = dict(spoken) if isinstance(spoken, dict) else {}
             if row is None:
                 self.transcript.append(kind="assistant", title="KIRA", body=text or "",
                                        status="completo", runId=run_id, toolId=item_id,
-                                       attachments=produced)
+                                       attachments=produced, audio=spoken)
             else:
                 fields = {"status": "completo"}
                 if text is not None:
                     fields["body"] = str(text)
                 if produced:
                     fields["attachments"] = produced
+                if spoken:
+                    fields["audio"] = spoken
                 self.transcript.update(row, **fields)
         elif kind == "tool.started":
             tool_id = str(payload.get("tool_id", ""))
@@ -4430,6 +4494,7 @@ class Workspace(QObject):
         self._web.hideBrowser()
         self._web.hide()
         self._ambient.close()
+        self._audio.close()
         self.accountUsage.close()
         self.directAccount.close()
         self.deepseekAccount.close()

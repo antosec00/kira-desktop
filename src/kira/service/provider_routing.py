@@ -42,7 +42,8 @@ _OWN_SETTINGS = {
     CLAUDE_CODE_BACKEND: SHARED_SETTINGS | {"reasoning_effort"},
     GOOGLE_CLOUD_BACKEND: SHARED_SETTINGS | {"reasoning_effort", "temperature"},
     OPENROUTER_BACKEND: SHARED_SETTINGS | {"reasoning_effort", "temperature"},
-    KIRA_CLOUD_BACKEND: SHARED_SETTINGS | {"reasoning_effort", "temperature"},
+    # "voice": the chat's choices for a Kira Cloud voice model (voice, language, speed, style).
+    KIRA_CLOUD_BACKEND: SHARED_SETTINGS | {"reasoning_effort", "temperature", "voice"},
 }
 # The settings a chat can save for each provider. Browser preferences belong to
 # every provider that receives Kira's browser tools (session.web.update).

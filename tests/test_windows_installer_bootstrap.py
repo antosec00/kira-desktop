@@ -169,10 +169,12 @@ def test_installer_runs_no_shell_no_download_and_no_vbs(installed_sources, nsi):
     plugins = {match[1].lower() for line in lines if (match := re.match(r"(\w+)::\w+", line))}
     assert plugins <= {"system", "nsdialogs"}, plugins
     assert not any(plugin in nsi.lower() for plugin in FORBIDDEN_PLUGINS)
-    # The only web addresses: the privacy policy opened on request and the uninstall entry's links.
-    assert set(re.findall(r"https?://[^\s\"']+", nsi)) == {"https://kiradesktop.com/privacy/",
-                                                           "https://kiradesktop.com"}
-    assert [line for line in lines if line.startswith("ExecShell")] == ['ExecShell "open" "${PRIVACY_URL}"']
+    # The only web addresses: the privacy policy opened on request, in the installer's language and at
+    # the paragraph about the installation count, and the uninstall entry's links.
+    assert set(re.findall(r"https?://[^\s\"']+", nsi)) == {
+        "https://kiradesktop.com/privacy#conteggio-installazioni",
+        "https://kiradesktop.com/en/privacy#installation-count", "https://kiradesktop.com"}
+    assert [line for line in lines if line.startswith("ExecShell")] == ['ExecShell "open" "$(PrivacyUrl)"']
     # Everything started is inside the package: Kira's own Python and Kira itself.
     for line in lines:
         if line.startswith(("Exec ", "ExecWait ")):

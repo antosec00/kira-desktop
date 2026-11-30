@@ -275,11 +275,13 @@ selectors, the same as on the **Models** page:
 
 - **Search for a model**: type part of the name or of the maker; **Enter**
   opens the list of results.
-- **All · Text · Images**: show only the models that write, or only those that
-  create images.
+- **All · Text · Images · Audio**: show only the models that write, those that
+  create images or those that read text aloud. Only the kinds the provider
+  offers appear.
 - **Sort**: **Recommended** follows the order proposed by the provider;
   **Cheapest** and **Most expensive** order by price (for text, the cost of
-  three parts read and one written; for images, the cost of one image);
+  three parts read and one written; for images, the cost of one image; for
+  voices, the cost of 1,000 characters read);
   **Most capable** appears when the provider reports a capability index
   measured by independent tests. The chosen order is remembered.
 - **Maker**: one button per maker, with the number of its models; **Quick
@@ -468,6 +470,18 @@ repeating them. If you really want to proceed with a distinct request after an
 uncertain outcome, first check chat, queue and **Activity**; **Manage chat →
 Allow new separate requests…** asks for confirmation, sends nothing and
 enables a new request that might duplicate a previous effect.
+
+### Having a text read aloud
+
+With **Kira Cloud** you can choose a **voice model** in the chat (**Audio**
+filter, wave icon): the message you write is read aloud and the answer is audio
+with a player. Under the message the **Voice** bar appears with the model's
+controls (voice, language, speed, style directions, **Expressions**,
+**Dialogue**), the number of characters, the estimated cost and the duration;
+above 0.10 € per message Kira asks for confirmation. In the player you can play,
+pause, resume and **Save as**; if the project allows writing, the file also goes
+into `generated_audio/`. All the details are in
+[Providers](PROVIDERS.md#voice-text-read-aloud).
 
 ### Attaching files and images
 

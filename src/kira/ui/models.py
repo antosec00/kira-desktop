@@ -67,7 +67,7 @@ class TranscriptModel(QAbstractListModel):
                            "Bash": "command", "Glob": "pattern", "Grep": "pattern",
                            "WebFetch": "url", "WebSearch": "query"}
     FIELDS: tuple[str, ...] = ("kind", "title", "body", "status", "runId", "toolId", "command", "raw",
-              "previewBody", "previewTruncated", "outputExpanded", "attachments", *GROUP_DEFAULTS,
+              "previewBody", "previewTruncated", "outputExpanded", "attachments", "audio", *GROUP_DEFAULTS,
               *RECEIPT_DEFAULTS, "receiptExpanded")
     MAX_ROWS = 600
     MAX_BODY = 131_072
@@ -254,8 +254,8 @@ class TranscriptModel(QAbstractListModel):
             target = values.get("action")
         elif name == "web_search":
             target = values.get("query")
-        elif name == "kira_cloud.image_generation":
-            # The saved file once the picture exists; the model while it is being made.
+        elif name in {"kira_cloud.image_generation", "kira_cloud.audio_generation"}:
+            # The saved file once the picture or audio exists; the model while it is being made.
             target = values.get("path") or values.get("model")
         elif name.startswith(cls.CLAUDE_CODE_PREFIX):
             tool = name[len(cls.CLAUDE_CODE_PREFIX):]
@@ -352,6 +352,7 @@ class TranscriptModel(QAbstractListModel):
         "computer.observe": lambda: tr("Osservazione del browser"),
         "computer.act": lambda: tr("Interazione con il browser"),
         "kira_cloud.image_generation": lambda: tr("Generazione dell’immagine"),
+        "kira_cloud.audio_generation": lambda: tr("Lettura ad alta voce"),
     }
     CODEX_TOOL_LABELS = {
         "commandExecution": lambda: tr("Esecuzione del comando"),
@@ -553,6 +554,8 @@ class TranscriptModel(QAbstractListModel):
         row = {field: fields.get(field, "") for field in self.FIELDS}
         row["attachments"] = [dict(item) for item in fields.get("attachments", [])[:4]
                               if isinstance(item, dict)]
+        # Audio a voice model read aloud: the saved file and its receipt, played in the conversation.
+        row["audio"] = dict(fields["audio"]) if isinstance(fields.get("audio"), dict) else {}
         row["body"] = self.bounded(str(row["body"]))
         if not (self._batch_depth and isinstance(row["raw"], DeferredRaw)):
             row["raw"] = self.bounded(str(row["raw"]))

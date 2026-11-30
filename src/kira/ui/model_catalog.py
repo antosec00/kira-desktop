@@ -9,12 +9,15 @@ from typing import Any
 
 Json = dict[str, Any]
 
-KINDS = ("all", "text", "image")
+KINDS = ("all", "text", "image", "audio")
 SORTS = ("recommended", "price_low", "price_high", "capability")
 #: Section and group keys that are not a maker's name; the interface gives them their titles.
 QUICK = "__quick__"
 TEXT_SECTION = "__text__"
 IMAGE_SECTION = "__image__"
+AUDIO_SECTION = "__audio__"
+#: Order of the kinds when a ranking keeps each kind apart (they are priced in different units).
+_KIND_ORDER = {"text": 0, "image": 1, "audio": 2}
 #: Below this many models a list needs no organizing aids.
 MIN_USEFUL = 9
 MAX_QUERY = 80
@@ -27,9 +30,13 @@ def _number(value: Any) -> float:
 
 
 def kind(row: Json) -> str:
-    """What the model produces: pictures or text."""
+    """What the model produces: pictures, audio (it reads text aloud) or text."""
     capabilities = row.get("capabilities")
-    return "image" if isinstance(capabilities, dict) and capabilities.get("image_generation") is True else "text"
+    if isinstance(capabilities, dict) and capabilities.get("image_generation") is True:
+        return "image"
+    if isinstance(capabilities, dict) and capabilities.get("audio_generation") is True:
+        return "audio"
+    return "text"
 
 
 def group(row: Json) -> str:
@@ -50,14 +57,17 @@ def group(row: Json) -> str:
 def price(row: Json) -> float:
     """One comparable price per row, 0 when the catalog states none.
 
-    Pictures are compared by their price per image. Text is compared by the usual blend of
-    three parts read to one part written, the proportion of a working conversation.
+    Pictures are compared by their price per image, voices by their price per 1,000 characters
+    read (or per second of audio). Text is compared by the usual blend of three parts read to
+    one part written, the proportion of a working conversation.
     """
     pricing = row.get("pricing")
     if not isinstance(pricing, dict):
         return 0.0
     if kind(row) == "image":
         return _number(pricing.get("per_image"))
+    if kind(row) == "audio":
+        return _number(pricing.get("per_kchar")) or _number(pricing.get("per_minute"))
     read, written = _number(pricing.get("input_per_1m")), _number(pricing.get("output_per_1m"))
     return (3 * read + written) / 4 if read or written else 0.0
 
@@ -67,7 +77,7 @@ def score(row: Json) -> float:
     scores = row.get("scores")
     if not isinstance(scores, dict):
         return 0.0
-    return _number(scores.get("image" if kind(row) == "image" else "intelligence"))
+    return _number(scores.get({"image": "image", "audio": "audio"}.get(kind(row), "intelligence")))
 
 
 def _matches(row: Json, words: list[str]) -> bool:
@@ -85,7 +95,7 @@ def view(rows: Any, *, kind_filter: str = "all", group_filter: str = "", sort: s
     is dropped instead of emptying the list.
     """
     models = [row for row in rows if isinstance(row, dict) and row.get("id")] if isinstance(rows, list) else []
-    kinds = {name: sum(1 for row in models if kind(row) == name) for name in ("text", "image")}
+    kinds = {name: sum(1 for row in models if kind(row) == name) for name in ("text", "image", "audio")}
     kind_filter = kind_filter if kind_filter in KINDS and kinds.get(kind_filter, 1) else "all"
     of_kind = [row for row in models if kind_filter == "all" or kind(row) == kind_filter]
     groups: dict[str, int] = {}
@@ -100,13 +110,14 @@ def view(rows: Any, *, kind_filter: str = "all", group_filter: str = "", sort: s
     if sum(1 for row in models if score(row)) >= 2:
         sorts.append("capability")
     sort = sort if sort in sorts else "recommended"
-    both = bool(kinds["text"] and kinds["image"])
+    both = sum(1 for count in kinds.values() if count) >= 2
     return {
         "total": len(models),
         "kind": kind_filter, "group": group_filter, "sort": sort,
         "query": " ".join(str(query).split())[:MAX_QUERY] if isinstance(query, str) else "",
         "kinds": ([{"id": "all", "count": len(models)}, {"id": "text", "count": kinds["text"]},
-                   {"id": "image", "count": kinds["image"]}] if both else []),
+                   *([{"id": "image", "count": kinds["image"]}] if kinds["image"] else []),
+                   *([{"id": "audio", "count": kinds["audio"]}] if kinds["audio"] else [])] if both else []),
         "groups": ([{"id": label, "count": count} for label, count in groups.items()] if len(groups) > 1 else []),
         "sorts": sorts if len(sorts) > 1 else [],
         # Aids are offered when there is something to choose between and enough rows to get lost in.
@@ -127,10 +138,10 @@ def organize(rows: Any, *, kind_filter: str = "all", group_filter: str = "", sor
     if state["sort"] in {"price_low", "price_high"}:
         cheapest_first = state["sort"] == "price_low"
         # Text and pictures are priced in different units: each kind keeps its own ranking.
-        shown.sort(key=lambda row: (row["kind"] == "image", not price(row),
+        shown.sort(key=lambda row: (_KIND_ORDER[row["kind"]], not price(row),
                                     price(row) if cheapest_first else -price(row)))
     elif state["sort"] == "capability":
-        shown.sort(key=lambda row: (row["kind"] == "image", not score(row), -score(row)))
+        shown.sort(key=lambda row: (_KIND_ORDER[row["kind"]], not score(row), -score(row)))
     if keep and not any(row["id"] == keep for row in shown):
         current = next((row for row in models if row.get("id") == keep), None)
         if current is not None:
@@ -149,7 +160,7 @@ def sections(rows: Any, **state: Any) -> list[Json]:
     result: list[Json] = []
     for row in shown:
         if ranked:
-            key = IMAGE_SECTION if row["kind"] == "image" else TEXT_SECTION
+            key = {"image": IMAGE_SECTION, "audio": AUDIO_SECTION}.get(row["kind"], TEXT_SECTION)
         else:
             key = row["group"]
         if not result or result[-1]["id"] != key:
