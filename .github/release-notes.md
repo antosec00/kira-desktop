@@ -1,28 +1,32 @@
-## Novità in Kira Desktop 0.33.0
+## Novità in Kira Desktop 0.34.0
 
-- **Installer Windows guidato**:
-  - **Procedura in italiano o in inglese**: benvenuto, licenza, privacy con la casella per il conteggio delle installazioni (la scelta diventa l'impostazione di Kira), cartella di installazione solo per il tuo utente e senza diritti di amministratore, collegamenti a scelta sul Desktop e nel menu Start, avanzamento e fine con l'avvio di Kira.
-  - **Disinstallazione**: Kira compare in **Impostazioni → App → App installate** e si disinstalla da lì; i tuoi dati restano, a meno che tu non scelga di eliminarli.
-  - **Nessun download durante l'installazione**: l'installer contiene Kira, il suo Python 3.12 e tutte le librerie, accettati alla build solo se corrispondono alle impronte SHA-256 fissate nel repository. Pesa circa 110 MB.
-  - **Aggiornamento completo**: ogni aggiornamento sostituisce programma, Python e librerie con quelli della nuova versione e conserva cartella, collegamenti, dati e impostazioni. Da questa versione in poi, l'aggiornamento dall'app chiude Kira, l'installer aggiorna i file e la riapre; se qualcosa non riesce, lo dice e lascia la versione installata com'era.
-  - **Niente PowerShell né script**: durante l'installazione gira solo il Python incluso.
-  - Dopo l'aggiornamento da una versione precedente Kira elimina da sola il vecchio ambiente; il Python scaricato allora da `uv` si può togliere a parte, come spiegato in [Installazione](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/INSTALLAZIONE.md#cosa-resta-dopo-la-disinstallazione).
-- **Claude Code non è più nell'installer Windows**: il provider **Claude Code · uso personale** resta non disponibile finché non aggiungi tu la sua libreria con la procedura in [Provider](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/PROVIDER.md#claude-code--uso-personale-sperimentale). Ogni aggiornamento reinstalla solo le librerie di Kira: se usavi Claude Code su Windows, ripeti la procedura dopo questo aggiornamento e dopo i prossimi.
-- **Browser isolato su Windows**: il motore Chromium non è nell'installer; Kira lo scarica la prima volta che una chat apre il browser e lo tiene solo se la sua impronta SHA-256 corrisponde a quella fissata nel codice.
+- **Modelli vocali di Kira Cloud** (servono un account Kira Cloud con un piano attivo; l'audio si paga con il credito AI): nel pannello **Modelli** c'è il filtro **Audio** e nel selettore della chat i modelli vocali hanno l'icona a onda. Con un modello vocale il messaggio che scrivi è il testo da leggere: la risposta è un audio con voce sintetica.
+  - **Barra «Voce»** sotto il messaggio, con i soli controlli che il modello offre: voce (con lingua e genere, dove noti), lingua, velocità, indicazioni di stile.
+  - **Espressioni**: inserisce pause, suoni ed emozioni nella sintassi del modello, nel punto del cursore o attorno al testo selezionato. Si pagano come testo.
+  - **Dialogo a due voci** per i modelli che lo prevedono: una battuta per riga, «A: …» e «B: …».
+  - **Costo stimato prima dell'invio**, con i caratteri e la durata; sopra 0,10 € a messaggio Kira chiede conferma. Un testo oltre il limite del modello non parte.
+  - **Lettore in chat**: riproduci, metti in pausa, riprendi, salva con nome. Se il progetto consente la scrittura, il file va in `generated_audio/` con la ricevuta, come le immagini in `generated_images/`; altrimenti Kira lo conserva tra i suoi dati privati. Il file WAV porta nei metadati la marcatura di voce sintetica generata con AI, che si perde se lo converti in un altro formato.
+  - Un modello vocale legge e basta: non usa strumenti, non riceve la conversazione e si può alternare ai modelli di testo nella stessa chat.
+  - La riproduzione non aggiunge dipendenze: su Windows usa `winsound` di Python, su Linux `pw-play`, `paplay` o `aplay`.
+- **Descrizioni dei modelli nella lingua dell'interfaccia**: Kira Cloud riceve la lingua dell'app e le descrizioni seguono l'interfaccia.
+- **Installer Windows**: il link all'informativa sulla privacy apre la pagina nella lingua dell'installazione, al paragrafo sul conteggio delle installazioni.
+- **Politica di firma del codice**: una riga di stato dice che oggi gli installer non sono firmati.
 
 ---
 
-## What's New in Kira Desktop 0.33.0
+## What's New in Kira Desktop 0.34.0
 
-- **Guided Windows installer**:
-  - **Wizard in Italian or English**: welcome, license, privacy page with the installation count checkbox (your choice becomes Kira's setting), installation folder for your user only and without administrator rights, optional shortcuts on the Desktop and in the Start menu, progress, and a finish page that can start Kira.
-  - **Uninstalling**: Kira appears in **Settings → Apps → Installed apps** and is uninstalled from there; your data stays unless you choose to delete it.
-  - **Nothing downloaded during installation**: the installer carries Kira, its Python 3.12 and all libraries, accepted at build time only if they match the SHA-256 digests pinned in the repository. It is about 110 MB.
-  - **Complete updates**: every update replaces program, Python and libraries with those of the new version and keeps folder, shortcuts, data and settings. From this version on, an update from the app closes Kira, the installer updates the files and opens it again; if something fails, it says so and leaves the installed version as it was.
-  - **No PowerShell or scripts**: only the bundled Python runs during installation.
-  - After an update from an earlier version Kira removes the old environment by itself; the Python that `uv` downloaded back then can be removed separately, as explained in [Installation](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/en/INSTALLATION.md#what-remains-after-uninstalling).
-- **Claude Code is no longer in the Windows installer**: the **Claude Code · personal use** provider stays unavailable until you add its library yourself with the procedure in [Providers](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/en/PROVIDERS.md#claude-code--personal-use-experimental). Every update reinstalls only Kira's own libraries: if you used Claude Code on Windows, repeat the procedure after this update and after the next ones.
-- **Isolated browser on Windows**: the Chromium engine is not in the installer; Kira downloads it the first time a chat opens the browser and keeps it only if its SHA-256 digest matches the one pinned in the code.
+- **Kira Cloud voice models** (they need a Kira Cloud account with an active plan; audio is paid with the AI credit): the **Models** panel has an **Audio** filter and voice models carry a wave icon in the chat's model picker. With a voice model the message you write is the text to read: the answer is audio with a synthetic voice.
+  - **«Voice» bar** under the message, with only the controls the model offers: voice (with language and gender, where known), language, speed, style directions.
+  - **Expressions**: inserts pauses, sounds and emotions in the model's own syntax, at the cursor or around the selected text. They are paid as text.
+  - **Two-voice dialogue** for the models that support it: one line per turn, «A: …» and «B: …».
+  - **Estimated cost before sending**, with characters and duration; above 0.10 € per message Kira asks for confirmation. A text over the model's limit is not sent.
+  - **Player in the chat**: play, pause, resume, save as. If the project allows writing, the file goes into `generated_audio/` with its receipt, like pictures in `generated_images/`; otherwise Kira keeps it with its private data. The WAV file carries the AI-generated synthetic voice marking in its metadata, which is lost if you convert it to another format.
+  - A voice model only reads: it uses no tools, does not receive the conversation, and can alternate with text models in the same chat.
+  - Playback adds no dependencies: on Windows it uses Python's `winsound`, on Linux `pw-play`, `paplay` or `aplay`.
+- **Model descriptions in the interface language**: Kira Cloud receives the app's language and descriptions follow the interface.
+- **Windows installer**: the privacy policy link opens the page in the installer's language, at the paragraph about the installation count.
+- **Code signing policy**: a status line says that installers are not signed today.
 
 ---
 
