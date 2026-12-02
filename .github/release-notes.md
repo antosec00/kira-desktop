@@ -1,32 +1,30 @@
-## Novità in Kira Desktop 0.34.0
+## Novità in Kira Desktop 0.35.0
 
-- **Modelli vocali di Kira Cloud** (servono un account Kira Cloud con un piano attivo; l'audio si paga con il credito AI): nel pannello **Modelli** c'è il filtro **Audio** e nel selettore della chat i modelli vocali hanno l'icona a onda. Con un modello vocale il messaggio che scrivi è il testo da leggere: la risposta è un audio con voce sintetica.
-  - **Barra «Voce»** sotto il messaggio, con i soli controlli che il modello offre: voce (con lingua e genere, dove noti), lingua, velocità, indicazioni di stile.
-  - **Espressioni**: inserisce pause, suoni ed emozioni nella sintassi del modello, nel punto del cursore o attorno al testo selezionato. Si pagano come testo.
-  - **Dialogo a due voci** per i modelli che lo prevedono: una battuta per riga, «A: …» e «B: …».
-  - **Costo stimato prima dell'invio**, con i caratteri e la durata; sopra 0,10 € a messaggio Kira chiede conferma. Un testo oltre il limite del modello non parte.
-  - **Lettore in chat**: riproduci, metti in pausa, riprendi, salva con nome. Se il progetto consente la scrittura, il file va in `generated_audio/` con la ricevuta, come le immagini in `generated_images/`; altrimenti Kira lo conserva tra i suoi dati privati. Il file WAV porta nei metadati la marcatura di voce sintetica generata con AI, che si perde se lo converti in un altro formato.
-  - Un modello vocale legge e basta: non usa strumenti, non riceve la conversazione e si può alternare ai modelli di testo nella stessa chat.
-  - La riproduzione non aggiunge dipendenze: su Windows usa `winsound` di Python, su Linux `pw-play`, `paplay` o `aplay`.
-- **Descrizioni dei modelli nella lingua dell'interfaccia**: Kira Cloud riceve la lingua dell'app e le descrizioni seguono l'interfaccia.
-- **Installer Windows**: il link all'informativa sulla privacy apre la pagina nella lingua dell'installazione, al paragrafo sul conteggio delle installazioni.
-- **Politica di firma del codice**: una riga di stato dice che oggi gli installer non sono firmati.
+- **Invia feedback**: nel menu **Aiuto** (e nelle **Azioni**, Ctrl+Shift+P) c'è **Invia feedback…**. Scegli Idea, Problema o Altro e scrivi il messaggio.
+  - L'email per la risposta è facoltativa. La usiamo solo per risponderti.
+  - I dettagli tecnici partono solo se spunti la casella.
+  - Prima dell'invio vedi il testo esatto che parte. Niente parte prima di **Conferma e invia**.
+  - Dopo l'invio ricevi un codice `FB-…`. Se l'invio non riesce, il testo resta e c'è **Riprova**.
+  - Funziona anche con le statistiche anonime spente e non conta l'installazione.
+- **Segnalazioni di errore più pulite**: i nomi utente nei percorsi spariscono anche con spazi e accenti, nel JSON, in `C:/Users`, `/mnt/c/Users`, `/Users` e `/home`. Le email nei dettagli tecnici diventano `[EMAIL]`.
+- **Codice ricevuta solo se il report è salvato**: se il servizio non salva la segnalazione, l'app lo dice e non mostra un codice.
+- **DeepSeek Web, token scaduto**: invece di un errore generico compare «Token web DeepSeek scaduto: ricollegalo». Kira dimentica il token scaduto.
+- **Accesso a Kira Cloud senza browser**: se il browser non si apre, il pannello mostra il link con **Copia link**. Lo incolli nel browser e Kira Desktop si collega da solo.
 
 ---
 
-## What's New in Kira Desktop 0.34.0
+## What's New in Kira Desktop 0.35.0
 
-- **Kira Cloud voice models** (they need a Kira Cloud account with an active plan; audio is paid with the AI credit): the **Models** panel has an **Audio** filter and voice models carry a wave icon in the chat's model picker. With a voice model the message you write is the text to read: the answer is audio with a synthetic voice.
-  - **«Voice» bar** under the message, with only the controls the model offers: voice (with language and gender, where known), language, speed, style directions.
-  - **Expressions**: inserts pauses, sounds and emotions in the model's own syntax, at the cursor or around the selected text. They are paid as text.
-  - **Two-voice dialogue** for the models that support it: one line per turn, «A: …» and «B: …».
-  - **Estimated cost before sending**, with characters and duration; above 0.10 € per message Kira asks for confirmation. A text over the model's limit is not sent.
-  - **Player in the chat**: play, pause, resume, save as. If the project allows writing, the file goes into `generated_audio/` with its receipt, like pictures in `generated_images/`; otherwise Kira keeps it with its private data. The WAV file carries the AI-generated synthetic voice marking in its metadata, which is lost if you convert it to another format.
-  - A voice model only reads: it uses no tools, does not receive the conversation, and can alternate with text models in the same chat.
-  - Playback adds no dependencies: on Windows it uses Python's `winsound`, on Linux `pw-play`, `paplay` or `aplay`.
-- **Model descriptions in the interface language**: Kira Cloud receives the app's language and descriptions follow the interface.
-- **Windows installer**: the privacy policy link opens the page in the installer's language, at the paragraph about the installation count.
-- **Code signing policy**: a status line says that installers are not signed today.
+- **Send feedback**: the **Help** menu (and **Actions**, Ctrl+Shift+P) has **Send feedback…**. Choose Idea, Problem or Other and write your message.
+  - The email for a reply is optional. We use it only to reply to you.
+  - Technical details are sent only if you tick the box.
+  - Before sending you see the exact text that goes out. Nothing leaves before **Confirm and send**.
+  - After sending you get an `FB-…` code. If sending fails, your text stays and there is **Try again**.
+  - It works with anonymous statistics turned off and never counts the installation.
+- **Cleaner error reports**: user names in paths are removed also with spaces and accents, in JSON, in `C:/Users`, `/mnt/c/Users`, `/Users` and `/home`. Emails in technical details become `[EMAIL]`.
+- **Receipt code only for saved reports**: if the service does not save a report, the app says so and shows no code.
+- **DeepSeek Web, expired token**: instead of a generic error you see "DeepSeek web token expired: connect it again". Kira forgets the expired token.
+- **Kira Cloud sign-in without a browser**: if the browser does not open, the panel shows the link with **Copy link**. Paste it into your browser and Kira Desktop connects by itself.
 
 ---
 
