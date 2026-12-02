@@ -199,6 +199,7 @@ ApplicationWindow {
         else if (action === "usage") metricsDialog.open()
         else if (action === "settings") window.page = 3
         else if (action === "diagnostics") diagnosticsDialog.open()
+        else if (action === "feedback") feedbackDialog.open()
         else if (action === "native") actionDialog.open()
     }
     Connections { target: assistant; function onOpenTeamRequested() { window.page = 4 } }
@@ -441,6 +442,7 @@ ApplicationWindow {
             { id: "menuHelpResume", label: qsTr("Riprendi lavoro"), shortcut: "Ctrl+Shift+R", icon: "resume", enabled: hasProject, action: function() { resumeDialog.open() } },
             { id: "menuHelpUsage", label: qsTr("Uso e risorse misurati"), shortcut: "", icon: "usage", enabled: true, action: function() { metricsDialog.open() } },
             { id: "menuHelpDiagnostics", label: qsTr("Diagnostica di sistema"), shortcut: "", icon: "details", enabled: true, action: function() { diagnosticsDialog.open() } },
+            { id: "menuHelpFeedback", label: qsTr("Invia feedback…"), shortcut: "", icon: "feedback", enabled: true, action: function() { feedbackDialog.open() } },
             { id: "menuHelpUpdates", label: qsTr("Controlla aggiornamenti"), shortcut: "", icon: "update", enabled: true, action: function() { updateDialog.open() } }
         ]
     }
@@ -3476,6 +3478,7 @@ ApplicationWindow {
         }
     }
     DiagnosticsDialog { id: diagnosticsDialog; parent: Overlay.overlay }
+    FeedbackDialog { id: feedbackDialog; parent: Overlay.overlay }
     ProviderSwitchDialog {
         id: providerSwitchDialog; parent: Overlay.overlay
         // A provider without access yet: show its setup on the models page.

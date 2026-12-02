@@ -641,6 +641,38 @@ provider was not available for that request; the code alone does not say the
 precise cause. Kira shows the error without resending the request or changing
 model: before retrying, check the actions already performed.
 
+**Send report** opens the exact text of the report (without the text of your
+request) and sends it only after **Confirm and send**. The `KIRA-…` receipt
+code appears only when the service confirms it saved the report.
+
+### Sending feedback
+
+**Help → Send feedback…** (or **Actions**, Ctrl+Shift+P, "feedback") opens a
+two-step window to send the people who build Kira Desktop an idea, a problem or
+anything else.
+
+1. **Write.** Choose **Idea**, **Problem** or **Other** and write the message
+   (10 to 4,000 characters). The **email for a reply** is optional: we use it
+   only to reply to you from info@kiradesktop.com; without an email your
+   feedback stays anonymous. **Attach technical details**, off by default,
+   adds Kira diagnostics, the provider and model in use and the last chat
+   error (without the text of the request). The Kira version, the operating
+   system and the installation ID are always sent: without technical details
+   the service keeps only an anti-abuse fingerprint of the ID.
+2. **Review what will be sent.** You see the exact text that will be sent,
+   with personal paths, tokens and keys already removed (`[USER]`,
+   `[REDACTED]`) and, in the technical details, emails (`[EMAIL]`). Nothing
+   leaves until you press **Confirm and send**. After sending you get an
+   `FB-…` code: keep it if you want the feedback deleted.
+
+If sending fails (network, too many sends in a short time, service closed or
+unreachable) the text stays in the window and **Try again** sends it again.
+The text also stays if you close the window by mistake, while the app is open;
+it is never saved to disk. Feedback works with **Anonymous version
+statistics** turned off and never counts the installation. The service keeps
+it for 90 days; details are in the [privacy
+policy](https://kiradesktop.com/en/privacy#app-feedback).
+
 ### The reasoning summary
 
 When the provider supplies it (Codex, Direct OpenAI, Google Cloud · Vertex AI,
@@ -924,7 +956,9 @@ goals and Teams.
 
 **Kira Cloud.** The simplest way to have models ready to use: in **Models →
 Kira Cloud** press **Sign in or sign up in the browser**, confirm in the
-browser and pick a model. No API keys are needed; you need a kiradesktop.com account with an
+browser and pick a model. If the browser does not open, below the button
+there is the sign-in link with **Copy link**: paste it into your browser and
+Kira Desktop connects by itself. No API keys are needed; you need a kiradesktop.com account with an
 active plan. The panel shows plan, remaining AI credit and limits. Models
 marked **Creates and edits images** generate images from the chat: describe
 the image, or attach one to edit; the result appears in the answer and, when
@@ -969,6 +1003,8 @@ approvals. The same remote session is reused between the messages of the chat;
 if the service was interrupted during a turn, on continuation Kira restarts
 from the last confirmed message and passes the model an excerpt of request and
 results, without repeating the tools. **Remove web token** disconnects it.
+When DeepSeek no longer accepts the token, Kira forgets it and shows "DeepSeek
+web token expired: connect it again": paste a new `userToken`.
 
 **Claude Code · personal use (experimental).** It is not included in any Kira
 package: from source you enable it with
@@ -1407,7 +1443,8 @@ knowledge](SOUL_AND_KNOWLEDGE.md#external-mcp-servers)).
 default, the **Check for updates** button and the outcome of the last check),
 the list of **Shortcuts** and the installed version. The **Local diagnostics**
 button, at the top of the Settings page, shows the filtered diagnostic report
-and lets you export it after reading it.
+and lets you export it after reading it. To send us an idea or a problem use
+**Help → Send feedback…** (see [Sending feedback](#sending-feedback)).
 
 ### Interface language
 

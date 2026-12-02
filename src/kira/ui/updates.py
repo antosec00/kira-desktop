@@ -13,6 +13,8 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import importlib.util
+import json
+import math
 import os
 import re
 import shutil
@@ -242,13 +244,61 @@ def ping_telemetry(data_dir: Path, kind: str, *, client: httpx.Client | None = N
         return False
 
 
-def redact_report_text(text: str) -> str:
+# One rule for user names in paths, the same as the telemetry service's
+# USER_PATH_RULES (kira-telemetry-worker/src/worker.js). A name ends at the first
+# separator (backslash or slash), at the end of a line or at a character that
+# cannot be part of a Windows folder name. JSON "\u00e9" escapes belong to the
+# name, so a JSON-encoded "Jos\u00e9" leaves nothing behind. On Windows and WSL a
+# name may contain spaces and accents ("Mario Rossi", "José"); on macOS and Linux
+# it also ends at a space.
+_USER_PATH_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    # C:\Users\<name>, C:/Users/<name>, C:\\Users\\<name> (JSON), any letter case
+    (re.compile(r"([A-Za-z]:)([\\/]+)(Users)([\\/]+)(?:\\u[0-9A-Fa-f]{4}|[^\\/\r\n\t\"'<>|:*?])+",
+                re.IGNORECASE), r"\1\2\3\4[USER]"),
+    # /mnt/c/Users/<name> (WSL)
+    (re.compile(r"(/mnt/[A-Za-z])(/+)(Users)(/+)(?:\\u[0-9A-Fa-f]{4}|[^\\/\r\n\t\"'<>|:*?])+",
+                re.IGNORECASE), r"\1\2\3\4[USER]"),
+    # /Users/<name> (macOS), not inside another folder name
+    (re.compile(r"(^|[^A-Za-z0-9_.\-])(/Users/+)(?:\\u[0-9A-Fa-f]{4}|[^\\/\s\"'<>|:*?])+"), r"\1\2[USER]"),
+    # /home/<name> (Linux, also /var/home and \\wsl$\Ubuntu\home\<name>)
+    (re.compile(r"([\\/])home([\\/]+)(?:\\u[0-9A-Fa-f]{4}|[^\\/\s\"'<>|:*?])+"), r"\1home\2[USER]"),
+)
+_SECRET_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]{8,}", re.IGNORECASE), r"\1[REDACTED]"),
+    (re.compile(r"\bsk-[A-Za-z0-9_\-]{12,}"), "[REDACTED]"),
+)
+# Email addresses in technical blocks (reports, feedback details); never in the
+# text a person writes or in the reply address they choose to give.
+_EMAIL_RULE = (re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}"), "[EMAIL]")
+
+
+def _apply_rules(text: str, rules: tuple[tuple[re.Pattern[str], str], ...]) -> str:
+    for pattern, replacement in rules:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def redact_user_text(text: str) -> str:
+    """Text a person writes: credentials, keys and personal paths, but not email addresses."""
     redacted = Redactor().text(str(text or ""))
-    redacted = re.sub(r"/home/[a-zA-Z0-9._\-]+", "/home/[USER]", redacted)
-    redacted = re.sub(r"(?i)([A-Za-z]:\\Users\\)[a-zA-Z0-9._\-]+", r"\1[USER]", redacted)
-    redacted = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._\-]{8,}", r"\1[REDACTED]", redacted)
-    redacted = re.sub(r"\bsk-[A-Za-z0-9_\-]{12,}", "[REDACTED]", redacted)
-    return redacted
+    return _apply_rules(_apply_rules(redacted, _USER_PATH_RULES), _SECRET_RULES)
+
+
+def redact_report_text(text: str) -> str:
+    """Technical blocks (error reports, feedback details): also email addresses."""
+    return _apply_rules(redact_user_text(text), (_EMAIL_RULE,))
+
+
+RECEIPT_CODE = re.compile(r"[A-Z]{2,8}-[0-9A-Z]{4,16}")
+
+
+def _json_object(response: httpx.Response) -> Json:
+    """The JSON object of a reply, or {} for anything else (HTML, text, a list)."""
+    try:
+        data = response.json()
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def submit_diagnostic_report(
@@ -298,13 +348,103 @@ def submit_diagnostic_report(
         raise UpdateError(tr("Invio del report non riuscito: verifica la connessione.")) from error
     if response.status_code == 429:
         raise UpdateError(tr("Limite orario di segnalazioni raggiunto. Riprova più tardi."))
+    if response.status_code == 503:
+        # The service answers 503 when it could not save the report: no receipt exists.
+        raise UpdateError(tr("Il server diagnostico non ha salvato il report. Riprova più tardi."))
     if response.status_code >= 400:
         raise UpdateError(tr("Il server diagnostico ha risposto con HTTP {status}.", status=response.status_code))
-    data = response.json()
-    report_id = str(data.get("report_id") or "").strip()
-    if not data.get("ok") or not report_id:
+    data = _json_object(response)
+    report_id = data.get("report_id")
+    # A receipt code is shown only when the service says the report was saved.
+    if data.get("ok") is not True or not isinstance(report_id, str) or not RECEIPT_CODE.fullmatch(report_id):
         raise UpdateError(tr("Risposta non valida dal server diagnostico."))
     return report_id
+
+
+# In-app feedback (POST /v1/feedback). The service is the contract: see
+# kira-telemetry-worker/README.md, "Feedback dall'app".
+FEEDBACK_ID = re.compile(r"FB-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}")
+FEEDBACK_MAX_BODY_BYTES = 24 * 1024
+
+
+class FeedbackError(UpdateError):
+    """A feedback that did not arrive; the text stays in the window for another try."""
+
+    def __init__(self, message: str, reason: str, *, retry_after: int = 0) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.retry_after = retry_after
+
+
+def feedback_body_bytes(body: Json) -> bytes:
+    """The exact bytes sent: compact UTF-8 JSON, measured against the service limit."""
+    return json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _retry_minutes(response: httpx.Response, data: Json) -> int:
+    seconds = data.get("retry_after")
+    if type(seconds) is not int or seconds <= 0:
+        try:
+            seconds = int(response.headers.get("Retry-After", "0"))
+        except ValueError:
+            seconds = 0
+    return max(1, math.ceil(max(0, seconds) / 60)) if seconds > 0 else 0
+
+
+def submit_feedback(body: Json, *, client: httpx.Client | None = None) -> str:
+    """Send one feedback exactly as built and shown; return its FB-… code.
+
+    No retry, no queue and no installation ping: the person presses the button again.
+    """
+    content = feedback_body_bytes(body)
+    install_id = str(body.get("installation_id") or "")
+    headers = {"Content-Type": "application/json"}
+    if install_id:
+        headers["X-Kira-Install-Id"] = install_id
+    url = f"{telemetry_base_url()}/v1/feedback"
+    try:
+        if client is not None:
+            response = client.post(url, content=content, headers=headers, timeout=15.0)
+        else:
+            with http_client() as temp_client:
+                response = temp_client.post(url, content=content, headers=headers, timeout=15.0)
+    except httpx.HTTPError as error:
+        raise FeedbackError(tr("Invio non riuscito: verifica la connessione. Il testo resta qui, puoi riprovare."),
+                            "network") from error
+    data = _json_object(response)
+    error_code = data.get("error") if isinstance(data.get("error"), str) else ""
+    status = response.status_code
+    if status == 429:
+        minutes = _retry_minutes(response, data)
+        message = (tr("Hai inviato diversi feedback in poco tempo. Riprova tra {minutes} minuti.", minutes=minutes)
+                   if minutes > 1 else tr("Hai inviato diversi feedback in poco tempo. Riprova tra un minuto."))
+        raise FeedbackError(message, "rate_limited", retry_after=minutes * 60)
+    if status == 503 and error_code == "feedback_closed":
+        raise FeedbackError(tr("Il feedback dall'app è momentaneamente chiuso. Puoi scriverci a info@kiradesktop.com."),
+                            "closed")
+    if status == 503 and error_code == "storage_unavailable":
+        raise FeedbackError(tr("Il servizio non è riuscito a salvare il feedback. Il testo resta qui, puoi riprovare."),
+                            "storage")
+    if status == 413:
+        raise FeedbackError(tr("Il feedback è troppo grande per il servizio. Accorcia il messaggio "
+                               "o togli la spunta ai dettagli tecnici."), "too_large")
+    if status == 400 and error_code == "invalid_email":
+        raise FeedbackError(tr("Il servizio non ha accettato l'indirizzo email. Controllalo e riprova."),
+                            "invalid_email")
+    if status == 400 and error_code in {"message_too_short", "message_too_long"}:
+        raise FeedbackError(tr("Il messaggio deve avere da 10 a 4.000 caratteri."), "invalid_message")
+    if status in {404, 405} or (status < 400 and "ok" not in data):
+        # An older service answers unknown addresses with its name and no "ok".
+        raise FeedbackError(tr("Il servizio di feedback non è ancora disponibile. "
+                               "Riprova più tardi o scrivi a info@kiradesktop.com."), "unavailable")
+    if status >= 400:
+        raise FeedbackError(tr("Il servizio ha risposto con un errore (HTTP {status}). "
+                               "Il testo resta qui, puoi riprovare.", status=status), "http")
+    feedback_id = data.get("feedback_id")
+    if data.get("ok") is not True or not isinstance(feedback_id, str) or not FEEDBACK_ID.fullmatch(feedback_id):
+        raise FeedbackError(tr("Il servizio di feedback non è ancora disponibile. "
+                               "Riprova più tardi o scrivi a info@kiradesktop.com."), "unavailable")
+    return feedback_id
 
 
 def latest_release(client: httpx.Client) -> Json:

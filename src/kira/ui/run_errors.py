@@ -11,6 +11,15 @@ from kira.ui.updates import detect_os_platform, redact_report_text
 Json = dict[str, Any]
 MAX_ERROR_PREVIEW = 360
 MAX_REQUEST_PREVIEW = 120
+# Kira's own failure texts (not provider prose), shown in the interface language.
+DEEPSEEK_WEB_TOKEN_EXPIRED = "Token web DeepSeek scaduto: ricollegalo"
+
+
+def _known_failure(literal_error: str) -> tuple[str, str] | None:
+    """A translated text and a stable code for a failure Kira itself describes."""
+    if literal_error.strip() == DEEPSEEK_WEB_TOKEN_EXPIRED:
+        return str(tr("Token web DeepSeek scaduto: ricollegalo")), "DEEPSEEK_WEB_TOKEN_EXPIRED"
+    return None
 
 
 def _derive_error_code(state: str, literal_error: str, outcome: Any) -> str:
@@ -105,13 +114,16 @@ def run_error_presentation(
     preview = literal_error[:MAX_ERROR_PREVIEW]
     if len(literal_error) > MAX_ERROR_PREVIEW:
         preview += "…"
+    known = _known_failure(literal_error)
+    if known is not None:
+        preview = known[0]
     request = " ".join(str(run.get("prompt") or "").split())
     if len(request) > MAX_REQUEST_PREVIEW:
         request = request[:MAX_REQUEST_PREVIEW].rstrip() + "…"
     title = tr("Richiesta non riuscita") if state == "failed" else tr("Esecuzione interrotta")
     backend = str(run.get("backend") or fallback_backend or "")
     model = str(run.get("model") or fallback_model or "")
-    code = _derive_error_code(str(state), literal_error, outcome)
+    code = known[1] if known is not None else _derive_error_code(str(state), literal_error, outcome)
     clean_install_id = str(installation_id or "").strip()
     report_preview = build_run_error_report_preview(
         title=str(title),

@@ -106,6 +106,21 @@ class DeepSeekWebAuthError(DeepSeekWebError):
     """The web token was rejected or is missing."""
 
 
+# Shown as is and translated by the interface (kira/ui/run_errors.py).
+TOKEN_EXPIRED_MESSAGE = "Token web DeepSeek scaduto: ricollegalo"
+# DeepSeek answers an expired web token with HTTP 200 and this envelope:
+# {"code": 40003, "msg": "INVALID_TOKEN", "data": null}.
+EXPIRED_TOKEN_CODE = 40003
+EXPIRED_TOKEN_MSG = "INVALID_TOKEN"
+
+
+def _expired_token_envelope(payload: Any) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    code = payload.get("code")
+    return (type(code) is int and code == EXPIRED_TOKEN_CODE) or payload.get("msg") == EXPIRED_TOKEN_MSG
+
+
 class DeepSeekWebIncompleteStreamError(DeepSeekWebError):
     """DeepSeek closed a response before a complete assistant message arrived."""
 
@@ -372,6 +387,18 @@ class DeepSeekWebBackend(Backend):
                 await asyncio.sleep(wait_seconds)
             self._completion_timestamps.append(time.monotonic())
 
+    async def _check_envelope(self, payload: Any, token: str, step: str) -> None:
+        """Stop on DeepSeek's expired-token envelope and forget the token.
+
+        Only the top-level 40003 / INVALID_TOKEN envelope is handled here; other
+        codes keep their existing handling. `step` names the call, never its data.
+        """
+        if _expired_token_envelope(payload):
+            expire = getattr(self.accounts, "expire", None)
+            if expire is not None:
+                await expire(token)
+            raise DeepSeekWebAuthError(TOKEN_EXPIRED_MESSAGE)
+
     async def discover(self) -> Json:
         token = self.accounts.token
         if not token:
@@ -397,6 +424,13 @@ class DeepSeekWebBackend(Backend):
                 return {"available": False, "models": [], "error_code": "AUTH_REJECTED",
                         "error": "Web token rejected"}
             response.raise_for_status()
+            try:
+                await self._check_envelope(response.json(), token, "users/current")
+            except ValueError:
+                pass
+            except DeepSeekWebAuthError as exc:
+                self._discover_cache = None
+                return {"available": False, "models": [], "error_code": "AUTH_EXPIRED", "error": str(exc)}
             models = [
                 {"id": model, "name": name,
                  "capabilities": {**WEB_CAPABILITIES, "images": model in VISION_MODELS},
@@ -440,6 +474,7 @@ class DeepSeekWebBackend(Backend):
             payload = response.json()
         except ValueError as exc:
             raise DeepSeekWebError("DeepSeek returned an invalid PoW challenge response") from exc
+        await self._check_envelope(payload, token, "create_pow_challenge")
         data = payload.get("data") if isinstance(payload, dict) else None
         code = payload.get("code") if isinstance(payload, dict) else None
         if code in (None, 0) and isinstance(data, dict):
@@ -537,6 +572,7 @@ class DeepSeekWebBackend(Backend):
             payload = response.json()
         except ValueError as exc:
             raise DeepSeekWebError("DeepSeek image upload returned an invalid response") from exc
+        await self._check_envelope(payload, token, "upload_file")
         data = payload.get("data", {}) if isinstance(payload, dict) else {}
         if isinstance(data, dict) and data.get("biz_code") not in (None, 0):
             raise DeepSeekWebError(f"DeepSeek rejected the image upload (code {data.get('biz_code')})")
@@ -571,6 +607,7 @@ class DeepSeekWebBackend(Backend):
                 payload = response.json()
             except ValueError as exc:
                 raise DeepSeekWebError("DeepSeek image status returned invalid JSON") from exc
+            await self._check_envelope(payload, token, "fetch_files")
             data = payload.get("data", {}) if isinstance(payload, dict) else {}
             biz = data.get("biz_data", {}) if isinstance(data, dict) else {}
             files = biz.get("files", []) if isinstance(biz, dict) else []
@@ -597,6 +634,7 @@ class DeepSeekWebBackend(Backend):
             payload = response.json()
         except ValueError as exc:
             raise DeepSeekWebError("DeepSeek returned an invalid chat session response") from exc
+        await self._check_envelope(payload, token, "chat_session/create")
         data = payload.get("data") if isinstance(payload, dict) else None
         if isinstance(data, dict) and data.get("biz_code") not in (None, 0):
             raise DeepSeekWebError(f"DeepSeek rejected the chat session (code {data.get('biz_code')})")

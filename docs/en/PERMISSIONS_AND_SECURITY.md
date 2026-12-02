@@ -358,9 +358,9 @@ never sends automatic error reports and never silently downloads or installs
 updates. Network traffic goes only to the providers you have connected, to the
 sites opened in the integrated browser (by you or by the agent, including the
 Google searches of `browser.search`), to the update check (with the single
-anonymous version count described below), to redacted diagnostic reports when
-you explicitly press the button to submit one and, when you run it yourself, to
-the engine download of `kira-desktop browser-install`.
+anonymous version count described below), to redacted diagnostic reports and
+feedback when you explicitly press the button to submit them and, when you run
+it yourself, to the engine download of `kira-desktop browser-install`.
 
 The update check (8 seconds after startup and every 24 hours, which you can turn
 off in **Settings → Local data → Updates**) asks `api.github.com` for the latest
@@ -373,8 +373,19 @@ single request carrying only four fields — `id` (a random local UUIDv4 kept wi
 `linux`, `wsl2`) and `kind` (`package`, `source`) — solely to count active
 installations by operating system, as you can inspect directly in
 `src/kira/ui/updates.py`; you can turn that toggle off at any time. A diagnostic
-report is sent only on your explicit action, after local redaction of user home
-paths, `Bearer` tokens and API keys, and returns a receipt code. The update
+report is sent only on your explicit action, after local redaction of user
+names in paths (also with spaces and accents, in JSON, `C:/Users`,
+`/mnt/c/Users`, `/Users`, `/home`), `Bearer` tokens, API keys and emails, and
+returns a receipt code only when the service confirms it saved the report.
+Feedback (**Help → Send feedback…**) leaves the same way, only after **Confirm
+and send** and after you have read the exact text: it sends `kind` (idea,
+problem, other), `message`, `email` (empty unless you write one), `details`
+(empty unless you tick **Attach technical details**), `installation_id`,
+`version`, `os`, `install_kind` and `language`. The email is optional, is not
+taken from the Kira Cloud account and is used only to reply to you. Without
+technical details the service keeps only an anti-abuse fingerprint of the
+installation ID; feedback never counts the installation and works with
+anonymous statistics turned off. Reports and feedback are kept for 90 days. The update
 package is downloaded from the GitHub addresses that serve the release files
 only after **Update now**. Nothing is installed unless you press **Update now**:
 Kira first makes a consistent database backup, accepts the package only when the

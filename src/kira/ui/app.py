@@ -26,6 +26,7 @@ from kira.ui.markdown import MarkdownRenderer
 from kira.ui.metrics import MetricsPresenter
 from kira.ui.qml_cache import qml_disk_cache
 from kira.ui.research_controller import ResearchController
+from kira.ui.feedback import Feedback
 from kira.ui.updates import Updates
 
 
@@ -197,6 +198,9 @@ def create_engine(workspace: Workspace) -> QQmlApplicationEngine:
         updates = Updates(workspace, engine)
         localization.changed.connect(updates.changed)
         engine.rootContext().setContextProperty("updates", updates)
+        feedback = Feedback(workspace, engine)
+        localization.changed.connect(feedback.changed)
+        engine.rootContext().setContextProperty("feedback", feedback)
         if isinstance(app, QGuiApplication):
             app.installEventFilter(attachment_inputs)
         engine.rootContext().setContextProperty("markdownRenderer", MarkdownRenderer(engine, appearance))

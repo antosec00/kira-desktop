@@ -34,6 +34,7 @@ def quick_actions(query: str, project: bool, session: bool) -> list[dict[str, An
         ("usage", tr("Uso e risorse"), tr("Consulta le misure disponibili"), "usage status uso", False, False),
         ("settings", tr("Impostazioni"), tr("Lingua, aspetto e preferenze"), "settings theme tema impostazioni", False, False),
         ("diagnostics", tr("Diagnostica"), tr("Verifica lo stato di Kira Desktop"), "diagnostics diagnostica", False, False),
+        ("feedback", tr("Invia feedback"), tr("Idee, problemi o altro al team di Kira"), "feedback suggerimento idea problema bug segnala", False, False),
         ("native", tr("Azioni del desktop"), tr("Apri gli strumenti locali disponibili"), "desktop tools strumenti", False, False),
     ]
     search = query.strip().lstrip("/").casefold()

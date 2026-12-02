@@ -92,6 +92,15 @@ FIXTURE_HOMES = {
     },
     "docs/it/GUIDA_UTENTE.md": {b"/Users/...", b"C:\\Users\\..."},
     "docs/en/USER_GUIDE.md": {b"/Users/...", b"C:\\Users\\..."},
+    # Invented user names: the report and feedback redaction rule must remove them.
+    "tests/test_report_redaction.py": {
+        b"/Users/Mario", b"/Users/anna", b"/Users/bob", b"/Users/mario", b"/home/a.b-c", b"/home/fixture",
+        b"/home/zz", b"C:\\Users\\Jos", b"C:\\Users\\Mario", b"C:\\Users\\mario",
+    },
+    "tests/test_feedback.py": {
+        b"/Users/Jos", b"/Users/giulia", b"/Users/mario", b"/home/a", b"/home/giulia", b"/home/mario",
+        b"C:\\Users\\Giulia", b"C:\\Users\\Mario",
+    },
 }
 # This file declares the reviewed synthetic examples above; other paths still fail.
 FIXTURE_HOMES["scripts/check_public_tree.py"] = set().union(*FIXTURE_HOMES.values())

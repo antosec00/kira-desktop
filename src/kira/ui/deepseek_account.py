@@ -173,7 +173,10 @@ class DeepSeekAccountController(QObject):
                 self._verify_web(generation)
             else:
                 self._web_busy = False
-                self._web_status = tr("Token web DeepSeek non configurato.")
+                login = result.get("login")
+                expired = isinstance(login, dict) and login.get("phase") == "expired"
+                self._web_status = (tr("Token web DeepSeek scaduto: ricollegalo") if expired
+                                    else tr("Token web DeepSeek non configurato."))
                 self._web_error = ""
                 self.workspace._catalogs.pop("deepseek_web", None)
                 self.workspace.changed.emit()
@@ -206,6 +209,11 @@ class DeepSeekAccountController(QObject):
             self._web_connected = True  # The credential is stored even if DeepSeek rejects it.
             if catalog.get("available") is True:
                 self._web_status = tr("Accesso web DeepSeek verificato.")
+                self._web_error = ""
+            elif catalog.get("error_code") == "AUTH_EXPIRED":
+                # The service forgot the expired token: a new one is needed.
+                self._web_connected = False
+                self._web_status = tr("Token web DeepSeek scaduto: ricollegalo")
                 self._web_error = ""
             else:
                 self._web_status = tr("Token web salvato, ma accesso non verificato.")

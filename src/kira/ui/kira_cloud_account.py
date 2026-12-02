@@ -29,6 +29,10 @@ class KiraCloudAccountController(QObject):
         self._error = ""
         self._generation = 0
         self._login_code = ""
+        # The sign-in page, kept to be copied when the browser does not open.
+        # It carries only this sign-in's short-lived code, never a password.
+        self._login_url = ""
+        self._browser_open_failed = False
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(2000)
         self._poll_timer.timeout.connect(self._poll_browser_login)
@@ -157,6 +161,19 @@ class KiraCloudAccountController(QObject):
     def browserLoginPending(self) -> bool:
         return bool(self._login_code)
 
+    @qt_property(str, notify=changed)
+    def browserLoginUrl(self) -> str:
+        return self._login_url if self._login_code else ""
+
+    @qt_property(bool, notify=changed)
+    def browserOpenFailed(self) -> bool:
+        return bool(self._login_code) and self._browser_open_failed
+
+    def _clear_login(self) -> None:
+        self._login_code = ""
+        self._login_url = ""
+        self._browser_open_failed = False
+
     # ------------------------------------------------------------------ actions
     @Slot()
     def clearMessages(self) -> None:
@@ -181,18 +198,27 @@ class KiraCloudAccountController(QObject):
     def startBrowserLogin(self) -> None:
         """Sign in on the Kira site: the password is typed only in the browser."""
         def started(result: Json) -> None:
-            self._login_code = str(result.get("code") or "")
+            self._clear_login()
+            code = str(result.get("code") or "")
             url = str(result.get("auth_url") or "")
-            if self._login_code and url:
-                QDesktopServices.openUrl(QUrl(url))
+            if code and url:
+                self._login_code = code
+                self._login_url = url if url.startswith(("https://", "http://")) else ""
+                # If no browser opens, the link to copy is highlighted at once.
+                self._browser_open_failed = not QDesktopServices.openUrl(QUrl(url))
                 self._poll_timer.start()
 
         self._run("start_browser_login", apply_status=False, on_done=started)
 
     @Slot()
+    def copyBrowserLoginUrl(self) -> None:
+        if self.browserLoginUrl:
+            self.workspace.copy(self.browserLoginUrl)
+
+    @Slot()
     def cancelBrowserLogin(self) -> None:
         self._poll_timer.stop()
-        self._login_code = ""
+        self._clear_login()
         self.changed.emit()
 
     @Slot()
@@ -206,7 +232,7 @@ class KiraCloudAccountController(QObject):
             if state == "pending" or not self._login_code:
                 return
             self._poll_timer.stop()
-            self._login_code = ""
+            self._clear_login()
             if state == "approved":
                 self._status = dict(result)
                 self._error = ""
@@ -253,7 +279,7 @@ class KiraCloudAccountController(QObject):
         self._generation += 1
         self._poll_timer.stop()
         self._refresh_timer.stop()
-        self._login_code = ""
+        self._clear_login()
         self._busy = False
         self.changed.emit()
 

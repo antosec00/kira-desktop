@@ -662,6 +662,38 @@ provider non era disponibile per quella richiesta; il solo codice non dice la
 causa precisa. Kira mostra l'errore senza reinviare la richiesta né cambiare
 modello: prima di riprovare, controlla le azioni già eseguite.
 
+**Invia report** apre il testo esatto della segnalazione (senza il testo della
+tua richiesta) e lo invia solo dopo **Conferma e invia**. Il codice ricevuta
+`KIRA-…` compare solo quando il servizio conferma di averla salvata.
+
+### Inviare un feedback
+
+**Aiuto → Invia feedback…** (oppure **Azioni**, Ctrl+Shift+P, «feedback»)
+apre una finestra in due passi per mandare a chi sviluppa Kira Desktop
+un'idea, un problema o altro.
+
+1. **Scrivi.** Scegli **Idea**, **Problema** o **Altro** e scrivi il messaggio
+   (da 10 a 4.000 caratteri). L'**email per la risposta** è facoltativa: la
+   usiamo solo per risponderti da info@kiradesktop.com; senza email il
+   feedback resta anonimo. **Allega dettagli tecnici**, spenta in partenza,
+   aggiunge la diagnostica di Kira, provider e modello in uso e l'ultimo
+   errore della chat (senza il testo della richiesta). Partono sempre la
+   versione di Kira, il sistema operativo e l'ID installazione: senza dettagli
+   tecnici il servizio ne conserva solo un'impronta contro gli abusi.
+2. **Controlla cosa parte.** Vedi il testo esatto che verrà inviato, con
+   percorsi personali, token e chiavi già tolti (`[USER]`, `[REDACTED]`) e,
+   nei dettagli tecnici, le email (`[EMAIL]`). Niente parte finché non premi
+   **Conferma e invia**. Dopo l'invio compare il codice `FB-…`: conservalo se
+   vuoi chiederne la cancellazione.
+
+Se l'invio non riesce (rete, troppi invii in poco tempo, servizio chiuso o non
+raggiungibile) il testo resta nella finestra e **Riprova** lo invia di nuovo.
+Il testo resta anche se chiudi la finestra per sbaglio, finché l'app è aperta;
+non viene salvato su disco. Il feedback funziona anche con le **Statistiche
+anonime di versione** spente e non conta l'installazione. Il servizio lo
+conserva 90 giorni; i dettagli sono nell'[informativa
+privacy](https://kiradesktop.com/privacy#feedback-app).
+
 ### Il riepilogo del ragionamento
 
 Quando il provider lo fornisce (Codex, OpenAI diretto, Google Cloud · Vertex AI,
@@ -954,7 +986,9 @@ ragionamento, il browser, gli obiettivi autonomi e i Team.
 
 **Kira Cloud.** È il modo più semplice per avere i modelli già pronti: in
 **Modelli → Kira Cloud** premi **Accedi o registrati nel browser**, conferma
-nel browser e scegli un modello. Non servono chiavi API; serve un account su
+nel browser e scegli un modello. Se il browser non si apre, sotto il pulsante
+c'è il link dell'accesso con **Copia link**: incollalo nel browser e Kira
+Desktop si collega da solo. Non servono chiavi API; serve un account su
 kiradesktop.com con un piano attivo. Il pannello mostra piano, credito AI
 residuo e limiti. I modelli indicati come **Crea e modifica immagini**
 generano immagini dalla chat: descrivi l'immagine, oppure allegane una da
@@ -1001,7 +1035,8 @@ approvazioni. La stessa sessione remota viene riutilizzata tra i messaggi della
 chat; se il servizio si era interrotto durante un turno, alla continuazione
 Kira riparte dall'ultimo messaggio confermato e passa al modello un estratto di
 richiesta e risultati, senza ripetere gli strumenti. **Rimuovi token web** lo
-scollega.
+scollega. Quando DeepSeek non accetta più il token, Kira lo dimentica e mostra
+«Token web DeepSeek scaduto: ricollegalo»: incolla un `userToken` nuovo.
 
 **Claude Code · uso personale (sperimentale).** Non è compreso in nessun
 pacchetto di Kira: dal sorgente lo attivi con
@@ -1446,7 +1481,9 @@ conoscenza](ANIMA_E_CONOSCENZA.md#server-mcp-esterni)).
 giorno**, attivo in partenza, il pulsante **Cerca aggiornamenti** e l'esito
 dell'ultimo controllo), l'elenco delle **Scorciatoie** e la versione installata. Il pulsante
 **Diagnostica locale**, in cima alla pagina delle Impostazioni, mostra il
-rapporto diagnostico filtrato e permette di esportarlo dopo averlo letto.
+rapporto diagnostico filtrato e permette di esportarlo dopo averlo letto. Per
+mandarci un'idea o un problema usa **Aiuto → Invia feedback…** (vedi [Inviare
+un feedback](#inviare-un-feedback)).
 
 ### Lingua dell'interfaccia
 

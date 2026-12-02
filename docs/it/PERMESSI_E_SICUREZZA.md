@@ -371,8 +371,8 @@ aggiornamenti in silenzio. Il traffico di rete va soltanto ai provider che hai
 collegato, ai siti aperti nel browser integrato (da te o dall'agente, comprese
 le ricerche Google di `browser.search`), al controllo degli aggiornamenti (con
 l'unico conteggio anonimo di versione descritto sotto), alle segnalazioni
-diagnostiche redatte quando premi tu il pulsante per inviarle e, quando lo
-esegui tu, al download del motore con `kira-desktop browser-install`.
+diagnostiche redatte e ai feedback quando premi tu il pulsante per inviarli e,
+quando lo esegui tu, al download del motore con `kira-desktop browser-install`.
 
 Il controllo degli aggiornamenti (8 secondi dopo l'avvio e ogni 24 ore, da
 disattivare in **Impostazioni → Dati locali → Aggiornamenti**) chiede a
@@ -388,8 +388,18 @@ sapere quante installazioni usano l'applicazione e su quale sistema operativo,
 come verificabile direttamente in `src/kira/ui/updates.py`; puoi disattivare il
 segnale in qualsiasi momento con il relativo interruttore. Un rapporto
 diagnostico parte verso il servizio di raccolta solo su tua azione esplicita,
-dopo la redazione automatica di percorsi utente, token `Bearer` e chiavi API, e
-restituisce il codice ricevuta dell'invio. Il pacchetto di aggiornamento si
+dopo la redazione automatica di percorsi utente (anche con spazi e accenti, in
+JSON, `C:/Users`, `/mnt/c/Users`, `/Users`, `/home`), token `Bearer`, chiavi API
+ed email, e restituisce il codice ricevuta solo quando il servizio conferma di
+averlo salvato. Un feedback (**Aiuto → Invia feedback…**) parte allo stesso modo
+solo dopo **Conferma e invia** e dopo che hai letto il testo esatto: invia
+`kind` (idea, problema, altro), `message`, `email` (vuota se non la scrivi),
+`details` (vuoto se non spunti **Allega dettagli tecnici**), `installation_id`,
+`version`, `os`, `install_kind` e `language`. L'email è facoltativa, non viene
+presa dall'account Kira Cloud e serve solo per risponderti. Senza dettagli
+tecnici il servizio conserva dell'ID installazione solo un'impronta contro gli
+abusi; i feedback non contano l'installazione e funzionano anche con le
+statistiche anonime spente. Report e feedback si conservano 90 giorni. Il pacchetto di aggiornamento si
 scarica dagli indirizzi di GitHub che servono i file delle release solo dopo
 **Aggiorna ora**. Nulla si installa senza che tu prema **Aggiorna
 ora**: Kira fa prima un backup coerente del database, accetta il pacchetto solo

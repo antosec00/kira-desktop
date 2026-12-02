@@ -151,10 +151,64 @@ Rectangle {
 
             ReadText {
                 Layout.fillWidth: true
-                text: kiraCloudAccount.browserLoginPending
+                text: kiraCloudAccount.browserOpenFailed
+                    ? qsTr("Il browser non si è aperto: copia il link qui sotto e incollalo nel browser. Kira Desktop si collegherà da solo.")
+                    : kiraCloudAccount.browserLoginPending
                     ? qsTr("Completa l'accesso nella pagina appena aperta nel browser: Kira Desktop si collegherà da solo.")
                     : qsTr("L'accesso avviene sul sito di Kira, nel tuo browser: qui non devi inserire alcuna password.")
-                color: kiraCloudAccount.browserLoginPending ? appearance.colors.accent : appearance.colors.muted
+                color: kiraCloudAccount.browserOpenFailed ? appearance.colors.warning
+                    : kiraCloudAccount.browserLoginPending ? appearance.colors.accent : appearance.colors.muted
+            }
+
+            // The sign-in link to copy when no browser opened (WSL, no default
+            // browser, company policy). It holds only this sign-in's short-lived code.
+            Rectangle {
+                objectName: "kiraCloudLoginLinkRow"
+                Layout.fillWidth: true
+                visible: kiraCloudAccount.browserLoginPending && kiraCloudAccount.browserLoginUrl.length > 0
+                implicitHeight: loginLinkColumn.implicitHeight + 20
+                radius: 8
+                color: kiraCloudAccount.browserOpenFailed ? appearance.colors.warningBackground : "transparent"
+                border.width: kiraCloudAccount.browserOpenFailed ? 2 : 1
+                border.color: kiraCloudAccount.browserOpenFailed ? appearance.colors.warning : appearance.colors.border
+                property bool highlighted: kiraCloudAccount.browserOpenFailed
+
+                ColumnLayout {
+                    id: loginLinkColumn
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                    anchors.margins: 10
+                    spacing: 6
+
+                    ReadText {
+                        Layout.fillWidth: true
+                        text: qsTr("Il browser non si è aperto? Copia il link e incollalo nel browser:")
+                        color: kiraCloudAccount.browserOpenFailed ? appearance.colors.text : appearance.colors.muted
+                        font.bold: kiraCloudAccount.browserOpenFailed
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        TextField {
+                            objectName: "kiraCloudLoginLinkField"
+                            Layout.fillWidth: true
+                            readOnly: true
+                            selectByMouse: true
+                            text: kiraCloudAccount.browserLoginUrl
+                            font.family: appearance.codeFont.family
+                            font.pixelSize: Math.max(10, appearance.uiFont.pixelSize - 2)
+                            Accessible.name: qsTr("Link di accesso a Kira Cloud")
+                        }
+
+                        KButton {
+                            objectName: "kiraCloudCopyLoginLinkBtn"
+                            text: qsTr("Copia link")
+                            primary: kiraCloudAccount.browserOpenFailed
+                            onClicked: kiraCloudAccount.copyBrowserLoginUrl()
+                        }
+                    }
+                }
             }
 
             Flow {

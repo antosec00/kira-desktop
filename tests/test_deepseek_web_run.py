@@ -341,7 +341,8 @@ async def test_oversized_http_error_body_is_not_read_to_the_end():
 
 
 @pytest.mark.parametrize("body", [
-    {"code": 40003, "msg": "SYNTHETIC", "data": None},
+    # 40003 is the expired-token envelope (tests/test_deepseek_web_expired_token.py).
+    {"code": 40002, "msg": "SYNTHETIC", "data": None},
     {"code": 0, "data": {"biz_code": 7, "biz_data": None}},
     {"code": 0, "data": None},
     {"code": 0, "data": {"biz_code": 0, "biz_data": {"challenge": None}}},
