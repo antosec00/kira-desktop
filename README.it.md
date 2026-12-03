@@ -21,7 +21,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licenza-MIT-2ea043" alt="Licenza MIT"></a>
   <a href="docs/it/INSTALLAZIONE.md"><img src="https://img.shields.io/badge/Linux-Ubuntu%2024.04%20%7C%2026.04%20(.deb)-3b82f6" alt="Pacchetti Ubuntu 24.04 e 26.04"></a>
   <a href="docs/it/INSTALLAZIONE.md#installazione-nativa-su-windows-10-e-11"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-0ea5e9" alt="Installer Windows 10 e 11"></a>
-  <a href="#provider"><img src="https://img.shields.io/badge/provider-9%20locali%20e%20cloud-8b5cf6" alt="9 provider locali e cloud"></a>
+  <a href="#provider"><img src="https://img.shields.io/badge/provider-8%20locali%20e%20cloud-8b5cf6" alt="8 provider locali e cloud"></a>
 </p>
 
 ![Kira Desktop: una chat di progetto con le ricevute degli strumenti, tabelle e il campo di scrittura](docs/images/chat-dark.png)
@@ -52,7 +52,7 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
 - **Porta il tuo modello.** Ollama sul tuo computer, OpenAI Codex, il tuo piano
   ChatGPT, Google Cloud · Vertex AI (con i tuoi crediti o saldo GCP e multi-account
   isolato), OpenRouter (oltre 300 modelli con adattamento automatico al contesto e
-  fallback per i modelli `:free`), DeepSeek o il tuo Claude Code: scegli il provider per ogni chat, abilita o disattiva i servizi che usi in **Modelli** e puoi cambiarlo senza perdere la conversazione.
+  fallback per i modelli `:free`) o DeepSeek: scegli il provider per ogni chat, abilita o disattiva i servizi che usi in **Modelli** e puoi cambiarlo senza perdere la conversazione.
 
 ## In evidenza
 
@@ -105,7 +105,6 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
 | **OpenRouter** | Chiave API OpenRouter (`sk-or-v1-...` nel profilo locale `0600` o variabile `OPENROUTER_API_KEY`) | Kira; catalogo dinamico (`/api/v1/models`), adattamento automatico a contesto, `max_tokens`, `reasoning`/`thinking`, prompt caching (Claude/Gemini), visione multimodale e fallback anti-stallo per modelli `:free` |
 | **DeepSeek API** | Accesso account DeepSeek o proxy DeeperSeeker | Kira |
 | **DeepSeek Web** | Token di sessione del sito | Kira, con un protocollo testuale per gli strumenti |
-| **Claude Code** | Il tuo Claude Code già autenticato (extra opzionale, non incluso nei pacchetti) | Claude Code, osservato da Kira; browser, Computer, domande e Ricerca tramite un server MCP interno |
 
 Il provider si sceglie per ogni chat in **Modelli** (*Hub Provider e Modelli*), dove puoi anche abilitare o disattivare ciascun servizio per snellire i selettori rapidi. [Provider](docs/it/PROVIDER.md)
 descrive ogni collegamento, le sue capacità e i limiti noti.
@@ -154,8 +153,8 @@ usare WSL2 su Windows, i passi sono in
 git clone https://github.com/antosec00/kira-desktop.git
 cd kira-desktop
 
-# 2. Installa le dipendenze bloccate (aggiungi l'extra Claude Code se lo vuoi)
-uv sync --frozen                     # oppure: uv sync --frozen --extra claude-code
+# 2. Installa le dipendenze bloccate
+uv sync --frozen
 
 # 3. Avvia
 uv run kira
@@ -211,7 +210,7 @@ La documentazione è scritta in italiano e tradotta in inglese in `docs/en/`.
 ## Sviluppo
 
 ```sh
-uv sync --frozen --extra claude-code
+uv sync --frozen --all-extras
 QT_QPA_PLATFORM=offscreen uv run pytest tests      # suite sintetica completa
 uv run ruff check src tests scripts packaging
 uv run mypy src

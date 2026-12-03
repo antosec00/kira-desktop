@@ -21,7 +21,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea043" alt="MIT License"></a>
   <a href="docs/en/INSTALLATION.md"><img src="https://img.shields.io/badge/Linux-Ubuntu%2024.04%20%7C%2026.04%20(.deb)-3b82f6" alt="Ubuntu 24.04 and 26.04 packages"></a>
   <a href="docs/en/INSTALLATION.md#native-installation-on-windows-10-and-11"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-0ea5e9" alt="Windows 10 and 11 installer"></a>
-  <a href="#providers"><img src="https://img.shields.io/badge/providers-9%20local%20%26%20cloud-8b5cf6" alt="9 local and cloud providers"></a>
+  <a href="#providers"><img src="https://img.shields.io/badge/providers-8%20local%20%26%20cloud-8b5cf6" alt="8 local and cloud providers"></a>
 </p>
 
 <p align="center">
@@ -53,7 +53,7 @@ always see what really happened.
 - **Bring your own model.** Ollama on your computer, OpenAI Codex, your ChatGPT
   plan, Google Cloud · Vertex AI (with your GCP credits or balance and isolated
   multi-account switching), OpenRouter (300+ models with automatic context
-  adaptation and `:free` model fallback), DeepSeek or your Claude Code: pick the
+  adaptation and `:free` model fallback) or DeepSeek: pick the
   provider per chat, enable or disable the services you use in **Models**, and
   switch providers without losing the conversation.
 
@@ -106,7 +106,6 @@ always see what really happened.
 | **OpenRouter** | OpenRouter API key (`sk-or-v1-...` stored in your local `0600` profile or `OPENROUTER_API_KEY` env var) | Kira; dynamic catalog (`/api/v1/models`), automatic adaptation to context window, `max_tokens`, `reasoning`/`thinking`, prompt caching (Claude/Gemini), multimodal vision, and anti-stall fallback for `:free` models |
 | **DeepSeek API** | DeepSeek account sign-in or DeeperSeeker proxy | Kira |
 | **DeepSeek Web** | Session token from the website | Kira, with a text protocol for the tools |
-| **Claude Code** | Your already signed-in Claude Code (optional extra, not in the packages) | Claude Code, observed by Kira; browser, Computer, questions and Research through an internal MCP server |
 
 The provider is chosen per chat in **Models** (*Provider and Model Hub*), where you can also enable or disable each service to keep quick selectors clean. [Providers](docs/en/PROVIDERS.md)
 describes every connection, its capabilities and known limits.
@@ -154,8 +153,8 @@ to run Kira inside WSL2 on Windows, see
 git clone https://github.com/antosec00/kira-desktop.git
 cd kira-desktop
 
-# 2. Install the locked dependencies (add the Claude Code extra if you want it)
-uv sync --frozen                     # or: uv sync --frozen --extra claude-code
+# 2. Install the locked dependencies
+uv sync --frozen
 
 # 3. Start
 uv run kira
@@ -210,7 +209,7 @@ The documentation is written in Italian and translated into English in `docs/en/
 ## Development
 
 ```sh
-uv sync --frozen --extra claude-code
+uv sync --frozen --all-extras
 QT_QPA_PLATFORM=offscreen uv run pytest tests      # complete synthetic suite
 uv run ruff check src tests scripts packaging
 uv run mypy src
