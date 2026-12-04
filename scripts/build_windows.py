@@ -447,7 +447,7 @@ def _read_version() -> str:
     for line in init_text.splitlines():
         if line.startswith("__version__"):
             return line.split('"')[1]
-    return "0.35.0"
+    return "0.36.0"
 
 
 # ---------------------------------------------------------------------------
