@@ -151,7 +151,7 @@ def build() -> None:
         f"Installed-Size: {size}\nDepends: {DEPENDS}\n"
         f"Section: devel\nPriority: optional\nHomepage: {HOMEPAGE}\n"
         "Description: Native desktop harness for AI projects, chats, tools and agents\n"
-        " Python 3.12 and bundled Qt 6.11.2, Ubuntu 24.04 LTS baseline.\n"
+        " Python 3.12 and bundled Qt 6.11.3, Ubuntu 24.04 LTS baseline.\n"
     )
     # No maintainer scripts: installs/upgrades/removals never touch active work or user data.
     dist = ROOT / "dist"

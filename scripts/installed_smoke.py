@@ -170,7 +170,7 @@ def verify_subscription_crypto():
 def main():
     project_id, report = asyncio.run(prepare())
     report["direct_subscription_crypto"] = verify_subscription_crypto()
-    assert PySide6.__version__ == qVersion() == "6.11.2"
+    assert PySide6.__version__ == qVersion() == "6.11.3"
     report.update(qt=qVersion(), pyside6=PySide6.__version__, helper_sha256=
                   hashlib.sha256(Path(__file__).read_bytes()).hexdigest())
     cache_root = Path.home() / ".cache"

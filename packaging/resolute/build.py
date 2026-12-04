@@ -129,7 +129,7 @@ def build_inside() -> None:
         f"Section: devel\nPriority: optional\nHomepage: {noble['HOMEPAGE']}\n"
         "X-Kira-Target: resolute\n"
         "Description: Native desktop harness for AI projects, chats, tools and agents\n"
-        " Python 3.14 and bundled Qt 6.11.2, Ubuntu 26.04 LTS target.\n")
+        " Python 3.14 and bundled Qt 6.11.3, Ubuntu 26.04 LTS target.\n")
     noble["normalize_stage"](stage, epoch)
     artifact = output / f"kira-desktop_{VERSION}_amd64.deb"
     temporary = artifact.with_suffix(".deb.building")
