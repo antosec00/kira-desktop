@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import stat
@@ -39,6 +40,10 @@ DISCOVERY_TIMEOUT = 25.0
 MAX_DISCOVERY_BYTES = 262_144
 MAX_GOOGLE_OUTPUT_TOKENS = 65_536
 MAX_VERTEX_CLAUDE_OUTPUT_TOKENS = 32_768
+# Claude 4.6 and later on Vertex AI: 1M-token context, 128K output (platform.claude.com,
+# "Models overview" and "Claude Models on Google Cloud (Google managed)", 2026-12-04).
+VERTEX_CLAUDE_CONTEXT_1M = 1_000_000
+VERTEX_CLAUDE_OUTPUT_128K = 128_000
 OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_OAUTH_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_OAUTH_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
@@ -73,6 +78,23 @@ SUPPORTED_LOCATIONS: tuple[str, ...] = (
 )
 
 BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
+    # Gemini 4 (Vertex AI "Model versions" and "Thinking" pages, 2026-12-04): thinking cannot be
+    # turned off (MINIMAL and thinking_budget are a 400), so "off" is not offered; Carbon and
+    # Argon take LOW/MEDIUM/HIGH, Neon and Hydrogen add XHIGH. On the Gemini API gemini-4-argon
+    # is routed to gemini-4-carbon; on Vertex AI Argon stays GA until at least 2027-10-13,
+    # while Carbon and Neon are offered to verified enterprise customers only.
+    {
+        "id": "gemini-4-carbon",
+        "name": "Google Gemini 4 Carbon",
+        "family": "gemini",
+        "context_window": 1_048_576,
+        "max_output_tokens": 65_536,
+        "input_modalities": ["text", "image"],
+        "effort": {
+            "supported_levels": ["low", "medium", "high"],
+            "default_level": "medium",
+        },
+    },
     {
         "id": "gemini-4-argon",
         "name": "Google Gemini 4 Argon",
@@ -81,7 +103,31 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
         "max_output_tokens": 65_536,
         "input_modalities": ["text", "image"],
         "effort": {
-            "supported_levels": ["off", "low", "medium", "high", "max"],
+            "supported_levels": ["low", "medium", "high"],
+            "default_level": "medium",
+        },
+    },
+    {
+        "id": "gemini-4-neon",
+        "name": "Google Gemini 4 Neon",
+        "family": "gemini",
+        "context_window": 1_048_576,
+        "max_output_tokens": 65_536,
+        "input_modalities": ["text", "image"],
+        "effort": {
+            "supported_levels": ["low", "medium", "high", "xhigh"],
+            "default_level": "high",
+        },
+    },
+    {
+        "id": "gemini-4-hydrogen",
+        "name": "Google Gemini 4 Hydrogen",
+        "family": "gemini",
+        "context_window": 1_048_576,
+        "max_output_tokens": 65_536,
+        "input_modalities": ["text", "image"],
+        "effort": {
+            "supported_levels": ["low", "medium", "high", "xhigh"],
             "default_level": "high",
         },
     },
@@ -109,6 +155,8 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
             "default_level": "medium",
         },
     },
+    # Generally available on Vertex AI until at least 2027-05-19; no longer on the Gemini API
+    # (VERTEX_MODEL_FALLBACKS sends it to 3.8 Flash there).
     {
         "id": "gemini-3.5-flash",
         "name": "Gemini 3.5 Flash",
@@ -153,88 +201,42 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
         "max_output_tokens": 65_536,
         "input_modalities": ["text", "image"],
         "effort": {
-            "supported_levels": ["off", "low", "medium", "high", "max"],
-            "default_level": "high",
-        },
-    },
-    {
-        "id": "gemini-3-pro-preview",
-        "name": "Gemini 3 Pro Preview",
-        "family": "gemini",
-        "context_window": 1_048_576,
-        "max_output_tokens": 65_536,
-        "input_modalities": ["text", "image"],
-        "effort": {
-            "supported_levels": ["off", "low", "medium", "high", "max"],
-            "default_level": "high",
-        },
-    },
-    {
-        "id": "gemini-2.5-pro",
-        "name": "Gemini 2.5 Pro",
-        "family": "gemini",
-        "context_window": 1_048_576,
-        "max_output_tokens": 65_536,
-        "input_modalities": ["text", "image"],
-        "effort": {
-            "supported_levels": ["off", "low", "medium", "high", "max"],
+            "supported_levels": ["low", "medium", "high"],
             "default_level": "medium",
         },
     },
-    {
-        "id": "gemini-2.5-flash",
-        "name": "Gemini 2.5 Flash",
-        "family": "gemini",
-        "context_window": 1_048_576,
-        "max_output_tokens": 65_536,
-        "input_modalities": ["text", "image"],
-        "effort": {
-            "supported_levels": ["off", "low", "medium", "high"],
-            "default_level": "medium",
-        },
-    },
-    {
-        "id": "gemini-2.5-flash-lite",
-        "name": "Gemini 2.5 Flash-Lite",
-        "family": "gemini",
-        "context_window": 1_048_576,
-        "max_output_tokens": 65_536,
-        "input_modalities": ["text", "image"],
-        "effort": {
-            "supported_levels": ["off", "low", "medium", "high"],
-            "default_level": "low",
-        },
-    },
+    # Claude on Vertex AI (platform.claude.com, "Models overview" and "Effort", 2026-12-04):
+    # 1M context and 128K output from the 4.6 generation; Opus 5.5 cannot turn thinking off.
     {
         "id": "claude-opus-5-5",
         "name": "Claude Opus 5.5 · Vertex AI",
         "family": "anthropic_vertex",
-        "context_window": 200_000,
-        "max_output_tokens": 32_768,
+        "context_window": VERTEX_CLAUDE_CONTEXT_1M,
+        "max_output_tokens": VERTEX_CLAUDE_OUTPUT_128K,
         "input_modalities": ["text", "image"],
         "effort": {
-            "supported_levels": ["off", "low", "medium", "high", "max"],
-            "default_level": "high",
+            "supported_levels": ["low", "medium", "high", "xhigh", "max"],
+            "default_level": "medium",
         },
     },
     {
         "id": "claude-sonnet-5-5",
         "name": "Claude Sonnet 5.5 · Vertex AI",
         "family": "anthropic_vertex",
-        "context_window": 200_000,
-        "max_output_tokens": 32_768,
+        "context_window": VERTEX_CLAUDE_CONTEXT_1M,
+        "max_output_tokens": VERTEX_CLAUDE_OUTPUT_128K,
         "input_modalities": ["text", "image"],
         "effort": {
-            "supported_levels": ["off", "low", "medium", "high"],
-            "default_level": "medium",
+            "supported_levels": ["off", "low", "medium", "high", "xhigh", "max"],
+            "default_level": "high",
         },
     },
     {
         "id": "claude-opus-4-6",
         "name": "Claude Opus 4.6 · Vertex AI",
         "family": "anthropic_vertex",
-        "context_window": 200_000,
-        "max_output_tokens": 32_768,
+        "context_window": VERTEX_CLAUDE_CONTEXT_1M,
+        "max_output_tokens": VERTEX_CLAUDE_OUTPUT_128K,
         "input_modalities": ["text", "image"],
         "effort": {
             "supported_levels": ["off", "low", "medium", "high", "max"],
@@ -245,23 +247,31 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
         "id": "claude-sonnet-4-6",
         "name": "Claude Sonnet 4.6 · Vertex AI",
         "family": "anthropic_vertex",
-        "context_window": 200_000,
-        "max_output_tokens": 32_768,
+        "context_window": VERTEX_CLAUDE_CONTEXT_1M,
+        "max_output_tokens": VERTEX_CLAUDE_OUTPUT_128K,
         "input_modalities": ["text", "image"],
         "effort": {
-            "supported_levels": ["off", "low", "medium", "high"],
-            "default_level": "medium",
+            "supported_levels": ["off", "low", "medium", "high", "max"],
+            "default_level": "high",
         },
     },
 )
 
+# Model to try when one is missing (404), or gated for this account (403, Gemini 4 Carbon
+# and Neon). Retired models keep an entry so saved chats still run: gemini-3-pro-preview is
+# shut down, Gemini 2.5 is retired on Vertex AI since 2026-10-20 and the Gemini API routes
+# 2.5 Pro to 3.8 Flash and 2.5 Flash to 3.5 Flash-Lite; 3.5 Flash is no longer on the Gemini API.
 VERTEX_MODEL_FALLBACKS: dict[str, str] = {
     "argon": "gemini-4-argon",
+    "gemini-4-carbon": "gemini-4-argon",
+    "gemini-4-neon": "gemini-4-hydrogen",
     "gemini-3-pro-preview": "gemini-3.1-pro-preview",
-    "gemini-2.5-pro": "gemini-3.1-pro-preview",
-    "gemini-2.5-flash": "gemini-3.8-flash",
+    "gemini-3.5-flash": "gemini-3.8-flash",
+    "gemini-2.5-pro": "gemini-3.8-flash",
+    "gemini-2.5-flash": "gemini-3.5-flash-lite",
     "gemini-2.5-flash-lite": "gemini-3.5-flash-lite",
 }
+GATED_VERTEX_MODELS = frozenset({"gemini-4-carbon", "gemini-4-neon"})
 
 
 class GoogleCloudAuthError(KiraError):
@@ -1459,6 +1469,94 @@ def _clean_vertex_model_id(model: str) -> str:
     return clean
 
 
+_CLAUDE_ID = re.compile(r"claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?:[-@]\d{8})?$")
+
+
+def _vertex_claude_mode(model: str) -> str:
+    """How a Claude model on Vertex AI takes its thinking settings.
+
+    - ``mandatory``: thinking cannot be turned off (Opus 5.5 and later, Fable, Mythos);
+      effort is the only control, and "off" runs at ``low``.
+    - ``between_tools``: Sonnet 5.5 and later turn up-front thinking off with
+      ``between_tools``; ``disabled`` is a 400.
+    - ``adaptive``: Opus 4.7-5, Sonnet 5, Haiku 5.5 and later; ``disabled`` is accepted.
+    - ``adaptive_legacy``: Opus/Sonnet 4.6 (adaptive, sampling parameters still accepted).
+    - ``budget``: earlier models, manual ``budget_tokens``.
+    Sources: platform.claude.com "Effort" and "Models overview", checked 2026-12-04.
+    """
+    match = _CLAUDE_ID.search(_clean_vertex_model_id(model).lower())
+    if match is None:
+        return "budget"
+    line, major, minor = match.group(1), int(match.group(2)), int(match.group(3) or 0)
+    version = (major, minor)
+    if line in {"fable", "mythos"} or (line == "opus" and version >= (5, 5)):
+        return "mandatory"
+    if line == "sonnet" and version >= (5, 5):
+        return "between_tools"
+    if ((line == "opus" and version >= (4, 7)) or (line == "sonnet" and version >= (5, 0))
+            or (line == "haiku" and version >= (5, 5))):
+        return "adaptive"
+    if line in {"opus", "sonnet"} and version >= (4, 6):
+        return "adaptive_legacy"
+    return "budget"
+
+
+def _vertex_claude_row(model_id: str, name: str) -> Json:
+    """Catalog row for a Claude model that is not in the built-in catalog."""
+    mode = _vertex_claude_mode(model_id)
+    if mode == "budget":
+        context, output = 200_000, MAX_VERTEX_CLAUDE_OUTPUT_TOKENS
+        levels, default = ["off", "low", "medium", "high", "max"], "medium"
+    else:
+        context, output = VERTEX_CLAUDE_CONTEXT_1M, VERTEX_CLAUDE_OUTPUT_128K
+        levels = ["off", "low", "medium", "high", "max"] if mode == "adaptive_legacy" else [
+            "off", "low", "medium", "high", "xhigh", "max"]
+        if mode == "mandatory":
+            levels = levels[1:]
+        default = "high"
+    return {
+        "id": model_id,
+        "name": name,
+        "family": "anthropic_vertex",
+        "context_window": context,
+        "max_output_tokens": output,
+        "input_modalities": ["text", "image"],
+        "effort": {"supported_levels": levels, "default_level": default},
+    }
+
+
+def _vertex_claude_thinking(model_id: str, effort: str | None, request_cap: int) -> Json:
+    """The request fields that set thinking, effort and sampling for a Claude model on Vertex AI.
+
+    Returns a dict with any of ``thinking``, ``output_config`` and ``allow_temperature``.
+    Claude 4.7 and later reject ``temperature`` and ``budget_tokens``; Opus 5.5 rejects
+    ``thinking: disabled`` at every effort, so "off" becomes the lowest effort there.
+    """
+    mode = _vertex_claude_mode(model_id)
+    level = effort if isinstance(effort, str) and effort else None
+    if mode == "budget":
+        budget = _thinking_budget_for_effort(level)
+        if budget and budget > 0 and request_cap > budget + 1024:
+            return {"thinking": {"type": "enabled", "budget_tokens": budget}}
+        return {"allow_temperature": True}
+    if mode == "adaptive_legacy":
+        if level is None or level == "off":
+            return {"allow_temperature": True}
+        return {"thinking": {"type": "adaptive"},
+                "output_config": {"effort": "max" if level == "xhigh" else level}}
+    if level == "off":
+        if mode == "mandatory":
+            return {"output_config": {"effort": "low"}}
+        if mode == "between_tools":
+            # Accepted at effort high or below; the model default (high) applies.
+            return {"thinking": {"type": "between_tools"}}
+        return {"thinking": {"type": "disabled"}}
+    fields: Json = {"thinking": {"type": "adaptive", "display": "summarized"}}
+    if level is not None:
+        fields["output_config"] = {"effort": level}
+    return fields
+
+
 def _vertex_base_url(location: str) -> str:
     loc = (location or "global").strip()
     if loc == "global":
@@ -1672,8 +1770,12 @@ def _thinking_config_for_gemini(model_id: str, effort: str | None, max_output: i
             "low": "LOW",
             "medium": "MEDIUM",
             "high": "HIGH",
+            "xhigh": "HIGH",
             "max": "HIGH",
         }.get(effort, "MEDIUM")
+        if level == "HIGH" and effort in {"xhigh", "max"} and ("gemini-4-neon" in m
+                                                              or "gemini-4-hydrogen" in m):
+            level = "XHIGH"
         return {
             "includeThoughts": True,
             "thinkingLevel": level,
@@ -1709,11 +1811,14 @@ STRICT_MODEL_BACKOFF_DELAYS: tuple[float, ...] = (
     60.0,
 )
 
+# Rate-limit fallbacks (separate quota pools): a model of the same class first, then the
+# generally available 3.8 Flash instead of the 3 Flash preview.
 VERTEX_RATE_LIMIT_FALLBACKS: dict[str, tuple[str, ...]] = {
-    "gemini-4-argon": ("gemini-3.1-pro-preview", "gemini-3-flash-preview"),
-    "argon": ("gemini-3.1-pro-preview", "gemini-3-flash-preview"),
-    "gemini-3.1-pro-preview": ("gemini-3-flash-preview",),
-    "gemini-2.5-pro": ("gemini-3.1-pro-preview", "gemini-3-flash-preview"),
+    "gemini-4-carbon": ("gemini-4-argon", "gemini-3.1-pro-preview"),
+    "gemini-4-argon": ("gemini-3.1-pro-preview", "gemini-3.8-flash"),
+    "argon": ("gemini-3.1-pro-preview", "gemini-3.8-flash"),
+    "gemini-4-neon": ("gemini-4-hydrogen", "gemini-3.8-flash"),
+    "gemini-3.1-pro-preview": ("gemini-3.8-flash", "gemini-3-flash-preview"),
 }
 
 VERTEX_SECURITY_RESEARCH_CONTEXT = (
@@ -2222,19 +2327,21 @@ class GoogleCloudBackend(OllamaBackend):
             }
         for custom_id in self.account.custom_models:
             if custom_id not in self._details:
-                is_claude = _is_anthropic_vertex_model(custom_id)
-                row = {
-                    "id": custom_id,
-                    "name": f"{custom_id} · Vertex AI",
-                    "family": "anthropic_vertex" if is_claude else "gemini",
-                    "context_window": 200_000 if is_claude else 1_048_576,
-                    "max_output_tokens": 32_768 if is_claude else 65_536,
-                    "input_modalities": ["text", "image"],
-                    "effort": {
-                        "supported_levels": ["off", "low", "medium", "high", "max"],
-                        "default_level": "high",
-                    },
-                }
+                if _is_anthropic_vertex_model(custom_id):
+                    row = _vertex_claude_row(custom_id, f"{custom_id} · Vertex AI")
+                else:
+                    row = {
+                        "id": custom_id,
+                        "name": f"{custom_id} · Vertex AI",
+                        "family": "gemini",
+                        "context_window": 1_048_576,
+                        "max_output_tokens": 65_536,
+                        "input_modalities": ["text", "image"],
+                        "effort": {
+                            "supported_levels": ["off", "low", "medium", "high", "max"],
+                            "default_level": "high",
+                        },
+                    }
                 self._details[custom_id] = {
                     "name": row["name"],
                     "context_window": row["context_window"],
@@ -2249,19 +2356,21 @@ class GoogleCloudBackend(OllamaBackend):
         if refresh or not self._details:
             self._populate_builtin_details()
         if clean not in self._details:
-            is_claude = _is_anthropic_vertex_model(clean)
-            row = {
-                "id": clean,
-                "name": clean,
-                "family": "anthropic_vertex" if is_claude else "gemini",
-                "context_window": 200_000 if is_claude else 1_048_576,
-                "max_output_tokens": 32_768 if is_claude else 65_536,
-                "input_modalities": ["text", "image"],
-                "effort": {
-                    "supported_levels": ["off", "low", "medium", "high", "max"],
-                    "default_level": "medium",
-                },
-            }
+            if _is_anthropic_vertex_model(clean):
+                row = _vertex_claude_row(clean, clean)
+            else:
+                row = {
+                    "id": clean,
+                    "name": clean,
+                    "family": "gemini",
+                    "context_window": 1_048_576,
+                    "max_output_tokens": 65_536,
+                    "input_modalities": ["text", "image"],
+                    "effort": {
+                        "supported_levels": ["off", "low", "medium", "high", "max"],
+                        "default_level": "medium",
+                    },
+                }
             self._details[clean] = {
                 "name": clean,
                 "context_window": row["context_window"],
@@ -2597,6 +2706,13 @@ class GoogleCloudBackend(OllamaBackend):
                         if response.status_code == 404 and idx + 1 < len(attempts):
                             idx += 1
                             continue
+                        if response.status_code == 403 and cur_model in GATED_VERTEX_MODELS:
+                            # Carbon and Neon are for verified enterprise customers on Vertex AI.
+                            next_idx = next((i for i in range(idx + 1, len(attempts))
+                                             if attempts[i][0] != cur_model), None)
+                            if next_idx is not None:
+                                idx = next_idx
+                                continue
                         if (
                             response.status_code in (429, 500, 502, 503, 504)
                             and "global_online_prediction_requests_per_base_model" not in safe_detail
@@ -3077,10 +3193,12 @@ class GoogleCloudBackend(OllamaBackend):
                 request["tools"] = built_tools
 
         effort = ctx.settings.get("reasoning_effort") if ctx else None
-        budget = _thinking_budget_for_effort(effort if isinstance(effort, str) else None)
-        if budget and budget > 0 and request_cap > budget + 1024:
-            request["thinking"] = {"type": "enabled", "budget_tokens": budget}
-        elif isinstance(body.get("options"), dict):
+        thinking_fields = _vertex_claude_thinking(
+            model_id, effort if isinstance(effort, str) else None, request_cap)
+        for key in ("thinking", "output_config"):
+            if key in thinking_fields:
+                request[key] = thinking_fields[key]
+        if thinking_fields.get("allow_temperature") and isinstance(body.get("options"), dict):
             temperature = body["options"].get("temperature")
             if isinstance(temperature, (int, float)) and not isinstance(temperature, bool):
                 request["temperature"] = temperature
@@ -3098,7 +3216,7 @@ class GoogleCloudBackend(OllamaBackend):
         total = 0
         limit = int(ctx.settings.get("max_output_bytes", 4 * 1024 * 1024)) if ctx else 65_536
         summary_item_id = f"{item_id}:summary" if item_id else None
-        if ctx and "thinking" in request:
+        if ctx and request.get("thinking", {}).get("type") in {"enabled", "adaptive"}:
             await ctx.emit(
                 "reasoning.summary.status",
                 {

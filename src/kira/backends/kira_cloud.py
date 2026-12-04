@@ -39,6 +39,7 @@ from kira.backends.ollama import (
     _json_size,
     _model_name,
 )
+from kira.backends.reasoning_levels import OFF_VALUES, nearest_effort, ordered_efforts
 from kira.domain import voice
 from kira.domain.audio_files import MAX_AUDIO_BYTES, audio_type
 from kira.domain.contracts import Json, KiraError, RunContext
@@ -567,6 +568,30 @@ def _price(prices: Json, key: str, default: float = 0.0) -> float:
     return float(value)
 
 
+LEGACY_REASONING_EFFORTS: tuple[str, ...] = ("off", "low", "medium", "high", "xhigh")
+
+
+def _reasoning_block(row: Json) -> Json | None:
+    """The model's reasoning levels from the gateway (``reasoning``, gateway 1.7.0 and later).
+
+    ``can_disable`` false: reasoning cannot be turned off. ``efforts``: accepted levels, lowest
+    first; empty means none declared (only on/off). ``default_effort``: one of ``efforts`` or
+    None. Older gateways send no block: None, and Kira keeps its previous levels.
+    """
+    raw = row.get("reasoning")
+    if not isinstance(raw, dict):
+        return None
+    efforts = ordered_efforts(raw.get("efforts"))
+    default = raw.get("default_effort")
+    default_on = raw.get("default_on")
+    return {
+        "can_disable": raw.get("can_disable") is not False,
+        "default_on": default_on if isinstance(default_on, bool) else None,
+        "efforts": efforts,
+        "default_effort": default if isinstance(default, str) and default in efforts else None,
+    }
+
+
 def _model_detail(row: Json) -> Json:
     """Translate one catalog entry into the detail shape shared by Kira's HTTP backends."""
     model_id = str(row.get("id") or "").strip()
@@ -592,6 +617,11 @@ def _model_detail(row: Json) -> Json:
         ),
     )
     supports_reasoning = capabilities.get("reasoning") is True
+    reasoning = _reasoning_block(row) if supports_reasoning else None
+    if reasoning is None:
+        reasoning_efforts = list(LEGACY_REASONING_EFFORTS) if supports_reasoning else []
+    else:
+        reasoning_efforts = (["off"] if reasoning["can_disable"] else []) + reasoning["efforts"]
     image_output = capabilities.get("image_output") is True
     # A voice model reads a message aloud: it has no tools and never sees the conversation.
     audio = voice.audio_spec(row) if not image_output else None
@@ -638,7 +668,8 @@ def _model_detail(row: Json) -> Json:
         "supports_reasoning": supports_reasoning,
         "supports_temperature": capabilities.get("temperature") is not False,
         "supports_prompt_cache": capabilities.get("prompt_cache") is True,
-        "supported_reasoning_efforts": ["off", "low", "medium", "high", "xhigh"] if supports_reasoning else [],
+        "supported_reasoning_efforts": reasoning_efforts,
+        "reasoning": reasoning,
         "model_info": {
             "id": model_id,
             "name": name,
@@ -1067,6 +1098,9 @@ class KiraCloudBackend(OllamaBackend):
                 "max_output_tokens": detail.get("max_output_tokens"),
                 "max_reference_images": detail.get("max_reference_images"),
                 "supported_reasoning_efforts": list(detail.get("supported_reasoning_efforts", [])),
+                **({"default_reasoning_effort": detail["reasoning"]["default_effort"]}
+                   if isinstance(detail.get("reasoning"), dict) and detail["reasoning"].get("default_effort")
+                   else {}),
                 "catalog_fallback": False,
                 "pricing": {
                     "currency": currency,
@@ -1442,10 +1476,18 @@ class KiraCloudBackend(OllamaBackend):
         think = body.get("think")
         reasoning_cfg: Json | None = None
         if detail.get("supports_reasoning"):
-            if think is False or think in {"off", "false", "disabled"} or effort_str in {"off", "none"}:
-                reasoning_cfg = {"enabled": False}
+            # The model's levels (gateway 1.7.0+); without them the request is sent as before.
+            # The rules match the gateway's own: "off" where reasoning cannot be turned off runs
+            # at the lowest level (or the model default), any other level goes to the nearest one.
+            block = detail.get("reasoning") if isinstance(detail.get("reasoning"), dict) else None
+            efforts = list(block["efforts"]) if block else []
+            if think is False or think in OFF_VALUES or effort_str in OFF_VALUES:
+                if block is None or block["can_disable"]:
+                    reasoning_cfg = {"enabled": False}
+                elif efforts:
+                    reasoning_cfg = {"effort": efforts[0]}
             elif effort_str in {"minimal", "low", "medium", "high", "xhigh", "max"}:
-                reasoning_cfg = {"effort": effort_str}
+                reasoning_cfg = {"effort": nearest_effort(effort_str, efforts)}
             elif think is True:
                 reasoning_cfg = {"enabled": True}
 

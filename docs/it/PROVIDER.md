@@ -202,7 +202,9 @@ In **Dettagli** trovi due opzioni che si salvano nella chat:
   modello. Dopo averla cambiata, controlla in **Uso e risorse** il contesto
   effettivamente caricato e la memoria usata da Ollama.
 - **Ragionamento interno del modello**: predefinito, disattivato o attivato.
-  Kira non mostra né salva il testo del ragionamento interno; resta nello scambio
+  Con Ollama 0.34.3 o successivo, quando il modello elenca i propri controlli in
+  `/api/show` (per esempio `low`, `high`, `max`), il menu offre esattamente
+  quelli. Kira non mostra né salva il testo del ragionamento interno; resta nello scambio
   in memoria del turno e viene rimosso dai messaggi conservati.
 
 Con il ragionamento attivo e una cronologia lunga, un modello locale può
@@ -911,20 +913,33 @@ Il catalogo integrato espone:
 
 - **Modelli nativi Google su Vertex AI** (attivi da subito con crediti Google
   Cloud, Free Trial o fatturazione a consumo sull'endpoint `locations/global`):
-  - `gemini-4-argon` (**Argon · Google Cloud**, con alias automatico anche per
-    `argon`)
+  - `gemini-4-carbon`, `gemini-4-argon`, `gemini-4-neon`, `gemini-4-hydrogen`
+    (**Gemini 4**; `argon` è un alias di `gemini-4-argon`). Su Vertex AI Carbon e
+    Neon sono offerti solo ai clienti enterprise verificati: se il progetto non
+    ha accesso (`403`), Kira prosegue con Argon o Hydrogen. Sull'API Gemini
+    `gemini-4-argon` è servito da `gemini-4-carbon` dal 15 dicembre 2026.
   - `gemini-3.1-pro-preview` (**Gemini 3.1 Pro · Preview**)
   - `gemini-3.8-flash` (**Gemini 3.8 Flash**)
   - `gemini-3.5-flash` (**Gemini 3.5 Flash**)
   - `gemini-3.5-flash-lite` (**Gemini 3.5 Flash-Lite**)
   - `gemini-3-flash-preview` (**Gemini 3 Flash · Preview**)
-  - Per i modelli Gemini 3.x e 4 Argon, Kira configura automaticamente
-    `thinkingConfig.thinkingLevel` (`LOW`, `MEDIUM`, `HIGH`) e riceve i
-    riepiloghi pubblici del ragionamento (`includeThoughts: true`). Se una
+  - Per i modelli Gemini 3.x e 4, Kira configura automaticamente
+    `thinkingConfig.thinkingLevel` (`LOW`, `MEDIUM`, `HIGH`, e `XHIGH` su
+    Gemini 4 Neon e Hydrogen) e riceve i riepiloghi pubblici del ragionamento
+    (`includeThoughts: true`). Su Gemini 4 il ragionamento non si spegne, quindi
+    **spento** non è proposto. Se una
     region regionale (`us-central1`, `europe-west1`) restituisce `404`, Kira
     effettua automaticamente il fallback sull'endpoint `global`.
 - **Modelli Partner Anthropic Claude su Vertex AI** (`claude-opus-5-5`,
-  `claude-sonnet-5-5` tramite `:streamRawPredict`):
+  `claude-sonnet-5-5`, `claude-opus-4-6`, `claude-sonnet-4-6` tramite
+  `:streamRawPredict`; contesto di 1M token e fino a 128K token in uscita):
+  - Il livello di ragionamento viene inviato come ragionamento adattivo con
+    `output_config.effort` (da `low` a `max`, `xhigh` sui modelli 5.x); Claude
+    4.7 e successivi non ricevono `temperature`. Claude Opus 5.5 non può spegnere
+    il ragionamento: **spento** non è proposto e uno **spento** salvato lavora a
+    `low`; su Claude Sonnet 5.5 **spento** lascia il ragionamento solo tra una
+    chiamata di strumento e l'altra. I modelli precedenti usano ancora il budget
+    di ragionamento.
   - A differenza dei modelli nativi Google, su Google Cloud i modelli di terze
     parti del **Vertex AI Model Garden** hanno per impostazione predefinita una
     quota pari a `0` (`global_online_prediction_requests_per_base_model`).
@@ -952,9 +967,11 @@ selezionato dal pool di Kira** toglie un account dalla rotazione.
 **Continuità modello in caso di quota 429**, nello stesso pannello, decide che
 cosa succede quando la quota resta esaurita su tutti gli account:
 
-- **Scala automaticamente a Gemini 3.1 Pro / Flash** (predefinito): Kira può
-  completare la richiesta con un modello inferiore, da `gemini-4-argon` a
-  `gemini-3.1-pro-preview` e poi a `gemini-3-flash-preview`. Lo stesso
+- **Passa automaticamente a un altro modello Gemini (3.1 Pro, 3.8 Flash)**
+  (predefinito): Kira può completare la richiesta con un altro modello, da
+  `gemini-4-carbon` a `gemini-4-argon`, da `gemini-4-argon` a
+  `gemini-3.1-pro-preview` e poi a `gemini-3.8-flash`, da `gemini-4-neon` a
+  `gemini-4-hydrogen`. Lo stesso
   passaggio avviene dopo un timeout di lettura e dopo una risposta vuota o
   bloccata dai filtri del provider.
 - **Attendi sempre il modello selezionato (es. Gemini 4 Argon)**: Kira non
@@ -963,8 +980,9 @@ cosa succede quando la quota resta esaurita su tutti gli account:
 
 Ogni passaggio di account o di modello è segnalato da un **AVVISO** nella chat
 e vale per quella richiesta: il modello selezionato per la chat non cambia. Un
-identificativo ritirato (per esempio `gemini-2.5-pro`) viene inoltre servito dal
-modello che lo sostituisce quando Google risponde `404`.
+identificativo ritirato (`gemini-3-pro-preview`, `gemini-2.5-*`, ritirati su
+Vertex AI il 20 ottobre 2026) viene inoltre servito dal modello che lo
+sostituisce quando Google risponde `404`.
 
 ## Kira Cloud
 
@@ -1026,7 +1044,10 @@ Gli strumenti sono eseguiti da Kira con i permessi, la modalità e le
 approvazioni del progetto, come per gli altri provider gestiti da Kira. Il
 contesto della chat è mantenuto e compattato da Kira in base alla finestra del
 modello scelto. Con i modelli che lo prevedono, il riepilogo del ragionamento
-compare nella chat.
+compare nella chat. I livelli di ragionamento sono quelli che Kira Cloud indica
+per ciascun modello: **spento** compare solo dove il ragionamento si può
+spegnere, e un livello salvato che il modello non accetta lavora al più vicino
+che accetta.
 
 ### Immagini: creazione e modifica
 
@@ -1149,8 +1170,8 @@ tuo computer. L'informativa completa è su
 
 Il provider **OpenRouter** (`openrouter`) collega Kira all'API unificata di
 [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`),
-consentendoti di utilizzare con una sola chiave API oltre 300 modelli (Anthropic
-Claude, OpenAI GPT e o-series, Google Gemini, DeepSeek V3/R1, Qwen, Meta Llama,
+consentendoti di utilizzare con una sola chiave API oltre 450 modelli (Anthropic
+Claude, OpenAI GPT e o-series, Google Gemini, DeepSeek V4, Qwen, Meta Llama,
 Moonshot Kimi, Mistral, xAI Grok) con tutti gli strumenti nativi di Kira.
 
 ### Configurazione e chiave API
@@ -1166,8 +1187,8 @@ In **Modelli → OpenRouter** inserisci la tua chiave API OpenRouter
   e giornaliero, il budget residuo (se configurato sulla chiave) e lo stato
   *Free tier*.
 - Nel campo **Modelli OpenRouter preferiti o personalizzati** puoi indicare una
-  lista di ID separati da virgola (es. `anthropic/claude-sonnet-4.6,
-  deepseek/deepseek-r1, openai/gpt-5.4`) da mettere sempre in evidenza in cima
+  lista di ID separati da virgola (es. `anthropic/claude-sonnet-5.5,
+  deepseek/deepseek-v4.1-flash, openai/gpt-5.4`) da mettere sempre in evidenza in cima
   al catalogo.
 
 ### Catalogo dinamico e adattamento automatico al modello
@@ -1190,7 +1211,10 @@ il modello selezionato:
   gli screenshot visivi del Browser e del Computer isolato (`data:image/png;base64,...`).
 - **Ragionamento esteso (`reasoning` / `thinking`)**: per i modelli che
   supportano `reasoning` o `include_reasoning` in `supported_parameters`, Kira
-  espone i livelli di sforzo (`low`, `medium`, `high`), invia il parametro
+  espone i livelli di sforzo che l'oggetto `reasoning` del catalogo indica per
+  il modello (`supported_efforts`; **spento** solo se il ragionamento non è
+  `mandatory`, un livello salvato che il modello non accetta lavora al più
+  vicino), invia il parametro
   unificato `reasoning: {"effort": ...}` e raccoglie in streaming i delta di
   ragionamento (`delta.reasoning` / `delta.reasoning_details`) mostrandoli nel
   pannello **Riepilogo del ragionamento**.
@@ -1351,7 +1375,7 @@ quello corrente.
 | --- | --- |
 | Codex | Sì |
 | OpenAI diretto · ChatGPT | Sì |
-| Google Cloud · Vertex AI | Sì (`includeThoughts` su Gemini 3.x / 4 Argon e blocchi `thinking` su Claude Vertex) |
+| Google Cloud · Vertex AI | Sì (`includeThoughts` su Gemini 3.x / 4 e blocchi `thinking` su Claude Vertex) |
 | Kira Cloud | Sì, con i modelli che espongono il ragionamento |
 | OpenRouter | Sì (delta `reasoning` / `reasoning_details` sui modelli con ragionamento esteso) |
 | Ollama | No (il ragionamento interno grezzo resta escluso) |

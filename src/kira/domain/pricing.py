@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import re
 from typing import Any
 
 Json = dict[str, Any]
+
+# claude-opus-4-6, claude-sonnet-5, anthropic/claude-sonnet-4.6, claude-opus-4-20250514
+_CLAUDE_VERSION = re.compile(r"(opus|sonnet|haiku|fable)[-_.]?(\d+)(?:[-.](\d{1,2})(?!\d))?")
 
 
 @dataclass(frozen=True)
@@ -100,132 +104,97 @@ def resolve_model_pricing(backend: str, model: str = "") -> ModelPricing:
 
     billing = "subscription" if b in {"claude_code", "openai_chatgpt", "deepseek_web"} else "api"
 
-    # Anthropic / Claude Code models (up to 90% prompt caching discount on cached reads)
+    def rate(family: str, input_per_m: float, cached_input_per_m: float, output_per_m: float,
+             context_window: int, cache_write_per_m: float | None = None) -> ModelPricing:
+        return ModelPricing(
+            family=family,
+            billing_mode=billing,
+            input_per_m=input_per_m,
+            cached_input_per_m=cached_input_per_m,
+            cache_write_per_m=input_per_m if cache_write_per_m is None else cache_write_per_m,
+            output_per_m=output_per_m,
+            default_context_window=context_window,
+        )
+
+    # Fallback list prices, in USD per 1M tokens, for models whose provider publishes no live
+    # rates (live catalogs register theirs above). Checked 2026-12-04 against:
+    # Anthropic platform.claude.com "Pricing"; DeepSeek api-docs.deepseek.com "Models & Pricing";
+    # Google aistudio.google.com/docs/pricing; OpenAI developers.openai.com/api/docs/pricing.
+
+    # Anthropic: cache writes (5 min) 1.25x input; cache reads 10% of input, 5% on Opus 5.5 and
+    # Sonnet 5.5, 2.5% on Fable 5.1 and 5.2. 1M context from the 4.6 generation.
     if b == "claude_code" or "claude" in m:
-        if "opus" in m:
-            return ModelPricing(
-                family="claude-opus",
-                billing_mode=billing,
-                input_per_m=15.00,
-                cached_input_per_m=1.50,
-                cache_write_per_m=18.75,
-                output_per_m=75.00,
-                default_context_window=200_000,
-            )
-        if "haiku" in m:
-            return ModelPricing(
-                family="claude-haiku",
-                billing_mode=billing,
-                input_per_m=0.80,
-                cached_input_per_m=0.08,
-                cache_write_per_m=1.00,
-                output_per_m=4.00,
-                default_context_window=200_000,
-            )
-        return ModelPricing(
-            family="claude-sonnet",
-            billing_mode=billing,
-            input_per_m=3.00,
-            cached_input_per_m=0.30,
-            cache_write_per_m=3.75,
-            output_per_m=15.00,
-            default_context_window=200_000,
-        )
+        claude = _CLAUDE_VERSION.search(m)
+        line = claude.group(1) if claude else ("opus" if "opus" in m else "haiku" if "haiku" in m else
+                                               "fable" if "fable" in m else "sonnet")
+        version = (int(claude.group(2)), int(claude.group(3) or 0)) if claude else (0, 0)
+        if line == "fable":
+            prices = (8.00, 0.20, 40.00) if version >= (5, 2) else (
+                (10.00, 0.25, 50.00) if version >= (5, 1) else (10.00, 1.00, 50.00))
+            window = 1_000_000
+        elif line == "opus":
+            prices = (4.00, 0.20, 20.00) if version >= (5, 5) else (
+                (5.00, 0.50, 25.00) if version >= (4, 5) else (15.00, 1.50, 75.00))
+            window = 1_000_000 if version >= (4, 6) else 200_000
+        elif line == "haiku":
+            # Haiku 5.5: prompts up to 100K tokens ($0.50 / $2.50 above that).
+            prices = (0.10, 0.01, 0.50) if version >= (5, 5) else (
+                (1.00, 0.10, 5.00) if version >= (4, 5) else (0.80, 0.08, 4.00))
+            window = 1_000_000 if version >= (5, 5) else 200_000
+        else:
+            line = "sonnet"
+            prices = (2.00, 0.10, 10.00) if version >= (5, 5) else (
+                (2.00, 0.20, 10.00) if version >= (5, 0) else (3.00, 0.30, 15.00))
+            window = 1_000_000 if version >= (4, 6) else 200_000
+        return rate(f"claude-{line}", prices[0], prices[1], prices[2], window,
+                    cache_write_per_m=round(prices[0] * 1.25, 4))
 
-    # DeepSeek models (DeepSeek V3 / R1 with automatic disk/context caching)
+    # DeepSeek (V4 Pro and Flash, automatic context caching): peak-hour rates, twice the off-peak.
     if b in {"deepseek_account", "deepseek_web"} or "deepseek" in m:
-        if "reasoner" in m or "r1" in m:
-            return ModelPricing(
-                family="deepseek-reasoner",
-                billing_mode=billing,
-                input_per_m=0.55,
-                cached_input_per_m=0.14,
-                cache_write_per_m=0.55,
-                output_per_m=2.19,
-                default_context_window=128_000,
-            )
-        return ModelPricing(
-            family="deepseek-chat",
-            billing_mode=billing,
-            input_per_m=0.27,
-            cached_input_per_m=0.07,
-            cache_write_per_m=0.27,
-            output_per_m=1.10,
-            default_context_window=128_000,
-        )
+        if "pro" in m or "reasoner" in m or "r1" in m:
+            return rate("deepseek-pro", 1.32, 0.044, 3.96, 1_000_000)
+        return rate("deepseek-flash", 0.30, 0.006, 1.20, 1_000_000)
 
-    # Google Cloud / Vertex AI / Gemini & Argon models
+    # Google Gemini (Gemini API Standard rates; Vertex AI lists the same for these models).
     if b == "google_cloud" or "gemini" in m or "argon" in m:
         if "flash-lite" in m:
-            return ModelPricing(
-                family="gemini-flash-lite",
-                billing_mode=billing,
-                input_per_m=0.10,
-                cached_input_per_m=0.025,
-                cache_write_per_m=0.10,
-                output_per_m=0.40,
-                default_context_window=1_048_576,
-            )
+            return rate("gemini-flash-lite", 0.30, 0.03, 2.50, 1_048_576)
         if "flash" in m:
-            return ModelPricing(
-                family="gemini-flash",
-                billing_mode=billing,
-                input_per_m=0.30,
-                cached_input_per_m=0.075,
-                cache_write_per_m=0.30,
-                output_per_m=2.50,
-                default_context_window=1_048_576,
-            )
-        return ModelPricing(
-            family="gemini-pro",
-            billing_mode=billing,
-            input_per_m=1.25,
-            cached_input_per_m=0.31,
-            cache_write_per_m=1.25,
-            output_per_m=10.00,
-            default_context_window=1_048_576,
-        )
+            # Gemini 3.8 Flash from 2027-01-01 ($0.75 / $3.75 until 2026-12-31).
+            return rate("gemini-flash", 1.50, 0.15, 7.50, 1_048_576)
+        if "hydrogen" in m:
+            return rate("gemini-hydrogen", 1.50, 0.075, 7.50, 1_048_576)
+        if "neon" in m:
+            return rate("gemini-neon", 3.00, 0.15, 15.00, 1_048_576)
+        if "gemini-3" in m:
+            # Gemini 3.1 Pro preview, prompts up to 200K tokens.
+            return rate("gemini-pro", 2.00, 0.20, 12.00, 1_048_576)
+        if "gemini-2" in m:
+            return rate("gemini-pro", 1.25, 0.31, 10.00, 1_048_576)
+        # Gemini 4 Carbon and Argon.
+        return rate("gemini-4", 4.00, 0.20, 20.00, 1_048_576)
 
-    # OpenAI / Codex models
-    if "mini" in m or "nano" in m:
-        return ModelPricing(
-            family="openai-mini",
-            billing_mode=billing,
-            input_per_m=0.40,
-            cached_input_per_m=0.10,
-            cache_write_per_m=0.40,
-            output_per_m=1.60,
-            default_context_window=200_000,
-        )
+    # OpenAI / Codex models (prompts up to 272K tokens). The page lists no context windows.
+    window = 400_000 if b == "codex" else 200_000
+    if "nano" in m or "luna" in m:
+        return rate("openai-nano", 0.20, 0.02, 1.25, 200_000)
+    if "mini" in m:
+        return rate("openai-mini", 0.75, 0.075, 4.50, 200_000)
     if m.startswith(("o1", "o3", "o4")):
-        return ModelPricing(
-            family="openai-reasoning",
-            billing_mode=billing,
-            input_per_m=2.00,
-            cached_input_per_m=0.50,
-            cache_write_per_m=2.00,
-            output_per_m=8.00,
-            default_context_window=200_000,
-        )
+        return rate("openai-reasoning", 2.00, 0.50, 8.00, 200_000)
     if "gpt-4" in m:
-        return ModelPricing(
-            family="gpt-4",
-            billing_mode=billing,
-            input_per_m=2.00,
-            cached_input_per_m=0.50,
-            cache_write_per_m=2.00,
-            output_per_m=8.00,
-            default_context_window=128_000,
-        )
-    return ModelPricing(
-        family="gpt-5-codex",
-        billing_mode=billing,
-        input_per_m=1.25,
-        cached_input_per_m=0.125,
-        cache_write_per_m=1.25,
-        output_per_m=10.00,
-        default_context_window=400_000 if b == "codex" else 200_000,
-    )
+        return rate("gpt-4", 2.00, 0.50, 8.00, 128_000)
+    if m.endswith("-pro") or "-pro-" in m:
+        return rate("openai-pro", 30.00, 30.00, 180.00, window)
+    if "terra" in m:
+        return rate("openai-terra", 2.00, 0.20, 12.00, window)
+    if "-sol" in m or "gpt-5.5" in m or "gpt-5.6" in m:
+        return rate("openai-flagship", 5.00, 0.50, 30.00, window)
+    if "gpt-5.4" in m:
+        return rate("openai-gpt-5.4", 2.50, 0.25, 15.00, window)
+    if "gpt-5.2" in m or "gpt-5.3" in m:
+        return rate("openai-gpt-5.2", 1.75, 0.175, 14.00, window)
+    return rate("gpt-5-codex", 1.25, 0.125, 10.00, window)
 
 
 def calculate_cost_telemetry(usage: Json, backend: str = "", model: str = "") -> Json:

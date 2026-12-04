@@ -13,6 +13,7 @@ import contextlib
 import hashlib
 import json
 import math
+import re
 import uuid
 import weakref
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable
@@ -282,6 +283,31 @@ def _models(value: Any) -> list[Json]:
     return result
 
 
+THINK_LEVEL = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+
+
+def _thinking(value: object) -> Json | None:
+    """The model's thinking controls from ``/api/show`` (Ollama 0.34.3 and later).
+
+    ``{"values": [false, true] or ["low", "high", "max"], "default": ...}``; None when the
+    server does not say, or says something Kira cannot use.
+    """
+    if not isinstance(value, dict):
+        return None
+    values, default = value.get("values"), value.get("default")
+    if not isinstance(values, list) or not 0 < len(values) <= 16:
+        return None
+    seen: list[bool | str] = []
+    for item in values:
+        if not (isinstance(item, bool) or isinstance(item, str) and THINK_LEVEL.fullmatch(item)) \
+                or item in seen:
+            return None
+        seen.append(item)
+    if not any(type(item) is type(default) and item == default for item in seen):
+        return None
+    return {"values": seen, "default": default}
+
+
 def _detail(value: Json) -> Json:
     capabilities = value.get("capabilities", [])
     if not isinstance(capabilities, list) or len(capabilities) > 32 or any(
@@ -291,6 +317,9 @@ def _detail(value: Json) -> Json:
     result = {"capabilities": capabilities,
               "model_info": _metadata_mapping(value.get("model_info", {}), "model_info"),
               "details": _metadata_mapping(value.get("details", {}), "details")}
+    thinking = _thinking(value.get("thinking"))
+    if thinking is not None:
+        result["thinking"] = thinking
     # Changes when the model is pulled or created again under the same name.
     modified = value.get("modified_at")
     if isinstance(modified, str) and len(modified) <= 64:
@@ -561,6 +590,8 @@ class OllamaBackend:
                      "size_bytes": item.get("size"), "digest": item.get("digest"),
                      "details": item["details"], "model_info": detail.get("model_info", {}),
                      "loaded": next((m for m in running if m["name"] == model), None)}
+            if isinstance(detail.get("thinking"), dict):
+                entry["thinking"] = detail["thinking"]
             if metadata_error:
                 entry["metadata_error"] = metadata_error
             models.append(entry)

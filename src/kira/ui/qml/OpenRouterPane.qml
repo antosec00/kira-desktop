@@ -59,7 +59,7 @@ Rectangle {
                 id: customModelsInput
                 objectName: "openrouterCustomModels"
                 text: openrouterAccount.customModelsText
-                placeholderText: qsTr("ID separati da virgola, es. anthropic/claude-sonnet-4.6, deepseek/deepseek-r1, openai/gpt-5.4")
+                placeholderText: qsTr("ID separati da virgola, es. anthropic/claude-sonnet-5.5, deepseek/deepseek-v4.1-flash, openai/gpt-5.4")
                 selectByMouse: true
                 Layout.fillWidth: true
             }

@@ -120,6 +120,9 @@ Dialog {
                                 id: messageArea
                                 objectName: "feedbackMessage"
                                 width: messageScroll.availableWidth
+                                // From the typed text only: since Qt 6.11.3 the placeholder wraps, and its
+                                // height would bring up the scroll bar and narrow this width (binding loop).
+                                implicitHeight: contentHeight + topPadding + bottomPadding
                                 placeholderText: qsTr("Scrivi qui il tuo messaggio…")
                                 textFormat: TextEdit.PlainText
                                 wrapMode: TextEdit.Wrap

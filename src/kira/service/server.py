@@ -71,6 +71,7 @@ from kira.backends.claude_code import BACKEND as CLAUDE_CODE_BACKEND, require_sd
 from kira.backends.google_cloud import BACKEND as GOOGLE_CLOUD_BACKEND, GoogleCloudAccounts, GoogleCloudBackend
 from kira.backends.openrouter import BACKEND as OPENROUTER_BACKEND, OpenRouterAccounts, OpenRouterBackend
 from kira.backends.kira_cloud import BACKEND as KIRA_CLOUD_BACKEND, KiraCloudAccounts, KiraCloudBackend
+from kira.backends.ollama import THINK_LEVEL as OLLAMA_THINK_LEVEL
 from kira.service.workspace import METHODS as WORKSPACE_METHODS
 from kira.service.workspace import Workspaces
 from kira.service.workbench import METHODS as WORKBENCH_METHODS, Workbench
@@ -1521,8 +1522,9 @@ class Service:
             if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val) or val < 0 or val > 100_000:
                 raise KiraError("INVALID_ARGUMENT", "cost_budget_usd must be a finite nonnegative number")
         if "think" in config and not isinstance(config["think"], bool):
-            if config["think"] not in ("low", "medium", "high"):
-                raise KiraError("INVALID_ARGUMENT", "think must be boolean or low, medium, high")
+            # A level the model advertises in /api/show (Ollama 0.34.3+), e.g. low, high, max.
+            if not isinstance(config["think"], str) or not OLLAMA_THINK_LEVEL.fullmatch(config["think"]):
+                raise KiraError("INVALID_ARGUMENT", "think must be boolean or a thinking level name")
         self._validate_settings({key: config[key] for key in ("max_tool_rounds", "max_output_bytes") if key in config})
 
     def _snapshot(self, project_id: str, *, bounded: bool = True) -> Json:

@@ -39,6 +39,7 @@ from kira.backends.ollama import (
     _json_size,
     _model_name,
 )
+from kira.backends.reasoning_levels import EFFORT_ORDER, nearest_effort, ordered_efforts
 from kira.domain.contracts import Json, KiraError, RunContext
 from kira.domain.pricing import ModelPricing, register_dynamic_model_pricing
 
@@ -62,7 +63,6 @@ FREE_MODEL_FALLBACK_IDS: tuple[str, ...] = (
     "openrouter/free",
     "nvidia/nemotron-3.5-lightning:free",
     "nvidia/nemotron-3.5-super-vl:free",
-    "cohere/north-mini-code:free",
 )
 
 OPENROUTER_CAPABILITIES: Json = {
@@ -77,10 +77,10 @@ FEATURED_MODEL_IDS: tuple[str, ...] = (
     "openrouter/free",
     "nvidia/nemotron-3.5-lightning:free",
     "nvidia/nemotron-3.5-super-vl:free",
-    "cohere/north-mini-code:free",
     "anthropic/claude-opus-5.5",
     "anthropic/claude-sonnet-5.5",
     "anthropic/claude-haiku-5.5",
+    "google/gemini-4-carbon",
     "google/gemini-4-argon",
     "google/gemini-3.8-flash",
     "openai/gpt-6.1-terra-pro",
@@ -94,12 +94,14 @@ FEATURED_MODEL_IDS: tuple[str, ...] = (
     "meta-llama/llama-4-maverick",
 )
 
+# Offline fallback when the live catalog cannot be read. Prices, limits and reasoning levels
+# copied from https://openrouter.ai/api/v1/models on 2026-12-04.
 BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
     {
         "id": "openrouter/auto",
         "name": "OpenRouter: Auto Router (Best Model)",
-        "context_length": 1_000_000,
-        "top_provider": {"context_length": 1_000_000, "max_completion_tokens": 128_000},
+        "context_length": 2_000_000,
+        "top_provider": {"context_length": 2_000_000, "max_completion_tokens": 128_000},
         "architecture": {"input_modalities": ["text", "image"]},
         "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
         "pricing": {"prompt": "0.000002", "completion": "0.00001", "input_cache_read": "0.0000002"},
@@ -116,29 +118,22 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
     {
         "id": "nvidia/nemotron-3.5-lightning:free",
         "name": "NVIDIA: Nemotron 3.5 Lightning (free)",
-        "context_length": 262_144,
-        "top_provider": {"context_length": 262_144, "max_completion_tokens": 32_768},
+        "context_length": 1_000_000,
+        "top_provider": {"context_length": 1_000_000, "max_completion_tokens": 65_536},
         "architecture": {"input_modalities": ["text"]},
-        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "temperature", "max_tokens"],
         "pricing": {"prompt": "0", "completion": "0"},
+        "reasoning": {"mandatory": False},
     },
     {
         "id": "nvidia/nemotron-3.5-super-vl:free",
         "name": "NVIDIA: Nemotron 3.5 Super VL (free)",
-        "context_length": 262_144,
-        "top_provider": {"context_length": 262_144, "max_completion_tokens": 32_768},
+        "context_length": 1_000_000,
+        "top_provider": {"context_length": 1_000_000, "max_completion_tokens": 131_072},
         "architecture": {"input_modalities": ["text", "image"]},
-        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "temperature", "max_tokens"],
         "pricing": {"prompt": "0", "completion": "0"},
-    },
-    {
-        "id": "cohere/north-mini-code:free",
-        "name": "Cohere: North Mini Code (free)",
-        "context_length": 262_144,
-        "top_provider": {"context_length": 262_144, "max_completion_tokens": 32_768},
-        "architecture": {"input_modalities": ["text"]},
-        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
-        "pricing": {"prompt": "0", "completion": "0"},
+        "reasoning": {"mandatory": False},
     },
     {
         "id": "anthropic/claude-opus-5.5",
@@ -148,6 +143,7 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
         "architecture": {"input_modalities": ["text", "image"]},
         "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "max_tokens"],
         "pricing": {"prompt": "0.000004", "completion": "0.00002", "input_cache_read": "0.0000002"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["max", "xhigh", "high", "medium", "low"], "default_effort": "high"},
     },
     {
         "id": "anthropic/claude-sonnet-5.5",
@@ -157,6 +153,7 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
         "architecture": {"input_modalities": ["text", "image"]},
         "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "max_tokens"],
         "pricing": {"prompt": "0.000002", "completion": "0.00001", "input_cache_read": "0.0000001"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["max", "xhigh", "high", "medium", "low"], "default_effort": "high"},
     },
     {
         "id": "anthropic/claude-haiku-5.5",
@@ -165,7 +162,18 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
         "top_provider": {"context_length": 1_000_000, "max_completion_tokens": 128_000},
         "architecture": {"input_modalities": ["text", "image"]},
         "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "max_tokens"],
-        "pricing": {"prompt": "0.0000006", "completion": "0.000003", "input_cache_read": "0.00000003"},
+        "pricing": {"prompt": "0.0000001", "completion": "0.0000005", "input_cache_read": "0.00000001"},
+        "reasoning": {"mandatory": False, "supported_efforts": ["max", "xhigh", "high", "medium", "low", "none"], "default_effort": "medium"},
+    },
+    {
+        "id": "google/gemini-4-carbon",
+        "name": "Google: Gemini 4 Carbon",
+        "context_length": 1_048_576,
+        "top_provider": {"context_length": 1_048_576, "max_completion_tokens": 943_718},
+        "architecture": {"input_modalities": ["text", "image"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
+        "pricing": {"prompt": "0.000004", "completion": "0.00002", "input_cache_read": "0.0000002"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["high", "medium", "low"], "default_effort": "medium"},
     },
     {
         "id": "google/gemini-4-argon",
@@ -174,7 +182,8 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
         "top_provider": {"context_length": 1_048_576, "max_completion_tokens": 943_718},
         "architecture": {"input_modalities": ["text", "image"]},
         "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
-        "pricing": {"prompt": "0.000002", "completion": "0.00001", "input_cache_read": "0.0000001"},
+        "pricing": {"prompt": "0.000004", "completion": "0.00002", "input_cache_read": "0.0000002"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["high", "medium", "low"], "default_effort": "medium"},
     },
     {
         "id": "google/gemini-3.8-flash",
@@ -183,7 +192,8 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
         "top_provider": {"context_length": 1_048_576, "max_completion_tokens": 65_536},
         "architecture": {"input_modalities": ["text", "image"]},
         "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
-        "pricing": {"prompt": "0.0000003", "completion": "0.0000025", "input_cache_read": "0.00000003"},
+        "pricing": {"prompt": "0.000000825", "completion": "0.000004125", "input_cache_read": "0.0000000825"},
+        "reasoning": {"mandatory": True, "default_enabled": True, "supported_efforts": ["high", "medium", "low"], "default_effort": "medium"},
     },
     {
         "id": "openai/gpt-6.1-terra-pro",
@@ -193,6 +203,7 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
         "architecture": {"input_modalities": ["text", "image"]},
         "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "max_tokens"],
         "pricing": {"prompt": "0.000001", "completion": "0.000005", "input_cache_read": "0.00000005"},
+        "reasoning": {"mandatory": True, "default_enabled": True, "supported_efforts": ["max", "xhigh", "high", "medium", "low"], "default_effort": "medium"},
     },
     {
         "id": "openai/gpt-6.1-terra",
@@ -201,43 +212,48 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
         "top_provider": {"context_length": 1_050_000, "max_completion_tokens": 128_000},
         "architecture": {"input_modalities": ["text", "image"]},
         "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "max_tokens"],
-        "pricing": {"prompt": "0.0000005", "completion": "0.0000025", "input_cache_read": "0.000000025"},
+        "pricing": {"prompt": "0.000001", "completion": "0.000005", "input_cache_read": "0.00000005"},
+        "reasoning": {"mandatory": False, "default_enabled": True, "supported_efforts": ["max", "xhigh", "high", "medium", "low", "none"], "default_effort": "medium"},
     },
     {
         "id": "deepseek/deepseek-v4.1-flash",
-        "name": "DeepSeek: V4.1 Flash",
-        "context_length": 1_000_000,
-        "top_provider": {"context_length": 1_000_000, "max_completion_tokens": 131_072},
+        "name": "DeepSeek: DeepSeek V4.1 Flash",
+        "context_length": 1_048_576,
+        "top_provider": {"context_length": 1_048_576, "max_completion_tokens": 943_718},
         "architecture": {"input_modalities": ["text", "image"]},
         "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
-        "pricing": {"prompt": "0.00000027", "completion": "0.0000011", "input_cache_read": "0.00000007"},
+        "pricing": {"prompt": "0.0000000503", "completion": "0.00000048", "input_cache_read": "0.000000018"},
+        "reasoning": {"mandatory": False, "default_enabled": True, "supported_efforts": ["max", "high", "low", "none"], "default_effort": "high"},
     },
     {
         "id": "x-ai/grok-4.7",
-        "name": "xAI: Grok 4.7",
-        "context_length": 1_000_000,
-        "top_provider": {"context_length": 1_000_000, "max_completion_tokens": 131_072},
+        "name": "SpaceXSI: Grok 4.7",
+        "context_length": 500_000,
+        "top_provider": {"context_length": 500_000, "max_completion_tokens": 450_000},
         "architecture": {"input_modalities": ["text", "image"]},
         "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
-        "pricing": {"prompt": "0.000002", "completion": "0.00001", "input_cache_read": "0.0000002"},
+        "pricing": {"prompt": "0.000002", "completion": "0.000006", "input_cache_read": "0.0000005"},
+        "reasoning": {"mandatory": True, "default_enabled": True, "supported_efforts": ["xhigh", "high", "medium", "low"], "default_effort": "high"},
     },
     {
         "id": "qwen/qwen3.8-max-prime",
-        "name": "Qwen: Qwen 3.8 Max Prime",
+        "name": "Qwen: Qwen3.8 Max Prime",
         "context_length": 1_000_000,
         "top_provider": {"context_length": 1_000_000, "max_completion_tokens": 131_072},
         "architecture": {"input_modalities": ["text", "image"]},
         "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
-        "pricing": {"prompt": "0.0000012", "completion": "0.000006", "input_cache_read": "0.00000012"},
+        "pricing": {"prompt": "0.000004", "completion": "0.000012", "input_cache_read": "0.0000005"},
+        "reasoning": {"mandatory": True, "default_enabled": True, "supported_efforts": ["xhigh", "high", "medium", "low", "minimal"], "default_effort": "xhigh"},
     },
     {
         "id": "mistralai/mistral-large-4-0",
-        "name": "Mistral: Mistral Large 4.0",
-        "context_length": 262_144,
-        "top_provider": {"context_length": 262_144, "max_completion_tokens": 131_072},
+        "name": "Mistral: Mistral Large 4",
+        "context_length": 1_048_576,
+        "top_provider": {"context_length": 1_048_576, "max_completion_tokens": 262_144},
         "architecture": {"input_modalities": ["text", "image"]},
         "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
-        "pricing": {"prompt": "0.000002", "completion": "0.000006"},
+        "pricing": {"prompt": "0.0000007", "completion": "0.0000021", "input_cache_read": "0.00000007"},
+        "reasoning": {"mandatory": False, "default_enabled": True, "supported_efforts": ["high", "none"], "default_effort": "high"},
     },
 )
 
@@ -663,6 +679,35 @@ def _parse_price_per_m(raw: Any, default: float = 0.0) -> float:
     return round(val * 1_000_000, 6)
 
 
+# Kira's effort vocabulary in order; OpenRouter says "none" where Kira says "off".
+LEGACY_EFFORTS: tuple[str, ...] = ("off", "low", "medium", "high", "xhigh")
+
+
+def _reasoning_metadata(row: Json, supports_reasoning: bool) -> Json:
+    """Levels Kira offers for a model, from the catalog's ``reasoning`` object.
+
+    OpenRouter publishes ``reasoning.mandatory``, ``supported_efforts`` and
+    ``default_effort`` (openrouter.ai/docs, "Reasoning tokens"): a mandatory model cannot
+    turn reasoning off, so "off" is not offered there. Without the object Kira keeps the
+    levels it offered before.
+    """
+    raw = row.get("reasoning")
+    if not supports_reasoning:
+        return {"efforts": [], "mandatory": False, "supported": None, "default": None}
+    if not isinstance(raw, dict):
+        return {"efforts": list(LEGACY_EFFORTS), "mandatory": False, "supported": None,
+                "default": None}
+    mandatory = raw.get("mandatory") is True
+    listed = raw.get("supported_efforts")
+    supported: list[str] | None = ordered_efforts(listed) or None
+    efforts = list(supported) if supported else [level for level in LEGACY_EFFORTS if level != "off"]
+    if not mandatory:
+        efforts.insert(0, "off")
+    default = raw.get("default_effort")
+    return {"efforts": efforts, "mandatory": mandatory, "supported": supported,
+            "default": default if isinstance(default, str) and default in EFFORT_ORDER else None}
+
+
 def _model_detail_from_row(row: Json, *, fallback: bool = False) -> Json:
     model_id = str(row.get("id") or "").strip()
     name = str(row.get("name") or model_id).strip() or model_id
@@ -722,7 +767,8 @@ def _model_detail_from_row(row: Json, *, fallback: bool = False) -> Json:
         *(["tools"] if supports_tools else []),
         *(["vision"] if vision else []),
     ]
-    efforts = ["off", "low", "medium", "high", "xhigh"] if supports_reasoning else []
+    reasoning = _reasoning_metadata(row, supports_reasoning)
+    efforts = reasoning["efforts"]
     return {
         "name": name,
         "context_window": context_window,
@@ -733,6 +779,9 @@ def _model_detail_from_row(row: Json, *, fallback: bool = False) -> Json:
         "supports_temperature": supports_temperature,
         "supports_cache_control": supports_cache_control,
         "supported_reasoning_efforts": efforts,
+        "reasoning_mandatory": reasoning["mandatory"],
+        "reasoning_supported_efforts": reasoning["supported"],
+        **({"default_reasoning_effort": reasoning["default"]} if reasoning["default"] else {}),
         "created": row.get("created") if isinstance(row.get("created"), int) else 0,
         "model_info": {
             "id": model_id,
@@ -1215,6 +1264,8 @@ class OpenRouterBackend(OllamaBackend):
                         "context_window": detail.get("context_window"),
                         "max_output_tokens": detail.get("max_output_tokens"),
                         "supported_reasoning_efforts": list(detail.get("supported_reasoning_efforts", [])),
+                        **({"default_reasoning_effort": detail["default_reasoning_effort"]}
+                           if detail.get("default_reasoning_effort") else {}),
                         "catalog_fallback": detail.get("catalog_fallback") is True,
                     }
                 )
@@ -1296,10 +1347,19 @@ class OpenRouterBackend(OllamaBackend):
 
         reasoning_cfg: Json | None = None
         if supports_reasoning:
+            mandatory = detail.get("reasoning_mandatory") is True
+            raw_supported = detail.get("reasoning_supported_efforts")
+            supported = ([str(item) for item in raw_supported]
+                         if isinstance(raw_supported, list) else None)
             if think is False or think in {"off", "false", "disabled"} or effort_str in {"off", "none"}:
-                reasoning_cfg = {"enabled": False}
+                # A model whose reasoning is mandatory rejects {"enabled": false}: it runs
+                # at its lowest effort instead.
+                if not mandatory:
+                    reasoning_cfg = {"enabled": False}
+                elif supported:
+                    reasoning_cfg = {"effort": supported[0]}
             elif effort_str in {"minimal", "low", "medium", "high", "xhigh", "max"}:
-                reasoning_cfg = {"effort": effort_str}
+                reasoning_cfg = {"effort": nearest_effort(effort_str, supported or [])}
             elif think is True:
                 reasoning_cfg = {"enabled": True}
 

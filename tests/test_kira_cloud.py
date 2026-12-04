@@ -250,6 +250,116 @@ async def test_catalog_lists_kira_models_and_prices(tmp_path: Path, monkeypatch:
         await backend.account.close()
 
 
+# Gateway 1.7.0: each text model with reasoning publishes its levels.
+REASONING_MODELS = {"object": "list", "data": [
+    {"id": "kira-auto", "name": "Kira Auto", "resolves_to": "claude-sonnet-5.5", "context_length": 1_000_000,
+     "max_output_tokens": 16000,
+     "capabilities": {"vision": True, "tools": True, "reasoning": True, "temperature": False},
+     "reasoning": {"can_disable": False, "default_on": True,
+                   "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high"},
+     "pricing": {"usd": {"input_per_mtok": 2.0, "output_per_mtok": 10.0}}},
+    {"id": "claude-haiku-5.5", "name": "Claude Haiku 5.5", "context_length": 1_000_000, "max_output_tokens": 16000,
+     "capabilities": {"vision": True, "tools": True, "reasoning": True, "temperature": False},
+     # Unknown levels are dropped and the rest is put in order, lowest first.
+     "reasoning": {"can_disable": True, "default_on": None,
+                   "efforts": ["max", "low", "turbo", "medium", "high", "xhigh"], "default_effort": "medium"},
+     "pricing": {"usd": {"input_per_mtok": 0.1, "output_per_mtok": 0.5}}},
+    {"id": "sparse-model", "name": "Sparse", "context_length": 128_000, "max_output_tokens": 8000,
+     "capabilities": {"tools": True, "reasoning": True},
+     "reasoning": {"can_disable": False, "default_on": True, "efforts": ["low", "high", "max"],
+                   "default_effort": "nowhere"},
+     "pricing": {"usd": {"input_per_mtok": 1.0, "output_per_mtok": 2.0}}},
+    {"id": "switch-model", "name": "Switch", "context_length": 128_000, "max_output_tokens": 8000,
+     "capabilities": {"tools": True, "reasoning": True},
+     "reasoning": {"can_disable": True, "default_on": False, "efforts": [], "default_effort": None},
+     "pricing": {"usd": {"input_per_mtok": 1.0, "output_per_mtok": 2.0}}},
+    {"id": "always-model", "name": "Always", "context_length": 128_000, "max_output_tokens": 8000,
+     "capabilities": {"tools": True, "reasoning": True},
+     "reasoning": {"can_disable": False, "default_on": True, "efforts": [], "default_effort": None},
+     "pricing": {"usd": {"input_per_mtok": 1.0, "output_per_mtok": 2.0}}},
+    # A gateway older than 1.7.0 sends no block: the levels Kira offered before.
+    {"id": "legacy-model", "name": "Legacy", "context_length": 128_000, "max_output_tokens": 8000,
+     "capabilities": {"tools": True, "reasoning": True},
+     "pricing": {"usd": {"input_per_mtok": 1.0, "output_per_mtok": 2.0}}},
+    {"id": "plain-model", "name": "Plain", "context_length": 128_000, "max_output_tokens": 8000,
+     "capabilities": {"tools": True, "reasoning": False},
+     "reasoning": {"can_disable": True, "efforts": ["low"]},
+     "pricing": {"usd": {"input_per_mtok": 1.0, "output_per_mtok": 2.0}}},
+]}
+
+
+async def test_catalog_offers_each_models_own_reasoning_levels(tmp_path: Path,
+                                                                monkeypatch: pytest.MonkeyPatch) -> None:
+    backend = await connected_backend(tmp_path, lambda request: httpx.Response(404), monkeypatch,
+                                      models=REASONING_MODELS)
+    try:
+        found = await backend.discover()
+        rows = {row["id"]: row for row in found["models"]}
+        levels = {model_id: row["supported_reasoning_efforts"] for model_id, row in rows.items()}
+        assert levels == {
+            "kira-auto": ["low", "medium", "high", "xhigh", "max"],
+            "claude-haiku-5.5": ["off", "low", "medium", "high", "xhigh", "max"],
+            "sparse-model": ["low", "high", "max"],
+            "switch-model": ["off"],
+            "always-model": [],
+            "legacy-model": ["off", "low", "medium", "high", "xhigh"],
+            "plain-model": [],
+        }
+        assert rows["kira-auto"]["default_reasoning_effort"] == "high"
+        assert rows["claude-haiku-5.5"]["default_reasoning_effort"] == "medium"
+        for model_id in ("sparse-model", "switch-model", "always-model", "legacy-model", "plain-model"):
+            assert "default_reasoning_effort" not in rows[model_id], model_id
+    finally:
+        await backend.close()
+        await backend.account.close()
+
+
+@pytest.mark.parametrize(("model", "effort", "expected"), [
+    # Reasoning that cannot be turned off runs at the lowest level instead.
+    ("kira-auto", "off", {"effort": "low"}),
+    ("kira-auto", "none", {"effort": "low"}),
+    ("kira-auto", "high", {"effort": "high"}),
+    ("kira-auto", "minimal", {"effort": "low"}),
+    ("claude-haiku-5.5", "off", {"enabled": False}),
+    ("claude-haiku-5.5", "xhigh", {"effort": "xhigh"}),
+    # An unsupported level goes to the nearest accepted one; on a tie, the lower.
+    ("sparse-model", "medium", {"effort": "low"}),
+    ("sparse-model", "xhigh", {"effort": "high"}),
+    ("sparse-model", "off", {"effort": "low"}),
+    ("switch-model", "off", {"enabled": False}),
+    ("switch-model", "high", {"effort": "high"}),
+    # Nothing to fall back to: the model default (no reasoning field).
+    ("always-model", "off", None),
+    ("always-model", "medium", {"effort": "medium"}),
+    ("legacy-model", "off", {"enabled": False}),
+    ("legacy-model", "max", {"effort": "max"}),
+    ("plain-model", "high", None),
+    ("kira-auto", "", None),
+])
+async def test_reasoning_request_fits_the_models_levels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                         model: str, effort: str,
+                                                         expected: dict[str, Any] | None) -> None:
+    requests: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        return sse(chunk({"role": "assistant", "content": "Ciao."}, "stop"),
+                   {"id": "kira-1", "choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 2,
+                                                             "total_tokens": 7}})
+
+    backend = await connected_backend(tmp_path, handler, monkeypatch, models=REASONING_MODELS)
+    try:
+        await backend.discover()
+        ctx = context(tmp_path, [], model=model)
+        ctx.session["settings"]["reasoning_effort"] = effort
+        outcome = await backend.run(ctx)
+        assert outcome["state"] == "completed", outcome
+        assert requests[-1].get("reasoning") == expected
+    finally:
+        await backend.close()
+        await backend.account.close()
+
+
 async def test_chat_with_tools_returns_the_opaque_state_untouched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     requests: list[dict[str, Any]] = []
 

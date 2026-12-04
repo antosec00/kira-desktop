@@ -254,3 +254,30 @@ def test_switch_dialog_leads_to_the_setup_of_a_provider_without_access(view, qtb
         assert window.findChild(QObject, "deepseekWebPane").property("visible")
     finally:
         close_window(engine, window)
+
+
+def test_ollama_think_choices_follow_the_models_controls(view):
+    workspace, calls = view
+    workspace._catalogs["ollama"] = {"available": True, "models": [
+        {"id": "levels", "thinking": {"values": ["low", "high", "max"], "default": "max"}},
+        {"id": "switch", "thinking": {"values": [False, True], "default": True}},
+        {"id": "plain"}]}
+    # Without metadata the choice stays off / on.
+    workspace._session, workspace._backend, workspace._model = {}, "ollama", "plain"
+    assert workspace.thinkOptions == ["", "false", "true"]
+    workspace.setThink(1)
+    assert workspace.selectedThink == "false" and workspace.requestedThink == 1
+    workspace.setThinkValue("")
+    assert workspace.selectedThink == "" and workspace.requestedThink == 0
+    workspace._model = "switch"
+    assert workspace.thinkOptions == ["", "false", "true"]
+    # Ollama 0.34.3+ lists the model's own levels; a saved level comes back with the chat.
+    workspace._adopt_session({"id": "chat", "project_id": "project", "backend": "ollama", "model": "levels",
+                              "settings": {"think": "max"}})
+    assert workspace.thinkOptions == ["", "low", "high", "max"]
+    assert workspace.selectedThink == "max"
+    workspace.setThinkValue("low")
+    assert calls[-1][0] == "session.configure" and calls[-1][1]["think"] == "low"
+    count = len(calls)
+    workspace.setThinkValue("Not A Level")
+    assert len(calls) == count

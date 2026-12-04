@@ -18,6 +18,10 @@ from kira.backends.google_cloud import (
     BUILTIN_MODEL_CATALOG,
     GoogleCloudAccount,
     GoogleCloudBackend,
+    _thinking_config_for_gemini,
+    _vertex_claude_mode,
+    _vertex_claude_row,
+    _vertex_claude_thinking,
 )
 from kira.domain.contracts import RunContext
 from kira.domain.paths import Paths
@@ -282,6 +286,10 @@ async def test_google_cloud_vertex_anthropic_claude_streaming(
         assert request.headers.get("authorization") == "Bearer ya29.vertex-claude-token"
         body = json.loads(request.content.decode("utf-8"))
         assert body["anthropic_version"] == "vertex-2023-10-16"
+        # Opus 5.5 takes adaptive thinking with an effort level; budget_tokens and temperature are a 400.
+        assert body["thinking"] == {"type": "adaptive", "display": "summarized"}
+        assert body["output_config"] == {"effort": "medium"}
+        assert "temperature" not in body
         sse = (
             'data: {"type": "message_start", "message": {"usage": {"input_tokens": 95, "cache_read_input_tokens": 10}}}\n\n'
             'data: {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}}\n\n'
@@ -1540,3 +1548,112 @@ async def test_google_cloud_timeout_on_tool_turn_injects_chunking_recovery_hint_
 
 
 
+
+
+@pytest.mark.parametrize(("model", "mode"), [
+    ("claude-opus-5-5", "mandatory"),
+    ("publishers/anthropic/models/claude-opus-5-5", "mandatory"),
+    ("claude-fable-5-2", "mandatory"),
+    ("claude-sonnet-5-5", "between_tools"),
+    ("claude-opus-5", "adaptive"),
+    ("claude-opus-4-7", "adaptive"),
+    ("claude-sonnet-5", "adaptive"),
+    ("claude-haiku-5-5", "adaptive"),
+    ("claude-opus-4-6", "adaptive_legacy"),
+    ("claude-sonnet-4-6", "adaptive_legacy"),
+    ("claude-sonnet-4-5@20250929", "budget"),
+    ("claude-haiku-4-5", "budget"),
+    ("claude-opus-4-1", "budget"),
+])
+def test_vertex_claude_thinking_mode_by_model(model: str, mode: str) -> None:
+    assert _vertex_claude_mode(model) == mode
+
+
+@pytest.mark.parametrize(("model", "effort", "expected"), [
+    # Opus 5.5 cannot turn thinking off: "off" runs at the lowest effort.
+    ("claude-opus-5-5", "off", {"output_config": {"effort": "low"}}),
+    ("claude-opus-5-5", "max", {"thinking": {"type": "adaptive", "display": "summarized"},
+                                "output_config": {"effort": "max"}}),
+    ("claude-opus-5-5", None, {"thinking": {"type": "adaptive", "display": "summarized"}}),
+    ("claude-sonnet-5-5", "off", {"thinking": {"type": "between_tools"}}),
+    ("claude-opus-4-7", "off", {"thinking": {"type": "disabled"}}),
+    ("claude-haiku-5-5", "xhigh", {"thinking": {"type": "adaptive", "display": "summarized"},
+                                   "output_config": {"effort": "xhigh"}}),
+    # Opus/Sonnet 4.6: adaptive with effort (no xhigh there), sampling parameters still accepted when off.
+    ("claude-opus-4-6", "xhigh", {"thinking": {"type": "adaptive"}, "output_config": {"effort": "max"}}),
+    ("claude-sonnet-4-6", "off", {"allow_temperature": True}),
+    # Earlier models keep the manual budget.
+    ("claude-sonnet-4-5", "high", {"thinking": {"type": "enabled", "budget_tokens": 24_576}}),
+    ("claude-sonnet-4-5", "off", {"allow_temperature": True}),
+])
+def test_vertex_claude_request_fields(model: str, effort: str | None, expected: dict[str, Any]) -> None:
+    assert _vertex_claude_thinking(model, effort, 64_000) == expected
+
+
+def test_vertex_claude_catalog_limits_and_levels() -> None:
+    rows = {row["id"]: row for row in BUILTIN_MODEL_CATALOG}
+    assert rows["claude-opus-5-5"]["effort"]["supported_levels"] == ["low", "medium", "high", "xhigh", "max"]
+    assert "off" in rows["claude-sonnet-5-5"]["effort"]["supported_levels"]
+    for model_id in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-4-6", "claude-sonnet-4-6"):
+        assert (rows[model_id]["context_window"], rows[model_id]["max_output_tokens"]) == (1_000_000, 128_000)
+    custom = _vertex_claude_row("claude-opus-5", "claude-opus-5")
+    assert (custom["context_window"], custom["max_output_tokens"]) == (1_000_000, 128_000)
+    assert custom["effort"]["supported_levels"][0] == "off"
+    assert _vertex_claude_row("claude-opus-6", "x")["effort"]["supported_levels"][0] == "low"
+    assert _vertex_claude_row("claude-haiku-4-5", "x")["context_window"] == 200_000
+
+
+def test_gemini_catalog_drops_retired_models_and_offers_gemini_4_levels() -> None:
+    rows = {row["id"]: row for row in BUILTIN_MODEL_CATALOG}
+    for retired in ("gemini-3-pro-preview", "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite"):
+        assert retired not in rows
+    for model_id in ("gemini-4-carbon", "gemini-4-argon", "gemini-4-neon", "gemini-4-hydrogen"):
+        assert "off" not in rows[model_id]["effort"]["supported_levels"], model_id
+    assert rows["gemini-4-neon"]["effort"]["supported_levels"][-1] == "xhigh"
+    assert _thinking_config_for_gemini("gemini-4-neon", "xhigh", 65_536)["thinkingLevel"] == "XHIGH"
+    assert _thinking_config_for_gemini("gemini-4-argon", "xhigh", 65_536)["thinkingLevel"] == "HIGH"
+
+
+async def test_gated_gemini_4_model_falls_back_on_403(tmp_path: Path) -> None:
+    paths = _paths(tmp_path)
+    account = GoogleCloudAccount(paths.config / "google-cloud")
+    account.configure(auth_mode="api_key", project_id="vertex-proj-1", location="global",
+                      api_key="AIzaSyTestKey999")
+    urls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        urls.append(str(request.url))
+        if "/models/gemini-4-carbon:" in str(request.url):
+            return httpx.Response(403, json={"error": {"code": 403, "status": "PERMISSION_DENIED",
+                                                       "message": "Model access is restricted."}})
+        sse = ('data: {"candidates": [{"content": {"role": "model", "parts": [{"text": "Ciao da Argon."}]}}], '
+               '"usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 4}}\n\n')
+        return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+
+    backend = GoogleCloudBackend(account, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    try:
+        events: list[tuple[str, dict[str, Any]]] = []
+
+        async def emit(kind: str, payload: dict[str, Any]) -> None:
+            events.append((kind, payload))
+
+        async def execute_tool(_name: str, _args: dict[str, Any]) -> dict[str, Any]:
+            return {"ok": True}
+
+        async def approve(_req: dict[str, Any]) -> dict[str, Any]:
+            return {"decision": "accept"}
+
+        ctx = RunContext(
+            run_id="run-carbon", project={"id": "p", "root": str(tmp_path), "permission": "read_only"},
+            session={"id": "s", "backend": BACKEND, "model": "gemini-4-carbon",
+                     "settings": {"tools": False, "reasoning_effort": "medium"}},
+            prompt="Ciao", supplied_context="", emit=emit, execute_tool=execute_tool, approve=approve,
+            cancel=asyncio.Event(),
+        )
+        outcome = await backend.run(ctx)
+        assert outcome.get("state") == "completed", outcome
+        assert any("/models/gemini-4-argon:" in url for url in urls)
+        assert [p["content"] for k, p in events if k == "message.completed"] == ["Ciao da Argon."]
+    finally:
+        await backend.close()
+        await account.close()

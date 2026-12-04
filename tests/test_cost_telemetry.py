@@ -270,3 +270,25 @@ def test_workspace_accumulates_session_tokens_across_rounds_and_displays_real_to
         workspace.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
+
+
+@pytest.mark.parametrize(("backend", "model", "rates"), [
+    # (input, cached input, output) per 1M tokens, list prices checked 2026-12-04.
+    ("claude_code", "claude-opus-5-5", (4.00, 0.20, 20.00)),
+    ("google_cloud", "claude-opus-4-6", (5.00, 0.50, 25.00)),
+    ("claude_code", "claude-opus-4-1", (15.00, 1.50, 75.00)),
+    ("claude_code", "claude-sonnet-5-5", (2.00, 0.10, 10.00)),
+    ("openrouter", "anthropic/claude-sonnet-4.6", (3.00, 0.30, 15.00)),
+    ("claude_code", "claude-haiku-4-5", (1.00, 0.10, 5.00)),
+    ("deepseek_account", "deepseek-v4-pro", (1.32, 0.044, 3.96)),
+    ("deepseek_account", "deepseek-flash", (0.30, 0.006, 1.20)),
+    ("google_cloud", "gemini-4-carbon", (4.00, 0.20, 20.00)),
+    ("google_cloud", "gemini-4-hydrogen", (1.50, 0.075, 7.50)),
+    ("google_cloud", "gemini-3.5-flash-lite", (0.30, 0.03, 2.50)),
+    ("codex", "gpt-5.5", (5.00, 0.50, 30.00)),
+    ("codex", "gpt-5.4-mini", (0.75, 0.075, 4.50)),
+    ("codex", "gpt-5", (1.25, 0.125, 10.00)),
+])
+def test_fallback_list_prices(backend, model, rates):
+    pricing = resolve_model_pricing(backend, model)
+    assert (pricing.input_per_m, pricing.cached_input_per_m, pricing.output_per_m) == pytest.approx(rates)

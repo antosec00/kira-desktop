@@ -19,8 +19,10 @@ from kira.domain.paths import Paths
 # On Windows Kira downloads the Chrome for Testing build that the locked Playwright
 # drives and accepts it only with this SHA-256 (Playwright itself checks no digest).
 # The archive is the one Google publishes; Playwright's CDN serves the same bytes.
+# The previous entry stays for installations whose Playwright is still the older one.
 WINDOWS_CHROMIUM_SHA256 = {
-    "156.0.8078.4": "220021ecfdad08c116fc71a153e65e3861ba841c531afc4f7acc7bd5d44b41db",
+    "156.0.8078.4": "220021ecfdad08c116fc71a153e65e3861ba841c531afc4f7acc7bd5d44b41db",  # Playwright 1.64.0
+    "159.0.8154.6": "3e2514fddb71f6727e2079369e03a6a4e105adcb28f05a6bfd875b782bddc431",  # Playwright 1.65.3
 }
 WINDOWS_CHROMIUM_URLS = (
     "https://storage.googleapis.com/chrome-for-testing-public/{version}/win64/chrome-win64.zip",

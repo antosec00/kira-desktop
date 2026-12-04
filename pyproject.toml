@@ -27,14 +27,14 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
-    "PySide6-Essentials==6.11.2",
+    "PySide6-Essentials==6.11.3",
     "cryptography==50.0.2",
     "httpx==0.28.1",
     "markdown-it-py==4.0.0",
     "pydantic==2.12.5",
     "PyJWT[crypto]==2.15.1",
-    "playwright==1.64.0",
-    "wasmtime>=49.0.0",
+    "playwright==1.65.3",
+    "wasmtime==51.0.0",
 ]
 
 [project.optional-dependencies]

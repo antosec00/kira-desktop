@@ -65,7 +65,7 @@ a chi distribuisce i programmi di installazione) e contiene:
   `pythonw.exe` con l'icona e le informazioni di versione di Kira;
 - le librerie Python di `requirements.lock.txt`, con le loro licenze nelle
   cartelle `*.dist-info` sotto `runtime\Lib\site-packages`;
-- `uv.exe` di [uv](https://github.com/astral-sh/uv) (Astral Software Inc., MIT
+- `uv.exe` di [uv](https://github.com/astral-sh/uv) (Astral Software Inc. e OpenAI, MIT
   oppure Apache-2.0), usato solo dalla procedura facoltativa per Claude Code.
   Kira lo usa con la licenza MIT, il cui testo viene installato accanto a lui in
   `tools\uv-LICENSE.txt` ed è in `packaging/windows/` nel repository.

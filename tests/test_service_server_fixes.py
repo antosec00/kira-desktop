@@ -367,6 +367,8 @@ async def test_inspected_context_shows_history_supplied_to_deepseek_account(env)
      {"reasoning_effort": "high"}),
     ("deepseek_account", {"openai_account_id": "synthetic-account", "temperature": 0.5}, {}),
     ("ollama", {"browser_enabled": False, "num_ctx": 32_768}, {"browser_enabled": False, "num_ctx": 32_768}),
+    # A level the model lists in /api/show (Ollama 0.34.3+).
+    ("ollama", {"think": "max"}, {"think": "max"}),
 ])
 async def test_chat_creation_drops_settings_its_provider_does_not_use(env, backend, settings, saved):
     service, _, project = env
@@ -380,6 +382,8 @@ async def test_chat_creation_drops_settings_its_provider_does_not_use(env, backe
     ("codex", {"openai_account_id": "synthetic-account"}, "INVALID_ARGUMENT"),
     ("ollama", {"sandbox": "danger-full-access"}, "INVALID_ARGUMENT"),
     ("ollama", {"reasoning_effort": 9}, "INVALID_ARGUMENT"),
+    ("ollama", {"think": "Max Level"}, "INVALID_ARGUMENT"),
+    ("ollama", {"think": 2}, "INVALID_ARGUMENT"),
 ])
 async def test_chat_creation_still_rejects_invalid_requests(env, backend, settings, code):
     service, _, project = env

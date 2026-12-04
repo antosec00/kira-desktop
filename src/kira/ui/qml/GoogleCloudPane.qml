@@ -34,7 +34,7 @@ Rectangle {
             Layout.fillWidth: true
         }
         ReadText {
-            text: qsTr("Usa i modelli Google Cloud con crediti Google Cloud o saldo a consumo tramite Application Default Credentials (gcloud ADC su WSL2/Linux) oppure con una chiave API. Con i crediti gratuiti della prova Google Cloud sono inclusi tutti i modelli nativi Google (Gemini 4 Argon, Gemini 3.1 Pro, Gemini 3.8/3.5 Flash); i modelli Partner (Claude Opus/Sonnet su Vertex AI) richiedono invece l'attivazione di un ciclo di fatturazione reale.")
+            text: qsTr("Usa i modelli Google Cloud con crediti Google Cloud o saldo a consumo tramite Application Default Credentials (gcloud ADC su WSL2/Linux) oppure con una chiave API. Con i crediti gratuiti della prova Google Cloud sono inclusi i modelli nativi Google (Gemini 4 Argon e Hydrogen, Gemini 3.1 Pro, Gemini 3.8/3.5 Flash; Gemini 4 Carbon e Neon su Vertex AI solo per clienti enterprise verificati); i modelli Partner (Claude Opus/Sonnet su Vertex AI) richiedono invece l'attivazione di un ciclo di fatturazione reale.")
             Layout.fillWidth: true
             color: appearance.colors.muted
         }
@@ -106,7 +106,7 @@ Rectangle {
                 spacing: 8
                 KButton {
                     objectName: "googleFallbackModeAuto"
-                    text: qsTr("Scala automaticamente a Gemini 3.1 Pro / Flash")
+                    text: qsTr("Passa automaticamente a un altro modello Gemini (3.1 Pro, 3.8 Flash)")
                     checked: !googleAccount.strictModel
                     enabled: workspace.connected && !googleAccount.busy
                     onClicked: googleAccount.setStrictModel(false)
@@ -122,7 +122,7 @@ Rectangle {
             ReadText {
                 text: googleAccount.strictModel
                     ? qsTr("Modalità attesa attiva: se tutti gli account del pool raggiungono il limite HTTP 429 o un timeout temporaneo, Kira attende il ripristino della quota e riprova a rotazione sugli account abilitati senza mai declassare il turno a modelli inferiori.")
-                    : qsTr("Modalità fallback attiva: se tutti gli account del pool esauriscono temporaneamente la quota sul modello scelto, Kira può passare automaticamente a Gemini 3.1 Pro o Flash per proseguire subito.")
+                    : qsTr("Modalità fallback attiva: se tutti gli account del pool esauriscono temporaneamente la quota sul modello scelto, Kira può passare automaticamente a un altro modello Gemini (Gemini 4 Argon, 3.1 Pro o 3.8 Flash) per proseguire subito.")
                 Layout.fillWidth: true
                 color: appearance.colors.muted
             }
@@ -202,7 +202,7 @@ Rectangle {
                 id: customModelsInput
                 objectName: "googleCustomModels"
                 text: googleAccount.customModelsText
-                placeholderText: qsTr("ID separati da virgola, es. gemini-2.5-pro-preview, claude-opus-5-5")
+                placeholderText: qsTr("ID separati da virgola, es. gemini-4-hydrogen, claude-opus-5-5")
                 selectByMouse: true
                 Layout.fillWidth: true
             }

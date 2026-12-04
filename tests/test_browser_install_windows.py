@@ -55,9 +55,10 @@ def server(tmp_path):
 
 def test_the_pinned_chromium_is_the_one_of_the_locked_playwright():
     lock = (ROOT / "uv.lock").read_text()
-    assert 'name = "playwright"\nversion = "1.64.0"' in lock
-    # Playwright 1.64.0 drives Chrome for Testing 156.0.8078.4 (revision 1248).
-    assert set(browser_install.WINDOWS_CHROMIUM_SHA256) == {"156.0.8078.4"}
+    assert 'name = "playwright"\nversion = "1.65.3"' in lock
+    # Playwright 1.65.3 drives Chrome for Testing 159.0.8154.6 (revision 1255); 156.0.8078.4
+    # (Playwright 1.64.0) stays for installations that still carry the older Playwright.
+    assert set(browser_install.WINDOWS_CHROMIUM_SHA256) == {"156.0.8078.4", "159.0.8154.6"}
     assert all(url.startswith("https://") for url in browser_install.WINDOWS_CHROMIUM_URLS)
 
 

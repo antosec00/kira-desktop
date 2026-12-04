@@ -504,3 +504,94 @@ async def test_openrouter_free_model_keepalive_stall_and_429_auto_fallback(
         assert completed_msgs == ["Risposta completata tramite fallback gratuito veloce."]
     finally:
         await backend.close()
+
+
+def _reasoning_row(model_id: str, reasoning: dict[str, Any] | None) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "id": model_id,
+        "name": model_id,
+        "context_length": 200_000,
+        "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+        "top_provider": {"context_length": 200_000, "max_completion_tokens": 32_000},
+        "supported_parameters": ["tools", "reasoning", "include_reasoning", "max_tokens"],
+        "pricing": {"prompt": "0.000001", "completion": "0.000002"},
+    }
+    if reasoning is not None:
+        row["reasoning"] = reasoning
+    return row
+
+
+# The catalog's reasoning object (openrouter.ai/docs, "Reasoning tokens"), checked 2026-12-04.
+REASONING_CATALOG = [
+    _reasoning_row("test/mandatory", {"mandatory": True, "supported_efforts": ["max", "low", "medium", "high"],
+                                      "default_effort": "high", "default_enabled": True}),
+    _reasoning_row("test/optional", {"mandatory": False, "supported_efforts": ["none", "minimal", "low", "high"],
+                                     "default_effort": "low", "default_enabled": False}),
+    _reasoning_row("test/legacy", None),
+]
+
+
+@pytest.mark.parametrize(("model", "effort", "expected"), [
+    ("test/mandatory", "off", {"effort": "low"}),
+    ("test/mandatory", "medium", {"effort": "medium"}),
+    ("test/mandatory", "xhigh", {"effort": "high"}),
+    ("test/optional", "off", {"enabled": False}),
+    ("test/optional", "medium", {"effort": "low"}),
+    ("test/optional", "max", {"effort": "high"}),
+    ("test/legacy", "off", {"enabled": False}),
+    ("test/legacy", "xhigh", {"effort": "xhigh"}),
+])
+async def test_openrouter_reasoning_levels_follow_the_catalog(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: str, effort: str, expected: dict[str, Any]
+) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    paths = _paths(tmp_path)
+    bodies: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/key"):
+            return httpx.Response(200, json={"data": {"label": "k", "usage": 0, "limit": None}})
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": REASONING_CATALOG})
+        bodies.append(json.loads(request.content.decode("utf-8")))
+        sse = (
+            'data: {"id":"gen-1","model":"' + model + '","choices":[{"index":0,"delta":{"content":"Ok."},'
+            '"finish_reason":"stop"}],"usage":{"prompt_tokens":5,"completion_tokens":1,"total_tokens":6}}\n\n'
+            "data: [DONE]\n\n"
+        )
+        return httpx.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    account = OpenRouterAccount(paths.config / "openrouter", client=client)
+    account.configure(api_key="sk-or-v1-reasoning-levels-key")
+    backend = OpenRouterBackend(account, client=client)
+    try:
+        found = await backend.discover()
+        rows = {row["id"]: row for row in found["models"]}
+        assert rows["test/mandatory"]["supported_reasoning_efforts"] == ["low", "medium", "high", "max"]
+        assert rows["test/mandatory"]["default_reasoning_effort"] == "high"
+        assert rows["test/optional"]["supported_reasoning_efforts"] == ["off", "minimal", "low", "high"]
+        assert rows["test/legacy"]["supported_reasoning_efforts"] == ["off", "low", "medium", "high", "xhigh"]
+
+        async def emit(_kind: str, _payload: dict[str, Any]) -> None:
+            return None
+
+        async def execute_tool(_name: str, _args: dict[str, Any]) -> dict[str, Any]:
+            return {"ok": True}
+
+        async def approve(_req: dict[str, Any]) -> dict[str, Any]:
+            return {"decision": "accept"}
+
+        ctx = RunContext(
+            run_id="run-or-levels",
+            project={"id": "proj-or", "root": str(tmp_path), "permission": "read_only"},
+            session={"id": "sess-or", "backend": BACKEND, "model": model,
+                     "settings": {"tools": False, "reasoning_effort": effort}},
+            prompt="Ciao", supplied_context="", emit=emit, execute_tool=execute_tool, approve=approve,
+            cancel=asyncio.Event(),
+        )
+        outcome = await backend.run(ctx)
+        assert outcome.get("state") == "completed", outcome
+        assert bodies[-1].get("reasoning") == expected
+    finally:
+        await backend.close()

@@ -21,14 +21,14 @@ ICON_PNG = REPO_ROOT / "src" / "kira" / "ui" / "assets" / "kira-mascot.png"
 
 # The uv release the installer carries for the documented manual extras (it
 # installs nothing during the installation); its archive is verified at build.
-UV_VERSION = "0.12.23"
+UV_VERSION = "0.13.13"
 UV_WINDOWS_ARCHIVE = "uv-x86_64-pc-windows-msvc.zip"
-UV_WINDOWS_ARCHIVE_SHA256 = "75d05de6762778c31ee183398de7dd15093fad0ed90b1f236d8205ea5ec00c90"
+UV_WINDOWS_ARCHIVE_SHA256 = "b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a"
 UV_WINDOWS_ARCHIVE_URL = (f"https://github.com/astral-sh/uv/releases/download/{UV_VERSION}/"
                           f"{UV_WINDOWS_ARCHIVE}")
 UV_LICENSE = REPO_ROOT / "packaging" / "windows" / "uv-LICENSE-MIT.txt"
 # The standalone CPython the installer carries (python-build-standalone, pinned below).
-WINDOWS_PYTHON = "3.12.15"
+WINDOWS_PYTHON = "3.12.16"
 
 
 def _detect_windows_user_dirs() -> tuple[Path, Path, Path]:
@@ -459,10 +459,10 @@ def _read_version() -> str:
 # exact version, the hash-locked runtime wheels for win_amd64, uv for the
 # documented manual extras, and the licences. Installing it downloads nothing.
 
-PYTHON_STANDALONE_RELEASE = "20261003"
+PYTHON_STANDALONE_RELEASE = "20261201"
 PYTHON_ARCHIVE = (f"cpython-{WINDOWS_PYTHON}+{PYTHON_STANDALONE_RELEASE}"
                   "-x86_64-pc-windows-msvc-install_only_stripped.tar.gz")
-PYTHON_ARCHIVE_SHA256 = "6fba7f2ae506facf41d457ea8293c7497910a675c69a4e954875169410a50402"
+PYTHON_ARCHIVE_SHA256 = "952f83b16f7e8023bac5e1c48dba9e4c1b9a14d63341eb5433c05869093acb97"
 PYTHON_ARCHIVE_URL = ("https://github.com/astral-sh/python-build-standalone/releases/download/"
                       f"{PYTHON_STANDALONE_RELEASE}/" + PYTHON_ARCHIVE.replace("+", "%2B"))
 WINDOWS_PACKAGING = REPO_ROOT / "packaging" / "windows"

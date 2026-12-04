@@ -41,13 +41,14 @@ MAX_AUTH_BYTES = 65_536
 PNG_DATA_URL = "data:image/png;base64,"
 MAX_IMAGE_BASE64_CHARS = 12_000_000
 DEEPSEEK_CAPABILITIES = {**CAPABILITIES, "tools": True, "context_controls": True}
+# Max output 384K for both models (api-docs.deepseek.com "Models & Pricing", checked 2026-12-04).
 BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
     {"id": "deepseek-flash", "name": "DeepSeek V4.1 Flash", "context_window": 1_000_000,
-     "max_output_tokens": 256_000, "input_modalities": ["text", "image"],
+     "max_output_tokens": 384_000, "input_modalities": ["text", "image"],
      "api_capabilities": {"messages": {"tool_calling": True}},
      "effort": {"supported_levels": ["low", "high", "max"], "default_level": "high"}},
     {"id": "deepseek-v4-pro", "name": "DeepSeek V4 Pro", "context_window": 1_000_000,
-     "max_output_tokens": 256_000, "input_modalities": ["text"],
+     "max_output_tokens": 384_000, "input_modalities": ["text"],
      "api_capabilities": {"messages": {"tool_calling": True}},
      "effort": {"supported_levels": ["low", "high", "max"], "default_level": "high"}},
 )

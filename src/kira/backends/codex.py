@@ -42,6 +42,9 @@ NATIVE_CONTROL_CAPABILITIES = frozenset({"steering", "planning", "native_fork",
                                        "native_compaction", "context_controls"})
 MAX_RPC_FRAME = 8 * 1024 * 1024
 REQUIRED_NATIVE_AGENT_FEATURES = frozenset({"multi_agent_v2", "multi_agent_v2_dynamic_tools"})
+# Deprecated since Codex 0.168 for user configuration, still honoured (it controls the V1
+# fallback) and silent as a thread override. `[agents].enabled` is the current switch and
+# exists with the same meaning since 0.162.1, so Kira sets both.
 LEGACY_NATIVE_AGENT_FEATURES = frozenset({"multi_agent"})
 NATIVE_AGENT_FEATURES = REQUIRED_NATIVE_AGENT_FEATURES | LEGACY_NATIVE_AGENT_FEATURES
 FEATURE_VERIFY_MAX_PAGES = 12
@@ -602,6 +605,7 @@ class CodexBackend:
             disable_native_agents = ctx.disable_native_agents or bool(client_names)
             if disable_native_agents:
                 thread_params["config"]["features"] = dict.fromkeys(NATIVE_AGENT_FEATURES, False)
+                thread_params["config"]["agents"] = {"enabled": False}
             if ctx.request_input is not None:
                 thread_params["config"].setdefault("features", {}).update(
                     dict.fromkeys(QUESTION_FEATURES, True))

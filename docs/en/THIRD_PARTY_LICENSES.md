@@ -68,7 +68,7 @@ and contains:
   information;
 - the Python libraries of `requirements.lock.txt`, with their licenses in the
   `*.dist-info` folders under `runtime\Lib\site-packages`;
-- `uv.exe` from [uv](https://github.com/astral-sh/uv) (Astral Software Inc., MIT
+- `uv.exe` from [uv](https://github.com/astral-sh/uv) (Astral Software Inc. and OpenAI, MIT
   or Apache-2.0), used only by the optional Claude Code procedure. Kira uses it
   under the MIT license, whose text is installed next to it as
   `tools\uv-LICENSE.txt` and is in `packaging/windows/` in the repository.

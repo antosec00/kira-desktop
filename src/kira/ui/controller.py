@@ -529,6 +529,19 @@ def tool_summary(data: Json) -> str:
     return join_ui(sections, "\n\n") if sections else _bounded_formatted(data)
 
 
+def _think_setting(value: Any) -> bool | str | None:
+    """A saved Ollama ``think`` value: a boolean, a level name, or None (model default)."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and 0 < len(value) <= 32 and value[0].isalpha() and all(
+            char.isascii() and (char.isalnum() or char in "_-") for char in value) and value == value.lower():
+        return value
+    return None
+
+
+def _think_option(value: bool | str | None) -> str:
+    return "" if value is None else ("true" if value else "false") if isinstance(value, bool) else value
+
 class BackgroundJob(QThread):
     result = Signal(object)
     failed = Signal(object)
@@ -672,7 +685,7 @@ class Workspace(QObject):
         self._effort = ""
         self._tools = False
         self._num_ctx = 0
-        self._think: bool | None = None
+        self._think: bool | str | None = None
         self._settings: Json = {}
         self._resources: Json = {}
         self._usage: Json = {}
@@ -1756,7 +1769,29 @@ class Workspace(QObject):
 
     @qt_property(int, notify=changed)
     def requestedThink(self) -> int:
-        return 0 if self._think is None else 2 if self._think else 1
+        return 0 if self._think is None else 2 if self._think is True else 1 if self._think is False else 0
+
+    @qt_property("QVariantList", notify=changed)
+    def thinkOptions(self) -> list[str]:
+        """Ollama thinking choices: "" (model default), "false", "true" or a level name.
+
+        From the model's /api/show controls (Ollama 0.34.3+); otherwise off and on.
+        """
+        row = next((model for model in self.models if model.get("id") == self._model), {})
+        thinking = row.get("thinking") if self._backend == "ollama" else None
+        values = thinking.get("values") if isinstance(thinking, dict) else None
+        if not isinstance(values, list) or not values:
+            return ["", "false", "true"]
+        options = [""]
+        for value in values:
+            option = _think_option(_think_setting(value))
+            if option and option not in options:
+                options.append(option)
+        return options
+
+    @qt_property(str, notify=changed)
+    def selectedThink(self) -> str:
+        return _think_option(self._think)
 
     @qt_property(bool, notify=changed)
     def toolsEnabled(self) -> bool:
@@ -3051,7 +3086,7 @@ class Workspace(QObject):
         self._effort = settings.get("reasoning_effort", "")
         self._tools = bool(settings.get("tools", False))
         self._num_ctx = settings.get("num_ctx", 0)
-        self._think = settings.get("think") if isinstance(settings.get("think"), bool) else None
+        self._think = _think_setting(settings.get("think"))
         self.ensure_direct_catalog()
 
     def _replay_next(self) -> None:
@@ -3492,7 +3527,7 @@ class Workspace(QObject):
             self.changed.emit()
 
     def _configure_session(self, model: str, effort: str, *, num_ctx: int | None = None,
-                           think: bool | None = None, include_think: bool = False) -> None:
+                           think: bool | str | None = None, include_think: bool = False) -> None:
         # Configuration is durable service state; a failed request must not
         # change the selected chat, its transcript, draft or provider thread.
         if not self.connected or self._chat_failed or self._session.get("team_id"):
@@ -3563,10 +3598,15 @@ class Workspace(QObject):
 
     @Slot(int)
     def setThink(self, value: int) -> None:
-        if self.busy or self._backend != "ollama" or value not in {0, 1, 2}:
+        if value in {0, 1, 2}:
+            self.setThinkValue(["", "false", "true"][value])
+
+    @Slot(str)
+    def setThinkValue(self, value: str) -> None:
+        think = _think_setting({"": None, "false": False, "true": True}.get(value, value))
+        if self.busy or self._backend != "ollama" or (value and think is None):
             return
-        think = None if value == 0 else value == 2
-        if think == self._think:
+        if think is self._think or isinstance(think, str) and think == self._think:
             return
         if self._session:
             self._configure_session(self._model, self._effort, think=think, include_think=True)

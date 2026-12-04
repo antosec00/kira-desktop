@@ -268,6 +268,36 @@ async def test_catalog_preserves_loaded_and_model_context_as_distinct(tmp_path):
         await backend.close()
 
 
+@pytest.mark.parametrize(("thinking", "expected"), [
+    # GET /api/show "thinking" (Ollama 0.34.3+): booleans or named levels, and the default.
+    ({"values": ["low", "high", "max"], "default": "max"}, {"values": ["low", "high", "max"], "default": "max"}),
+    ({"values": [False, True], "default": True}, {"values": [False, True], "default": True}),
+    # Anything Kira cannot use leaves today's off/on choice.
+    ({"values": ["low", "high"], "default": "max"}, None),
+    ({"values": [True], "default": "true"}, None),
+    ({"values": ["low", "low"], "default": "low"}, None),
+    ({"values": ["Low Effort"], "default": "Low Effort"}, None),
+    ({"values": [], "default": None}, None),
+    ("max", None),
+    (None, None),
+])
+async def test_catalog_lists_the_models_thinking_controls(thinking, expected):
+    async def handler(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": "fixture", "size": 42}]})
+        if request.url.path == "/api/ps":
+            return httpx.Response(200, json={"models": []})
+        return httpx.Response(200, json={"capabilities": ["thinking"], "thinking": thinking})
+    backend = OllamaBackend()
+    await install_transport(backend, handler)
+    try:
+        model = (await backend.discover())["models"][0]
+        assert model.get("thinking") == expected
+        assert "metadata_error" not in model
+    finally:
+        await backend.close()
+
+
 async def test_two_runs_reopened_store_preserves_tool_result_messages(tmp_path):
     from kira.service.storage import Store, encode
 

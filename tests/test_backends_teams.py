@@ -139,6 +139,7 @@ async def test_registered_mailbox_executes_once_and_native_tools_remain_observat
     assert request_map["thread/start"]["dynamicTools"] == tool_specs()
     assert request_map["thread/start"]["config"]["features"] == dict.fromkeys(
         codex.NATIVE_AGENT_FEATURES, False)
+    assert request_map["thread/start"]["config"]["agents"] == {"enabled": False}
     assert request_map["experimentalFeature/list"]["threadId"] == "team-thread"
     assert request_map["turn/start"]["model"] == "fixture-model"
     assert request_map["turn/start"]["effort"] == "ultra"

@@ -2136,6 +2136,9 @@ ApplicationWindow {
                                             imageAttachments: workspace.imageInputsEnabled
                                             width: composerScroll.availableWidth
                                             height: composerScroll.inputHeight
+                                            // From the typed text only: since Qt 6.11.3 the placeholder wraps, and its
+                                            // height would bring up the scroll bar and narrow this width (binding loop).
+                                            implicitHeight: contentHeight + topPadding + bottomPadding
                                             placeholderText: workbench.guidanceMode ? qsTr("Aggiungi indicazioni al turno in corso…") : workspace.audioGenerationSelected ? qsTr("Scrivi il testo da leggere ad alta voce…") : workspace.imageGenerationSelected ? qsTr("Descrivi l'immagine da creare, o allegane una da modificare…") : qsTr("Descrivi il prossimo passo… (@ per contesto, / per comandi)")
                                             onTextChanged: {
                                                 workspace.setDraftText(text)
@@ -3380,10 +3383,16 @@ ApplicationWindow {
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Ragionamento interno del modello"); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true }
                                         KComboBox {
                                             objectName: "ollamaThinkMode"; Layout.preferredWidth: 190
-                                            model: [qsTr("Predefinito del modello"), qsTr("Ragionamento interno disattivato"), qsTr("Ragionamento interno attivato")]
-                                            currentIndex: workspace.requestedThink
+                                            // The model's own controls when Ollama lists them (0.34.3+): off, on or named levels.
+                                            function label(value) {
+                                                return value === "" ? qsTr("Predefinito del modello") : value === "false" ? qsTr("Ragionamento interno disattivato")
+                                                    : value === "true" ? qsTr("Ragionamento interno attivato") : qsTr("Livello %1").arg(value)
+                                            }
+                                            model: workspace.thinkOptions.map(label)
+                                            currentIndex: Math.max(0, workspace.thinkOptions.indexOf(workspace.selectedThink))
+                                            displayText: currentIndex === 0 && workspace.selectedThink.length > 0 ? qsTr("%1 · salvato").arg(label(workspace.selectedThink)) : currentText
                                             enabled: !workspace.busy && !assistant.active
-                                            onActivated: workspace.setThink(currentIndex)
+                                            onActivated: workspace.setThinkValue(workspace.thinkOptions[currentIndex])
                                             Accessible.name: qsTr("Modalità di ragionamento Ollama")
                                         }
                                     }
