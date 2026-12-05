@@ -10,10 +10,12 @@ from PySide6.QtCore import (
     QObject,
     QPersistentModelIndex,
     Qt,
+    Signal,
     Slot,
 )
 
 from kira.ui.presentation import limit_ui, refresh_ui, tr
+from kira.ui.qt_properties import qt_property
 from kira.ui.service_errors import tool_error_summary
 
 
@@ -73,9 +75,19 @@ class TranscriptModel(QAbstractListModel):
     MAX_BODY = 131_072
     PREVIEW_LINES = 12
     PREVIEW_CHARS = 1600
+    latestAssistantChanged = Signal()
+    replyRowsChanged = Signal()
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
+        # Row of Kira's most recent reply: its message actions stay visible.
+        self._latest_assistant = -1
+        # Row of Kira's first reply to each run: it carries the run's reasoning.
+        self._first_replies: dict[str, int] = {}
+        for change in (self.rowsInserted, self.rowsRemoved, self.modelReset, self.dataChanged):
+            change.connect(self._refresh_latest_assistant)
+        for change in (self.rowsInserted, self.rowsRemoved, self.modelReset):
+            change.connect(self._refresh_first_replies)
         self.rows: list[dict[str, Any]] = []
         self.omitted = 0
         self._batch_depth = 0
@@ -118,6 +130,35 @@ class TranscriptModel(QAbstractListModel):
         self._tool_group_token = max(self._tool_group_token, int(state.get("tool_group_token", 0)))
         self._rebuild_find_index()
         self.endResetModel()
+
+    @Slot()
+    def _refresh_latest_assistant(self) -> None:
+        rows = self.rows if self._published_rows is None else self._published_rows
+        latest = next((row for row in range(len(rows) - 1, -1, -1)
+                       if rows[row].get("kind") == "assistant"), -1)
+        if latest != self._latest_assistant:
+            self._latest_assistant = latest
+            self.latestAssistantChanged.emit()
+
+    @qt_property(int, notify=latestAssistantChanged)
+    def latestAssistantRow(self) -> int:
+        return self._latest_assistant
+
+    @Slot()
+    def _refresh_first_replies(self) -> None:
+        rows = self.rows if self._published_rows is None else self._published_rows
+        first: dict[str, int] = {}
+        for row, value in enumerate(rows):
+            run_id = value.get("runId")
+            if value.get("kind") == "assistant" and run_id and run_id not in first:
+                first[str(run_id)] = row
+        if first != self._first_replies:
+            self._first_replies = first
+            self.replyRowsChanged.emit()
+
+    @qt_property("QVariantMap", notify=replyRowsChanged)
+    def firstReplyRows(self) -> dict[str, int]:
+        return dict(self._first_replies)
 
     def roleNames(self) -> dict[int, QByteArray]:
         return {int(Qt.ItemDataRole.UserRole) + i: QByteArray(name.encode())

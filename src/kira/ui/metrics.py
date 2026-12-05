@@ -220,6 +220,23 @@ def usd_text(value: Any, billing_mode: str = "api", *, with_mode: bool = True) -
     return base
 
 
+def eur_text(value: Any) -> str:
+    """A charge in euro as the interface writes amounts: "0,02 €", "< 0,01 €" for less than a cent."""
+    valid = number(value)
+    if valid is None:
+        return tr(UNKNOWN)
+    if 0 < valid < 0.005:
+        return "< " + decimal(0.01, 2) + " €"
+    return decimal(float(valid), 2) + " €"
+
+
+def charge_text(cost: dict[str, Any], *, with_mode: bool = True) -> str:
+    """What a request cost: the euro charge Kira Cloud reports, otherwise the dollar figure."""
+    if cost.get("charged_eur") is not None:
+        return eur_text(cost["charged_eur"])
+    return usd_text(cost["total_cost_usd"], cost["billing_mode"], with_mode=with_mode)
+
+
 def compact_tokens(value: Any) -> str:
     valid = number(value)
     if valid is None:
@@ -280,6 +297,7 @@ def present_context_gauge(
                 "output_tokens": thread.get("outputTokens", 0),
                 "total_tokens": thread.get("totalTokens"),
                 "charged_usd": thread.get("chargedUsd"),
+                "charged_eur": thread.get("chargedEur"),
             },
             backend=gauge["backend"],
             model=gauge["model"],
@@ -300,11 +318,7 @@ def present_context_gauge(
         full_label = f"{used_compact} / {cap_compact} · {pct_str}"
         short_label = f"{used_compact} · {pct_str}" if (gauge["used_tokens"] > 0 and u) else pct_str
 
-    cost_badge = (
-        usd_text(active_cost["total_cost_usd"], active_cost["billing_mode"], with_mode=False)
-        if active_cost["measured"]
-        else ""
-    )
+    cost_badge = charge_text(active_cost, with_mode=False) if active_cost["measured"] else ""
     cache_pct = active_cost["cache_hit_percent"]
     cache_badge = f"Cache {decimal(cache_pct, 0)}%" if active_cost["measured"] and cache_pct > 0 else ""
 
@@ -329,13 +343,12 @@ def present_context_gauge(
         lines.append(
             tr(
                 "Costo ultimo turno: {cost}",
-                cost=usd_text(cost["total_cost_usd"], cost["billing_mode"], with_mode=True),
+                cost=charge_text(cost),
             )
         )
         if session_cost and session_cost["measured"]:
             lines.append(
-                f"{tr('Totale cumulativo sessione')}: "
-                f"{usd_text(session_cost['total_cost_usd'], session_cost['billing_mode'], with_mode=True)}"
+                f"{tr('Totale cumulativo sessione')}: {charge_text(session_cost)}"
             )
         if (active_cost.get("cached_input_tokens") or 0) > 0:
             lines.append(
@@ -351,6 +364,8 @@ def present_context_gauge(
         "label": full_label,
         "short_label": short_label,
         "cost_badge": cost_badge,
+        # "api" when the cost is a real charge or list price; "subscription" and "local" are estimates.
+        "billing_mode": active_cost["billing_mode"] if active_cost["measured"] else "",
         "cache_badge": cache_badge,
         "tooltip": "\n".join(lines),
     }
@@ -383,6 +398,7 @@ def present_telemetry(
                 "output_tokens": thread.get("outputTokens", 0),
                 "total_tokens": thread.get("totalTokens"),
                 "charged_usd": thread.get("chargedUsd"),
+                "charged_eur": thread.get("chargedEur"),
             },
             backend=resolved_backend,
             model=resolved_model,
@@ -399,7 +415,7 @@ def present_telemetry(
         row(tr("Modalità di calcolo"), mode_label),
         row(
             tr("Costo ultimo turno / richiesta"),
-            usd_text(cost["total_cost_usd"], billing_mode) if cost["measured"] else tr(UNKNOWN),
+            charge_text(cost) if cost["measured"] else tr(UNKNOWN),
         ),
         row(
             tr("Ingresso non in cache"),
@@ -418,7 +434,7 @@ def present_telemetry(
         cost_rows.append(
             row(
                 tr("Totale cumulativo sessione"),
-                usd_text(session_cost["total_cost_usd"], billing_mode),
+                charge_text(session_cost),
             )
         )
 

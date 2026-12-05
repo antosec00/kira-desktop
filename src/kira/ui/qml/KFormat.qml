@@ -93,6 +93,33 @@ QtObject {
         return parts.join("  ·  ")
     }
 
+    // A message row records an internal state word (or a service state); its
+    // header shows the label the app already uses for that state, never the
+    // word itself. Labels the service wrote (guidance, team) are already readable.
+    function messageStatus(status) {
+        const text = String(status || "")
+        switch (text.toLowerCase()) {
+        case "": return ""
+        case "streaming": return qsTr("Sto rispondendo…")
+        case "in esecuzione": case "running": case "started": return qsTr("in esecuzione")
+        case "completo": case "completed": case "complete": case "success": case "succeeded": return qsTr("completo")
+        case "confermato": case "confirmed": return qsTr("confermato")
+        case "errore": case "error": case "failed": case "failure": return qsTr("errore")
+        case "incompleto": case "incomplete": case "interrupted": return qsTr("incompleto")
+        case "esito non confermato": case "unconfirmed": return qsTr("esito non confermato")
+        case "in attesa del browser": return qsTr("in attesa del browser")
+        case "in attesa": case "waiting": return qsTr("In attesa")
+        case "awaiting_input": return qsTr("Serve una decisione")
+        case "in coda": case "queued": case "pending": return qsTr("In coda")
+        case "in pausa": case "paused": return qsTr("In pausa")
+        case "annullato": case "cancelled": case "canceled": return qsTr("Annullato")
+        case "cancelling": return qsTr("Arresto richiesto")
+        case "unknown": return qsTr("Esito sconosciuto")
+        }
+        // Any other bare machine word stays hidden behind the unknown outcome.
+        return /^[a-z_]+$/.test(text) ? qsTr("Esito sconosciuto") : qsTr(text)
+    }
+
     // Service timestamps are ISO 8601 in UTC; show them in the interface
     // language and the computer's time zone, like the Python views do.
     function timestamp(value) {

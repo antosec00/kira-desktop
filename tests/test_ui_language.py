@@ -155,6 +155,41 @@ def test_language_preserves_user_provider_paths_code_drafts_and_copy(language_ui
     assert not calls
 
 
+def test_message_header_never_shows_a_raw_state(language_ui, qtbot):
+    workspace, window, localization, calls = language_ui
+    # Every state the controller records on a message row, the service states the
+    # tool groups read, and a label the service already wrote.
+    expected = {
+        "streaming": ("Sto rispondendo…", "Responding…"),
+        "in esecuzione": ("in esecuzione", "running"), "running": ("in esecuzione", "running"),
+        "started": ("in esecuzione", "running"),
+        "completo": ("completo", "complete"), "completed": ("completo", "complete"),
+        "confermato": ("confermato", "confirmed"), "confirmed": ("confermato", "confirmed"),
+        "errore": ("errore", "error"), "error": ("errore", "error"), "failed": ("errore", "error"),
+        "incompleto": ("incompleto", "incomplete"), "interrupted": ("incompleto", "incomplete"),
+        "esito non confermato": ("esito non confermato", "unconfirmed outcome"),
+        "unconfirmed": ("esito non confermato", "unconfirmed outcome"),
+        "in attesa del browser": ("in attesa del browser", "waiting for browser"),
+        "waiting": ("In attesa", "Waiting"), "awaiting_input": ("Serve una decisione", "Decision required"),
+        "queued": ("In coda", "Queued"), "pending": ("In coda", "Queued"),
+        "paused": ("In pausa", "Paused"), "cancelled": ("Annullato", "Cancelled"),
+        "cancelling": ("Arresto richiesto", "Stop requested"), "unknown": ("Esito sconosciuto", "Unknown outcome"),
+        "some_future_state": ("Esito sconosciuto", "Unknown outcome"),
+        "Indicazioni inviate al provider": ("Indicazioni inviate al provider", "Guidance submitted to the provider"),
+    }
+    for status in expected:
+        workspace.transcript.append(kind="assistant", title="KIRA", body="Risposta", status=status)
+    qtbot.wait(60)
+    root = window.contentItem()
+    for language, column in (("it", 0), ("en", 1), ("it", 0)):
+        localization.setLanguage(language)
+        qtbot.wait(40)
+        shown = [evaluate(item(root, "messageStatus_0"), f"kformat.messageStatus({json.dumps(status)})") for status in expected]
+        assert shown == [labels[column] for labels in expected.values()]
+        assert item(root, "messageStatus_0").property("text") == expected["streaming"][column]
+    assert [row["status"] for row in workspace.transcript.rows] == list(expected)
+
+
 def test_qml_catalog_covers_every_marked_source_and_preserves_placeholders():
     directory = Path(__file__).parents[1] / "src/kira/ui"
     catalog = {}
@@ -163,7 +198,7 @@ def test_qml_catalog_covers_every_marked_source_and_preserves_placeholders():
     source_pattern = re.compile(r'\bqsTr\(\s*("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\')')
     sources = {ast.literal_eval(match.group(1)) for path in (directory / "qml").glob("*.qml")
                for match in source_pattern.finditer(path.read_text())}
-    statuses = {"completo", "in esecuzione", "confermato", "errore", "incompleto", "esito non confermato", "streaming"}
+    statuses = {"completo", "in esecuzione", "confermato", "errore", "incompleto", "esito non confermato"}
     assert sources | statuses <= set(catalog)
     for source, translated in catalog.items():
         assert translated.strip(), source

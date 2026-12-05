@@ -20,27 +20,27 @@ REVIEWED_BINARY = {
     # Documentation and showcase media rendered by scripts/render_doc_screenshots.py
     # and scripts/render_showcase_media.py from synthetic fixture data.
     "docs/images/chat-dark.png":
-        "0d532259365ba6f5a4e94e2a2419548b31395b80017c4103bdc5dd4d58837c7e",
+        "fc7cd61486277c2ac363ac7860bc178b4dbbd5e240bb80a2c99e9b9a3b64f30b",
     "docs/images/chat-light.png":
-        "6cebf557c02e5c50150c9ff9759e572af2f8eb4e45f51ead1006ad293d0878c7",
+        "ce291f4c961216a10724abc4428e8fd977bb719188e3e14da89257f23bf18e55",
     "docs/images/model-popover.png":
-        "32d0b4c388298cafb24de25ad73f9f2992b5d3a55d2b5902b36577da6de7317c",
+        "145a641e8ee47c57eaf3dcd876599419c0ea2bb538c4358e3faff726845d7852",
     "docs/images/models.png":
-        "94fc57d7caeb0341a7fdfe858abe4bd35fa953f1e8803cb9f5351bc64987f243",
+        "97c53165d644643a967e84fdcc4a7672711de40dd48e2b080a0df26654e1578b",
     "docs/images/settings.png":
-        "746eb94edf506a091c32a163bfc488ceb4979fecb3039916c634516b0bcc0026",
+        "c953b4f7595c322fbc5ba4a0c6fd36fe7ced83f856e1cade92ec0cd698c32157",
     "docs/images/model-filters.png":
-        "bedd04286cbf5e07e04398128dc5eda16ad6315fcf17253fec3dd1a2b3f5379d",
+        "9a9ccf144d1a846c84319f38c0e61e6089e071d7f1346926aa462c96956b6036",
     "docs/images/chat-dark-en.png":
-        "5aaa14d8513f9e677e1504505df6015fa8cd4fbaa402178a4f3776e7edad2a4b",
+        "73ae8389bb5aa7554d564a81380eba84706db9668273b33d6fcd6b982035ac62",
     "docs/images/chat-browser-en.png":
-        "543125b22a8c17b6a2dd85d48e31b3009bc863a7470a327fdf41b408557e8b75",
+        "f10d73711ba0e5aca2aa728d22e8888dc16debd4833ae6d2b22d54ad22af64df",
     "docs/images/models-en.png":
-        "133652d7eff37fb304e6fc651acd1731e7dfafd87b2497f38b186a97f2cae754",
+        "e65140886a452a9765e5a084734c2b2b2e5076e8e68bafece010a77bec9b1c57",
     "docs/images/model-popover-en.png":
-        "6700fa06fd33ec6bc62c7f782015637f6aa789fc0b520dccc3f40f04f573b1e6",
+        "03c9687caef873f39b0440b0ce879014527bf0e0d6a78efa2c5114604c9b0c03",
     "docs/images/kira-showcase.gif":
-        "1761dca7cf89e76ae5c40cd49ce019c05845c47dac1022cee96c07371907e70d",
+        "d5989b31e67305584b72054345ee455f89706114b03036da31d92941112c6b3d",
     # Windows installer artwork and icon rendered from the mascot by
     # scripts/render_installer_images.py.
     "packaging/windows/installer-welcome.bmp":
@@ -57,32 +57,55 @@ REVIEWED_BINARY = {
 }
 HISTORICAL_REVIEWED_BINARY = {
     "docs/images/chat-dark.png": {
-        "456accb29144ce12c4ca6bf46c468d0c6c0a7b89a5549b1ba804fa4e1ddeac32",
         "04a33083480a04ac7df40d42c5d55a64f0ffc275d50a9500f28e5c6479247e23",
+        "0d532259365ba6f5a4e94e2a2419548b31395b80017c4103bdc5dd4d58837c7e",
+        "456accb29144ce12c4ca6bf46c468d0c6c0a7b89a5549b1ba804fa4e1ddeac32",
         "e250593fac75694d09957f6c1e1ad0e659b4f19943d7bff5084e9d747acd9c6e",
     },
     "docs/images/chat-light.png": {
-        "2e7c51153914b10e35042ab6af12701ee1a85fd0d3405ae1e1bdac8a06fae987",
-        "bb094e3addbf7e306d945f54e294ba55a4bce111a5661e3ef28ebb19bac1a6b7",
         "240e2f371e600b55e0a39017a096a52d056aa16082cd248765400cd8401be40c",
+        "2e7c51153914b10e35042ab6af12701ee1a85fd0d3405ae1e1bdac8a06fae987",
+        "6cebf557c02e5c50150c9ff9759e572af2f8eb4e45f51ead1006ad293d0878c7",
+        "bb094e3addbf7e306d945f54e294ba55a4bce111a5661e3ef28ebb19bac1a6b7",
     },
     "docs/images/model-popover.png": {
-        "f8d0e29924051e13e02e2d3ae753441a50c5636dcb7e33ce03b30e8819d4fd09",
+        "32d0b4c388298cafb24de25ad73f9f2992b5d3a55d2b5902b36577da6de7317c",
         "e6bf5b48f7be6f1dcd4e4b685613fc15f28081febc77021b1d9bf59e6379c79b",
+        "f8d0e29924051e13e02e2d3ae753441a50c5636dcb7e33ce03b30e8819d4fd09",
     },
     "docs/images/models.png": {
+        "94fc57d7caeb0341a7fdfe858abe4bd35fa953f1e8803cb9f5351bc64987f243",
+        "95460fada5d95a6d2a2b6e0c9651f3d6fae68b4520c363367320c618f83c175d",
         "da44e604f377745a6168223e3acadaac21908a8afe28d5d28be36333f2ff9e49",
         "fad14491b799abe415824a674166bbec04ba733837215e5d00daa5085b3acafd",
-        "95460fada5d95a6d2a2b6e0c9651f3d6fae68b4520c363367320c618f83c175d",
     },
     "docs/images/settings.png": {
+        "746eb94edf506a091c32a163bfc488ceb4979fecb3039916c634516b0bcc0026",
         "81e33f26a43c0ecfb0306963a1ee7beb5202b3d8be01163009356cfbdf4a18e4",
-        "d921946b0ac3fde61699a148411e2c09e763d30fb6ea6f83659dd8ad028effb1",
         "b125f1aad891d9cd51404fb8e00caad585422bc61ceb78ee050cac3a36e3e3fe",
+        "d921946b0ac3fde61699a148411e2c09e763d30fb6ea6f83659dd8ad028effb1",
     },
-    "docs/images/chat-dark-en.png": {"0e52d967085c03715b860095e0dff5c4b711efe6a6460676b3c3224ea3dd5fee"},
-    "docs/images/models-en.png": {"2adca707b2c6ba5df1333aa7c0540050b3a9acdefc728ed9cc71edee47d815aa"},
-    "docs/images/kira-showcase.gif": {"7cb23ae5845f51ab22cb2f70ccffc0428c5cd07fd5b2bec70262f70bd5f4f824"},
+    "docs/images/model-filters.png": {
+        "bedd04286cbf5e07e04398128dc5eda16ad6315fcf17253fec3dd1a2b3f5379d",
+    },
+    "docs/images/chat-dark-en.png": {
+        "0e52d967085c03715b860095e0dff5c4b711efe6a6460676b3c3224ea3dd5fee",
+        "5aaa14d8513f9e677e1504505df6015fa8cd4fbaa402178a4f3776e7edad2a4b",
+    },
+    "docs/images/chat-browser-en.png": {
+        "543125b22a8c17b6a2dd85d48e31b3009bc863a7470a327fdf41b408557e8b75",
+    },
+    "docs/images/models-en.png": {
+        "133652d7eff37fb304e6fc651acd1731e7dfafd87b2497f38b186a97f2cae754",
+        "2adca707b2c6ba5df1333aa7c0540050b3a9acdefc728ed9cc71edee47d815aa",
+    },
+    "docs/images/model-popover-en.png": {
+        "6700fa06fd33ec6bc62c7f782015637f6aa789fc0b520dccc3f40f04f573b1e6",
+    },
+    "docs/images/kira-showcase.gif": {
+        "1761dca7cf89e76ae5c40cd49ce019c05845c47dac1022cee96c07371907e70d",
+        "7cb23ae5845f51ab22cb2f70ccffc0428c5cd07fd5b2bec70262f70bd5f4f824",
+    },
 }
 HOME = re.compile(rb"/(?:home|Users)/[A-Za-z0-9_.-]+|[A-Za-z]:\\Users\\[A-Za-z0-9_.-]+")
 FIXTURE_HOMES = {

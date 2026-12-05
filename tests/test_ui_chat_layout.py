@@ -5,7 +5,8 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPointF, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, QPointF, Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtTest import QTest
 
@@ -237,7 +238,7 @@ def test_activity_dots_pause_for_reduced_motion_waits_and_hidden_window(chat_ui,
     assert not activity.property("animating")
 
 
-def test_chat_defaults_to_full_width_and_jump_button_stays_clear_of_scrollbar(chat_ui, qtbot):
+def test_chat_defaults_to_reading_column_and_jump_button_stays_clear_of_scrollbar(chat_ui, qtbot):
     view, window, _, _ = chat_ui
     window.resize(1680, 900)
     for index in range(45):
@@ -248,12 +249,16 @@ def test_chat_defaults_to_full_width_and_jump_button_stays_clear_of_scrollbar(ch
     bar = item(root, "conversationScrollBar")
     composer = item(root, "composerCard")
     jump = item(root, "jumpToLatestButton")
-    assert composer.width() > 1100
+    # The composer lines up with the messages' reading column.
+    assert composer.width() == pytest.approx(780)
     entry = next(
         entry for child in conversation.childItems() for entry in child.childItems()
         if entry.objectName().startswith("messageEntry_") and entry.width() > 0
     )
-    assert entry.width() == pytest.approx(conversation.width() - bar.width() - 8, abs=2)
+    # A centered reading column; the scrollbar stays at the edge of the chat area.
+    assert entry.width() == pytest.approx(780)
+    assert entry.x() == pytest.approx((conversation.width() - bar.width() - 8 - 780) / 2, abs=1)
+    assert bar.mapToScene(QPointF(0, 0)).x() > entry.mapToScene(QPointF(entry.width(), 0)).x() + 100
     assert not jump.isVisible()
 
     # Drag thumb partway up: jump button appears cleanly centered and never touches the scrollbar.
@@ -317,3 +322,55 @@ def test_projects_sidebar_button_shows_projects_sorted_by_latest_activity(chat_u
     qtbot.wait(60)
     assert not window.property("projectsOverview")
     assert split.isVisible() and not overview.isVisible()
+
+
+def test_user_bubble_is_compact_and_message_actions_appear_on_hover(chat_ui, qtbot):
+    view, window, _, _ = chat_ui
+    window.resize(1680, 900)
+    view.transcript.append(kind="assistant", title="KIRA", body="Earlier synthetic reply", runId="r1")
+    view.transcript.append(kind="user", title="TU", body="Short question?", runId="r2")
+    view.transcript.append(kind="user", title="TU", body="A longer synthetic request. " * 40, runId="r3")
+    view.transcript.append(kind="assistant", title="KIRA", body="Latest synthetic reply", runId="r3",
+                           status="completo")
+    qtbot.wait(120)
+    root = window.contentItem()
+    assert view.transcript.latestAssistantRow == 3
+    short, long = item(root, "messageEntry_1"), item(root, "messageEntry_2")
+    short_card = next(child for child in short.childItems() if child.property("radius") == 16)
+    long_card = next(child for child in long.childItems() if child.property("radius") == 16)
+    # Bubbles fit their text, right-aligned, and never exceed 75% of the column.
+    assert short_card.width() < 260
+    assert short_card.x() + short_card.width() == pytest.approx(short.width(), abs=1)
+    assert long_card.width() == pytest.approx(long.width() * 0.75, abs=1)
+    assert short_card.height() < 60
+    assert item(root, "messageText_2").property("lineCount") > 2
+    window.resize(1100, 800)
+    qtbot.wait(80)
+    assert long_card.width() == pytest.approx(long.width() * 0.75, abs=1)
+    window.resize(1680, 900)
+    qtbot.wait(80)
+    assert long_card.width() == pytest.approx(long.width() * 0.75, abs=1)
+
+    # Copy and source actions are hidden until hover or focus; Kira's latest reply keeps them.
+    assert item(root, "messageActions_0").property("opacity") == 0
+    assert item(root, "messageActions_1").property("opacity") == 0
+    assert item(root, "messageActions_3").property("opacity") == 1
+    for name in ("messageCopy_0", "messageSource_0", "messageCopy_1"):
+        assert item(root, name).isVisible()
+    copy = item(root, "messageCopy_1")
+    assert copy.mapToScene(QPointF(copy.width(), 0)).x() < short_card.mapToScene(QPointF(0, 0)).x()
+    QTest.mouseMove(window, short_card.mapToScene(short_card.boundingRect().center()).toPoint())
+    qtbot.waitUntil(lambda: item(root, "messageActions_1").property("opacity") == 1)
+    QTest.mouseMove(window, QPointF(2, 2).toPoint())
+    qtbot.waitUntil(lambda: item(root, "messageActions_1").property("opacity") == 0)
+    item(root, "messageCopy_0").forceActiveFocus(Qt.FocusReason.TabFocusReason)
+    qtbot.waitUntil(lambda: item(root, "messageActions_0").property("opacity") == 1)
+    QMetaObject.invokeMethod(item(root, "messageCopy_1"), "clicked")
+    assert QGuiApplication.clipboard().text() == "Short question?"
+
+    # Kira's header: name in sentence case with the muted state beside it.
+    title = next(child for child in item(root, "messageStatus_3").parentItem().childItems()
+                 if child.property("text") == "Kira")
+    status = item(root, "messageStatus_3")
+    assert status.property("text") == "completo"
+    assert status.x() - (title.x() + title.width()) < 40

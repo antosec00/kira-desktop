@@ -5,13 +5,14 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QCoreApplication, QEvent, QObject
+from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject
 
 from kira.domain import studio as studio_domain
 from kira.domain.paths import Paths
 from kira.service.studio_agent import attach_studio
 from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
+from composer_menu import find_item
 
 
 def test_studio_is_not_offered_in_this_release():
@@ -31,8 +32,14 @@ def test_studio_button_is_hidden_while_it_is_off(qapp, tmp_path):
     engine = create_engine(workspace)
     try:
         window = engine.rootObjects()[0]
-        button = window.findChild(QObject, "chatStudioButton")
-        assert button is not None and not button.property("visible")
+        menu = window.findChild(QObject, "composerPlusMenu")
+        assert QMetaObject.invokeMethod(menu, "open")
+        qapp.processEvents()
+        content = menu.property("contentItem")
+        # The "+" menu has no Studio entry while Studio is off; its other tools are there.
+        button = find_item(content, "chatStudioButton")
+        assert button is not None and not button.isVisible()
+        assert find_item(content, "chatCanvasButton").isVisible()
         assert not workspace.studio.available
         workspace.studio.showStudio()
         assert not workspace.studio.paneVisible

@@ -41,7 +41,7 @@ called Kiras or "souls". Each one has a name, a working philosophy written by
 you, structured preferences and, if you want, a memory of lessons learned with
 sources.
 
-Press **Soul** in the tool tray below the composer, or open **Settings → Work
+Choose **+ → More → Soul** in the composer, or open **Settings → Work
 → My Kiras**. The panel opens on the right in the **Soul** tab; the editor's
 draft survives closing the panel and switching chats.
 
@@ -239,8 +239,8 @@ The identity applies to the ordinary chat with Kira.
 
 ## Knowledge and tools
 
-Press **Knowledge and tools** in the sidebar, or **Knowledge** in the tray
-below the composer. The **Kira · Knowledge and tools** panel has two tabs:
+Press **Knowledge and tools** in the sidebar, or **+ → Knowledge and tools**
+in the composer. The **Kira · Knowledge and tools** panel has two tabs:
 **Knowledge** and **Project tools**.
 
 ### The Knowledge tab

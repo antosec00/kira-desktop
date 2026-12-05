@@ -217,8 +217,19 @@ def test_reasoning_level_follows_one_rule_in_composer_and_provider_switch(ui, qt
         switch.changed.emit()
         qtbot.wait(20)
         assert evaluate(effort, "visible") is shown, backend
-        assert ("Predefinito del provider" in summary.property("text")) is shown, backend
+        # The chip names the model as the lists do; the default level stays in the tooltip and for screen readers.
+        chip = named(window, "modelControlsToggle")
+        name = next(row["name"] for row in workspace._catalogs[backend]["models"] if row["id"] == model)
+        assert summary.property("text") == workspace.backendShortLabel + " · " + name, backend
+        assert ("Predefinito del provider" in chip.property("toolTipText")) is shown, backend
+        assert f"{name} ({model})" in chip.property("toolTipText")
+        assert evaluate(chip, "Accessible.description") == chip.property("toolTipText")
         assert evaluate(named(window, "switchProviderEffort"), "visible") is shown, backend
+    # A model the provider does not name keeps its id everywhere, without repeating it.
+    use_backend(workspace, "deepseek_account", "unlisted-model")
+    qtbot.wait(20)
+    assert summary.property("text") == workspace.backendShortLabel + " · unlisted-model"
+    assert "unlisted-model (unlisted-model)" not in named(window, "modelControlsToggle").property("toolTipText")
 
 
 def test_model_cards_show_size_for_local_models_in_the_interface_language(ui, qtbot):
@@ -385,4 +396,6 @@ def test_header_export_saves_the_chat_as_markdown_and_memory_as_json(ui, qtbot):
     assert dialog.property("title") == "Esporta memoria"
     assert list(dialog.property("nameFilters"))[0] == "JSON (*.json)"
     assert dialog.property("defaultSuffix") == "json"
-    assert named(window, "projectExportButton").property("toolTipText") == "Esporta chat in Markdown"
+    # Export is in the top bar's "⋯" menu.
+    assert evaluate(window, 'topMenuItems("more")[0].id') == "projectExportButton"
+    assert evaluate(window, 'topMenuItems("more")[0].label') == "Esporta chat in Markdown…"

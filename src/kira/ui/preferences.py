@@ -20,7 +20,7 @@ APPEARANCE_DEFAULTS: dict[str, Any] = {
     "mode": "dark", "separate": False,
     "ui_size": 13, "content_size": 14, "code_size": 12,
     "motion": "legacy", "sidebar_translucent": False, "contrast": 45,
-    "smart_punctuation": False, "full_width": True,
+    "smart_punctuation": False, "full_width": False,
     "diff_indicators": "color", "pointer_cursors": True,
     "shared": deepcopy(STYLE_DEFAULTS), "light": deepcopy(STYLE_DEFAULTS),
     "dark": deepcopy(STYLE_DEFAULTS),
@@ -106,12 +106,14 @@ DEFAULTS = {
     "selected_sessions": {},
     "disabled_backends": [],
     "appearance": deepcopy(APPEARANCE_DEFAULTS),
+    # Set once the bounded reading column became the default (see read_preferences).
+    "reading_column": True,
 }
 
 
 def valid_preference(key: str, value: object) -> bool:
     """Accept typed presentation values; bool is never a numeric font size."""
-    if key in {"onboarding_complete", "chatgpt_plan_welcome_seen", "model_controls_visible", "resume_hint_visible", "details_visible", "reduce_motion", "show_reasoning_summaries", "tool_labels", "check_updates", "anonymous_telemetry"}:
+    if key in {"onboarding_complete", "chatgpt_plan_welcome_seen", "model_controls_visible", "resume_hint_visible", "details_visible", "reduce_motion", "show_reasoning_summaries", "tool_labels", "check_updates", "anonymous_telemetry", "reading_column"}:
         return type(value) is bool
     if key == "skipped_update_version":
         return isinstance(value, str) and (value == "" or re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", value) is not None)
@@ -152,8 +154,17 @@ def read_preferences(directory: Path) -> dict[str, object]:
         value = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(value, dict):
             return deepcopy(DEFAULTS)
-        return {key: value[key] if key in value and valid_preference(key, value[key]) else deepcopy(default)
-                for key, default in DEFAULTS.items()}
+        preferences = {key: value[key] if key in value and valid_preference(key, value[key]) else deepcopy(default)
+                       for key, default in DEFAULTS.items()}
+        if value.get("reading_column") is not True:
+            # Full width used to be the default, so a saved value was almost always
+            # inherited: move once to the reading column. The option stays available
+            # and the next save records the marker with the user's later choice.
+            appearance = preferences["appearance"]
+            if isinstance(appearance, dict):
+                appearance["full_width"] = False
+            preferences["reading_column"] = True
+        return preferences
     except (OSError, ValueError, AttributeError):
         return deepcopy(DEFAULTS)
 

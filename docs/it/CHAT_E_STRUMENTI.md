@@ -73,7 +73,7 @@ o record di esportazione viene mai cancellato da questo pannello.
 
 **Azioni** nell'intestazione apre **Azioni rapide**: una ricerca per nome o
 descrizione delle funzioni dell'app. Lo stesso elenco si apre con
-**Ctrl+Shift+P**, con **Strumenti della chat** (**⋯**) sotto il campo oppure
+**Ctrl+Shift+P**, con **+ → Altro → Altre azioni della chat…** nel campo oppure
 digitando `/` all'inizio del messaggio o dopo uno spazio. Puoi cercare anche
 con termini in inglese come `model`, `plan`, `diff`, `queue`, `fork`.
 
@@ -93,8 +93,8 @@ selezionato e Tab mantiene la normale navigazione tra i controlli.
 
 ## 3. Riferimenti ai file
 
-Premi il chip **File** sotto il campo (oppure **File del progetto** nelle
-azioni rapide), oppure digita `@` seguito da parte del nome: Kira cerca nella
+Scegli **File del progetto** nel menu **+** del campo (oppure nelle azioni
+rapide), oppure digita `@` seguito da parte del nome: Kira cerca nella
 cartella del progetto e inserisce nel messaggio un **riferimento modificabile**
 al file scelto, senza inviare nulla.
 
@@ -181,8 +181,9 @@ dall'esito ancora incerto.
 ## 5. Inviare, accodare, indicare
 
 Sotto il campo di scrittura, a destra, trovi **Invia** (**Ctrl+Invio**) e,
-mentre c'è lavoro in corso, **Accoda**; il pulsante **Coda**, con il numero di
-richieste in attesa, ne apre l'elenco. Quando la **stessa chat** ha un turno
+mentre c'è lavoro in corso, **Accoda**; il chip **Coda N**, che compare quando
+ci sono richieste in attesa, ne apre l'elenco (sempre raggiungibile anche da
+**+ → Altro → Coda del progetto**). Quando la **stessa chat** ha un turno
 attivo, al posto di **Invia** compare **Invia indicazioni**.
 
 | Pulsante | Quando compare | Che cosa fa |
@@ -388,7 +389,7 @@ file del progetto.
 
 ### Esporta chat in Markdown
 
-**Esporta chat in Markdown** (anche con **Esporta** nella barra in alto) salva
+**Esporta chat in Markdown** (anche da **⋯** nella barra in alto) salva
 l'**intera** conversazione persistita, anche quando la vista ne mostra solo una
 parte, seguita dai record di attività conservati e dall'obiettivo corrente, se
 presente. Include le indicazioni accettate durante il lavoro e gli output
@@ -430,8 +431,8 @@ domanda puoi selezionare una delle scelte oppure **Altro** e scrivere la
 risposta; **Invia risposta** si attiva quando tutte le domande del modulo hanno
 una risposta. Nessuna opzione viene scelta o inviata automaticamente.
 
-Il riquadro non è modale: puoi chiuderlo e riaprirlo dal pulsante **Domande**
-nel vassoio degli strumenti o con **Ctrl+Shift+Q**; il banner delle domande
+Il riquadro non è modale: puoi chiuderlo e riaprirlo dal chip **Domande**
+accanto al modello, da **+ → Domande** o con **Ctrl+Shift+Q**; il banner delle domande
 resta visibile finché ci sono risposte da dare. Le domande **asincrone**
 lasciano l'agente continuare il lavoro indipendente; quelle **bloccanti**
 fermano quel turno finché non rispondi.
@@ -617,9 +618,12 @@ orizzontali e link. Vale anche per le conversazioni già salvate. La selezione
 attraversa paragrafi e codice; **Ctrl+C** copia il testo come lo vedi, quindi
 un comando senza i delimitatori del blocco.
 
-Per ogni risposta: **Copia** copia l'intero Markdown originale; **Testo**
-mostra la sorgente e **Formato** torna alla vista formattata (la scelta resiste
-durante lo streaming). I risultati degli strumenti, i messaggi dell'utente e le
+Per ogni risposta, con le icone che compaiono passando sopra col mouse o con
+**Tab** (sempre visibili sull'ultima risposta): **Copia** copia l'intero
+Markdown originale; **Testo** mostra la sorgente e **Formato** torna alla vista formattata (la scelta resiste
+durante lo streaming); **Dettagli** (anche con un clic sullo stato
+nell'intestazione) apre lo stato registrato dell'esecuzione a cui la risposta
+appartiene. I risultati degli strumenti, i messaggi dell'utente e le
 etichette restano sempre testo letterale.
 
 - I **link** si aprono solo al clic: pagine HTTP/HTTPS con un host e senza
@@ -681,14 +685,14 @@ e non toccano permessi dei progetti, modelli o credenziali.
 | **Densità dell'interfaccia** | **Comoda** (predefinita) / **Compatta** | |
 | **Riduci le animazioni** (in **Aspetto**) | **Segui il sistema** / **Sempre** / **Mai** | Ferma le animazioni mantenendo i testi di stato. |
 | **Barra laterale** | **Intera** / **Solo icone** / **Nascosta** | Anche con **Ctrl+B**. |
-| **Etichette accanto alle icone degli strumenti** | sì / no | Mostra il testo accanto alle icone del vassoio sotto il campo. |
+| **Etichette accanto alle icone degli strumenti** | sì / no | Mostra il testo accanto alle icone del campo di scrittura (**+**, cerchio del contesto). Anche in **+ → Altro** e nel menu **Visualizza**. |
 | **Apri le opzioni del modello con la chat** | sì / no | Apre **Provider, modello e ragionamento** entrando in una chat. |
-| **Mostra il pannello Dettagli** | sì / no | Il pannello a destra parte chiuso; anche **Dettagli** nella barra in alto lo apre o lo chiude, e la scelta viene ricordata. |
+| **Mostra il pannello Dettagli** | sì / no | Il pannello a destra parte chiuso; anche l'icona **Dettagli** nella barra in alto lo apre o lo chiude, e la scelta viene ricordata. |
 | **Chiedi conferma prima di chiudere la finestra** | **Quando c'è lavoro in corso** / **Sempre** / **Mai** | Chiudere la finestra non ferma mai un turno. |
 | **Apri i file con** | **Applicazione predefinita del sistema** / **Visual Studio Code** | VS Code richiede il comando `code`; se manca, Kira lo segnala. |
 | **Permessi dei nuovi progetti** | **Sola lettura** (predefinito) e gli altri | I progetti esistenti non cambiano; i permessi più ampi vanno scelti esplicitamente. |
 | **Mostra il suggerimento «Il prossimo passo»** | sì / no | **Nascondi** lo chiude; qui lo riattivi. Non cancella la nota salvata. |
-| **Mostra riepiloghi del ragionamento** | sì / no | Mostra o nasconde il pannello **Riepilogo del ragionamento** sotto la chat senza interrompere il lavoro. |
+| **Mostra riepiloghi del ragionamento** | sì / no | Mostra o nasconde la riga **Ragionamento** nelle risposte di Kira (e il riepilogo in arrivo sopra il campo) senza interrompere il lavoro. |
 
 Il **Riepilogo del ragionamento** è il riassunto pubblico che alcuni provider
 (Codex, OpenAI diretto, Google Cloud, Kira Cloud, OpenRouter) forniscono durante

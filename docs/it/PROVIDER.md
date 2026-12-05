@@ -1000,9 +1000,9 @@ il browser sulla pagina di accesso di kiradesktop.com, confermi il collegamento
 del dispositivo e l'applicazione risulta collegata. **La password non viene mai
 digitata dentro l'applicazione.** In alternativa premi **Accedi con un token**,
 incolla il token di collegamento che trovi nella Console del tuo account e
-premi **Collega**. Lo stesso pannello si apre anche dal pulsante **Accedi a
-Kira** della barra laterale e da **Accedi a Kira Account** nella riga di stato
-del provider.
+premi **Collega**. Lo stesso pannello si apre anche dalla scheda **Accedi a
+Kira** in fondo alla barra laterale e da **Accedi a Kira Account** nella riga di
+stato del provider.
 
 Sul computer Kira conserva solo il token di collegamento del dispositivo, in
 un file del profilo locale leggibile solo dal tuo utente (`0600`). Puoi
@@ -1016,7 +1016,15 @@ Il pannello **Kira Cloud** mostra il piano attivo, il credito AI del mese
 (disponibile e utilizzato, nella valuta del tuo account), la data di rinnovo e
 i limiti del piano, cioè quante richieste puoi avere in corso
 contemporaneamente e quante al minuto. Il saldo si aggiorna al termine di ogni
-risposta. **Gestisci il piano nella Console** porta alla pagina del tuo account con un collegamento
+risposta ed è sempre visibile nella scheda dell'account in fondo alla barra
+laterale (nome, piano e credito); un clic sulla scheda apre questo pannello.
+Sotto il campo di scrittura, a destra della riga dei permessi, **Questa chat:**
+riporta quanto è costata finora la chat, in euro e con la virgola (per esempio
+**Questa chat: 0,02 €**; sotto il centesimo **< 0,01 €**); il suggerimento e
+**Uso** riportano anche il costo dell'ultima richiesta. Gli altri provider a
+consumo mostrano il costo nella propria valuta; per i piani in abbonamento e i
+modelli locali la riga non compare. Il credito ricompare sotto il campo solo
+quando chiede attenzione: account non collegato o credito esaurito. **Gestisci il piano nella Console** porta alla pagina del tuo account con un collegamento
 monouso, senza chiederti di nuovo la password.
 
 Ogni richiesta consuma credito in base al modello scelto e alla quantità di
@@ -1309,7 +1317,8 @@ dell'agente in questa chat** torna alla conferma per azione.
 
 ## Uso e risorse
 
-**Uso** nel vassoio sotto la chat e **Gestisci utilizzo** aprono lo stesso
+Il cerchio del contesto nel campo di scrittura, **+ → Altro → Uso e costi** e
+**Gestisci utilizzo** aprono lo stesso
 pannello. Il selettore del provider al suo interno sceglie solo quale fonte
 stai consultando: non cambia il provider della chat.
 
@@ -1364,12 +1373,15 @@ di Windows.
 
 ## Riepilogo del ragionamento
 
-Quando il provider lo fornisce, sotto la chat, vicino alla riga di attività,
-compare il pannello **Riepilogo del ragionamento**. Mostra il provider,
-un'anteprima compatta e lo stato (disponibile, parziale, troncato); puoi espanderlo,
-selezionare il testo e consultare i riepiloghi delle esecuzioni precedenti della
-stessa chat. Il testo di un'esecuzione vecchia non viene mai presentato come
-quello corrente.
+Quando il provider lo fornisce, la risposta di Kira mostra sotto l'intestazione
+la riga chiusa **› Ragionamento** con il titolo del passaggio o lo stato
+(disponibile, parziale, troncato, nessun riepilogo); un clic la apre con il
+provider e il testo da selezionare. Ogni risposta porta il riepilogo della
+propria esecuzione: il testo di un'esecuzione vecchia non viene mai presentato
+come quello corrente. Finché la risposta non è iniziata, il riepilogo in arrivo
+compare nel pannello **Riepilogo del ragionamento** sopra il campo di
+scrittura, che consente anche di consultare le esecuzioni precedenti della
+stessa chat.
 
 | Provider | Riepilogo pubblico |
 | --- | --- |

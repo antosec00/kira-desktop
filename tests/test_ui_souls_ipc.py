@@ -4,11 +4,10 @@ import json
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QMetaObject
-
 from kira.domain.paths import Paths
 from test_ui_support import SERVICE_WAIT_MS, isolated_service_environment, start_service, stop_service
 from test_ui_workbench_ipc import close_desktop, open_desktop, visual_item
+from composer_menu import activate_composer_entry
 
 FIXTURE = Path(__file__).parent / "fixtures" / "souls_service.py"
 
@@ -36,9 +35,7 @@ def test_first_message_identity_edit_disable_and_draft_restart(qapp, qtbot, monk
                 view.setModel("synthetic-soul-model")
                 view.setEffort("high")
                 souls = engine.rootContext().contextProperty("souls")
-                chip = visual_item(window.contentItem(), "chatSoulButton")
-                assert chip is not None and chip.isEnabled()
-                QMetaObject.invokeMethod(chip, "clicked")
+                activate_composer_entry(window, "chatSoulButton")
                 qtbot.waitUntil(lambda: souls.visible and not souls.busy, timeout=SERVICE_WAIT_MS)
                 souls.edit("Synthetic Studio", "FIRST_TURN_CORE_CANARY", "suggest")
                 souls.save()

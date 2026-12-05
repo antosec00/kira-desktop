@@ -420,7 +420,7 @@ def test_research_and_compact_chat_header_actions_remain_reachable(research, qtb
         assert workspace.draftText == "Unsent literal draft <sample>"
         controls = [item(name) for name in (
             "projectResearchButton", "resumeWorkspaceButton", "quickActionsButton",
-            "projectExportButton", "detailsToggle", "headerNewProjectButton")]
+            "detailsToggle", "headerMoreButton", "themeToggle")]
         for width, height in ((1380, 900), (880, 620)):
             window.resize(width, height)
             window.requestActivate()
@@ -462,7 +462,7 @@ def test_research_and_compact_chat_header_actions_remain_reachable(research, qtb
             ("projectResearchButton", "researchDialog"),
             ("resumeWorkspaceButton", "workspaceDialog"),
             ("quickActionsButton", "actionPalette"),
-            ("headerNewProjectButton", "newProjectDialog"),
+            ("sidebarNewProjectButton", "newProjectDialog"),
         ):
             click(item(button))
             dialog = item(dialog_name)
@@ -477,7 +477,16 @@ def test_research_and_compact_chat_header_actions_remain_reachable(research, qtb
 
         # A real pointer opens the file chooser; cancel without exporting personal data.
         export = item("projectExportDialog")
-        click(item("projectExportButton"))
+        click(item("headerMoreButton"))
+        menu = item("appTopMenuPopup")
+        qtbot.waitUntil(lambda: bool(menu.property("opened")))
+
+        def menu_entry(root, name):
+            if root.objectName() == name:
+                return root
+            return next((found for child in root.childItems() if (found := menu_entry(child, name))), None)
+        qtbot.wait(20)
+        click(menu_entry(menu.property("contentItem"), "projectExportButton"))
         qtbot.waitUntil(lambda: bool(export.property("visible")))
         evaluate(export, "close()")
         qtbot.waitUntil(lambda: not export.property("visible"))
@@ -604,12 +613,13 @@ def test_header_counts_pending_proposals_and_list_accepts_without_editor(researc
 
     try:
         button = item("projectResearchButton")
-        assert button.property("text") == "Ricerca" and not button.property("primary")
+        # An icon in the top bar: the name is its label, tooltip and accessible name.
+        assert button.property("label") == "Ricerca" and not button.property("text") and not button.property("primary")
         evaluate(window, "projectResearch.refreshProposals()")
         count = next(call for call in reversed(requests) if call[1].get("view") == "proposals")
         count[2](listed(records=[record(accepted=False, origin="assistant"), record(id="b", accepted=False)]))
         qtbot.wait(30)
-        assert button.property("text") == "Ricerca" and button.property("badge") == 2
+        assert button.property("label") == "Ricerca" and button.property("badge") == 2
         assert button.property("toolTipText") == "Ricerca del progetto · proposte dell’assistente da esaminare: 2"
         dialog = item("researchDialog")
         evaluate(dialog, "open()")

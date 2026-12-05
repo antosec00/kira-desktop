@@ -155,8 +155,8 @@ riguardano il modo di lavorare più che i colori:
   spaziature più strette;
 - **Barra laterale**: **Intera**, **Solo icone** o **Nascosta** (anche con
   **Ctrl+B**);
-- **Etichette accanto alle icone degli strumenti** per il vassoio sotto il
-  campo di scrittura;
+- **Etichette accanto alle icone degli strumenti** per le icone del campo di
+  scrittura (**+** e cerchio del contesto);
 - **Apri le opzioni del modello con la chat** per far comparire da sola la
   finestra **Provider, modello e ragionamento**.
 

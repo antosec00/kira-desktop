@@ -946,6 +946,7 @@ class OllamaBackend:
                                    ("reasoning_output_tokens", "reasoning_output_tokens"),
                                    ("total_tokens", "total_tokens"),
                                    ("charged_usd", "charged_usd"),
+                                   ("charged_eur", "charged_eur"),
                                    ("eval_duration", "eval_duration_ns"),
                                    ("total_duration", "total_duration_ns"),
                                    ("load_duration", "load_duration_ns")]:

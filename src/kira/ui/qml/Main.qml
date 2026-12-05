@@ -77,6 +77,8 @@ ApplicationWindow {
         else detailsDrawer.close()
     }
     readonly property int chatFontSize: appearance.contentFont.pixelSize
+    // Readable message column: 780 px at the default 14 px text, scaled with the chosen size.
+    readonly property real readingColumnWidth: Math.round(780 * chatFontSize / 14)
     readonly property string closePolicy: workspace.uiPreferences.confirm_close
     property bool closeConfirmed: false
     property bool followOutput: true
@@ -103,21 +105,42 @@ ApplicationWindow {
         TextMetrics { id: toolLabel; text: toolButton.label; font: toolButton.font }
     }
 
-    // Header actions keep their icon and show the label while the title has room.
+    // Header actions are icons; the name is in the tooltip and the accessible name.
     component HeaderSecondaryButton: KButton {
-        id: headerButton
         property string label: ""
-        property string compactText: ""
         property string compactIcon: ""
-        readonly property real fullLabelWidth: Math.max(38, fullLabel.advanceWidth + 28 + (compactIcon ? 29 : 0))
-        text: projectHeader.compactActions ? compactText : label
         iconName: compactIcon
-        implicitWidth: projectHeader.compactActions ? 38 : fullLabelWidth
+        implicitWidth: 38
         implicitHeight: 38
         subtle: true
         Accessible.name: label
         toolTipText: label
-        TextMetrics { id: fullLabel; text: headerButton.label; font: headerButton.font }
+    }
+    // A sidebar destination: icon and name, an optional shortcut on the right; only the icon in the rail.
+    component SidebarNavButton: KButton {
+        id: navButton
+        property string label: ""
+        property string hint: ""
+        text: sidebar.rail ? "" : label
+        Layout.fillWidth: true; Layout.minimumWidth: 0
+        // A name too long for one line wraps on two instead of being cut.
+        wrapText: !sidebar.rail && navLabelMetrics.advanceWidth > width - 62 - (hint ? navHintMetrics.advanceWidth + 12 : 0)
+        implicitHeight: wrapText ? Math.max(sidebarColumn.navHeight, appearance.uiFont.pixelSize * 2 + 16) : sidebarColumn.navHeight
+        subtle: true; quietSelection: true; leftAligned: !sidebar.rail
+        toolTipText: sidebar.rail ? label + (hint ? " · " + hint : "") : ""
+        Accessible.name: label
+        Text {
+            visible: !sidebar.rail && navButton.hint.length > 0 && !navButton.wrapText
+            anchors.right: parent.right; anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            text: navButton.hint
+            font.family: appearance.uiFont.family
+            font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2)
+            color: appearance.colors.muted
+            textFormat: Text.PlainText
+        }
+        TextMetrics { id: navHintMetrics; text: navButton.hint; font.family: appearance.uiFont.family; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2) }
+        TextMetrics { id: navLabelMetrics; text: navButton.label; font: navButton.font }
     }
     // Side panels share one tab strip; each panel declares its own key.
     readonly property var inspectorTabs: [
@@ -146,6 +169,55 @@ ApplicationWindow {
     property int mentionStart: -1
     property string pickerContext: ""
     function openActions(query) { actionPalette.initialQuery = query || ""; actionPalette.open() }
+    // The team chip and the "+" menu's Team entry do the same thing.
+    function openTeamControls() {
+        if (assistantTeamPanel.hasTeamContext) assistantTeamPanel.toggleDetails()
+        else assistant.configureTeam()
+    }
+    // The composer's "+" menu: every tool that used to sit in the two rows under the composer.
+    function composerPlusEntries(more) {
+        const hasChat = workspace.sessionId.length > 0
+        if (more) {
+            return [
+                { header: qsTr("Chat") },
+                { id: "chatUsageButton", label: qsTr("Uso e costi"), accessible: qsTr("Uso"), icon: "usage", checked: panelHost.activePanel === metricsDialog, action: function() { metricsDialog.open() } },
+                { id: "chatContextButton", label: chatContext.compacting ? qsTr("Compattazione…") : qsTr("Contesto e memoria"), icon: "context", enabled: hasChat, checked: panelHost.activePanel === chatContextDialog, action: function() { chatContextDialog.open() } },
+                { id: "chatFilesButton", label: qsTr("Artefatti del progetto"), accessible: qsTr("File"), icon: "file", checked: panelHost.activePanel === artifactsDialog, action: function() { artifactsDialog.open() } },
+                { id: "composerPlusQueue", label: qsTr("Coda del progetto"), icon: "queue", badge: workbench.pendingCount, action: function() { workbenchDialog.openSection("queue") } },
+                { id: "composerPlusTriggers", label: qsTr("Automazioni e trigger"), icon: "goal", badge: workbench.activeTriggerCount, action: function() { workbenchDialog.openSection("goal") } },
+                { id: "chatSoulButton", label: souls.activeName ? qsTr("Anima · %1").arg(souls.activeName) : qsTr("Anima"), accessible: souls.activeName || qsTr("Anima"), icon: "anima", enabled: souls.available, checked: panelHost.activePanel === soulDialog, tooltip: qsTr("Anima di Kira · identità e ricordi"), action: function() { soulDialog.open() } },
+                { id: "chatWebSettingsButton", label: qsTr("Impostazioni web"), icon: "settings", enabled: workspace.web.available, action: function() { webDialog.open() } },
+                { separator: true },
+                { id: "openSpotlightButton", label: qsTr("Kira Spotlight"), accessible: qsTr("Apri Kira Spotlight"), hint: "Alt+Space", icon: "spotlight", tooltip: qsTr("Apri Kira Spotlight (Alt+Spazio · globale: kira --spotlight)"), action: function() { ambient.openSpotlight() } },
+                { id: "chatToolsButton", label: qsTr("Altre azioni della chat…"), accessible: qsTr("Strumenti della chat"), hint: "Ctrl+Shift+P", icon: "actions", tooltip: qsTr("Cronologia, obiettivo, modifiche e gestione chat"), action: function() { window.commandStart = -1; window.openActions("") } },
+                { id: "toolLabelsToggle", label: qsTr("Etichette accanto alle icone"), accessible: qsTr("Etichette"), icon: "labels", checked: workspace.toolLabels, tooltip: qsTr("Mostra o nascondi le etichette accanto alle icone degli strumenti"), action: function() { workspace.setToolLabels(!workspace.toolLabels) } }
+            ]
+        }
+        return [
+            { header: qsTr("Aggiungi al messaggio") },
+            { id: "promptAttach", label: qsTr("Allega file o immagini"), accessible: qsTr("Allega"), icon: "attach", enabled: !prompt.attachmentBusy, tooltip: workspace.imageInputsEnabled ? qsTr("Le immagini saranno inviate solo con il messaggio. La disponibilità della visione dipende dal modello.") : qsTr("Scegli file, oppure incolla o trascina file e immagini nel messaggio"), action: function() { prompt.chooseAttachments() } },
+            { id: "projectFilesButton", label: qsTr("File del progetto"), hint: "@", icon: "file", tooltip: qsTr("Cerca file e @Mentions del progetto · @ nel messaggio"), action: function() { window.mentionStart = -1; window.openProjectFiles() } },
+            { id: "captureContextButton", label: qsTr("Cattura finestra attiva"), accessible: qsTr("Cattura finestra o selezione attiva"), icon: "spotlight", checked: ambient.hasCapturedContext, tooltip: qsTr("Cattura testo selezionato e finestra attiva del sistema"), action: function() { ambient.captureContextNow() } },
+            { separator: true },
+            { header: qsTr("Strumenti") },
+            { id: "chatWebButton", label: qsTr("Browser integrato"), accessible: qsTr("Browser"), icon: "browser", enabled: workspace.web.available, checked: workspace.web.paneVisible, tooltip: qsTr("Apri il browser integrato"), action: function() { workspace.studio.hideStudio(); workspace.canvas.hideCanvas(); workspace.web.showBrowser() } },
+            { id: "chatCanvasButton", label: qsTr("Canvas"), icon: "canvas", enabled: workspace.connected, checked: workspace.canvas.paneVisible, tooltip: qsTr("Apri il Canvas interattivo (Mermaid, HTML/UI, SVG, Diff)"), action: function() { workspace.web.hideBrowser(); workspace.studio.hideStudio(); workspace.canvas.toggleCanvas() } },
+            { id: "chatStudioButton", label: qsTr("Studio"), icon: "studio", visible: workspace.studio.available, enabled: workspace.connected, checked: workspace.studio.paneVisible, tooltip: qsTr("Apri il mondo creativo locale di questo progetto"), action: function() { workspace.studio.showStudio() } },
+            { id: "sharedMemoryButton", label: qsTr("Memoria del progetto"), icon: "memory", checked: panelHost.activePanel === sharedMemoryDialog, action: function() { sharedMemoryDialog.open() } },
+            { id: "composerPlusQuestions", label: qsTr("Domande"), hint: "Ctrl+Shift+Q", icon: "questions", badge: inputs.pendingCount, action: function() { inputDialog.open() } },
+            { id: "chatKnowledgeButton", label: qsTr("Conoscenza e strumenti"), accessible: qsTr("Conoscenza"), icon: "knowledge", enabled: hasChat, action: function() { assistantTeamPanel.showEnvironment() } },
+            { id: "composerPlusTeam", label: qsTr("Team"), icon: "team", checked: assistantTeamPanel.expanded, action: function() { window.openTeamControls() } },
+            { id: "composerPlusMore", label: qsTr("Altro: uso, contesto, anima, coda…"), icon: "more", more: true, accessible: qsTr("Altri strumenti della chat") }
+        ]
+    }
+    // Recorded state of one run, opened from Kira's reply to it.
+    function openRunDetails(runId) {
+        const details = workspace.runDetailsText(runId)
+        if (!details) return
+        window.eventDetails = details
+        window.eventDetailsIsRun = true
+        eventDialog.open()
+    }
     function openProjectFiles() {
         pickerContext = JSON.stringify([workspace.project.id || "", workspace.sessionId])
         projectFileDialog.initialQuery = ""
@@ -377,6 +449,17 @@ ApplicationWindow {
                 { id: "menuFileQuit", label: qsTr("Esci"), shortcut: "", icon: "close", enabled: true, action: function() { window.close() } }
             ]
         }
+        if (menuKey === "more") {
+            return [
+                { id: "projectExportButton", label: qsTr("Esporta chat in Markdown…"), shortcut: "", icon: "export", enabled: hasProject, action: function() { window.memoryExport = false; exportDialog.open() } },
+                { id: "menuMoreExportMemory", label: qsTr("Esporta memoria del progetto…"), shortcut: "", icon: "memory", enabled: hasProject, action: function() { window.memoryExport = true; exportDialog.open() } },
+                { id: "menuMoreOpenFolder", label: qsTr("Apri cartella del progetto"), shortcut: "", icon: "folder", enabled: hasProject, action: function() { workspace.openProjectFolder() } },
+                { separator: true },
+                { id: "headerNewProjectButton", label: qsTr("Nuovo progetto…"), shortcut: "Ctrl+N", icon: "folder-plus", enabled: true, action: function() { newProject.open() } },
+                { id: "topBarKiraAccountButton", label: kiraCloudAccount.connected ? qsTr("Account Kira") : qsTr("Accedi a Kira"), shortcut: "", icon: "user", enabled: true, action: function() { if (kiraCloudAccount.connected) { kiraCloudAccount.refresh(); accountUsage.refresh() } kiraAccountDialog.open() } },
+                { id: "menuMoreSettings", label: qsTr("Impostazioni"), shortcut: "", icon: "settings", enabled: true, action: function() { window.page = 3 } }
+            ]
+        }
         if (menuKey === "edit") {
             return [
                 { id: "menuEditSearch", label: qsTr("Cerca progetti e azioni…"), shortcut: "Ctrl+K", icon: "search", enabled: true, action: function() { actionDialog.open() } },
@@ -519,16 +602,6 @@ ApplicationWindow {
                     }
                 }
                 Item { Layout.fillWidth: true }
-                Text {
-                    visible: window.width >= 960
-                    text: workspace.project.name ? (workspace.project.name + (workspace.sessionId ? "  ·  " + workspace.sessionTitle : "")) : "Kira Desktop"
-                    color: muted
-                    font.family: appearance.uiFont.family
-                    font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2)
-                    textFormat: Text.PlainText
-                    elide: Text.ElideRight
-                    Layout.maximumWidth: Math.max(140, window.width * 0.35)
-                }
             }
         }
         RowLayout {
@@ -545,12 +618,12 @@ ApplicationWindow {
             visible: workspace.sidebarMode !== "hidden"
             Layout.fillHeight: true
             Layout.preferredWidth: rail ? 62 + Math.max(0, appearance.uiFont.pixelSize - 13) * 2
-                : (window.width < 1080 ? 188 : 222) + Math.max(0, appearance.uiFont.pixelSize - 13) * 7
+                : (window.width < 1080 ? 188 : 248) + Math.max(0, appearance.uiFont.pixelSize - 13) * 2
             color: Qt.rgba(sidebarInk.r, sidebarInk.g, sidebarInk.b, appearance.values.sidebar_translucent ? 0.76 : 1)
             ScrollView {
                 id: sidebarScroll
                 anchors.fill: parent
-                padding: sidebar.rail ? 10 : 18
+                padding: sidebar.rail ? 10 : 14
                 clip: true
                 contentWidth: availableWidth
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -558,7 +631,7 @@ ApplicationWindow {
                 id: sidebarColumn
                 width: sidebarScroll.availableWidth
                 height: Math.max(sidebarScroll.availableHeight, implicitHeight)
-                spacing: window.compact ? 6 : 10
+                spacing: window.compact ? 2 : 4
                 // Short windows tighten the sidebar so every control stays in view.
                 readonly property real navHeight: (window.compact ? 34 : 38) + Math.max(0, appearance.uiFont.pixelSize - 13)
                 RowLayout {
@@ -600,49 +673,90 @@ ApplicationWindow {
                         font.weight: Font.DemiBold
                         font.letterSpacing: -0.2
                     }
-                }
-                KButton { objectName: "actionPaletteButton"; text: sidebar.rail ? "" : qsTr("Cerca  ·  Ctrl+K"); iconName: "search"; Layout.fillWidth: true; implicitHeight: sidebarColumn.navHeight; subtle: true; leftAligned: !sidebar.rail; onClicked: actionDialog.open(); Accessible.name: qsTr("Cerca progetti e azioni, Control K"); toolTipText: sidebar.rail ? qsTr("Cerca  ·  Ctrl+K") : "" }
-                Repeater {
-                    model: [{title: qsTr("Progetti"), icon: "projects", page: 0}, {title: qsTr("Attività"), icon: "activity", page: 2}, {title: qsTr("Team"), icon: "team", page: 4}]
-                    delegate: KButton {
-                        required property int index
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        implicitHeight: (window.compact ? 36 : 43) + Math.max(0, appearance.uiFont.pixelSize - 13)
-                        text: sidebar.rail ? "" : modelData.title
-                        objectName: modelData.page === 0 ? "projectsNavButton" : modelData.page === 4 ? "teamNavButton" : ""
-                        enabled: modelData.page !== 4 || hasProject
-                        iconName: modelData.icon
-                        leftAligned: !sidebar.rail
-                        checked: modelData.page === 0 ? (window.page === 0 && (window.projectsOverview || !hasProject)) : window.page === modelData.page
-                        quietSelection: true
-                        subtle: true
-                        onClicked: {
-                            if (modelData.page === 0) window.showProjectsOverview()
-                            else window.page = modelData.page
-                        }
-                        Accessible.name: modelData.title
-                        toolTipText: sidebar.rail ? modelData.title : ""
+                    KButton {
+                        objectName: "sidebarCollapseButton"
+                        // The top bar has the same toggle; a narrow sidebar keeps its room for the name.
+                        visible: !sidebar.rail && sidebar.width >= 230
+                        iconName: "sidebar"; subtle: true
+                        implicitWidth: 30; implicitHeight: 30
+                        onClicked: workspace.setSidebarMode("rail")
+                        toolTipText: qsTr("Riduci la barra laterale a icone · Ctrl+B")
+                        Accessible.name: qsTr("Riduci la barra laterale a icone")
                     }
                 }
-                Rectangle { visible: !sidebar.rail; Layout.fillWidth: true; Layout.topMargin: window.compact ? 8 : 15; Layout.bottomMargin: window.compact ? 4 : 9; height: 1; color: appearance.colors.border }
-                RowLayout {
-                    visible: !sidebar.rail
-                    spacing: 2
+                KButton {
+                    id: newChatNav
+                    objectName: "newChatButton"
+                    // The first thing a sidebar offers: a fresh chat in the open project.
+                    text: sidebar.rail ? "" : qsTr("Nuova chat")
+                    iconName: "pen"; leftAligned: !sidebar.rail
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.bottomMargin: window.compact ? 2 : 6
+                    implicitHeight: sidebarColumn.navHeight
+                    enabled: hasProject
+                    checked: hasProject && !workspace.sessionId && window.page === 0 && !window.projectsOverview
+                    quietSelection: true
+                    tint: appearance.colors.accent
+                    background: Rectangle {
+                        radius: 10
+                        color: newChatNav.down ? appearance.colors.pressed
+                            : Qt.rgba(appearance.colors.accent.r, appearance.colors.accent.g, appearance.colors.accent.b, newChatNav.hovered ? 0.24 : 0.15)
+                        border.width: newChatNav.visualFocus ? 2 : 1
+                        border.color: newChatNav.visualFocus ? appearance.colors.accent : Qt.rgba(appearance.colors.accent.r, appearance.colors.accent.g, appearance.colors.accent.b, 0.30)
+                    }
+                    TextMetrics { id: newChatLabelMetrics; text: newChatNav.text; font: newChatNav.font }
                     Text {
-                        font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText
-                        text: workspace.sessionFilter === "pinned" ? qsTr("PROGETTI · FISSATE")
+                        id: newChatHint
+                        // The shortcut shows when it fits beside the name; the tooltip always has it.
+                        visible: !sidebar.rail && newChatNav.width > newChatLabelMetrics.advanceWidth + implicitWidth + 64
+                        anchors.right: parent.right; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Ctrl+Shift+N"
+                        font.family: appearance.uiFont.family
+                        font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 3)
+                        color: appearance.colors.muted
+                        textFormat: Text.PlainText
+                    }
+                    onClicked: { workspace.newChat(); window.showChat() }
+                    Accessible.name: qsTr("Nuova chat")
+                    toolTipText: qsTr("Nuova chat nel progetto · Ctrl+Shift+N")
+                }
+                SidebarNavButton { objectName: "actionPaletteButton"; label: qsTr("Cerca"); hint: "Ctrl+K"; iconName: "search"; onClicked: actionDialog.open(); Accessible.name: qsTr("Cerca progetti e azioni, Control K") }
+                SidebarNavButton { objectName: "activityNavButton"; label: qsTr("Attività"); iconName: "activity"; checked: window.page === 2; onClicked: window.page = 2 }
+                SidebarNavButton { objectName: "teamNavButton"; label: qsTr("Team"); iconName: "team"; enabled: hasProject; checked: window.page === 4; onClicked: window.page = 4 }
+                SidebarNavButton {
+                    objectName: "assistantEnvironmentButton"
+                    label: qsTr("Conoscenza e strumenti"); iconName: "knowledge"
+                    enabled: hasProject && workspace.sessionId.length > 0
+                    onClicked: { window.showChat(); assistantTeamPanel.showEnvironment() }
+                    toolTipText: qsTr("Conoscenza, capacità e strumenti di Kira")
+                }
+                SidebarNavButton { objectName: "modelsNavButton"; label: qsTr("Modelli"); iconName: "models"; checked: window.page === 1; onClicked: window.page = 1 }
+                RowLayout {
+                    Layout.fillWidth: true; Layout.topMargin: window.compact ? 6 : 12
+                    spacing: 2
+                    KButton {
+                        id: projectsNavButton
+                        objectName: "projectsNavButton"
+                        // The section title opens the projects overview; in the rail it is the folder icon.
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        implicitHeight: sidebar.rail ? sidebarColumn.navHeight : 26 + Math.max(0, appearance.uiFont.pixelSize - 13)
+                        subtle: true; quietSelection: true; leftAligned: !sidebar.rail
+                        iconName: sidebar.rail ? "projects" : ""
+                        checked: window.page === 0 && (window.projectsOverview || !hasProject)
+                        text: sidebar.rail ? "" : workspace.sessionFilter === "pinned" ? qsTr("PROGETTI · FISSATE")
                             : workspace.sessionFilter === "unread" ? qsTr("PROGETTI · NON LETTE")
                             : workspace.sessionFilter === "archived" ? qsTr("PROGETTI · ARCHIVIATE")
-                            : qsTr("PROGETTI E CHAT")
-                        color: workspace.sessionFilter !== "all" ? appearance.colors.accent : muted
+                            : qsTr("PROGETTI")
+                        tint: workspace.sessionFilter !== "all" ? appearance.colors.accent : appearance.colors.muted
                         font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); font.letterSpacing: 1.1
-                        Layout.fillWidth: true; Layout.minimumWidth: 0; wrapMode: Text.WordWrap
+                        onClicked: window.showProjectsOverview()
+                        Accessible.name: qsTr("Progetti")
+                        toolTipText: qsTr("Tutti i progetti")
                     }
                     KButton {
                         id: chatFilterButton
                         objectName: "chatFilterButton"
+                        visible: !sidebar.rail
                         iconName: "filter"
                         subtle: true
                         quietSelection: true
@@ -661,7 +775,8 @@ ApplicationWindow {
                     }
                     KButton {
                         objectName: "sidebarNewProjectButton"
-                        text: "+"; subtle: true
+                        visible: !sidebar.rail
+                        iconName: "plus"; iconSize: 14; subtle: true
                         implicitWidth: Math.ceil(26 * appearance.uiFont.pixelSize / 13)
                         implicitHeight: 26 + Math.max(0, appearance.uiFont.pixelSize - 13)
                         onClicked: newProject.open()
@@ -911,13 +1026,6 @@ ApplicationWindow {
                                 }
                             }
                             KButton {
-                                objectName: "newChatButton"; width: parent.width; implicitHeight: 34 + Math.max(0, appearance.uiFont.pixelSize - 13)
-                                text: qsTr("+  Nuova chat"); subtle: true; leftAligned: true
-                                checked: !workspace.sessionId && window.page === 0 && !window.projectsOverview
-                                onClicked: { workspace.newChat(); window.showChat() }
-                                toolTipText: qsTr("Nuova chat nel progetto · Ctrl+Shift+N")
-                            }
-                            KButton {
                                 width: parent.width; implicitHeight: 32 + Math.max(0, appearance.uiFont.pixelSize - 13)
                                 visible: workspace.sessionsHasMore; enabled: !workspace.sessionsLoading
                                 text: qsTr("Altre chat…"); subtle: true; onClicked: workspace.loadMoreSessions()
@@ -925,22 +1033,6 @@ ApplicationWindow {
                         }
                     }
                     Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; anchors.top: parent.top; anchors.topMargin: 12; width: parent.width; visible: projectList.count === 0; text: qsTr("Un progetto conserva\ncontesto, file e risultati."); color: muted; lineHeight: 1.5; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1) }
-                }
-                KButton {
-                    objectName: "assistantEnvironmentButton"
-                    text: sidebar.rail ? "" : qsTr("Conoscenza e strumenti"); iconName: "knowledge"
-                    Layout.fillWidth: true; implicitHeight: sidebar.rail ? 38 : Math.max(window.compact ? 40 : 46, appearance.uiFont.pixelSize * 2 + 16)
-                    subtle: true; leftAligned: !sidebar.rail; wrapText: !sidebar.rail
-                    enabled: hasProject && workspace.sessionId.length > 0
-                    onClicked: { window.showChat(); assistantTeamPanel.showEnvironment() }
-                    Accessible.name: qsTr("Conoscenza e strumenti")
-                    toolTipText: qsTr("Conoscenza, capacità e strumenti di Kira")
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true; spacing: window.compact ? 2 : 3
-                    KButton { objectName: "kiraAccountNavButton"; text: sidebar.rail ? "" : (kiraCloudAccount.connected ? ("Kira · " + kiraCloudAccount.totalAvailableText) : qsTr("Accedi a Kira")); iconName: "user"; leftAligned: !sidebar.rail; Layout.fillWidth: true; implicitHeight: sidebarColumn.navHeight; subtle: kiraCloudAccount.connected; primary: !kiraCloudAccount.connected; onClicked: kiraAccountDialog.open(); Accessible.name: qsTr("Account Kira"); toolTipText: sidebar.rail ? qsTr("Account Kira") : "" }
-                    KButton { objectName: "modelsNavButton"; text: sidebar.rail ? "" : qsTr("Modelli"); iconName: "models"; leftAligned: !sidebar.rail; Layout.fillWidth: true; implicitHeight: sidebarColumn.navHeight; subtle: true; quietSelection: true; checked: window.page === 1; onClicked: window.page = 1; Accessible.name: qsTr("Modelli"); toolTipText: sidebar.rail ? qsTr("Modelli") : "" }
-                    KButton { objectName: "settingsNavButton"; text: sidebar.rail ? "" : qsTr("Impostazioni"); iconName: "settings"; leftAligned: !sidebar.rail; Layout.fillWidth: true; implicitHeight: sidebarColumn.navHeight; subtle: true; quietSelection: true; checked: window.page === 3; onClicked: window.page = 3; Accessible.name: qsTr("Impostazioni"); toolTipText: sidebar.rail ? qsTr("Impostazioni") : "" }
                 }
                 KButton {
                     objectName: "updateChip"
@@ -952,16 +1044,125 @@ ApplicationWindow {
                     Accessible.name: qsTr("Aggiornamento disponibile · %1").arg(updates.latestVersion)
                     toolTipText: sidebar.rail ? qsTr("Aggiornamento disponibile · %1").arg(updates.latestVersion) : ""
                 }
-                Rectangle {
-                    Layout.fillWidth: true; implicitHeight: sidebar.rail ? 26 : connectionLabel.implicitHeight + (window.compact ? 16 : 26)
-                    color: "transparent"
-                    RowLayout {
-                        anchors.fill: parent; anchors.margins: sidebar.rail ? 6 : 12; anchors.topMargin: sidebar.rail ? 6 : (window.compact ? 7 : 12); anchors.bottomMargin: sidebar.rail ? 6 : (window.compact ? 7 : 12); spacing: 8
-                        Rectangle { objectName: "connectionDot"; width: 7; height: 7; radius: 3.5; color: workspace.connected ? appearance.colors.success : appearance.colors.warning; Layout.alignment: sidebar.rail ? Qt.AlignHCenter : Qt.AlignTop; Layout.topMargin: sidebar.rail ? 0 : 5; Accessible.name: workspace.connectionText
-                            KToolTip { visible: connectionHover.containsMouse && sidebar.rail; text: workspace.connectionText }
-                            MouseArea { id: connectionHover; anchors.fill: parent; anchors.margins: -6; hoverEnabled: true; acceptedButtons: Qt.NoButton } }
-                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; id: connectionLabel; visible: !sidebar.rail; text: workspace.connectionText; color: muted; wrapMode: Text.WordWrap; Layout.fillWidth: true; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2) }
+                // A lost connection to Kira's service is said in words, not only by the dot.
+                Text {
+                    id: connectionLabel
+                    objectName: "connectionLabel"
+                    visible: !workspace.connected && !sidebar.rail
+                    Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8
+                    text: workspace.connectionText
+                    color: appearance.colors.warning
+                    wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                    font.family: appearance.uiFont.family
+                    font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2)
+                }
+                // The account, once: initial, name, plan and balance, the service dot, and Settings.
+                RowLayout {
+                    objectName: "sidebarAccountCard"
+                    Layout.fillWidth: true; Layout.topMargin: window.compact ? 2 : 6
+                    spacing: 2
+                    KButton {
+                        id: accountCard
+                        objectName: "kiraAccountNavButton"
+                        iconName: "user"
+                        readonly property string displayName: kiraCloudAccount.connected
+                            ? (kiraCloudAccount.userName || kiraCloudAccount.userEmail || qsTr("Account Kira"))
+                            : qsTr("Accedi a Kira")
+                        readonly property string detail: kiraCloudAccount.connected
+                            ? kiraCloudAccount.planName + " · " + kiraCloudAccount.totalAvailableText
+                            : workspace.connectionText
+                        readonly property bool lowBalance: kiraCloudAccount.connected && kiraCloudAccount.totalAvailable <= 0
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        implicitHeight: sidebar.rail ? sidebarColumn.navHeight : 46 + Math.max(0, appearance.uiFont.pixelSize - 13) * 2
+                        subtle: true; leftAligned: true
+                        onClicked: {
+                            if (kiraCloudAccount.connected) {
+                                kiraCloudAccount.refresh()
+                                accountUsage.refresh()
+                            }
+                            kiraAccountDialog.open()
+                        }
+                        toolTipText: (kiraCloudAccount.connected
+                            ? qsTr("Account Kira Cloud (%1) · Totale residuo %2").arg(kiraCloudAccount.planName).arg(kiraCloudAccount.totalAvailableText)
+                            : qsTr("Accedi o registrati su Kira Cloud")) + "\n" + workspace.connectionText
+                        Accessible.name: kiraCloudAccount.connected
+                            ? qsTr("Account Kira: %1 · %2").arg(displayName).arg(detail)
+                            : qsTr("Accedi a Kira")
+                        contentItem: Item {
+                            Rectangle {
+                                id: accountAvatar
+                                objectName: "accountAvatar"
+                                width: 30; height: 30; radius: 15
+                                anchors.left: parent.left; anchors.leftMargin: sidebar.rail ? (parent.width - width) / 2 : 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: kiraCloudAccount.connected ? appearance.colors.accentSoft : appearance.colors.surfaceAlt
+                                border.width: 1; border.color: appearance.colors.border
+                                Text {
+                                    visible: kiraCloudAccount.connected
+                                    anchors.centerIn: parent
+                                    text: accountCard.displayName.charAt(0).toUpperCase()
+                                    color: appearance.colors.accent
+                                    font.family: appearance.uiFont.family; font.pixelSize: appearance.uiFont.pixelSize; font.weight: Font.DemiBold
+                                    textFormat: Text.PlainText
+                                }
+                                KIcon { visible: !kiraCloudAccount.connected; name: "user"; ink: appearance.colors.textSecondary; width: 16; height: 16; anchors.centerIn: parent }
+                                // Kira's service: green when connected, amber otherwise.
+                                Rectangle {
+                                    objectName: "connectionDot"
+                                    width: 9; height: 9; radius: 4.5
+                                    anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: -1
+                                    color: workspace.connected ? appearance.colors.success : appearance.colors.warning
+                                    border.width: 2; border.color: appearance.colors.sidebar
+                                    Accessible.role: Accessible.Indicator
+                                    Accessible.name: workspace.connectionText
+                                }
+                            }
+                            Column {
+                                visible: !sidebar.rail
+                                anchors.left: accountAvatar.right; anchors.leftMargin: 8
+                                anchors.right: parent.right; anchors.rightMargin: 2
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 1
+                                Text {
+                                    objectName: "accountCardName"
+                                    width: parent.width
+                                    text: accountCard.displayName
+                                    color: kiraCloudAccount.connected ? appearance.colors.text : appearance.colors.accent
+                                    font.family: appearance.uiFont.family; font.pixelSize: appearance.uiFont.pixelSize; font.weight: Font.DemiBold
+                                    elide: Text.ElideRight; textFormat: Text.PlainText
+                                }
+                                Text {
+                                    objectName: "accountCardDetail"
+                                    width: parent.width
+                                    text: accountCard.detail
+                                    color: accountCard.lowBalance ? appearance.colors.warning : appearance.colors.muted
+                                    font.family: appearance.uiFont.family; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2)
+                                    elide: Text.ElideRight; textFormat: Text.PlainText
+                                }
+                            }
+                        }
                     }
+                    KButton {
+                        objectName: "settingsNavButton"
+                        visible: !sidebar.rail
+                        iconName: "gear"; subtle: true; quietSelection: true
+                        implicitWidth: 30; implicitHeight: 30
+                        checked: window.page === 3
+                        onClicked: window.page = 3
+                        Accessible.name: qsTr("Impostazioni")
+                        toolTipText: qsTr("Impostazioni")
+                    }
+                }
+                // In the rail the gear sits under the avatar.
+                KButton {
+                    objectName: "settingsRailButton"
+                    visible: sidebar.rail
+                    iconName: "gear"; subtle: true; quietSelection: true
+                    Layout.fillWidth: true; implicitHeight: sidebarColumn.navHeight
+                    checked: window.page === 3
+                    onClicked: window.page = 3
+                    Accessible.name: qsTr("Impostazioni")
+                    toolTipText: qsTr("Impostazioni")
                 }
             }
             }
@@ -975,14 +1176,9 @@ ApplicationWindow {
             Rectangle {
                 id: projectHeader
                 objectName: "projectHeader"
-                // One bar: where you are on the left, what you can do on the right.
-                // As room runs out the account button keeps only its icon, then the
-                // project name yields to the chat title, then the actions drop their
-                // labels. Every threshold uses full labels, so a choice cannot loop.
-                readonly property real labelsNeed: 70 + headerActions.fullWidth + 55
-                readonly property bool compactActions: width < labelsNeed + 250
-                readonly property bool compactKicker: compactActions || width < labelsNeed + 400
-                readonly property bool compactAccount: compactKicker || width < labelsNeed - 55 + accountButton.fullLabelWidth + 17 + 400
+                // One bar: where you are on the left, icon actions on the right. When room
+                // runs out the project name yields to the chat title.
+                readonly property bool compactKicker: width < 520 + headerActions.implicitWidth
                 Layout.fillWidth: true
                 implicitHeight: (window.compact ? 52 : 58) + Math.max(0, appearance.uiFont.pixelSize - 13)
                 color: appearance.colors.background
@@ -1017,15 +1213,6 @@ ApplicationWindow {
                         id: headerActions
                         objectName: "projectHeaderActions"
                         spacing: 2
-                        readonly property real fullWidth: {
-                            let result = 0
-                            for (let i = 0; i < children.length; ++i) {
-                                let action = children[i]
-                                if (action.visible)
-                                    result += (action.fullLabelWidth || action.implicitWidth) + (result ? spacing : 0)
-                            }
-                            return result
-                        }
                         Layout.minimumWidth: implicitWidth
                         Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
                         HeaderSecondaryButton {
@@ -1046,7 +1233,6 @@ ApplicationWindow {
                             onClicked: resumeDialog.open()
                         }
                         HeaderSecondaryButton { objectName: "quickActionsButton"; label: qsTr("Azioni"); compactIcon: "actions"; toolTipText: qsTr("Azioni rapide · Ctrl+Shift+P"); Accessible.name: toolTipText; onClicked: { window.commandStart = -1; window.openActions("") } }
-                        HeaderSecondaryButton { objectName: "projectExportButton"; label: qsTr("Esporta"); compactIcon: "export"; visible: hasProject && window.page === 0 && !window.projectsOverview; toolTipText: qsTr("Esporta chat in Markdown"); Accessible.name: toolTipText; onClicked: { window.memoryExport = false; exportDialog.open() } }
                         HeaderSecondaryButton {
                             objectName: "detailsToggle"; label: qsTr("Dettagli"); compactIcon: "details"
                             visible: hasProject && window.page === 0 && !window.projectsOverview
@@ -1055,24 +1241,14 @@ ApplicationWindow {
                             toolTipText: checked ? qsTr("Nascondi dettagli del progetto") : qsTr("Mostra dettagli del progetto")
                             Accessible.name: toolTipText
                         }
-                        HeaderSecondaryButton { objectName: "headerNewProjectButton"; label: qsTr("Progetto"); compactIcon: "plus"; subtle: false; primary: true; toolTipText: qsTr("Nuovo progetto · Ctrl+N"); Accessible.name: qsTr("Nuovo progetto"); onClicked: newProject.open() }
-                    }
-                    Rectangle { width: 1; height: 22; color: appearance.colors.border }
-                    KButton {
-                        id: accountButton
-                        objectName: "topBarKiraAccountButton"
-                        iconName: "user"
-                        readonly property string fullLabel: kiraCloudAccount.connected ? ((kiraCloudAccount.userName || kiraCloudAccount.userEmail || qsTr("Account Kira")) + " · " + kiraCloudAccount.totalAvailableText) : qsTr("Accedi a Kira")
-                        // Measured from the full label, whatever is shown, so the bar's choice cannot loop.
-                        readonly property real fullLabelWidth: Math.max(38, accountLabel.advanceWidth + 28 + 29)
-                        TextMetrics { id: accountLabel; text: accountButton.fullLabel; font: accountButton.font }
-                        text: projectHeader.compactAccount ? "" : fullLabel
-                        subtle: kiraCloudAccount.connected
-                        primary: !kiraCloudAccount.connected
-                        implicitHeight: 34
-                        onClicked: kiraAccountDialog.open()
-                        toolTipText: kiraCloudAccount.connected ? qsTr("Account Kira Cloud (%1) · Totale residuo %2").arg(kiraCloudAccount.planName).arg(kiraCloudAccount.totalAvailableText) : qsTr("Accedi o registrati su Kira Cloud")
-                        Accessible.name: toolTipText
+                        HeaderSecondaryButton {
+                            id: headerMoreButton
+                            objectName: "headerMoreButton"; label: qsTr("Altro"); compactIcon: "more"
+                            checked: appTopMenuPopup.opened && window.activeTopMenu === "more"; quietSelection: true
+                            toolTipText: qsTr("Altro · esporta, nuovo progetto, account")
+                            Accessible.name: qsTr("Altre azioni")
+                            onClicked: window.openTopMenu("more", headerMoreButton)
+                        }
                     }
                     KButton {
                         objectName: "themeToggle"; iconName: appearance.dark ? "sun" : "moon"; subtle: true
@@ -1630,11 +1806,15 @@ ApplicationWindow {
                                             function onHeightChanged() { entry.scheduleViewportUpdate() }
                                         }
                                         readonly property bool stateNeedsAttention: ["failed", "interrupted", "cancelled", "errore", "incompleto"].indexOf(status) >= 0
+                                        // Message actions appear on hover or keyboard focus; Kira's latest reply keeps them.
+                                        readonly property bool hoverActions: kind === "user" || kind === "assistant"
+                                        readonly property bool latestReply: kind === "assistant" && index === transcriptModel.latestAssistantRow
+                                        HoverHandler { id: entryHover }
                                         readonly property real previewHeight: Math.max(1, Math.floor(Math.min(144, Math.max(messageFontMetrics.lineSpacing, conversation.height - 100)) / Math.ceil(messageFontMetrics.lineSpacing))) * Math.ceil(messageFontMetrics.lineSpacing)
                                         FontMetrics { id: messageFontMetrics; font: messageText.font }
                                         ListView.onPooled: pooled = true
-                                        ListView.onReused: { pooled = false; showSource = false }
-                                        width: Math.min(conversation.width - conversationBar.width - 8, appearance.fullWidth ? Infinity : 900)
+                                        ListView.onReused: { pooled = false; showSource = false; messageReasoning.expanded = false }
+                                        width: Math.min(conversation.width - conversationBar.width - 8, appearance.fullWidth ? Infinity : window.readingColumnWidth)
                                         readonly property real targetX: Math.max(0, (conversation.width - conversationBar.width - 8 - width) / 2)
                                         x: targetX
                                         onTargetXChanged: x = targetX
@@ -1656,19 +1836,30 @@ ApplicationWindow {
                                             onClicked: conversation.toggleToolGroup(entry)
                                         }
                                         Rectangle {
-                                            id: card; width: entry.kind === "user" ? Math.min(parent.width * 0.82, Math.max(parent.width * 0.5, messageText.implicitWidth + 30)) : parent.width
+                                            id: card
+                                            // The user's bubble fits its text, pictures and delivery state, up to 75% of the column.
+                                            readonly property real userContentWidth: Math.max(messageText.visible ? userTextMeasure.implicitWidth + 4 : 0,
+                                                entry.attachments.length ? entry.attachments.length * 198 - 8 : 0,
+                                                headerRow.visible ? messageStatus.implicitWidth : 0)
+                                            width: entry.kind === "user" ? Math.min(parent.width * 0.75, Math.max(48, userContentWidth + 28)) : parent.width
                                             x: entry.kind === "user" ? parent.width - width : 0
                                             visible: entry.toolGroupCount === 0 || entry.toolGroupExpanded
                                             y: groupHeader.visible ? groupHeader.height + 6 : 0
-                                            implicitHeight: messageColumn.implicitHeight + (entry.kind === "tool" ? 0 : entry.kind === "state" ? 20 : 26)
-                                            radius: entry.kind === "user" ? 18 : 14
+                                            implicitHeight: messageColumn.implicitHeight + (entry.kind === "tool" ? 0 : entry.kind === "state" ? 20 : entry.kind === "user" ? 18 : 26)
+                                            radius: entry.kind === "user" ? 16 : 14
+                                            bottomRightRadius: entry.kind === "user" ? 4 : radius
+                                            // Unwrapped width of the user's text, measured by the same kind of control that shows it
+                                            // (a plain Text measures a few pixels narrower and short lines would wrap).
+                                            ReadText { id: userTextMeasure; visible: false; wrapMode: TextEdit.NoWrap; textFormat: TextEdit.PlainText; font: messageText.font; text: entry.kind === "user" ? entry.body.substring(0, 2000) : ""; Accessible.ignored: true }
                                             color: entry.kind === "user" ? appearance.colors.surfaceAlt : entry.kind === "state" || entry.kind === "team" ? appearance.colors.surface : "transparent"
                                             border.width: 0; border.color: appearance.colors.border
                                             ColumnLayout {
                                                 id: messageColumn
                                                 anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                                                anchors.margins: entry.kind === "tool" ? 0 : entry.kind === "state" ? 10 : 13
-                                                spacing: entry.kind === "state" ? 6 : 9
+                                                anchors.margins: entry.kind === "tool" ? 0 : entry.kind === "state" ? 10 : entry.kind === "user" ? 9 : 13
+                                                anchors.leftMargin: entry.kind === "tool" ? 0 : entry.kind === "state" ? 10 : entry.kind === "user" ? 14 : 13
+                                                anchors.rightMargin: entry.kind === "tool" ? 0 : entry.kind === "state" ? 10 : entry.kind === "user" ? 14 : 13
+                                                spacing: entry.kind === "state" ? 6 : entry.kind === "user" ? 6 : 9
                                                 ToolReceipt {
                                                     id: toolReceipt
                                                     objectName: "toolReceipt_" + entry.index
@@ -1683,7 +1874,9 @@ ApplicationWindow {
                                                     onClicked: conversation.toggleReceipt(entry)
                                                 }
                                                 RowLayout {
-                                                    visible: entry.kind !== "tool" || entry.receiptExpanded
+                                                    id: headerRow
+                                                    // Inside the user's bubble only a delivery state needs a row; its actions sit beside it.
+                                                    visible: (entry.kind !== "tool" || entry.receiptExpanded) && (entry.kind !== "user" || entry.status.length > 0)
                                                     Layout.fillWidth: true
                                                     Rectangle {
                                                         visible: entry.kind === "state"
@@ -1701,16 +1894,45 @@ ApplicationWindow {
                                                         }
                                                     }
                                                     Image { visible: entry.kind === "assistant"; source: "image://kira-mascot/default"; sourceSize.width: Math.max(20, Math.round(20 * Screen.devicePixelRatio)); sourceSize.height: Math.max(20, Math.round(20 * Screen.devicePixelRatio)); Layout.preferredWidth: 20; Layout.preferredHeight: 20; fillMode: Image.PreserveAspectFit; smooth: true; mipmap: false; Accessible.ignored: true }
-                                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic; visible: entry.kind !== "state" && entry.kind !== "user"; textFormat: Text.PlainText; text: entry.kind === "tool" ? "⌘  " + entry.title : entry.title; color: entry.kind === "assistant" ? appearance.colors.textSecondary : accent; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); font.weight: Font.DemiBold; font.letterSpacing: entry.kind === "assistant" ? 1.2 : 0; Layout.fillWidth: true; elide: Text.ElideRight }
+                                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic; visible: entry.kind !== "state" && entry.kind !== "user"; textFormat: Text.PlainText; text: entry.kind === "tool" ? "⌘  " + entry.title : entry.kind === "assistant" ? "Kira" : entry.title; color: entry.kind === "assistant" ? appearance.colors.text : accent; font.pixelSize: entry.kind === "assistant" ? appearance.uiFont.pixelSize : Math.max(8, appearance.uiFont.pixelSize - 2); font.weight: Font.DemiBold; Layout.fillWidth: entry.kind !== "assistant"; elide: Text.ElideRight }
                                                     Item { visible: entry.kind === "user"; Layout.fillWidth: true }
                                                     Item { visible: entry.kind === "state"; Layout.fillWidth: true }
-                                                    Text { font.family: appearance.codeFont.family; font.styleName: appearance.codeFont.styleName; font.weight: appearance.codeFont.weight; font.italic: appearance.codeFont.italic; objectName: "messageDuration_" + entry.index; textFormat: Text.PlainText; text: { workspace.revision; if (entry.kind !== "assistant" || !entry.runId) return ""; if (entry.runId === workspace.selectedActiveRunId && activityIndicator.clockRunning) return "⏱ " + activityIndicator.elapsedText; var d = workspace.runDurationText(entry.runId) || ""; return d.length > 0 ? "⏱ " + d : "" } color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); visible: entry.kind === "assistant" && text.length > 0 }
-                                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; objectName: "messageStatus_" + entry.index; Layout.maximumWidth: entry.kind === "user" ? messageColumn.width * 0.6 : Infinity; Layout.minimumWidth: 0; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: { localization.revision; return qsTr(entry.status) } color: entry.status === "errore" || entry.status === "incompleto" ? appearance.colors.danger : muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); visible: entry.kind !== "state" }
-                                                    KButton { objectName: "messageDetails_" + entry.index; text: entry.kind === "state" ? qsTr("Dettagli") : qsTr("Dati"); subtle: true; implicitHeight: 23 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: entry.kind === "state" ? 65 : 38; visible: entry.raw.length > 0; Accessible.name: entry.kind === "state" ? qsTr("Apri dettagli esecuzione") : entry.kind === "team" ? qsTr("Apri dati del team") : qsTr("Apri dati dello strumento"); onClicked: { window.eventDetails = entry.raw; window.eventDetailsIsRun = entry.kind === "state"; eventDialog.open() } }
-                                                    KButton { objectName: "commandCopy_" + entry.index; text: qsTr("Copia comando"); subtle: true; implicitHeight: 23 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: Math.ceil(105 * appearance.uiFont.pixelSize / 13); visible: entry.kind === "tool" && entry.command.length > 0; onClicked: workspace.copy(entry.command) }
-                                                    KButton { objectName: "messageSource_" + entry.index; text: entry.showSource ? qsTr("Formato") : qsTr("Testo"); subtle: true; implicitHeight: 23 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: Math.ceil(62 * appearance.uiFont.pixelSize / 13); visible: entry.kind === "assistant" && entry.body.length > 0; onClicked: entry.showSource = !entry.showSource; Accessible.name: entry.showSource ? qsTr("Mostra messaggio formattato") : qsTr("Mostra Markdown originale") }
-                                                    KButton { objectName: "messageOpenTeam_" + entry.index; text: qsTr("Apri Team"); subtle: true; visible: entry.kind === "team" && entry.command.length > 0; onClicked: assistant.openTeam(entry.command) }
-                                                    KButton { objectName: "messageCopy_" + entry.index; text: qsTr("Copia"); subtle: true; implicitHeight: 23 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: Math.ceil(48 * appearance.uiFont.pixelSize / 13); visible: entry.body.length > 0; onClicked: workspace.copy(entry.body); Accessible.name: qsTr("Copia messaggio o risultato originale") }
+                                                    Text { visible: messageDuration.visible; text: "·"; textFormat: Text.PlainText; color: muted; font: messageDuration.font; Accessible.ignored: true }
+                                                    Text { id: messageDuration; font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; objectName: "messageDuration_" + entry.index; textFormat: Text.PlainText; text: { workspace.revision; if (entry.kind !== "assistant" || !entry.runId) return ""; if (entry.runId === workspace.selectedActiveRunId && activityIndicator.clockRunning) return activityIndicator.elapsedText; return workspace.runDurationText(entry.runId) || "" } color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); visible: entry.kind === "assistant" && text.length > 0 }
+                                                    Text { visible: entry.kind === "assistant" && messageStatus.text.length > 0; text: "·"; textFormat: Text.PlainText; color: muted; font: messageDuration.font; Accessible.ignored: true }
+                                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; id: messageStatus; objectName: "messageStatus_" + entry.index; Layout.maximumWidth: entry.kind === "user" ? messageColumn.width : Infinity; Layout.minimumWidth: 0; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: { localization.revision; return kformat.messageStatus(entry.status) } color: entry.status === "errore" || entry.status === "incompleto" ? appearance.colors.danger : muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - (entry.kind === "assistant" ? 1 : 3)); visible: entry.kind !== "state"
+                                                        // Kira's state opens the run's recorded details, like the action beside it.
+                                                        HoverHandler { enabled: entry.kind === "assistant" && entry.runId.length > 0; cursorShape: appearance.pointerCursors ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                                        TapHandler { enabled: entry.kind === "assistant" && entry.runId.length > 0; onTapped: window.openRunDetails(entry.runId) } }
+                                                    Item { visible: entry.kind === "assistant"; Layout.fillWidth: true }
+                                                    RowLayout {
+                                                        id: messageActions
+                                                        objectName: "messageActions_" + entry.index
+                                                        // The user's actions sit beside the bubble, Kira's at the end of its header.
+                                                        parent: entry.kind === "user" ? userActionsHost : headerRow
+                                                        readonly property bool focused: detailsButton.activeFocus || commandCopyButton.activeFocus || runDetailsButton.activeFocus || sourceButton.activeFocus || openTeamButton.activeFocus || copyButton.activeFocus
+                                                        readonly property bool revealed: !entry.hoverActions || entry.latestReply || entryHover.hovered || focused
+                                                        readonly property real iconButtonSize: 28 + Math.max(0, appearance.uiFont.pixelSize - 13)
+                                                        spacing: entry.hoverActions ? 2 : 5
+                                                        opacity: revealed ? 1 : 0
+                                                        Behavior on opacity { enabled: window.motionEnabled; NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+                                                        KButton { id: detailsButton; objectName: "messageDetails_" + entry.index; text: entry.kind === "state" ? qsTr("Dettagli") : qsTr("Dati"); subtle: true; implicitHeight: entry.hoverActions ? messageActions.iconButtonSize : 23 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: entry.kind === "state" ? 65 : 38; visible: entry.raw.length > 0; Accessible.name: entry.kind === "state" ? qsTr("Apri dettagli esecuzione") : entry.kind === "team" ? qsTr("Apri dati del team") : qsTr("Apri dati dello strumento"); onClicked: { window.eventDetails = entry.raw; window.eventDetailsIsRun = entry.kind === "state"; eventDialog.open() } }
+                                                        KButton { id: commandCopyButton; objectName: "commandCopy_" + entry.index; text: qsTr("Copia comando"); subtle: true; implicitHeight: 23 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: Math.ceil(105 * appearance.uiFont.pixelSize / 13); visible: entry.kind === "tool" && entry.command.length > 0; onClicked: workspace.copy(entry.command) }
+                                                        KButton { id: runDetailsButton; objectName: "messageRunDetails_" + entry.index; text: ""; iconName: "details"; iconSize: 16; cornerRadius: 8; toolTipText: qsTr("Dettagli"); subtle: true; implicitHeight: messageActions.iconButtonSize; implicitWidth: messageActions.iconButtonSize; visible: entry.kind === "assistant" && entry.runId.length > 0; onClicked: window.openRunDetails(entry.runId); Accessible.name: qsTr("Apri dettagli esecuzione") }
+                                                        KButton { id: sourceButton; objectName: "messageSource_" + entry.index; text: ""; iconName: entry.showSource ? "document" : "code"; iconSize: 16; cornerRadius: 8; toolTipText: entry.showSource ? qsTr("Formato") : qsTr("Testo"); subtle: true; implicitHeight: messageActions.iconButtonSize; implicitWidth: messageActions.iconButtonSize; visible: entry.kind === "assistant" && entry.body.length > 0; onClicked: entry.showSource = !entry.showSource; Accessible.name: entry.showSource ? qsTr("Mostra messaggio formattato") : qsTr("Mostra Markdown originale") }
+                                                        KButton { id: openTeamButton; objectName: "messageOpenTeam_" + entry.index; text: qsTr("Apri Team"); subtle: true; visible: entry.kind === "team" && entry.command.length > 0; onClicked: assistant.openTeam(entry.command) }
+                                                        KButton { id: copyButton; objectName: "messageCopy_" + entry.index; text: entry.hoverActions ? "" : qsTr("Copia"); iconName: entry.hoverActions ? "copy" : ""; iconSize: 16; cornerRadius: entry.hoverActions ? 8 : 10; toolTipText: entry.hoverActions ? qsTr("Copia") : ""; subtle: true; implicitHeight: entry.hoverActions ? messageActions.iconButtonSize : 23 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: entry.hoverActions ? messageActions.iconButtonSize : Math.ceil(48 * appearance.uiFont.pixelSize / 13); visible: entry.body.length > 0; onClicked: workspace.copy(entry.body); Accessible.name: qsTr("Copia messaggio o risultato originale") }
+                                                    }
+                                                }
+                                                MessageReasoning {
+                                                    id: messageReasoning
+                                                    objectName: "messageReasoning_" + entry.index
+                                                    // Only Kira's first reply to a run carries that run's reasoning.
+                                                    runId: entry.kind === "assistant" && entry.runId.length > 0 && transcriptModel.firstReplyRows[entry.runId] === entry.index ? entry.runId : ""
+                                                    indexKey: String(entry.index)
+                                                    availableWidth: messageColumn.width
+                                                    maximumBodyHeight: Math.max(80, Math.min(260, conversation.height * 0.4))
+                                                    Layout.fillWidth: true
                                                 }
                                                 ImageAttachments { objectName: "messageImages_" + entry.index; images: entry.attachments; generated: entry.kind === "assistant"; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight }
                                                 AudioClip {
@@ -1750,6 +1972,14 @@ ApplicationWindow {
                                                     toolTipText: entry.outputExpanded ? qsTr("Torna all'anteprima") : qsTr("Apri il risultato disponibile nella cronologia")
                                                 }
                                             }
+                                        }
+                                        Item {
+                                            id: userActionsHost
+                                            objectName: "userActionsHost_" + entry.index
+                                            visible: entry.kind === "user" && card.visible
+                                            width: messageActions.implicitWidth; height: messageActions.implicitHeight
+                                            x: Math.max(0, card.x - width - 6)
+                                            y: card.y + card.height - height
                                         }
                                     }
                                 }
@@ -1799,7 +2029,7 @@ ApplicationWindow {
                             RunErrorPanel {
                                 failure: workspace.runFailure
                                 Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 8
-                                Layout.maximumWidth: appearance.fullWidth ? Infinity : 900
+                                Layout.maximumWidth: appearance.fullWidth ? Infinity : window.readingColumnWidth
                                 Layout.alignment: Qt.AlignHCenter
                                 onReportRequested: runErrorReportDialog.open()
                                 onDetailsRequested: function(details) {
@@ -1810,7 +2040,7 @@ ApplicationWindow {
                             }
                             ReasoningSummary {
                                 Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 4
-                                Layout.maximumWidth: appearance.fullWidth ? Infinity : 900
+                                Layout.maximumWidth: appearance.fullWidth ? Infinity : window.readingColumnWidth
                                 Layout.alignment: Qt.AlignHCenter
                                 maximumBodyHeight: Math.max(64, Math.min(180, chatColumn.height * 0.22))
                             }
@@ -1818,9 +2048,13 @@ ApplicationWindow {
                                 id: activityStatus
                                 objectName: "activityStatusRow"
                                 readonly property bool stacked: width < 420 + Math.max(0, appearance.uiFont.pixelSize - 13) * 28
-                                visible: workspace.busy || workspace.activityCanInspect || !workspace.connected || !!workbench.autonomousGoal.id
+                                // Only what is happening or needs attention: a finished run keeps its
+                                // state, duration and details in the header of Kira's reply.
+                                readonly property bool attention: workspace.activityHasToolIssues
+                                    || ["running", "waiting", "queued", "error", "unconfirmed"].indexOf(workbench.activityOutcome) >= 0
+                                visible: workspace.busy || !workspace.connected || !!workbench.autonomousGoal.id || attention
                                 Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 6
-                                Layout.maximumWidth: appearance.fullWidth ? Infinity : 900
+                                Layout.maximumWidth: appearance.fullWidth ? Infinity : window.readingColumnWidth
                                 Layout.alignment: Qt.AlignHCenter
                                 columns: stacked ? 1 : 3; columnSpacing: 8; rowSpacing: 2
                                 ActivityIndicator {
@@ -1865,15 +2099,32 @@ ApplicationWindow {
                                 }
                             }
                             Rectangle {
+                                id: composerCard
                                 objectName: "composerCard"
                                 Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 5
-                                Layout.maximumWidth: appearance.fullWidth ? Infinity : 900
+                                // Aligned with the messages' reading column.
+                                Layout.maximumWidth: appearance.fullWidth ? Infinity : window.readingColumnWidth
                                 Layout.alignment: Qt.AlignHCenter
-                                implicitHeight: composerColumn.implicitHeight + (window.compact ? 16 : 20)
-                                color: appearance.colors.surfaceAlt; radius: 14
+                                implicitHeight: composerColumn.implicitHeight + (window.compact ? 18 : 24)
+                                // A raised card: a touch lighter than the page, rounder, with a soft shadow.
+                                color: appearance.dark ? appearance.colors.surface : Qt.lighter(appearance.colors.background, 1.06)
+                                radius: 18
                                 border.color: prompt.activeFocus ? appearance.colors.accent : appearance.colors.border; border.width: 1
+                                Repeater {
+                                    model: 6
+                                    Rectangle {
+                                        required property int index
+                                        z: -1
+                                        x: -(index + 1); y: -(index + 1) + 4
+                                        width: composerCard.width + 2 * (index + 1); height: composerCard.height + 2 * (index + 1)
+                                        radius: composerCard.radius + index + 1
+                                        color: "transparent"
+                                        border.width: 1
+                                        border.color: Qt.rgba(0, 0, 0, (appearance.dark ? 0.10 : 0.035) * (6 - index) / 6)
+                                    }
+                                }
                                 ColumnLayout {
-                                    id: composerColumn; anchors.fill: parent; anchors.margins: window.compact ? 8 : 10; spacing: window.compact ? 4 : 6
+                                    id: composerColumn; anchors.fill: parent; anchors.margins: window.compact ? 9 : 12; anchors.leftMargin: window.compact ? 12 : 16; spacing: window.compact ? 4 : 8
                                     Text { visible: workbench.mode !== "execute"; Layout.fillWidth: true; text: workbench.mode === "plan" ? qsTr("Pianifica in sola lettura. Per applicare il piano scegli Esegui e invia una nuova richiesta.") : workbench.mode === "review" ? qsTr("Revisione in sola lettura: controlla i problemi senza modificare file.") : qsTr("Riepiloga produce una risposta; non riduce il contesto del provider."); color: appearance.colors.muted; wrapMode: Text.Wrap; font.pixelSize: Math.max(10, appearance.uiFont.pixelSize - 2); font.family: appearance.uiFont.family; textFormat: Text.PlainText }
                                     Text { visible: !workbench.modeAvailable; text: qsTr("Questa modalità non è dichiarata disponibile dal provider selezionato. Aggiorna il catalogo o scegli un’altra modalità."); Layout.fillWidth: true; wrapMode: Text.Wrap; color: appearance.colors.warning; font: appearance.uiFont; textFormat: Text.PlainText }
                                     Text { visible: workbench.sessionArchived; text: qsTr("Chat archiviata: ripristinala da Strumenti della chat per continuare."); Layout.fillWidth: true; wrapMode: Text.Wrap; color: appearance.colors.warning; font: appearance.uiFont; textFormat: Text.PlainText }
@@ -2203,94 +2454,145 @@ ApplicationWindow {
                                         font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); textFormat: Text.PlainText; wrapMode: Text.Wrap
                                     }
                                     VoiceBar { target: prompt; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight }
-                                    // Two groups: what the message carries, then how it goes out.
-                                    // Narrow columns stack them instead of overflowing the card.
+                                    // One row: what the message carries and where it goes on the left, how
+                                    // it goes out on the right. Tools live in the "+" menu; states that need
+                                    // attention (team, questions, triggers, queue) appear as chips while active.
+                                    // Narrow columns stack the two groups instead of overflowing the card.
                                     GridLayout {
                                         id: composerChips; objectName: "composerChips"
                                         Layout.fillWidth: true; columnSpacing: 4; rowSpacing: 4
-                                        readonly property bool narrow: chatColumn.width < 860 || appearance.uiFont.pixelSize > 15
+                                        readonly property bool narrow: composerColumn.width < 560 + (workspace.busy || teams.busy || assistant.active ? 150 : 0) || appearance.uiFont.pixelSize > 15
                                         // Labels give way before the rows stack, so the model chip keeps its text.
-                                        readonly property bool tight: chatColumn.width < 960 || appearance.uiFont.pixelSize > 15
+                                        readonly property bool tight: composerColumn.width < 700 || appearance.uiFont.pixelSize > 15
+                                        readonly property real controlHeight: 32 + Math.max(0, appearance.uiFont.pixelSize - 13)
                                         columns: narrow ? 1 : 2
                                         RowLayout {
                                         Layout.fillWidth: true; spacing: 4
                                         KButton {
-                                            objectName: "promptAttach"
-                                            iconName: "attach"; subtle: true
-                                            Accessible.name: qsTr("Allega")
-                                            implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: 34
-                                            enabled: !prompt.attachmentBusy
-                                            onClicked: prompt.chooseAttachments()
-                                            toolTipText: qsTr("Allega") + " · " + (workspace.imageInputsEnabled ? qsTr("Le immagini saranno inviate solo con il messaggio. La disponibilità della visione dipende dal modello.") : qsTr("Scegli file, oppure incolla o trascina file e immagini nel messaggio"))
-                                        }
-                                        KButton { objectName: "projectFilesButton"; implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13); cornerRadius: 15; text: composerChips.tight ? "" : qsTr("File"); iconName: "file"; subtle: true; Accessible.name: qsTr("File del progetto"); onClicked: { window.mentionStart = -1; window.openProjectFiles() } toolTipText: qsTr("Cerca file e @Mentions del progetto · @ nel messaggio") }
-                                        KButton {
-                                            objectName: "captureContextButton"
-                                            iconName: "context"; subtle: !ambient.hasCapturedContext; quietSelection: ambient.hasCapturedContext; checked: ambient.hasCapturedContext
-                                            implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: 32
-                                            Accessible.name: qsTr("Cattura finestra o selezione attiva")
-                                            toolTipText: qsTr("Cattura testo selezionato e finestra attiva del sistema")
-                                            onClicked: ambient.captureContextNow()
-                                        }
-                                        KButton {
-                                            objectName: "voiceDictationButton"
-                                            iconName: ambient.recording ? "stop" : "mic"
-                                            destructive: ambient.recording; subtle: !ambient.recording
-                                            implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: 32
-                                            enabled: !ambient.transcribing
-                                            Accessible.name: ambient.recording ? qsTr("Ferma dettatura vocale") : qsTr("Avvia dettatura vocale")
-                                            toolTipText: ambient.recording ? qsTr("Ferma e trascrivi con Whisper") : qsTr("Dettatura vocale (Whisper locale / API)")
-                                            onClicked: ambient.toggleDictation("composer")
-                                        }
-                                        KButton {
-                                            objectName: "openSpotlightButton"
-                                            iconName: "spotlight"; subtle: true
-                                            implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: 32
-                                            Accessible.name: qsTr("Apri Kira Spotlight")
-                                            toolTipText: qsTr("Apri Kira Spotlight (Alt+Spazio · globale: kira --spotlight)")
-                                            onClicked: ambient.openSpotlight()
+                                            id: composerPlusButton; objectName: "composerPlusButton"
+                                            iconName: "plus"; subtle: true; quietSelection: true; checked: composerPlusMenu.visible
+                                            text: workspace.toolLabels ? qsTr("Strumenti") : ""
+                                            cornerRadius: composerChips.controlHeight / 2
+                                            implicitHeight: composerChips.controlHeight
+                                            implicitWidth: text ? plusMetrics.advanceWidth + 48 : composerChips.controlHeight + 2
+                                            TextMetrics { id: plusMetrics; text: composerPlusButton.text; font: composerPlusButton.font }
+                                            onClicked: composerPlusMenu.visible ? composerPlusMenu.close() : composerPlusMenu.open()
+                                            Accessible.name: qsTr("Aggiungi e strumenti")
+                                            toolTipText: qsTr("Allega, file del progetto, cattura e strumenti della chat")
                                         }
                                         KComboBox {
-                                            objectName: "composerModeChoice"; chip: true; implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13)
+                                            objectName: "composerModeChoice"; chip: true; implicitHeight: composerChips.controlHeight
                                             // Shares the row's slack with the model chip and elides before overflowing.
                                             Layout.fillWidth: true; Layout.minimumWidth: 64
-                                            Layout.preferredWidth: (composerChips.tight ? 118 : 132) + Math.max(0, appearance.uiFont.pixelSize - 13) * 4
+                                            Layout.preferredWidth: (composerChips.tight ? 112 : 124) + Math.max(0, appearance.uiFont.pixelSize - 13) * 4
                                             Layout.maximumWidth: Layout.preferredWidth
                                             model: [qsTr("Esegui"), qsTr("Pianifica"), qsTr("Revisione"), qsTr("Riepiloga")]
                                             currentIndex: ["execute", "plan", "review", "recap"].indexOf(workbench.mode)
                                             Accessible.name: qsTr("Modalità della prossima richiesta")
                                             onActivated: workbench.setMode(["execute", "plan", "review", "recap"][index])
+                                            // A single chevron, like the model chip; its ink is the indicators' muted colour.
+                                            indicator: Item {
+                                                property color color: appearance.colors.muted
+                                                width: 12; height: 12
+                                                x: parent.width - width - 12; y: (parent.height - height) / 2
+                                                KIcon { anchors.fill: parent; name: "chevron-down"; ink: parent.color }
+                                            }
                                         }
                                         KButton {
                                             id: modelChip; objectName: "modelControlsToggle"
-                                            subtle: true; quietSelection: true; checked: modelPopover.visible; cornerRadius: 15
-                                            implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13)
+                                            subtle: true; quietSelection: true; checked: modelPopover.visible
+                                            cornerRadius: composerChips.controlHeight / 2
+                                            implicitHeight: composerChips.controlHeight
                                             // The chip takes the slack of the row and shrinks to its icon first.
                                             Layout.fillWidth: true; Layout.minimumWidth: 46
-                                            Layout.preferredWidth: Math.min(composerChips.tight ? 240 : 320, modelChipMetrics.advanceWidth + 72)
+                                            Layout.preferredWidth: Math.min(composerChips.tight ? 240 : 300, modelChipMetrics.advanceWidth + 72)
                                             Layout.maximumWidth: Layout.preferredWidth
                                             TextMetrics { id: modelChipMetrics; text: modelChipLabel.selectionSummary; font: modelChip.font }
                                             onClicked: modelPopover.visible ? modelPopover.close() : modelPopover.open()
                                             toolTipText: modelChipLabel.fullSummary + (workspace.accountLabel ? " · " + workspace.accountLabel : "")
                                             Accessible.name: modelPopover.visible ? qsTr("Nascondi opzioni del modello") : qsTr("Mostra opzioni del modello")
+                                            Accessible.description: toolTipText
+                                            background: Rectangle {
+                                                radius: modelChip.cornerRadius
+                                                color: modelChip.down ? appearance.colors.pressed : modelChip.checked ? appearance.colors.accentSoft : modelChip.hovered ? appearance.colors.hover : "transparent"
+                                                border.width: modelChip.visualFocus ? 2 : 1
+                                                border.color: modelChip.visualFocus ? appearance.colors.accent : appearance.colors.border
+                                            }
                                             contentItem: Item {
-                                                KIcon { name: "models"; ink: modelChip.foreground; width: 16; height: 16; anchors.left: parent.left; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter }
+                                                KIcon { name: "models"; ink: modelChip.foreground; width: 15; height: 15; anchors.left: parent.left; anchors.leftMargin: 11; anchors.verticalCenter: parent.verticalCenter }
                                                 Text {
                                                     id: modelChipLabel; objectName: "modelControlsSummary"
-                                                    readonly property string details: (workspace.selectedModel || qsTr("Scegli un modello")) + (kformat.offersEffort(workspace.backend) ? " · " + (workspace.selectedEffort || qsTr("Predefinito del provider")) : "")
-                                                    // The chip shows the short provider name; the tooltip keeps the full label.
-                                                    readonly property string selectionSummary: workspace.backendShortLabel + " · " + details
-                                                    readonly property string fullSummary: workspace.backendLabel + " · " + details
+                                                    // The chip names the model as the model lists do, and a reasoning level only when one was chosen;
+                                                    // the tooltip and the accessible description keep the full label, the id and the provider default.
+                                                    readonly property bool effortShown: kformat.offersEffort(workspace.backend)
+                                                    readonly property string modelName: workspace.selectedModelName || qsTr("Scegli un modello")
+                                                    readonly property string modelIdNote: workspace.selectedModel.length > 0 && workspace.selectedModel !== workspace.selectedModelName ? " (" + workspace.selectedModel + ")" : ""
+                                                    readonly property string selectionSummary: workspace.backendShortLabel + " · " + modelName + (effortShown && workspace.selectedEffort ? " · " + workspace.selectedEffort : "")
+                                                    readonly property string fullSummary: workspace.backendLabel + " · " + modelName + modelIdNote + (effortShown ? " · " + (workspace.selectedEffort || qsTr("Predefinito del provider")) : "")
                                                     anchors.fill: parent; leftPadding: 32; rightPadding: 26
                                                     text: selectionSummary; textFormat: Text.PlainText; elide: Text.ElideRight
                                                     font: modelChip.font; color: modelChip.foreground; verticalAlignment: Text.AlignVCenter
                                                 }
-                                                KIcon { name: "chevron-down"; ink: modelChip.foreground; width: 12; height: 12; anchors.right: parent.right; anchors.rightMargin: 9; anchors.verticalCenter: parent.verticalCenter }
+                                                KIcon { name: "chevron-down"; ink: modelChip.foreground; width: 12; height: 12; anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter }
                                             }
                                         }
+                                        KButton {
+                                            id: teamStatusButton
+                                            objectName: "assistantConfigureTeam"
+                                            readonly property bool paused: assistantTeamPanel.current.state === "paused"
+                                                || (!!teams.team.id && teams.team.id === assistant.currentTeamId && teams.team.state === "paused")
+                                            readonly property string stateText: paused ? qsTr("Team · %1").arg(qsTr("In pausa")) : assistantTeamPanel.hasDelegation ? qsTr("Team · %1").arg(assistant.current.label) : assistant.teamActive ? qsTr("Team al lavoro") : qsTr("Team")
+                                            readonly property bool showState: paused || assistantTeamPanel.hasDelegation || assistant.teamActive
+                                            // A chip only while a team is paused, delegated or working; otherwise Team is in the "+" menu.
+                                            visible: showState
+                                            text: stateText
+                                            implicitHeight: composerChips.controlHeight
+                                            // Measured text keeps the width independent of the live label's layout.
+                                            implicitWidth: Math.min(composerChips.tight ? 120 : 180, teamMetrics.advanceWidth + 44)
+                                            Layout.minimumWidth: 40
+                                            subtle: true; quietSelection: true; checked: assistantTeamPanel.expanded
+                                            font.pixelSize: Math.max(11, appearance.uiFont.pixelSize - 1)
+                                            TextMetrics { id: teamMetrics; text: teamStatusButton.stateText; font: teamStatusButton.font }
+                                            contentItem: Item {
+                                                KIcon { name: "team"; ink: teamStatusButton.paused ? appearance.colors.warning : teamStatusButton.foreground; width: 17; height: 17; anchors.left: parent.left; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter }
+                                                StatusIndicator {
+                                                    objectName: "teamStatusIndicator"
+                                                    visible: teamStatusButton.paused
+                                                    anchors.left: parent.left; anchors.leftMargin: 20
+                                                    anchors.top: parent.top; anchors.topMargin: 3
+                                                    state: "paused"; diameter: 10
+                                                }
+                                                Text {
+                                                    id: teamStatusLabel
+                                                    anchors.fill: parent
+                                                    leftPadding: 33; rightPadding: 10
+                                                    text: teamStatusButton.stateText; font: teamStatusButton.font
+                                                    color: teamStatusButton.paused ? appearance.colors.warning : teamStatusButton.foreground
+                                                    textFormat: Text.PlainText; elide: Text.ElideRight
+                                                    verticalAlignment: Text.AlignVCenter
+                                                }
+                                            }
+                                            background: Rectangle {
+                                                radius: composerChips.controlHeight / 2
+                                                color: teamStatusButton.paused ? Qt.rgba(appearance.colors.warning.r, appearance.colors.warning.g, appearance.colors.warning.b, 0.10)
+                                                    : teamStatusButton.down ? appearance.colors.pressed
+                                                    : teamStatusButton.hovered || teamStatusButton.checked ? appearance.colors.hover : "transparent"
+                                                border.width: teamStatusButton.visualFocus ? 2 : 1
+                                                border.color: teamStatusButton.visualFocus ? appearance.colors.accent
+                                                    : teamStatusButton.paused ? Qt.rgba(appearance.colors.warning.r, appearance.colors.warning.g, appearance.colors.warning.b, 0.35)
+                                                    : appearance.colors.border
+                                            }
+                                            onClicked: window.openTeamControls()
+                                            toolTipText: paused ? stateText : assistantTeamPanel.hasDelegation ? qsTr("Team · %1").arg(assistant.current.label) : qsTr("Configura un team per questo progetto")
+                                            Accessible.name: stateText
+                                        }
+                                        ChatToolButton { objectName: "inputOpen"; visible: inputs.pendingCount > 0 || inputs.error.length > 0; label: qsTr("Domande"); text: label; iconName: "questions"; cornerRadius: composerChips.controlHeight / 2; implicitHeight: composerChips.controlHeight; badge: inputs.pendingCount; primary: inputs.pendingCount > 0; destructive: inputs.error.length > 0; onClicked: inputDialog.open(); toolTipText: inputs.error || qsTr("Domande · Ctrl+Shift+Q") }
+                                        ChatToolButton { objectName: "chatTriggersButton"; visible: workbench.triggerSummaryBadge.length > 0; label: workbench.triggerSummaryBadge; text: composerChips.tight ? "" : label; iconName: "goal"; cornerRadius: composerChips.controlHeight / 2; implicitHeight: composerChips.controlHeight; Layout.maximumWidth: 180; badge: workbench.activeTriggerCount; primary: workbench.activeTriggerCount > 0; onClicked: workbenchDialog.openSection("goal"); toolTipText: workbench.triggerSummaryBadge }
+                                        KButton { objectName: "projectQueueButton"; visible: workbench.pendingCount > 0; implicitHeight: composerChips.controlHeight; cornerRadius: composerChips.controlHeight / 2; iconName: "queue"; text: composerChips.tight ? String(workbench.pendingCount) : qsTr("Coda %1").arg(workbench.pendingCount); subtle: true; font.pixelSize: Math.max(11, appearance.uiFont.pixelSize - 1); Accessible.name: (workbench.pendingCount === 1 ? qsTr("Coda del progetto: %1 richiesta") : qsTr("Coda del progetto: %1 richieste")).arg(workbench.pendingCount); toolTipText: qsTr("Coda del progetto · controlla, modifica e riordina le richieste"); onClicked: workbenchDialog.openSection("queue") }
+                                        Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
                                         }
                                         RowLayout {
-                                        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; spacing: 4
+                                        Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; spacing: 6
                                         KButton {
                                             id: contextWindowGauge; objectName: "contextWindowGauge"
                                             readonly property var gaugeData: {
@@ -2306,43 +2608,71 @@ ApplicationWindow {
                                                 )
                                             }
                                             readonly property color levelColor: gaugeData.level === "critical" ? appearance.colors.danger : gaugeData.level === "warning" ? appearance.colors.warning : appearance.colors.accent
-                                            readonly property string displayLabel: composerChips.tight ? (gaugeData.short_label || "0%") : ((gaugeData.label || "0%") + (gaugeData.cost_badge ? " · " + gaugeData.cost_badge : ""))
-                                            subtle: true; cornerRadius: 15
-                                            implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13)
-                                            implicitWidth: Math.max(42, gaugeMetrics.advanceWidth + 22)
+                                            readonly property real fill: Math.min(1, Math.max(0, (gaugeData.fill_percent || 0) / 100))
+                                            // The numbers stay out of the row: they are in the tooltip and the accessible name.
+                                            readonly property string displayLabel: workspace.toolLabels ? (gaugeData.short_label || "0%") : ""
+                                            subtle: true; cornerRadius: composerChips.controlHeight / 2
+                                            implicitHeight: composerChips.controlHeight
+                                            implicitWidth: displayLabel ? gaugeMetrics.advanceWidth + 46 : composerChips.controlHeight + 2
                                             font.pixelSize: Math.max(10, appearance.uiFont.pixelSize - 2)
                                             TextMetrics { id: gaugeMetrics; text: contextWindowGauge.displayLabel; font: contextWindowGauge.font }
                                             toolTipText: gaugeData.tooltip || qsTr("Finestra di contesto")
-                                            Accessible.name: qsTr("Finestra di contesto: %1").arg(gaugeData.label || "0%")
+                                            Accessible.name: qsTr("Finestra di contesto: %1").arg(gaugeData.label || "0%") + (gaugeData.cost_badge ? " · " + gaugeData.cost_badge : "")
                                             onClicked: metricsDialog.open()
                                             contentItem: Item {
+                                                Canvas {
+                                                    id: contextRing
+                                                    objectName: "contextWindowRing"
+                                                    width: 20; height: 20
+                                                    anchors.left: parent.left; anchors.leftMargin: contextWindowGauge.displayLabel ? 9 : (parent.width - width) / 2
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    readonly property real fill: contextWindowGauge.fill
+                                                    readonly property color track: appearance.colors.border
+                                                    readonly property color ink: contextWindowGauge.levelColor
+                                                    onFillChanged: requestPaint()
+                                                    onTrackChanged: requestPaint()
+                                                    onInkChanged: requestPaint()
+                                                    onPaint: {
+                                                        const c = getContext("2d")
+                                                        c.reset()
+                                                        c.lineWidth = 3
+                                                        c.lineCap = "round"
+                                                        c.strokeStyle = track
+                                                        c.beginPath(); c.arc(10, 10, 7.5, 0, Math.PI * 2); c.stroke()
+                                                        if (fill > 0) {
+                                                            c.strokeStyle = ink
+                                                            c.beginPath()
+                                                            c.arc(10, 10, 7.5, -Math.PI / 2, -Math.PI / 2 + Math.max(0.12, fill * Math.PI * 2))
+                                                            c.stroke()
+                                                        }
+                                                    }
+                                                }
                                                 Text {
                                                     objectName: "contextWindowGaugeLabel"
-                                                    anchors.fill: parent; leftPadding: 9; rightPadding: 9; bottomPadding: 3
-                                                    text: contextWindowGauge.displayLabel
+                                                    visible: contextWindowGauge.displayLabel.length > 0
+                                                    anchors.fill: parent; leftPadding: 34; rightPadding: 10
+                                                    text: contextWindowGauge.displayLabel.length > 0 ? contextWindowGauge.displayLabel : (contextWindowGauge.gaugeData.short_label || "0%")
                                                     textFormat: Text.PlainText; elide: Text.ElideRight
                                                     font: contextWindowGauge.font
                                                     color: contextWindowGauge.gaugeData.level === "normal" ? appearance.colors.text : contextWindowGauge.levelColor
-                                                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                                                }
-                                                Rectangle {
-                                                    anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom
-                                                    anchors.leftMargin: 8; anchors.rightMargin: 8; anchors.bottomMargin: 4
-                                                    height: 3; radius: 1.5
-                                                    color: appearance.colors.border
-                                                    Rectangle {
-                                                        width: Math.max(3, parent.width * Math.min(1, Math.max(0, (contextWindowGauge.gaugeData.fill_percent || 0) / 100)))
-                                                        height: parent.height; radius: 1.5
-                                                        color: contextWindowGauge.levelColor
-                                                    }
+                                                    verticalAlignment: Text.AlignVCenter
                                                 }
                                             }
                                         }
-                                        KButton { objectName: "projectQueueButton"; implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13); cornerRadius: 15; iconName: "queue"; text: composerChips.tight ? (workbench.pendingCount > 0 ? String(workbench.pendingCount) : "") : qsTr("Coda %1").arg(workbench.pendingCount); subtle: true; Accessible.name: (workbench.pendingCount === 1 ? qsTr("Coda del progetto: %1 richiesta") : qsTr("Coda del progetto: %1 richieste")).arg(workbench.pendingCount); toolTipText: qsTr("Coda del progetto · controlla, modifica e riordina le richieste"); onClicked: workbenchDialog.openSection("queue") }
-                                        KButton { objectName: "chatToolsButton"; implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13); iconName: "more"; subtle: true; implicitWidth: 34; Accessible.name: qsTr("Strumenti della chat"); toolTipText: qsTr("Cronologia, obiettivo, modifiche e gestione chat"); onClicked: { window.commandStart = -1; window.openActions("") } }
+                                        KButton {
+                                            objectName: "voiceDictationButton"
+                                            iconName: ambient.recording ? "stop" : "mic"
+                                            destructive: ambient.recording; subtle: !ambient.recording
+                                            cornerRadius: composerChips.controlHeight / 2
+                                            implicitHeight: composerChips.controlHeight; implicitWidth: composerChips.controlHeight + 2
+                                            enabled: !ambient.transcribing
+                                            Accessible.name: ambient.recording ? qsTr("Ferma dettatura vocale") : qsTr("Avvia dettatura vocale")
+                                            toolTipText: ambient.recording ? qsTr("Ferma e trascrivi con Whisper") : qsTr("Dettatura vocale (Whisper locale / API)")
+                                            onClicked: ambient.toggleDictation("composer")
+                                        }
                                         KButton {
                                             objectName: "queueComposerButton"; text: qsTr("Accoda")
-                                            subtle: true; implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13)
+                                            subtle: true; cornerRadius: composerChips.controlHeight / 2; implicitHeight: composerChips.controlHeight
                                             visible: workspace.busy || teams.busy || assistant.active || workbench.guidanceRetryAvailable
                                             toolTipText: qsTr("Accoda una richiesta separata; non cambia il turno attivo")
                                             enabled: workbench.composerReady && workbench.modeAvailable && !workbench.sessionArchived && !prompt.attachmentBusy && (prompt.text.trim().length > 0 || workspace.draftImages.length > 0 || mentions.hasActiveChips) && (workspace.draftImages.length === 0 || workspace.imageInputsEnabled) && workspace.selectedModel.length > 0
@@ -2353,8 +2683,10 @@ ApplicationWindow {
                                             // Guidance and retry keep their words: they change what the message does.
                                             iconName: workbench.guidanceRetryAvailable || workbench.guidanceMode ? "" : "send"
                                             text: workbench.guidanceRetryAvailable ? qsTr("Verifica invio") : workbench.guidanceMode ? qsTr("Invia indicazioni") : ""
-                                            primary: true; cornerRadius: 15
-                                            implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13)
+                                            primary: true; cornerRadius: composerChips.controlHeight / 2
+                                            implicitHeight: composerChips.controlHeight + 2
+                                            implicitWidth: text ? Math.max(38, sendMetrics.advanceWidth + 28) : composerChips.controlHeight + 2
+                                            TextMetrics { id: sendMetrics; text: sendButton.text; font: sendButton.font }
                                             toolTipText: workbench.guidanceRetryAvailable ? qsTr("Verifica la stessa richiesta con la sua identità originale") : workbench.guidanceMode ? qsTr("Invia indicazioni senza interrompere lo strumento in corso · Ctrl+Invio") : qsTr("Invia · Ctrl+Invio")
                                             Accessible.name: workbench.guidanceRetryAvailable ? qsTr("Verifica invio") : workbench.guidanceMode ? qsTr("Invia indicazioni") : qsTr("Invia")
                                             enabled: (workbench.canSubmit || workbench.goalCommandReady(prompt.text)) && !prompt.attachmentBusy && (prompt.text.trim().length > 0 || workspace.draftImages.length > 0 || mentions.hasActiveChips) && (workspace.draftImages.length === 0 || workspace.imageInputsEnabled) && workspace.selectedModel.length > 0
@@ -2373,6 +2705,15 @@ ApplicationWindow {
                                     Text { visible: workbench.draftStatus.length > 0; Layout.fillWidth: true; text: workbench.draftStatus; color: appearance.colors.warning; wrapMode: Text.Wrap; font: appearance.uiFont; textFormat: Text.PlainText }
                                     Text { visible: workbench.error.length > 0 && !workbenchDialog.visible; Layout.fillWidth: true; text: workbench.error; color: appearance.colors.warning; wrapMode: Text.Wrap; font: appearance.uiFont; textFormat: Text.PlainText
                                     }
+                                }
+                                ComposerPlusMenu {
+                                    id: composerPlusMenu
+                                    x: 0; y: -height - 8
+                                    // Built only while open: the entries follow many states and a closed
+                                    // menu must not rebuild its rows on every change of the chat. Both
+                                    // pages are built so "Altro" opens with its rows (and icons) ready.
+                                    mainEntries: visible ? window.composerPlusEntries(false) : []
+                                    moreEntries: visible ? window.composerPlusEntries(true) : []
                                 }
                                 // Provider, model, effort and session live behind the composer's model chip.
                                 Popup {
@@ -2470,83 +2811,15 @@ ApplicationWindow {
                                     }
                                 }
                             }
-                            Flow {
-                                objectName: "chatToolBar"
-                                Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24
-                                Layout.maximumWidth: appearance.fullWidth ? Infinity : 900
-                                Layout.alignment: Qt.AlignHCenter
-                                spacing: 2
-                                ChatToolButton { objectName: "chatFilesButton"; label: qsTr("File"); iconName: "file"; checked: panelHost.activePanel === artifactsDialog; quietSelection: true; onClicked: artifactsDialog.open() }
-                                ChatToolButton { objectName: "chatUsageButton"; label: qsTr("Uso"); iconName: "usage"; checked: panelHost.activePanel === metricsDialog; quietSelection: true; onClicked: metricsDialog.open() }
-                                ChatToolButton { objectName: "chatContextButton"; label: chatContext.compacting ? qsTr("Compattazione…") : qsTr("Contesto e memoria"); iconName: "context"; enabled: workspace.sessionId.length > 0; checked: panelHost.activePanel === chatContextDialog; quietSelection: true; onClicked: chatContextDialog.open() }
-                                ChatToolButton { objectName: "chatKnowledgeButton"; label: qsTr("Conoscenza"); iconName: "knowledge"; enabled: workspace.sessionId.length > 0; onClicked: assistantTeamPanel.showEnvironment(); toolTipText: qsTr("Conoscenza e strumenti") }
-                                ChatToolButton { objectName: "chatWebButton"; label: qsTr("Browser"); iconName: "browser"; enabled: workspace.web.available; checked: workspace.web.paneVisible; quietSelection: true; onClicked: { workspace.studio.hideStudio(); workspace.canvas.hideCanvas(); workspace.web.showBrowser() } toolTipText: qsTr("Apri il browser integrato") }
-                                ChatToolButton { objectName: "chatCanvasButton"; label: qsTr("Canvas"); iconName: "studio"; visible: !workspace.web.paneVisible; enabled: workspace.connected; checked: workspace.canvas.paneVisible; quietSelection: true; onClicked: { workspace.web.hideBrowser(); workspace.studio.hideStudio(); workspace.canvas.toggleCanvas() } toolTipText: qsTr("Apri il Canvas interattivo (Mermaid, HTML/UI, SVG, Diff)") }
-                                ChatToolButton { objectName: "chatStudioButton"; label: qsTr("Studio"); iconName: "studio"; visible: workspace.studio.available; enabled: workspace.connected; checked: workspace.studio.paneVisible; quietSelection: true; onClicked: workspace.studio.showStudio(); toolTipText: qsTr("Apri il mondo creativo locale di questo progetto") }
-                                ChatToolButton { objectName: "sharedMemoryButton"; label: qsTr("Memoria del progetto"); iconName: "memory"; checked: panelHost.activePanel === sharedMemoryDialog; quietSelection: true; onClicked: sharedMemoryDialog.open() }
-                                ChatToolButton { objectName: "chatSoulButton"; label: souls.activeName || qsTr("Anima"); iconName: "anima"; enabled: souls.available; checked: panelHost.activePanel === soulDialog; quietSelection: true; onClicked: soulDialog.open(); toolTipText: qsTr("Anima di Kira · identità e ricordi") + (souls.activeName ? " · " + souls.activeName : "") }
-                                KButton {
-                                    id: teamStatusButton
-                                    objectName: "assistantConfigureTeam"
-                                    readonly property bool paused: assistantTeamPanel.current.state === "paused"
-                                        || (!!teams.team.id && teams.team.id === assistant.currentTeamId && teams.team.state === "paused")
-                                    readonly property string stateText: paused ? qsTr("Team · %1").arg(qsTr("In pausa")) : assistantTeamPanel.hasDelegation ? qsTr("Team · %1").arg(assistant.current.label) : assistant.teamActive ? qsTr("Team al lavoro") : qsTr("Team")
-                                    readonly property bool showState: paused || assistantTeamPanel.hasDelegation || assistant.teamActive || workspace.toolLabels
-                                    text: showState ? stateText : ""
-                                    implicitHeight: 30 + Math.max(0, appearance.uiFont.pixelSize - 13)
-                                    // Measured text keeps the width independent of the live label's layout.
-                                    implicitWidth: showState ? Math.min(chatColumn.width < 650 ? 120 : 200, teamMetrics.advanceWidth + 44) : 34
-                                    subtle: true; quietSelection: true; checked: assistantTeamPanel.expanded
-                                    font.pixelSize: Math.max(11, appearance.uiFont.pixelSize - 1)
-                                    TextMetrics { id: teamMetrics; text: teamStatusButton.stateText; font: teamStatusButton.font }
-                                    contentItem: Item {
-                                        KIcon { name: "team"; ink: teamStatusButton.paused ? appearance.colors.warning : teamStatusButton.foreground; width: 18; height: 18; anchors.left: parent.left; anchors.leftMargin: teamStatusButton.showState ? 10 : (parent.width - width) / 2; anchors.verticalCenter: parent.verticalCenter }
-                                        StatusIndicator {
-                                            objectName: "teamStatusIndicator"
-                                            visible: teamStatusButton.paused
-                                            anchors.left: parent.left; anchors.leftMargin: teamStatusButton.showState ? 20 : (parent.width - 18) / 2 + 10
-                                            anchors.top: parent.top; anchors.topMargin: 3
-                                            state: "paused"; diameter: 10
-                                        }
-                                        Text {
-                                            id: teamStatusLabel
-                                            visible: teamStatusButton.showState
-                                            anchors.fill: parent
-                                            leftPadding: 34; rightPadding: 10
-                                            text: teamStatusButton.stateText; font: teamStatusButton.font
-                                            color: teamStatusButton.paused ? appearance.colors.warning : teamStatusButton.foreground
-                                            textFormat: Text.PlainText; elide: Text.ElideRight
-                                            verticalAlignment: Text.AlignVCenter
-                                        }
-                                    }
-                                    background: Rectangle {
-                                        radius: 10
-                                        color: teamStatusButton.paused ? Qt.rgba(appearance.colors.warning.r, appearance.colors.warning.g, appearance.colors.warning.b, 0.10)
-                                            : teamStatusButton.down ? appearance.colors.pressed
-                                            : teamStatusButton.hovered || teamStatusButton.checked ? appearance.colors.hover : "transparent"
-                                        border.width: teamStatusButton.visualFocus ? 2 : teamStatusButton.paused ? 1 : 0
-                                        border.color: teamStatusButton.visualFocus ? appearance.colors.accent
-                                            : Qt.rgba(appearance.colors.warning.r, appearance.colors.warning.g, appearance.colors.warning.b, 0.25)
-                                    }
-                                    onClicked: { if (assistantTeamPanel.hasTeamContext) assistantTeamPanel.toggleDetails(); else assistant.configureTeam() }
-                                    toolTipText: paused ? stateText : assistantTeamPanel.hasDelegation ? qsTr("Team · %1").arg(assistant.current.label) : qsTr("Configura un team per questo progetto")
-                                    Accessible.name: stateText
-                                }
-                                ChatToolButton { objectName: "inputOpen"; label: qsTr("Domande"); iconName: "questions"; badge: inputs.pendingCount; primary: inputs.pendingCount > 0; destructive: inputs.error.length > 0; onClicked: inputDialog.open(); toolTipText: inputs.error || qsTr("Domande · Ctrl+Shift+Q") }
-                                ChatToolButton { objectName: "chatTriggersButton"; visible: workbench.triggerSummaryBadge.length > 0; label: workbench.triggerSummaryBadge; iconName: "goal"; badge: workbench.activeTriggerCount; primary: workbench.activeTriggerCount > 0; onClicked: workbenchDialog.openSection("goal"); toolTipText: workbench.triggerSummaryBadge }
-                                ChatToolButton { objectName: "chatWebSettingsButton"; label: qsTr("Impostazioni web"); iconName: "settings"; enabled: workspace.web.available; onClicked: webDialog.open() }
-                                Item { width: 9; height: 30; Rectangle { anchors.centerIn: parent; width: 1; height: 18; color: appearance.colors.border } }
-                                ChatToolButton { objectName: "toolLabelsToggle"; label: qsTr("Etichette"); iconName: "labels"; text: label; checked: workspace.toolLabels; quietSelection: true; onClicked: workspace.setToolLabels(!workspace.toolLabels); toolTipText: qsTr("Mostra o nascondi le etichette accanto alle icone degli strumenti") }
-                            }
                             ColumnLayout {
                                 objectName: "chatFootnote"
-                                Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28; Layout.bottomMargin: 6
-                                Layout.maximumWidth: appearance.fullWidth ? Infinity : 892
+                                Layout.fillWidth: true; Layout.leftMargin: 30; Layout.rightMargin: 30; Layout.bottomMargin: 8; Layout.topMargin: 2
+                                Layout.maximumWidth: appearance.fullWidth ? Infinity : window.readingColumnWidth - 12
                                 Layout.alignment: Qt.AlignHCenter
                                 spacing: 1
                                 GridLayout {
                                     Layout.fillWidth: true; columnSpacing: 12; rowSpacing: 0
-                                    columns: chatColumn.width < 850 ? 1 : 2
+                                    columns: 1
                                     RowLayout {
                                         id: chatPermissionRow
                                         readonly property bool modeReadOnly: !workspace.selectedActiveRunId && workbench.mode !== "execute"
@@ -2571,6 +2844,22 @@ ApplicationWindow {
                                             Accessible.description: chatPermissionRow.codexCommands ? codexNotice : ""
                                             HoverHandler { id: permissionSummaryHover; enabled: chatPermissionRow.codexCommands }
                                             KToolTip { objectName: "codexPermissionNotice"; visible: chatPermissionRow.codexCommands && permissionSummaryHover.hovered; text: parent.codexNotice }
+                                        }
+                                        // What this chat has cost so far, in the provider's currency (euro for Kira Cloud).
+                                        Text {
+                                            objectName: "chatCostSummary"
+                                            readonly property var gauge: contextWindowGauge.gaugeData
+                                            visible: workspace.sessionId.length > 0 && (gauge.cost_badge || "").length > 0 && gauge.billing_mode === "api"
+                                            text: qsTr("Questa chat: %1").arg(gauge.cost_badge || "")
+                                            font.family: appearance.uiFont.family; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 3)
+                                            color: costHover.hovered ? appearance.colors.text : muted
+                                            textFormat: Text.PlainText
+                                            Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: text
+                                            HoverHandler { id: costHover; cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: metricsDialog.open() }
+                                            KToolTip { visible: costHover.hovered; text: parent.gauge.tooltip || "" }
                                         }
                                     }
                                     RowLayout {
@@ -2614,19 +2903,20 @@ ApplicationWindow {
                                         }
                                     }
                                     RowLayout {
-                                        visible: workspace.backend === "kira_cloud"
+                                        // The balance lives in the account card; here only when it needs attention.
+                                        visible: workspace.backend === "kira_cloud" && (!kiraCloudAccount.connected || kiraCloudAccount.totalAvailable <= 0)
                                         Layout.fillWidth: true; spacing: 6
                                         Text {
                                             objectName: "kiraCloudPlanIndicator"
                                             Layout.fillWidth: true
                                             text: kiraCloudAccount.chatFooterText
                                             font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; font.pixelSize: Math.max(10, appearance.uiFont.pixelSize - 2)
-                                            color: (!kiraCloudAccount.connected || kiraCloudAccount.totalAvailable <= 0) ? appearance.colors.warning : appearance.colors.muted
+                                            color: appearance.colors.warning
                                             textFormat: Text.PlainText; wrapMode: Text.Wrap
                                         }
                                         KButton {
                                             objectName: "kiraCloudPlanUsage"
-                                            text: kiraCloudAccount.connected ? qsTr("Saldi & Crediti") : qsTr("Accedi a Kira Cloud")
+                                            text: kiraCloudAccount.connected ? qsTr("Account Kira") : qsTr("Accedi a Kira Cloud")
                                             implicitHeight: 25 + Math.max(0, appearance.uiFont.pixelSize - 13)
                                             font.pixelSize: Math.max(10, appearance.uiFont.pixelSize - 2)
                                             subtle: true

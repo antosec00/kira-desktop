@@ -65,11 +65,13 @@ class ReasoningController(QObject):
         self.workspace = workspace
         self._runs: dict[str, Json] = {}
         self._selected = ""
+        self._revision = 0
         self._identity: tuple[str, str, str] = ("", "", "")
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(150)
         self._timer.timeout.connect(self.changed.emit)
+        self.changed.connect(self._bump_revision)
         workspace.changed.connect(self.sync)
 
     def reset(self) -> None:
@@ -157,9 +159,29 @@ class ReasoningController(QObject):
         if not latest:
             return {}
         run_id = self._selected or str(latest.get("id", ""))
-        entry = self._runs.get(run_id)
-        if not entry:
+        if run_id not in self._runs:
             return {"runId": run_id, "available": False}
+        return self._present(run_id, str(latest.get("id", "")))
+
+    @qt_property(int, notify=changed)
+    def revision(self) -> int:
+        """Bindings that call summaryFor() read this to update with the stream."""
+        return self._revision
+
+    @Slot()
+    def _bump_revision(self) -> None:
+        self._revision += 1
+
+    @Slot(str, result="QVariantMap")
+    def summaryFor(self, run_id: str) -> Json:
+        """The summary of one run of the visible chat, shown inside Kira's reply to it."""
+        if not run_id or run_id not in self._runs:
+            return {"runId": run_id, "available": False}
+        latest = self.workspace._selected_activity_run()
+        return self._present(run_id, str(latest.get("id", run_id)))
+
+    def _present(self, run_id: str, latest_id: str) -> Json:
+        entry = self._runs[run_id]
         run = self.workspace._runs.get(run_id, {})
         if not self.workspace._is_selected_run(run):
             return {}
@@ -175,7 +197,8 @@ class ReasoningController(QObject):
         step_title, step_count, preview = _extract_thought_metadata(items, text)
         return {"available": True, "runId": run_id, "text": text, "status": status,
                 "provider": provider_label(entry["provider"]), "partial": partial,
-                "truncated": entry["truncated"] or display_clipped, "historical": run_id != latest.get("id"),
+                "truncated": entry["truncated"] or display_clipped, "historical": run_id != latest_id,
+                "terminal": terminal,
                 "stepTitle": step_title, "stepCount": step_count, "preview": preview}
 
     @Slot(str)

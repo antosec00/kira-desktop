@@ -687,6 +687,8 @@ async def test_image_model_gets_a_lean_brief_and_its_pictures_are_kept(tmp_path:
         assert "attachments" not in completed["provider_messages"][0]
         usage = next(p for k, p in events if k == "usage")
         assert usage["charged_usd"] == 0.05
+        # The charge in euro travels beside it: Kira Cloud costs are shown in the account currency.
+        assert usage["charged_eur"] == 0.046
     finally:
         await backend.close()
         await backend.account.close()

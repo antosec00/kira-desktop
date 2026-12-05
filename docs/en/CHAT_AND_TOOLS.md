@@ -74,7 +74,7 @@ ever deleted from this panel.
 
 **Actions** in the header opens **Quick actions**: a search by name or
 description of the app's features. The same list opens with **Ctrl+Shift+P**,
-with **Chat tools** (**⋯**) under the field or by typing `/` at the beginning of
+with **+ → More → More chat actions…** in the composer or by typing `/` at the beginning of
 the message or after a space. You can also search with English terms such as
 `model`, `plan`, `diff`, `queue`, `fork`.
 
@@ -93,7 +93,7 @@ and Tab keeps the normal navigation between controls.
 
 ## 3. File references
 
-Press the **Files** chip under the field (or **Project files** in the quick
+Choose **Project files** in the composer's **+** menu (or in the quick
 actions), or type `@` followed by part of the name: Kira searches the project
 folder and inserts into the message an **editable reference** to the chosen
 file, without sending anything.
@@ -179,8 +179,9 @@ outcome is still uncertain.
 ## 5. Sending, queuing, guiding
 
 Below the message field, on the right, you find **Send** (**Ctrl+Enter**) and,
-while work is in progress, **Queue**; the queue button with the number of
-waiting requests opens their list. When the **same chat** has an active turn,
+while work is in progress, **Queue**; the **Queue N** chip, which appears when
+requests are waiting, opens their list (always reachable from **+ → More →
+Project queue** too). When the **same chat** has an active turn,
 **Send guidance** appears in place of **Send**.
 
 | Button | When it appears | What it does |
@@ -380,7 +381,7 @@ project files.
 
 ### Export chat as Markdown
 
-**Export chat as Markdown** (also with **Export** in the top bar) saves the
+**Export chat as Markdown** (also from **⋯** in the top bar) saves the
 **whole** persisted conversation, even when the view shows only part of it,
 followed by the retained activity records and the current goal, if any. It
 includes the guidance accepted during work and the assistant's partial outputs;
@@ -422,7 +423,7 @@ active when all the questions of the form have an answer. No option is chosen
 or sent automatically.
 
 The box is not modal: you can close it and reopen it from the **Questions**
-button in the tool tray or with **Ctrl+Shift+Q**; the questions banner stays
+chip next to the model, from **+ → Questions** or with **Ctrl+Shift+Q**; the questions banner stays
 visible as long as there are answers to give. **Asynchronous** questions let
 the agent continue its independent work; **blocking** ones stop that turn
 until you answer.
@@ -602,9 +603,11 @@ rules and links. This also applies to conversations already saved. Selection
 crosses paragraphs and code; **Ctrl+C** copies the text as you see it, so a
 command without the block delimiters.
 
-For every response: **Copy** copies the whole original Markdown; **Text**
-shows the source and **Formatted** returns to the formatted view (the choice
-persists during streaming). Tool results, user messages and labels always
+For every response, with the icons that appear on hover or with **Tab**
+(always visible on the latest response): **Copy** copies the whole original
+Markdown; **Text** shows the source and **Formatted** returns to the formatted view (the choice
+persists during streaming); **Details** (also a click on the state in the
+header) opens the recorded state of the run the response belongs to. Tool results, user messages and labels always
 remain literal text.
 
 - **Links** open only on click: HTTP/HTTPS pages with a host and without
@@ -665,14 +668,14 @@ credentials.
 | **Interface density** | **Comfortable** (default) / **Compact** | |
 | **Reduce motion** (in **Appearance**) | **Follow system** / **Always** / **Never** | Stops animations while keeping the status texts. |
 | **Sidebar** | **Whole** / **Icons only** / **Hidden** | Also with **Ctrl+B**. |
-| **Labels next to the tool icons** | yes / no | Shows the text next to the icons of the tray under the field. |
+| **Labels next to the tool icons** | yes / no | Shows the text next to the composer's icons (**+**, context ring). Also in **+ → More** and in the **View** menu. |
 | **Open the model options with the chat** | yes / no | Opens **Provider, model and reasoning** when entering a chat. |
-| **Show the Details panel** | yes / no | The right-hand panel starts closed; **Details** in the top bar also opens or closes it, and the choice is remembered. |
+| **Show the Details panel** | yes / no | The right-hand panel starts closed; the **Details** icon in the top bar also opens or closes it, and the choice is remembered. |
 | **Ask for confirmation before closing the window** | **When work is running** / **Always** / **Never** | Closing the window never stops a turn. |
 | **Open files with** | **Default system application** / **Visual Studio Code** | VS Code requires the `code` command; if it is missing, Kira reports it. |
 | **New project permissions** | **Read only** (default) and the others | Existing projects do not change; wider permissions must be chosen explicitly. |
 | **Show the “Next step” hint** | yes / no | **Hide** closes it; here you re-enable it. It does not delete the saved note. |
-| **Show reasoning summaries** | yes / no | Shows or hides the **Reasoning summary** panel under the chat without interrupting the work. |
+| **Show reasoning summaries** | yes / no | Shows or hides the **Reasoning** line in Kira's responses (and the incoming summary above the composer) without interrupting the work. |
 
 The **Reasoning summary** is the public summary that some providers (Codex,
 Direct OpenAI, Google Cloud, Kira Cloud, OpenRouter) supply during processing, or the

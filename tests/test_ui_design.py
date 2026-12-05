@@ -73,7 +73,8 @@ def test_model_panel_toggle_gains_chat_space_without_changing_session(design_ui,
     assert not popover.property("visible")
     assert toggle.isVisible() and toggle.isEnabled()
     summary = item(root, "modelControlsSummary").property("text")
-    assert view.selectedModel in summary or "Scegli un modello" in summary
+    assert summary == "Codex · Chosen model · xhigh"
+    assert toggle.property("toolTipText") == "Codex · Chosen model (chosen-model) · xhigh"
     collapsed_height = conversation.height()
     assert collapsed_height > 180
     # The same always-available chip works with a keyboard while work is active.

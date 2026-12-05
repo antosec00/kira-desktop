@@ -210,34 +210,50 @@ un titolo derivato dalla richiesta.
 ### La barra in alto
 
 Sopra la conversazione c'è una sola barra. A sinistra trovi il pulsante della
-barra laterale, il nome del progetto e il titolo della chat. A destra:
+barra laterale e il percorso **progetto › chat**. A destra ci sono solo icone:
+fermati sopra con il puntatore per leggerne il nome.
 
-| Pulsante | Che cosa apre |
+| Icona | Che cosa apre |
 | --- | --- |
 | **Ricerca** | Il registro di [Ricerca del progetto](#ricerca-del-progetto). Porta il numero delle proposte da esaminare. |
 | **Riprendi** | **Riprendi lavoro**: ultimo esito, attività interrotte, prossimo passo e strumenti salvati (**Ctrl+Shift+R**). |
 | **Azioni** | **Azioni rapide**, l'elenco cercabile di tutte le funzioni (**Ctrl+Shift+P**). |
-| **Esporta** | Il salvataggio della chat selezionata in Markdown, come **Esporta chat in Markdown**. |
 | **Dettagli** | Il pannello dei dettagli del progetto; Kira ricorda se lo tieni aperto. |
-| **Progetto** | Un nuovo progetto (**Ctrl+N**). |
+| **⋯** (**Altro**) | I comandi usati di rado: **Esporta chat in Markdown…**, **Esporta memoria del progetto…**, **Apri cartella del progetto**, **Nuovo progetto…** (**Ctrl+N**), l'account Kira e **Impostazioni**. |
 | Interruttore del tema | Passa tra tema chiaro e scuro. |
 
-Quando la finestra è stretta i pulsanti mostrano solo l'icona: fermati sopra con
-il puntatore per leggere il nome.
+Quando la finestra è stretta il nome del progetto lascia spazio al titolo della
+chat.
 
 ### La barra laterale
 
-La barra laterale ha tre stati: **Intera** (progetti e chat, più le sezioni
-dell'app), **Solo icone** (restano Cerca, Progetti, Attività, Team, Conoscenza e
-strumenti, Modelli e Impostazioni, con il nome al passaggio del
-puntatore) e **Nascosta**. Il pulsante in alto a sinistra e **Ctrl+B** passano
-da uno stato all'altro; la scelta si salva in **Impostazioni → Lavoro → Barra
-laterale**. Il punto in basso indica il collegamento al servizio locale.
-Quando c'è una versione più nuova di Kira, nella barra laterale compare
-**Aggiorna a <versione>**, che apre la finestra dell'aggiornamento (vedi
-[Aggiornamenti in breve](#aggiornamenti-in-breve)).
+In alto ci sono il logo e il pulsante che riduce la barra a icone. Subito sotto
+**Nuova chat** (**Ctrl+Shift+N**), evidenziata con il colore d'accento, poi
+**Cerca** (**Ctrl+K**), **Attività**, **Team**, **Conoscenza e strumenti** e
+**Modelli**. Segue la sezione **Progetti**: il titolo apre la panoramica di
+tutti i progetti, l'imbuto filtra le chat (**Tutte**, **Fissate**, **Non
+lette**, **Archiviate**) e **+** crea un nuovo progetto (**Ctrl+N**, anche da
+**File → Nuovo progetto…**).
 
-Nell'elenco **Progetti e chat** una piccola marca indica la chat corrente;
+In fondo c'è la **scheda dell'account**: iniziale del nome, nome, piano e
+credito disponibile di Kira Cloud. Il punto sull'iniziale indica il
+collegamento al servizio locale di Kira (verde collegato, ambra no; il
+suggerimento ne riporta lo stato, e se il collegamento manca compare anche una
+riga di avviso sopra la scheda). Un clic sulla scheda apre il pannello
+dell'account con saldi e crediti; senza un account Kira Cloud la scheda dice
+**Accedi a Kira**. L'ingranaggio accanto apre **Impostazioni**. Il credito
+compare solo qui: né la barra in alto né la riga sotto il campo lo ripetono.
+
+La barra laterale ha tre stati: **Intera**, **Solo icone** (restano le stesse
+voci, con il nome al passaggio del puntatore, più l'iniziale dell'account e
+l'ingranaggio) e **Nascosta**. Il pulsante accanto al logo, quello in alto a
+sinistra della barra superiore e **Ctrl+B** passano da uno stato all'altro; la
+scelta si salva in **Impostazioni → Lavoro → Barra laterale**. Quando c'è una
+versione più nuova di Kira, nella barra laterale compare **Aggiorna a
+<versione>**, che apre la finestra dell'aggiornamento (vedi [Aggiornamenti in
+breve](#aggiornamenti-in-breve)).
+
+Nell'elenco **Progetti** una piccola marca indica la chat corrente;
 accanto alle chat del progetto aperto compaiono segnali di attività o di
 attenzione (una domanda in attesa, un errore). I segnali riguardano solo le
 chat già caricate del progetto aperto: l'assenza di segnale non dice nulla
@@ -245,24 +261,30 @@ sulle chat di altri progetti.
 
 ### Il campo di scrittura e i chip
 
-Il campo di scrittura parte compatto e cresce con il testo; il testo lungo
-scorre mantenendo selezione e cursore. Sotto il campo, nella stessa scheda, una
-fila di chip raccoglie i comandi:
+Il campo di scrittura è largo quanto la colonna dei messaggi, parte compatto e
+cresce con il testo; il testo lungo scorre mantenendo selezione e cursore.
+Sotto il testo, nella stessa scheda, c'è una sola fila di comandi:
 
-- il chip dell'**allegato** (**Allega**) sceglie file e immagini;
-- **File** apre la ricerca dei file del progetto (come digitare `@`);
+- **+** apre il menu degli strumenti (vedi sotto);
 - il chip della **modalità** (**Esegui**, **Pianifica**, **Revisione**,
   **Riepiloga**);
-- il chip del **modello**, che riassume provider e modello scelti e apre la
+- il chip del **modello**, che riassume provider, modello e ragionamento
+  (il nome lungo si accorcia; passa il mouse per leggerlo intero) e apre la
   finestra **Provider, modello e ragionamento**.
 
-A destra trovi **Coda** con il numero di richieste in attesa, che apre la coda;
-**Strumenti della chat** (**⋯**), che apre **Azioni rapide** per cronologia,
-obiettivo, modifiche e gestione della chat; **Accoda**, che compare mentre c'è
-lavoro in corso e aggiunge una richiesta separata; **Invia** (**Ctrl+Invio**).
-Se la colonna della chat è più stretta di 820 px, **File** mostra solo l'icona
-e **Coda** solo il numero; sotto i 700 px i due gruppi si dispongono su due
-righe.
+A destra trovi il **cerchio del contesto**, che si riempie man mano che la
+chat occupa la finestra di contesto del modello: il colore passa all'arancio e
+al rosso vicino al limite, il suggerimento riporta contesto usato, token e
+costo, e un clic apre **Uso**. Poi il **microfono** per la dettatura e
+**Invia** (**Ctrl+Invio**). Mentre c'è lavoro in corso compare **Accoda**, che
+aggiunge una richiesta separata, e **Invia** diventa **Invia indicazioni**.
+
+Alcuni chip compaiono accanto al modello solo quando chiedono attenzione:
+**Domande** con il numero delle risposte attese (rosso se c'è un errore),
+**Team** quando un team è in pausa, ha un incarico o è al lavoro, il riepilogo
+delle **automazioni** quando ce ne sono di attive e **Coda N** quando ci sono
+richieste in attesa. Se la colonna è stretta i chip mostrano solo l'icona e i
+due gruppi si dispongono su due righe.
 
 ### La finestra Provider, modello e ragionamento
 
@@ -306,16 +328,22 @@ o capacità. Gli aiuti non compaiono per gli elenchi corti.
 
 ![La pagina Modelli con la ricerca, i filtri per tipo e casa produttrice e le schede raggruppate; account, modelli e prezzi sono di esempio](../images/model-filters.png)
 
-### Il vassoio degli strumenti
+### Il menu + del campo di scrittura
 
-Sotto il campo di scrittura c'è una fila di icone: **File**, **Uso**,
-**Contesto e memoria**, **Conoscenza**, **Browser**, **Memoria del progetto**,
-**Anima** (o il nome dell'identità in uso), **Team**, **Domande** e
-**Impostazioni web**. **Etichette** mostra i nomi accanto alle icone e ricorda
-la scelta (anche in **Impostazioni → Lavoro**). **Domande** porta il numero
-delle risposte attese; **Team** mostra il suo stato quando è in pausa, ha un
-incarico o è attivo. Questi pulsanti restano raggiungibili anche con il browser
-affiancato alla chat.
+**+** apre un menu sopra il campo. In alto, **Aggiungi al messaggio**:
+**Allega file o immagini**, **File del progetto** (come digitare `@`) e
+**Cattura finestra attiva**. Poi **Strumenti**: **Browser integrato**,
+**Canvas**, **Studio** (quando è installato), **Memoria del progetto**,
+**Domande** (con il numero delle risposte attese), **Conoscenza e strumenti**
+e **Team**. **Altro** apre una seconda pagina con **Uso e costi**, **Contesto e
+memoria**, **Artefatti del progetto**, **Coda del progetto**, **Automazioni e
+trigger**, **Anima** (o il nome dell'identità in uso), **Impostazioni web**,
+**Kira Spotlight**, **Altre azioni della chat…** (le **Azioni rapide**,
+**Ctrl+Shift+P**) ed **Etichette accanto alle icone**, che mostra i nomi
+accanto alle icone del campo e ricorda la scelta (anche in
+**Impostazioni → Lavoro** e nel menu **Visualizza**). **Esc** o un clic fuori
+chiudono il menu; **Indietro** torna alla prima pagina. Gli strumenti restano
+raggiungibili anche con il browser affiancato alla chat.
 
 ### I pannelli a destra
 
@@ -414,14 +442,18 @@ Aspetto**) o quando la riga esce dalla vista.
 
 ### La riga di attività e il tempo trascorso
 
-Tra la conversazione e il campo di scrittura una riga mostra la mascotte, lo
-stato del lavoro (**Sto pensando…**, **Sto rispondendo…**, **Eseguo
-strumenti…**, **Compattazione…**), il tempo trascorso, **Dettagli** e
-**Ferma**. **Sto pensando…** è un'etichetta convenzionale di attesa, non una
-traccia del ragionamento. Il tempo decorre dalla registrazione della richiesta
-e non è una stima del tempo necessario a finirla; il contatore si ferma quando
-la finestra è nascosta o minimizzata. **Dettagli** riguarda l'esecuzione
-corrente o l'ultima della chat selezionata.
+Mentre Kira lavora, tra la conversazione e il campo di scrittura una riga
+mostra la mascotte, lo stato del lavoro (**Sto pensando…**, **Sto
+rispondendo…**, **Eseguo strumenti…**, **Compattazione…**), il tempo
+trascorso, **Dettagli** e **Ferma**. La riga resta anche quando qualcosa
+chiede attenzione (un'attesa, un errore, operazioni non riuscite) e sparisce a
+lavoro concluso: lo stato finale e la durata restano nell'intestazione della
+risposta di Kira («Kira · 00:04 · completo»), e l'icona **Dettagli** fra le
+azioni della risposta, o un clic sullo stato, apre i dati registrati di
+quell'esecuzione. **Sto pensando…** è un'etichetta convenzionale di attesa,
+non una traccia del ragionamento. Il tempo decorre dalla registrazione della
+richiesta e non è una stima del tempo necessario a finirla; il contatore si
+ferma quando la finestra è nascosta o minimizzata.
 
 ## Scrivere richieste
 
@@ -550,7 +582,7 @@ tra i luoghi (il disco C: è `/mnt/c`).
 
 ### Riferimenti ai file con `@`
 
-Digita `@` nel messaggio (o premi **File**) e cerca un nome: Kira inserisce un
+Digita `@` nel messaggio (o scegli **+ → File del progetto**) e cerca un nome: Kira inserisce un
 riferimento modificabile senza inviare nulla. La ricerca copre la cartella del
 progetto ed esclude collegamenti simbolici, cartelle generate, nomi sensibili e
 file ignorati da Git quando disponibile; se raggiunge un limite, affina il
@@ -560,7 +592,7 @@ esplicitamente altri file.
 
 ### Azioni rapide
 
-**Azioni** nella barra in alto, **Strumenti della chat** accanto ad **Accoda**,
+**Azioni** nella barra in alto, **Altre azioni della chat…** nel menu **+**,
 **Ctrl+Shift+P** o il carattere `/` all'inizio del messaggio (o dopo uno spazio)
 aprono **Azioni rapide**: cerca una funzione per nome o descrizione (anche con
 termini come `model`, `plan`, `diff`, `queue`) e selezionala. Le azioni aprono
@@ -593,7 +625,9 @@ conversazioni resta nel database.
 Le risposte mostrano grassetto, corsivo, titoli, elenchi, tabelle e blocchi di
 codice, anche nelle conversazioni già salvate. Per copiare un comando senza i
 delimitatori Markdown, selezionalo e premi **Ctrl+C**; **Copia comando** nel
-blocco fa lo stesso. **Copia** copia l'intera risposta nel suo Markdown
+blocco fa lo stesso. Le azioni di un messaggio sono icone che compaiono quando
+ci passi sopra col mouse o le raggiungi con **Tab**; sull'ultima risposta di
+Kira restano visibili. **Copia** copia l'intera risposta nel suo Markdown
 originale; **Testo** mostra la sorgente e **Formato** ripristina la vista
 formattata.
 
@@ -699,14 +733,16 @@ privacy](https://kiradesktop.com/privacy#feedback-app).
 Quando il provider lo fornisce (Codex, OpenAI diretto, Google Cloud · Vertex AI,
 Kira Cloud e OpenRouter con i modelli di ragionamento e DeepSeek Web con
 DeepSeek Reasoner),
-sotto la chat compare
-**Riepilogo del ragionamento**: un'anteprima compatta che puoi espandere e
-selezionare, con l'indicazione del provider e di eventuali parti incomplete.
-Puoi consultare anche i riepiloghi delle esecuzioni precedenti della stessa
-chat. È il riepilogo pubblico del provider: non certifica che un'operazione sia
+nella risposta di Kira, sotto l'intestazione, compare la riga chiusa
+**› Ragionamento** con il titolo del passaggio o lo stato; un clic la apre e
+mostra il riepilogo da selezionare, con l'indicazione del provider e di
+eventuali parti incomplete, oppure la nota che il provider non ha fornito un
+riepilogo. Ogni risposta porta il ragionamento della propria esecuzione;
+finché Kira non ha ancora scritto la risposta, il riepilogo in arrivo compare
+sopra il campo di scrittura. È il riepilogo pubblico del provider: non certifica che un'operazione sia
 stata eseguita, e **Sto pensando…** continua a indicare elaborazione. **Mostra
-riepiloghi del ragionamento** in **Impostazioni → Lavoro** nasconde o mostra il
-pannello senza interrompere il lavoro. Se il provider non invia un riepilogo,
+riepiloghi del ragionamento** in **Impostazioni → Lavoro** (o **Nascondi** nella
+riga aperta) nasconde o mostra i riepiloghi senza interrompere il lavoro. Se il provider non invia un riepilogo,
 Kira lo indica e prosegue; con Ollama, DeepSeek Account e Claude Code il
 riepilogo non è disponibile. Per DeepSeek Web è il ragionamento che il sito
 stesso mostra.
@@ -740,7 +776,7 @@ contesto testuale registrato, entro i limiti dichiarati.
 
 ### Esportare e copiare
 
-**Esporta chat in Markdown** (anche con **Esporta** nella barra in alto) salva
+**Esporta chat in Markdown** (anche da **⋯** nella barra in alto) salva
 l'intera conversazione persistita con le sue ricevute, anche quando la vista ne
 mostra solo una parte: include le indicazioni aggiunte durante il lavoro e gli
 output parziali conservati. I percorsi degli artefatti restano riferimenti, i
@@ -810,7 +846,7 @@ diventa un modulo.
 
 ### Memoria del progetto
 
-**Memoria del progetto** nel vassoio mostra gli estratti che Kira prende dalle
+**Memoria del progetto** nel menu **+** mostra gli estratti che Kira prende dalle
 altre chat del progetto, con l'interruttore **Usa estratti delle altre chat di
 questo progetto**. **Modifica note del progetto** apre **Memoria e istruzioni
 del progetto** (anche da **Azioni → Permessi del progetto**): istruzioni,
@@ -845,7 +881,7 @@ sostituiscono le istruzioni del progetto né la memoria condivisa.
 
 ### Contesto e memoria: compattazione
 
-**Contesto e memoria** (dal vassoio, da **Gestisci chat** o dal pannello
+**Contesto e memoria** (da **+ → Altro**, da **Gestisci chat** o dal pannello
 **Uso**) mostra come Kira prepara il contesto per il modello.
 
 Con **OpenAI diretto** la modalità è **Automatico — massimo disponibile**: Kira
@@ -1076,7 +1112,7 @@ coda prima di cambiare.
 
 ### Uso e risorse
 
-**Uso** nel vassoio apre **Uso e risorse**: ultima richiesta, totali della
+Il cerchio del contesto (o **+ → Altro → Uso e costi**) apre **Uso e risorse**: ultima richiesta, totali della
 conversazione, capacità del contesto e risorse RAM/GPU osservate. L'uso
 mostrato è l'ultimo rapporto del provider, non un totale inventato fra
 sessioni; un dato assente resta **Non disponibile** e zero compare solo quando è
@@ -1128,7 +1164,7 @@ prima volta che una chat apre il browser.
 
 ### Aprire il browser
 
-Premi **Browser** nel vassoio: il browser si affianca alla conversazione, con
+Scegli **+ → Browser integrato**: il browser si affianca alla conversazione, con
 schede, barra dell'indirizzo, indietro, avanti e ricarica. Scrivi un indirizzo
 completo o un dominio come `google.com` e premi Invio (senza protocollo viene
 usato HTTPS). Puoi allargare il pannello trascinando il divisore o con **Espandi
@@ -1315,7 +1351,7 @@ in [Ricerca](RICERCA.md).
 
 ### Anima di Kira
 
-Premi **Anima** nel vassoio o apri **Impostazioni → Lavoro → Le mie Kira**.
+Scegli **+ → Altro → Anima** o apri **Impostazioni → Lavoro → Le mie Kira**.
 Descrivi un'identità con nome, filosofia e modo di collaborare, premi **Crea
 identità** (poi **Salva identità** per le modifiche) e **Usa in questa chat**.
 Puoi avere più Kira, per esempio una per lo studio e una per la progettazione;
@@ -1353,7 +1389,7 @@ conservato. Dettagli in [Anima e Conoscenza](ANIMA_E_CONOSCENZA.md).
 
 ### Conoscenza e strumenti
 
-**Conoscenza e strumenti** nella barra laterale (o **Conoscenza** nel vassoio)
+**Conoscenza e strumenti** nella barra laterale (o **+ → Conoscenza e strumenti**)
 mostra ciò che Kira sa del proprio ambiente: progetto e chat selezionati,
 modello, ragionamento, modalità, permessi effettivi, lavori attivi, strumenti
 disponibili, obiettivo salvato e richiesta attuale. La ricerca trova guide,

@@ -11,6 +11,7 @@ from PySide6.QtTest import QTest
 from kira.domain.paths import Paths
 from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
+from composer_menu import activate_composer_entry, composer_entry, find_item
 
 
 def visual_item(root, name):
@@ -214,9 +215,10 @@ def test_footer_actions_and_status_fit_even_next_to_browser(clean_ui, qtbot, siz
     root = window.contentItem()
     chat = visual_item(root, "chatColumn")
     chat_bounds = bounds(chat)
+    # One command row in the composer; the tools live in its "+" menu.
     controls = [visual_item(root, name) for name in (
-        "chatFilesButton", "chatUsageButton", "chatContextButton", "chatWebButton",
-        "sharedMemoryButton", "chatWebSettingsButton", "stopRunButton", "activityDetailsButton",
+        "composerPlusButton", "composerModeChoice", "modelControlsToggle", "contextWindowGauge",
+        "voiceDictationButton", "queueComposerButton", "stopRunButton", "activityDetailsButton",
         "chatPermissionSummary", "chatGPTPlanUsage", "prompt", "sendButton")]
     for control in controls:
         assert control.isVisible(), control.objectName()
@@ -232,10 +234,21 @@ def test_footer_actions_and_status_fit_even_next_to_browser(clean_ui, qtbot, siz
     assert "comandi Kira non autorizzati" in visual_item(root, "chatPermissionSummary").property("text")
     assert visual_item(root, "conversation").height() > 120
     composer_bounds = bounds(visual_item(root, "composerCard"))
-    for name in ("composerModeChoice", "projectFilesButton", "projectQueueButton", "chatToolsButton",
-                 "promptAttach", "queueComposerButton", "sendButton"):
+    for name in ("composerPlusButton", "composerModeChoice", "modelControlsToggle", "contextWindowGauge",
+                 "voiceDictationButton", "queueComposerButton", "sendButton"):
         rect = bounds(visual_item(root, name))
         assert composer_bounds.contains(rect), name
+    # Every tool of the old rows is in the "+" menu, and the menu fits in the window.
+    for name in ("promptAttach", "projectFilesButton", "captureContextButton", "chatWebButton",
+                 "chatCanvasButton", "sharedMemoryButton", "chatKnowledgeButton", "composerPlusTeam",
+                 "chatFilesButton", "chatUsageButton", "chatContextButton", "chatSoulButton",
+                 "chatWebSettingsButton", "openSpotlightButton", "chatToolsButton", "toolLabelsToggle"):
+        entry = composer_entry(window, name)
+        rect = bounds(entry)
+        assert rect.width() > 120 and rect.height() > 20, name
+        assert 0 <= rect.left() and rect.right() <= window.width(), name
+        assert 0 <= rect.top() and rect.bottom() <= window.height(), name
+    QMetaObject.invokeMethod(window.findChild(QObject, "composerPlusMenu"), "close")
     assert visual_item(root, "sendButton").property("text") == "Invia indicazioni"
     assert visual_item(root, "queueComposerButton").property("text") == "Accoda"
     status_bounds = bounds(visual_item(root, "activityStatusRow"))
@@ -256,7 +269,9 @@ def test_completed_questions_are_accessible_without_permanent_banner(clean_ui, q
     root = window.contentItem()
     assert not visual_item(root, "inputBanner").isVisible()
     button = visual_item(root, "inputOpen")
-    click(window, button)
+    # Nothing to answer: no chip in the composer, the questions stay in the "+" menu.
+    assert not button.isVisible()
+    activate_composer_entry(window, "composerPlusQuestions")
     dialog = window.findChild(QObject, "inputDialog")
     qtbot.waitUntil(lambda: dialog.property("opened"))
     QMetaObject.invokeMethod(dialog, "close")
@@ -266,12 +281,13 @@ def test_completed_questions_are_accessible_without_permanent_banner(clean_ui, q
     workspace.inputs.formChanged.emit()
     qtbot.wait(40)
     assert visual_item(root, "inputBanner").isVisible()
-    assert button.property("primary")
+    assert button.isVisible() and button.property("primary") and button.property("badge") == 1
     row["status"] = "answered"
     workspace.inputs._error = "Synthetic answer delivery failed"
     workspace.inputs.changed.emit()
     qtbot.wait(30)
     assert not visual_item(root, "inputBanner").isVisible()
+    assert button.isVisible()
     assert button.property("destructive") and button.property("toolTipText") == workspace.inputs.error
 
 
@@ -376,3 +392,62 @@ def test_completed_team_collapses_but_pending_and_errors_stay_visible(clean_ui, 
     qtbot.wait(30)
     assert visual_item(root, "assistantTeamError").property("text") == delegation["error"]
     assert visual_item(root, "assistantTeamError").isVisible()
+
+
+def _drawn_icon_pixels(window, entry):
+    """Pixels of a "+" menu row's 17 px icon that differ from the row's background."""
+    image = window.grabWindow()
+    corner = entry.mapToScene(entry.boundingRect().topLeft())
+    left, top = int(corner.x()) + 10, int(corner.y() + entry.height() / 2 - 8)
+    background = image.pixelColor(left - 5, top).rgb()
+    return sum(image.pixelColor(left + dx, top + dy).rgb() != background for dx in range(17) for dy in range(17))
+
+
+def test_composer_menu_rows_survive_polls_and_more_page_icons_are_ready(clean_ui, qtbot):
+    """Polls and run events rebuild the "+" menu's lists every second or two, usually with
+    nothing different: the rows must stay (their Canvas icons blank until repainted, so a
+    recreated row flickers) and "Altro" must open with its icons already drawn."""
+    workspace, window, engine, _, _ = clean_ui
+    window.resize(1200, 900)
+    qtbot.wait(30)
+    composer_entry(window, "promptAttach")
+    menu = window.findChild(QObject, "composerPlusMenu")
+    content = menu.property("contentItem")
+    rows = menu.findChild(QObject, "composerPlusRows")
+    assert rows is not None
+    changes = []
+    rows.itemAdded.connect(lambda index, item: changes.append(("added", index)))
+    rows.itemRemoved.connect(lambda index, item: changes.append(("removed", index)))
+    more_names = ("chatUsageButton", "chatContextButton", "composerPlusQueue", "chatSoulButton", "toolLabelsToggle")
+    # The second page exists, hidden, before "Altro" is chosen.
+    before = {name: find_item(content, name) for name in more_names}
+    assert all(item is not None and not item.isVisible() for item in before.values())
+    assert QMetaObject.invokeMethod(find_item(content, "composerPlusMore"), "clicked")
+    QCoreApplication.processEvents()
+    # First frame of the page: every icon is already drawn, the rows are the ones built at opening.
+    for name, item in before.items():
+        assert item.isVisible(), name
+        assert _drawn_icon_pixels(window, item) > 20, name
+    # A few seconds of polls (queue, goal, context, soul, browser, questions, workspace) with
+    # nothing visible changing: no row is recreated and no icon goes blank.
+    chat_context = engine.rootContext().contextProperty("chatContext")
+    signals = (workspace.workbench.changed, workspace.workbench.goalChanged, chat_context.changed,
+               workspace._soul_controller.changed, workspace.web.changed, workspace.inputs.changed,
+               workspace.changed)
+    for _ in range(12):
+        for signal in signals:
+            signal.emit()
+        QCoreApplication.processEvents()
+        assert _drawn_icon_pixels(window, before["chatUsageButton"]) > 20
+        qtbot.wait(150)
+    assert changes == []
+    assert all(find_item(content, name) is item for name, item in before.items())
+    # A real change still reaches the same rows.
+    workspace.workbench._queue = [{"id": "queued-a", "status": "pending", "prompt": "Queued sample"}]
+    workspace.workbench.changed.emit()
+    workspace.setToolLabels(not workspace.toolLabels)
+    qtbot.waitUntil(lambda: find_item(content, "composerPlusQueueBadge").isVisible())
+    assert before["toolLabelsToggle"].property("checked") is workspace.toolLabels
+    assert changes == []
+    assert all(find_item(content, name) is item for name, item in before.items())
+    QMetaObject.invokeMethod(menu, "close")

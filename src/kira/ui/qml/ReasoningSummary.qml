@@ -10,7 +10,10 @@ Rectangle {
     readonly property var summary: workspace.reasoning.current
     readonly property var history: workspace.reasoning.history
     readonly property bool isStreaming: summary.available === true && !summary.historical && (summary.partial === true || workspace.busy)
-    visible: workspace.uiPreferences.show_reasoning_summaries && (summary.available === true || history.length > 0)
+    // Once Kira replies to the run, its reasoning moves into that reply (MessageReasoning);
+    // until then, or for a run without a reply, it stays here above the composer.
+    readonly property bool hasReply: !!summary.runId && transcriptModel.firstReplyRows[summary.runId] !== undefined
+    visible: workspace.uiPreferences.show_reasoning_summaries && !hasReply && (summary.available === true || history.length > 0)
     implicitHeight: summaryColumn.implicitHeight + 14
     radius: 10
     color: appearance.colors.surface

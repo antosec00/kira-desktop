@@ -18,7 +18,9 @@ QML = ROOT / "src/kira/ui/qml"
 CHECKER = runpy.run_path(str(ROOT / "scripts/check_translations.py"))
 ANY_QML_CALL = re.compile(r"\bqsTr\s*\(")
 # Statuses the transcript model stores and Main.qml shows with qsTr(entry.status).
-TRANSCRIPT_STATUSES = ("completo", "streaming", "in esecuzione", "confermato", "errore",
+# The labels kformat.messageStatus() shows for the states a transcript row records
+# ("streaming" is shown as the activity row's "Sto rispondendo…").
+TRANSCRIPT_STATUSES = ("completo", "Sto rispondendo…", "in esecuzione", "confermato", "errore",
                        "in attesa del browser", "incompleto", "esito non confermato")
 
 
@@ -84,7 +86,7 @@ def test_python_labels_and_transcript_statuses_resolve_in_their_contexts(qapp, c
     assert translator.translate("Kira", "Interrotto · esito non confermato") == (
         catalog["Interrotto · esito non confermato"])
     for status in TRANSCRIPT_STATUSES:
-        assert translator.translate("Main", status) == catalog[status], status
+        assert translator.translate("KFormat", status) == catalog[status], status
 
 
 def test_italian_qt_labels_keep_qt_contexts(qapp, cache):

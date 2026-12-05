@@ -38,7 +38,7 @@ Oltre all'identità comune puoi creare una o più identità personali, chiamate
 Kira o "anime". Ognuna ha un nome, una filosofia di lavoro scritta da te,
 preferenze strutturate e, se lo vuoi, una memoria di lezioni apprese con fonti.
 
-Premi **Anima** nel vassoio degli strumenti sotto il campo di scrittura, oppure
+Scegli **+ → Altro → Anima** nel campo di scrittura, oppure
 apri **Impostazioni → Lavoro → Le mie Kira**. Il pannello si apre a destra
 nella scheda **Anima**; la bozza dell'editor sopravvive alla chiusura del
 pannello e al cambio di chat.
@@ -241,8 +241,8 @@ strumento di proposta. L'identità vale per la chat ordinaria con Kira.
 
 ## Conoscenza e strumenti
 
-Premi **Conoscenza e strumenti** nella barra laterale, oppure **Conoscenza**
-nel vassoio sotto il campo di scrittura. Il pannello **Kira · Conoscenza e
+Premi **Conoscenza e strumenti** nella barra laterale, oppure **+ → Conoscenza e
+strumenti** nel campo di scrittura. Il pannello **Kira · Conoscenza e
 strumenti** ha due schede: **Conoscenza** e **Strumenti del progetto**.
 
 ### La scheda Conoscenza

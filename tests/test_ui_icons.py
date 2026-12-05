@@ -7,6 +7,7 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QCoreApplication, QEvent
+from PySide6.QtQml import QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem
 
 from kira.domain.paths import Paths
@@ -56,10 +57,16 @@ def test_icons_shown_by_the_main_window_are_defined(qapp, qtbot, tmp_path, monke
         assert len(icons) > 20
         unknown = {item.property("name") for item in icons} - defined
         assert not unknown, unknown
-        # The account buttons, in the sidebar and in the top bar, carry their symbol.
-        for name in ("kiraAccountNavButton", "topBarKiraAccountButton"):
-            button = window.findChild(QQuickItem, name)
-            assert button is not None and button.property("iconName") == "user"
+        # The account card in the sidebar and the account entry of the top bar's "⋯" menu carry their symbol.
+        button = window.findChild(QQuickItem, "kiraAccountNavButton")
+        assert button is not None and button.property("iconName") == "user"
+        expression = QQmlExpression(QQmlEngine.contextForObject(window), window,
+                                    'window.topMenuItems("more").filter(function(e) { return e.id === "topBarKiraAccountButton" })[0].icon')
+        assert expression.evaluate()[0] == "user" and not expression.hasError()
+        menu_icons = QQmlExpression(QQmlEngine.contextForObject(window), window,
+                                    'window.topMenuItems("more").concat(window.composerPlusEntries(false), window.composerPlusEntries(true))'
+                                    '.map(function(e) { return e.icon || "" }).filter(function(n) { return n.length > 0 }).join(",")')
+        assert not set(menu_icons.evaluate()[0].split(",")) - defined
     finally:
         window.setProperty("closeConfirmed", True)
         window.close()

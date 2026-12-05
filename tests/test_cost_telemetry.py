@@ -272,6 +272,43 @@ def test_workspace_accumulates_session_tokens_across_rounds_and_displays_real_to
 
 
 
+def test_kira_cloud_chat_cost_is_shown_in_euro_and_other_providers_keep_their_currency(qapp, tmp_path):
+    from kira.ui.metrics import present_context_gauge, present_telemetry
+
+    paths = Paths(*(tmp_path / name for name in ("config", "data", "state", "runtime")))
+    workspace = Workspace(paths)
+    try:
+        workspace._backend = "kira_cloud"
+        workspace._model = "glm-5.4"
+        workspace._session = {"id": "sess-1", "backend": "kira_cloud", "model": "glm-5.4"}
+        workspace._runs["run-1"] = {"id": "run-1", "session_id": "sess-1", "state": "running"}
+        for seq, (eur, usd) in enumerate(((0.0121, 0.013), (0.0063, 0.0069)), 1):
+            workspace._apply_event({"run_id": "run-1", "seq": seq, "type": "usage", "payload": {
+                "source": "kira_cloud", "round": seq - 1, "input_tokens": 9_000, "output_tokens": 100,
+                "charged_usd": usd, "charged_eur": eur}})
+        usage = workspace.usageData
+        assert usage["thread_total"]["chargedEur"] == pytest.approx(0.0184)
+        gauge = present_context_gauge(usage, backend="kira_cloud", model="glm-5.4", catalog_window=1_000_000)
+        # The chat's cost in euro, written the Italian way; no dollar figure next to the balance.
+        assert gauge["cost_badge"] == "0,02 €"
+        assert "$" not in gauge["tooltip"] and "0,02 €" in gauge["tooltip"]
+        rows = {row["label"]: row["value"] for row in present_telemetry(usage, backend="kira_cloud")["cost_card"]["rows"]}
+        assert rows["Totale cumulativo sessione"] == "0,02 €"
+        # Less than a cent is not rounded down to nothing.
+        tiny = present_context_gauge({"source": "kira_cloud", "input_tokens": 10, "output_tokens": 1,
+                                      "charged_eur": 0.0004}, backend="kira_cloud", model="glm-5.4")
+        assert tiny["cost_badge"] == "< 0,01 €"
+        # Providers without a euro charge keep their own currency.
+        other = present_context_gauge({"source": "codex", "input_tokens": 10_000, "output_tokens": 100},
+                                      backend="codex", model="gpt-5.5")
+        assert other["cost_badge"].startswith("$")
+    finally:
+        workspace.close()
+        workspace.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+
 @pytest.mark.parametrize(("backend", "model", "rates"), [
     # (input, cached input, output) per 1M tokens, list prices checked 2026-12-04.
     ("claude_code", "claude-opus-5-5", (4.00, 0.20, 20.00)),

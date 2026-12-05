@@ -120,7 +120,8 @@ def test_content_and_code_fonts_update_without_changing_originals(appearance_ui,
 def test_readable_width_and_font_changes_keep_the_reading_anchor(appearance_ui, qtbot):
     view, window, appearance, _ = appearance_ui
     window.resize(1680, 900)
-    # Full-width conversation is the default; verify explicit full_width=True then bounded 900px column.
+    # The reading column is the default; verify explicit full_width=True, then the bounded column
+    # (780 px at 14 px text, scaled with the chosen size).
     appearance.setOption("full_width", True)
     for index in range(32):
         view.transcript.append(kind="assistant", title="KIRA", body=f"Message {index}\n\n" + "Synthetic readable content. " * 45)
@@ -138,9 +139,10 @@ def test_readable_width_and_font_changes_keep_the_reading_anchor(appearance_ui, 
     appearance.setOption("content_size", 17)
     qtbot.wait(120)
     entry = item(window.contentItem(), f"messageEntry_{anchor}")
-    assert entry.width() == pytest.approx(900)
+    assert entry.width() == pytest.approx(round(780 * 17 / 14))
     assert entry.x() > 0
-    assert item(window.contentItem(), "composerCard").width() == pytest.approx(900)
+    # The composer is as wide as the reading column, which follows the text size.
+    assert item(window.contentItem(), "composerCard").width() == pytest.approx(entry.width())
     assert entry.y() - conversation.property("contentY") == pytest.approx(offset, abs=2)
     assert not window.property("followOutput")
     window.resize(880, 620)
@@ -184,4 +186,9 @@ def test_maximum_fonts_keep_sidebar_inside_minimum_window(appearance_ui, qtbot):
         bounds = control.mapRectToItem(sidebar, control.boundingRect())
         assert bounds.left() >= 0
         assert bounds.right() <= sidebar.width()
-    assert evaluate(window, "sidebarScroll.contentHeight > sidebarScroll.availableHeight")
+    # Everything down to the account card is reachable, scrolling when the window is short.
+    for name in ("kiraAccountNavButton", "settingsNavButton"):
+        control = item(window.contentItem(), name)
+        bounds = control.mapRectToItem(sidebar, control.boundingRect())
+        assert bounds.left() >= 0 and bounds.right() <= sidebar.width(), name
+    assert evaluate(window, "sidebarScroll.contentHeight >= sidebarColumn.implicitHeight - 1")

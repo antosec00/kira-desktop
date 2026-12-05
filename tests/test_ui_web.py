@@ -6,7 +6,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QCoreApplication, QEvent, QObject
+from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject
 from PySide6.QtGui import QImage
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 
@@ -16,6 +16,7 @@ from kira.ui.controller import Workspace
 from kira.ui.i18n import Localization
 from kira.ui.web_controller import browser_approval_description
 from test_ui_support import wait_opened
+from composer_menu import composer_entry
 
 
 def snapshot(**updates):
@@ -306,7 +307,8 @@ def test_real_web_dialog_translates_and_keeps_literal_preview_at_minimum_window(
     try:
         dialog = window.findChild(QObject, "webDialog")
         assert dialog is not None
-        assert window.findChild(QObject, "chatWebButton").property("enabled")
+        assert composer_entry(window, "chatWebButton").isEnabled()
+        QMetaObject.invokeMethod(window.findChild(QObject, "composerPlusMenu"), "close")
         evaluate(dialog, "open()")
         path = workspace.paths.data / "image-attachments" / "preview.png"
         path.parent.mkdir(parents=True)

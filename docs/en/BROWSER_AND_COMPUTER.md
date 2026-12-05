@@ -68,7 +68,7 @@ without a window, because the private virtual screen exists on Linux only: the
 browser's own dialogs, is not available.
 
 Web options are per chat. Open them with **⚙** in the browser panel or with
-**Web settings** in the tool tray under the message field:
+**+ → More → Web settings** in the composer:
 
 - **Web search mode**: with Direct OpenAI choose **Live access**, **Indexed
   content** or **Search disabled**;

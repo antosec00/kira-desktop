@@ -205,33 +205,48 @@ from the request.
 ### The top bar
 
 Above the conversation there is a single bar. On the left you find the sidebar
-button, the project name and the chat title. On the right:
+button and the **project › chat** path. On the right there are only icons:
+hover over them with the pointer to read their name.
 
-| Button | What it opens |
+| Icon | What it opens |
 | --- | --- |
 | **Research** | The [Project research](#project-research) registry. It carries the number of proposals to review. |
 | **Resume** | **Resume work**: last outcome, interrupted activities, next step and saved tools (**Ctrl+Shift+R**). |
 | **Actions** | **Quick actions**, the searchable list of all functions (**Ctrl+Shift+P**). |
-| **Export** | Saving the selected chat as Markdown, like **Export chat as Markdown**. |
 | **Details** | The project details panel; Kira remembers whether you keep it open. |
-| **Project** | A new project (**Ctrl+N**). |
+| **⋯** (**More**) | The rarely used commands: **Export chat as Markdown…**, **Export project memory…**, **Open project folder**, **New project…** (**Ctrl+N**), the Kira account and **Settings**. |
 | Theme switch | Switches between light and dark theme. |
 
-When the window is narrow the buttons show only the icon: hover over them with
-the pointer to read the name.
+When the window is narrow the project name gives way to the chat title.
 
 ### The sidebar
 
-The sidebar has three states: **Whole** (projects and chats, plus the app
-sections), **Icons only** (Search, Projects, Activity, Team, Knowledge and
-tools, Models and Settings remain, with the name shown on
-hover) and **Hidden**. The button at the top left and **Ctrl+B** cycle through
-the states; the choice is saved in **Settings → Work → Sidebar**. The dot at
-the bottom indicates the connection to the local service. When a newer version
-of Kira exists, **Update to <version>** appears in the sidebar and
-opens the update window (see [Updates at a glance](#updates-at-a-glance)).
+At the top there are the logo and the button that shrinks the bar to icons.
+Right below is **New chat** (**Ctrl+Shift+N**), highlighted in the accent
+colour, then **Search** (**Ctrl+K**), **Activity**, **Team**, **Knowledge and
+tools** and **Models**. Then comes the **Projects** section: its title opens
+the overview of all projects, the funnel filters the chats (**All**,
+**Pinned**, **Unread**, **Archived**) and **+** creates a new project
+(**Ctrl+N**, also from **File → New project…**).
 
-In the **Projects and chats** list a small mark indicates the current chat;
+At the bottom is the **account card**: the initial of your name, the name, the
+Kira Cloud plan and available credit. The dot on the initial shows the
+connection to Kira's local service (green connected, amber not; its tooltip
+gives the status, and when the connection is missing a warning line also
+appears above the card). A click on the card opens the account panel with
+balances and credits; without a Kira Cloud account the card says **Sign in to
+Kira**. The gear next to it opens **Settings**. The credit appears only here:
+neither the top bar nor the line under the composer repeats it.
+
+The sidebar has three states: **Whole**, **Icons only** (the same entries
+remain, with the name shown on hover, plus the account initial and the gear)
+and **Hidden**. The button next to the logo, the one at the top left of the top
+bar and **Ctrl+B** cycle through the states; the choice is saved in **Settings →
+Work → Sidebar**. When a newer version of Kira exists, **Update to <version>**
+appears in the sidebar and opens the update window (see [Updates at a
+glance](#updates-at-a-glance)).
+
+In the **Projects** list a small mark indicates the current chat;
 next to the chats of the open project appear signals of activity or attention
 (a pending question, an error). The signals concern only the already loaded
 chats of the open project: the absence of a signal says nothing about the chats
@@ -239,22 +254,28 @@ of other projects.
 
 ### The composer and the chips
 
-The composer starts compact and grows with the text; long text scrolls while
-keeping selection and cursor. Below the field, in the same card, a row of
-chips gathers the commands:
+The composer is as wide as the message column, starts compact and grows with
+the text; long text scrolls while keeping selection and cursor. Below the
+text, in the same card, there is a single row of commands:
 
-- the **attachment** chip (**Attach**) picks files and images;
-- **Files** opens the project file search (like typing `@`);
+- **+** opens the tools menu (see below);
 - the **mode** chip (**Execute**, **Plan**, **Review**, **Recap**);
-- the **model** chip, which summarizes the chosen provider and model and opens
-  the **Provider, model and reasoning** window.
+- the **model** chip, which summarizes provider, model and reasoning (a long
+  name is shortened; hover to read it in full) and opens the **Provider, model
+  and reasoning** window.
 
-On the right you find **Queue** with the number of waiting requests, which
-opens the queue; **Chat tools** (**⋯**), which opens **Quick actions** for
-history, goal, changes and chat management; **Queue** without a number, which
-appears while work is in progress and adds a separate request; **Send**
-(**Ctrl+Enter**). If the chat column is narrower than 820 px, **Files** shows
-only its icon and the queue button only the number; below 700 px the two
+On the right you find the **context ring**, which fills as the chat takes up
+the model's context window: its colour turns orange and then red near the
+limit, its tooltip gives the context used, tokens and cost, and a click opens
+**Usage**. Then the **microphone** for dictation and **Send**
+(**Ctrl+Enter**). While work is in progress **Queue** appears, which adds a
+separate request, and **Send** becomes **Send guidance**.
+
+Some chips appear next to the model only when they need attention:
+**Questions** with the number of expected answers (red when there is an
+error), **Team** when a team is paused, has an assignment or is working, the
+**automations** summary when some are active, and **Queue N** when requests
+are waiting. In a narrow column the chips show only their icon and the two
 groups arrange themselves on two rows.
 
 ### The Provider, model and reasoning window
@@ -298,16 +319,21 @@ short lists.
 
 ![The Models page with search, filters by kind and maker, and grouped cards; the account, models and prices are examples](../images/model-filters.png)
 
-### The tool tray
+### The composer's + menu
 
-Below the composer there is a row of icons: **Files**, **Usage**,
-**Context and memory**, **Knowledge**, **Browser**, **Project memory**,
-**Soul** (or the name of the identity in use), **Team**, **Questions** and
-**Web settings**. **Labels** shows the names next to the icons and remembers
-the choice (also in **Settings → Work**). **Questions** carries the number of
-expected answers; **Team** shows its status when it is paused, has an
-assignment or is active. These buttons stay reachable even with the browser
-shown beside the chat.
+**+** opens a menu above the field. At the top, **Add to the message**:
+**Attach files or images**, **Project files** (like typing `@`) and **Capture
+active window**. Then **Tools**: **Built-in browser**, **Canvas**, **Studio**
+(when installed), **Project memory**, **Questions** (with the number of
+expected answers), **Knowledge and tools** and **Team**. **More** opens a
+second page with **Usage and costs**, **Context and memory**, **Project
+artifacts**, **Project queue**, **Automations and triggers**, **Soul** (or the
+name of the identity in use), **Web settings**, **Kira Spotlight**, **More chat
+actions…** (the **Quick actions**, **Ctrl+Shift+P**) and **Labels next to
+icons**, which shows the names next to the composer's icons and remembers the
+choice (also in **Settings → Work** and in the **View** menu). **Esc** or a
+click outside closes the menu; **Back** returns to the first page. The tools
+stay reachable even with the browser shown beside the chat.
 
 ### The panels on the right
 
@@ -403,13 +429,17 @@ the view.
 
 ### The activity line and elapsed time
 
-Between the conversation and the composer a line shows the mascot, the work
-status (**Thinking…**, **Responding…**, **Running tools…**, **Compacting…**),
-the elapsed time, **Details** and **Stop**. **Thinking…** is a conventional
-waiting label, not a trace of the reasoning. The time runs from the recording
-of the request and is not an estimate of the time needed to finish it; the
-counter stops when the window is hidden or minimized. **Details** concerns the
-current run or the last one of the selected chat.
+While Kira works, between the conversation and the composer a line shows the
+mascot, the work status (**Thinking…**, **Responding…**, **Running tools…**,
+**Compacting…**), the elapsed time, **Details** and **Stop**. The line also
+stays when something needs attention (a wait, an error, failed operations) and
+disappears when the work is over: the final state and the duration stay in the
+header of Kira's response ("Kira · 00:04 · complete"), and the **Details** icon
+among the response's actions, or a click on the state, opens the recorded data
+of that run. **Thinking…** is a conventional waiting label, not a trace of the
+reasoning. The time runs from the recording of the request and is not an
+estimate of the time needed to finish it; the counter stops when the window is
+hidden or minimized.
 
 ## Writing requests
 
@@ -534,7 +564,7 @@ among the places (the C: drive is `/mnt/c`).
 
 ### File references with `@`
 
-Type `@` in the message (or press **Files**) and search for a name: Kira
+Type `@` in the message (or choose **+ → Project files**) and search for a name: Kira
 inserts an editable reference without sending anything. The search covers the
 project folder and excludes symbolic links, generated folders, sensitive names
 and files ignored by Git when available; if it hits a limit, refine the term. A
@@ -544,7 +574,7 @@ other files.
 
 ### Quick actions
 
-**Actions** in the top bar, **Chat tools** next to **Queue**, **Ctrl+Shift+P**
+**Actions** in the top bar, **More chat actions…** in the **+** menu, **Ctrl+Shift+P**
 or the `/` character at the beginning of the message (or after a space) open
 **Quick actions**: search for a function by name or description (also with
 terms such as `model`, `plan`, `diff`, `queue`) and select it. The actions open
@@ -576,8 +606,10 @@ entries of this list; the conversation history stays in the database.
 Responses show bold, italics, headings, lists, tables and code blocks, also in
 already saved conversations. To copy a command without the Markdown delimiters,
 select it and press **Ctrl+C**; **Copy command** in the block does the same.
-**Copy** copies the whole response in its original Markdown; **Text** shows the
-source and **Formatted** restores the formatted view.
+A message's actions are icons that appear when you hover over it or reach them
+with **Tab**; on Kira's latest response they stay visible. **Copy** copies the
+whole response in its original Markdown; **Text** shows the source and
+**Formatted** restores the formatted view.
 
 Links open only on click: HTTP/HTTPS pages in the system browser, or documents
 present in the project with the application chosen in **Settings → Work →
@@ -678,13 +710,16 @@ policy](https://kiradesktop.com/en/privacy#app-feedback).
 When the provider supplies it (Codex, Direct OpenAI, Google Cloud · Vertex AI,
 Kira Cloud and OpenRouter with reasoning models and DeepSeek Web with DeepSeek
 Reasoner),
-**Reasoning summary**
-appears below the chat: a compact preview that you can expand and select, with
-the indication of the provider and of any incomplete parts. You can also
-consult the summaries of earlier runs of the same chat. It is the provider's
+Kira's response shows, under its header, the closed line **› Reasoning** with
+the title of the step or the status; a click opens it and shows the summary,
+which you can select, with the indication of the provider and of any
+incomplete parts, or the note that the provider gave no summary. Each response
+carries the reasoning of its own run; until Kira has written the response, the
+incoming summary appears above the composer. It is the provider's
 public summary: it does not certify that an operation was performed, and
 **Thinking…** keeps indicating processing. **Show reasoning summaries** in
-**Settings → Work** hides or shows the panel without interrupting the work. If
+**Settings → Work** (or **Hide** in the open line) hides or shows the summaries
+without interrupting the work. If
 the provider does not send a summary, Kira says so and continues; with Ollama,
 DeepSeek Account and Claude Code the summary is not available. For DeepSeek Web
 it is the reasoning that the site itself shows.
@@ -718,7 +753,7 @@ explicitly copies the recorded textual context, within the declared limits.
 
 ### Exporting and copying
 
-**Export chat as Markdown** (also with **Export** in the top bar) saves the
+**Export chat as Markdown** (also from **⋯** in the top bar) saves the
 whole persisted conversation with its receipts, even when the view shows only a
 part of it: it includes the guidance added during the work and the partial
 outputs kept. Artifact paths remain references, the files are not embedded. The
@@ -785,7 +820,7 @@ become a form.
 
 ### Project memory
 
-**Project memory** in the tray shows the excerpts Kira takes from the
+**Project memory** in the **+** menu shows the excerpts Kira takes from the
 project's other chats, with the **Use excerpts from this project's other chats**
 switch. **Edit project notes** opens **Project memory and instructions** (also
 from **Actions → Project permissions**): instructions, project permission
@@ -819,7 +854,7 @@ project instructions or the shared memory.
 
 ### Context and memory: compaction
 
-**Context and memory** (from the tray, from **Manage chat** or from the
+**Context and memory** (from **+ → More**, from **Manage chat** or from the
 **Usage** panel) shows how Kira prepares the context for the model.
 
 With **Direct OpenAI** the mode is **Automatic — maximum available**: Kira uses
@@ -1042,7 +1077,7 @@ finish and complete or remove the queued requests before switching.
 
 ### Usage and resources
 
-**Usage** in the tray opens **Usage and resources**: last request,
+The context ring (or **+ → More → Usage and costs**) opens **Usage and resources**: last request,
 conversation totals, context capacity and observed RAM/GPU resources. The
 usage shown is the provider's last report, not an invented total across
 sessions; a missing value stays **Not available** and zero appears only when it
@@ -1095,7 +1130,7 @@ by itself the first time a chat opens the browser.
 
 ### Opening the browser
 
-Press **Browser** in the tray: the browser appears beside the conversation,
+Choose **+ → Built-in browser**: the browser appears beside the conversation,
 with tabs, address bar, back, forward and reload. Type a full address or a
 domain such as `google.com` and press Enter (without a protocol HTTPS is used).
 You can widen the panel by dragging the divider or with **Expand browser**; in
@@ -1283,7 +1318,7 @@ restart. Everything else is in [Research](RESEARCH.md).
 
 ### Kira's Soul
 
-Press **Soul** in the tray or open **Settings → Work → My Kiras**. Describe an
+Choose **+ → More → Soul** or open **Settings → Work → My Kiras**. Describe an
 identity with name, philosophy and way of collaborating, press **Create
 identity** (then **Save identity** for changes) and **Use in this chat**. You
 can have several Kiras, for example one for study and one for design; in a new
@@ -1321,7 +1356,7 @@ Details in [Soul and Knowledge](SOUL_AND_KNOWLEDGE.md).
 
 ### Knowledge and tools
 
-**Knowledge and tools** in the sidebar (or **Knowledge** in the tray) shows
+**Knowledge and tools** in the sidebar (or **+ → Knowledge and tools**) shows
 what Kira knows about its own environment: selected project and chat, model,
 reasoning, mode, effective permissions, active jobs, available tools, saved
 goal and current request. The search finds guides, original sources of the

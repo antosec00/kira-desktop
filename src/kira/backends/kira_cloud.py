@@ -1329,7 +1329,12 @@ class KiraCloudBackend(OllamaBackend):
                           "total_tokens": None, "max_output_tokens": 0, "tool_input_incomplete": False}
         if cost_usd is not None:
             terminal["charged_usd"] = cost_usd
+        if cost_eur is not None and self._account_currency() == "EUR":
+            terminal["charged_eur"] = round(cost_eur, 6)
         return {"role": "assistant", "content": "", "audio": clip}, terminal
+
+    def _account_currency(self) -> str:
+        return "USD" if str(self.account.status().get("currency") or "").upper() == "USD" else "EUR"
 
     async def _speech(self, base: str, body: Json, ctx: RunContext, model_id: str) -> tuple[dict[str, str], bytes]:
         """POST one speech request; retry only what the service reports as safe to retry."""
@@ -1560,6 +1565,7 @@ class KiraCloudBackend(OllamaBackend):
         output_tokens: int | None = None
         reasoning_output_tokens: int | None = None
         charged_usd: float | None = None
+        charged_eur: float | None = None
         total_tokens: int | None = None
         finish_reason = ""
         while True:
@@ -1675,6 +1681,10 @@ class KiraCloudBackend(OllamaBackend):
                             reported = usage.get("cost_usd")
                             if isinstance(reported, (int, float)) and not isinstance(reported, bool) and reported >= 0:
                                 charged_usd = float(reported)
+                            reported_eur = usage.get("cost_eur")
+                            if (isinstance(reported_eur, (int, float)) and not isinstance(reported_eur, bool)
+                                    and reported_eur >= 0):
+                                charged_eur = float(reported_eur)
                             prompt_details = usage.get("prompt_tokens_details")
                             if isinstance(prompt_details, dict) and isinstance(prompt_details.get("cached_tokens"), int):
                                 cached_input_tokens = prompt_details["cached_tokens"]
@@ -1840,4 +1850,7 @@ class KiraCloudBackend(OllamaBackend):
         if charged_usd is not None:
             # The service reports what it actually charged; the UI shows this, not an estimate.
             terminal["charged_usd"] = charged_usd
+        if charged_eur is not None and self._account_currency() == "EUR":
+            # Shown as the chat's cost in euro, the currency of the account's balance.
+            terminal["charged_eur"] = charged_eur
         return message, terminal

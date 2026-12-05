@@ -1760,6 +1760,15 @@ class Workspace(QObject):
         return self._model
 
     @qt_property(str, notify=changed)
+    def selectedModelName(self) -> str:
+        """The name the model lists show for the chat's model; its id when the provider gives none."""
+        rows = (self.provider_catalog() or {}).get("models", [])
+        row = next((item for item in rows if isinstance(item, dict) and item.get("id") == self._model),
+                   None) if isinstance(rows, list) else None
+        name = row.get("name") if row else None
+        return " ".join(name.split()) if isinstance(name, str) and name.strip() else self._model
+
+    @qt_property(str, notify=changed)
     def selectedEffort(self) -> str:
         return self._effort
 
@@ -2291,7 +2300,17 @@ class Workspace(QObject):
 
     @qt_property(str, notify=changed)
     def activityDetails(self) -> str:
-        run = self._selected_activity_run()
+        return self._run_details(self._selected_activity_run())
+
+    @Slot(str, result=str)
+    def runDetailsText(self, run_id: str) -> str:
+        """The recorded state of one run of the visible chat, opened from Kira's reply."""
+        run = self._runs.get(run_id, {})
+        if not run or not self._is_selected_run(run) or run.get("team_id"):
+            return ""
+        return self._run_details(run)
+
+    def _run_details(self, run: Json) -> str:
         if not run:
             return ""
         event = {"run_id": run["id"], "timestamp": run.get("updated_at"),
@@ -4180,6 +4199,8 @@ class Workspace(QObject):
                     valid_rounds = 0
                     tot_charged = 0.0
                     charged_rounds = 0
+                    tot_charged_eur = 0.0
+                    charged_eur_rounds = 0
                     for r_usage in self._session_usage_rounds.values():
                         r_in = r_usage.get("input_tokens")
                         r_out = r_usage.get("output_tokens")
@@ -4197,6 +4218,11 @@ class Workspace(QObject):
                             if isinstance(r_charged, (int, float)) and not isinstance(r_charged, bool) and r_charged >= 0:
                                 tot_charged += float(r_charged)
                                 charged_rounds += 1
+                            r_charged_eur = r_usage.get("charged_eur")
+                            if (isinstance(r_charged_eur, (int, float)) and not isinstance(r_charged_eur, bool)
+                                    and r_charged_eur >= 0):
+                                tot_charged_eur += float(r_charged_eur)
+                                charged_eur_rounds += 1
                             r_tot = r_usage.get("total_tokens")
                             tot_all += r_tot if type(r_tot) is int else (r_in + r_out)
                     if valid_rounds > 0:
@@ -4211,6 +4237,8 @@ class Workspace(QObject):
                         if charged_rounds == valid_rounds:
                             # Every request reported its exact charge: show the sum, not an estimate.
                             merged["thread_total"]["chargedUsd"] = round(tot_charged, 6)
+                        if charged_eur_rounds == valid_rounds:
+                            merged["thread_total"]["chargedEur"] = round(tot_charged_eur, 6)
                         if "requests" not in merged:
                             merged["requests"] = valid_rounds
                 self._usage = merged

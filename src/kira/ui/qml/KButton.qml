@@ -20,7 +20,9 @@ Button {
     property int badge: 0
     property real cornerRadius: 10
     readonly property bool iconOnly: iconName.length > 0 && text.length === 0
-    readonly property color foreground: !enabled ? appearance.colors.disabledText : primary ? appearance.colors.accentText : destructive ? appearance.colors.danger : checked ? (quietSelection ? appearance.colors.accent : appearance.colors.selectedText) : appearance.colors.text
+    // An optional ink for text and icon, for buttons that carry their own accent.
+    property color tint: "transparent"
+    readonly property color foreground: !enabled ? appearance.colors.disabledText : tint.a > 0 ? tint : primary ? appearance.colors.accentText : destructive ? appearance.colors.danger : checked ? (quietSelection ? appearance.colors.accent : appearance.colors.selectedText) : appearance.colors.text
     implicitHeight: Math.max(38, appearance.uiFont.pixelSize + 25)
     // The label's implicit width already includes the icon padding.
     implicitWidth: iconOnly ? Math.max(38, appearance.uiFont.pixelSize + 25) : Math.max(38, label.implicitWidth + 28)

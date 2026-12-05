@@ -13,6 +13,7 @@ from PySide6.QtTest import QTest
 from kira.domain.paths import Paths
 from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
+from composer_menu import activate_composer_entry
 
 
 def chat(key, project="p", title=None):
@@ -163,7 +164,7 @@ def test_integrated_usage_human_and_raw_views(view, qtbot):
     workspace._usage = {"source": "codex", "scope": "last_request", "input_tokens": 1200,
                         "output_tokens": 200, "total_tokens": 1400}
     workspace.changed.emit()
-    click(window, named(window, "chatUsageButton"))
+    activate_composer_entry(window, "chatUsageButton")
     qtbot.wait(60)
     assert not named(window, "usageRawText").isVisible()
     assert evaluate(window, "metricsDialog.summary.cards[0].rows[3].value") == "1.400"
@@ -177,7 +178,7 @@ def test_integrated_usage_human_and_raw_views(view, qtbot):
 
 def test_shared_memory_dialog_renders_only_scoped_context_and_switch(view, qtbot):
     workspace, window, calls = view
-    click(window, named(window, "sharedMemoryButton"))
+    activate_composer_entry(window, "sharedMemoryButton")
     qtbot.wait(50)
     context = request(calls, "project.context")
     assert context[1] == {"project_id": "p", "session_id": "a"}

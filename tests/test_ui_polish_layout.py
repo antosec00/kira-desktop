@@ -65,7 +65,7 @@ def test_compact_editor_grows_without_replacing_draft_or_selection(clean_ui, qtb
     cursor_top = editor.mapToScene(cursor.topLeft()).y()
     assert bounds(scroll).top() <= cursor_top < bounds(scroll).bottom()
     assert card.width() <= 900
-    for name in ("sendButton", "promptAttach", "projectQueueButton"):
+    for name in ("sendButton", "composerPlusButton", "modelControlsToggle", "contextWindowGauge"):
         control = visual_item(root, name)
         assert control.isVisible() and bounds(card).contains(bounds(control))
     assert not [call for call in calls if call[0] in {"run.start", "run.cancel", "run.steer", "queue.add"}]

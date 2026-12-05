@@ -155,7 +155,8 @@ the way of working more than the colors:
   tighter spacing;
 - **Sidebar**: **Whole**, **Icons only** or **Hidden** (also with
   **Ctrl+B**);
-- **Labels next to the tool icons** for the tray below the composer;
+- **Labels next to the tool icons** for the composer's icons (**+** and the
+  context ring);
 - **Open the model options with the chat** to make the **Provider, model and
   reasoning** window appear on its own.
 

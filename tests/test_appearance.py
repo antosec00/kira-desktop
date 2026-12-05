@@ -59,7 +59,7 @@ def test_destroyed_appearance_cancels_queued_portal_start(
 
 
 def test_defaults_and_real_font_catalog_preserve_original_theme(appearance):
-    assert appearance.dark and appearance.fullWidth and appearance.pointerCursors
+    assert appearance.dark and not appearance.fullWidth and appearance.pointerCursors
     assert not appearance.reduceMotion
     assert appearance.values["motion"] == "off"
     assert appearance.colors["background"] == "#15181b"
@@ -103,6 +103,17 @@ def test_invalid_style_cannot_enter_fonts_or_generated_css(appearance, key, valu
     original = appearance.exportTheme()
     appearance.setStyle(key, value)
     assert appearance.exportTheme() == original and appearance.error
+
+
+def test_saved_full_width_moves_once_to_the_reading_column(tmp_path):
+    inherited = {**deepcopy(APPEARANCE_DEFAULTS), "full_width": True}
+    (tmp_path / "ui.json").write_text(json.dumps({"appearance": inherited, "chat_font_size": 16}))
+    loaded = read_preferences(tmp_path)
+    assert loaded["appearance"]["full_width"] is False and loaded["reading_column"] is True
+    assert loaded["chat_font_size"] == 16
+    # A choice saved after the move is kept.
+    (tmp_path / "ui.json").write_text(json.dumps({"appearance": inherited, "reading_column": True}))
+    assert read_preferences(tmp_path)["appearance"]["full_width"] is True
 
 
 def test_strict_nested_preference_rejects_unknown_or_incomplete_values(tmp_path):

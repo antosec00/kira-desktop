@@ -18,6 +18,7 @@ from kira.domain.paths import Paths
 from kira.ui import attachments
 from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
+from composer_menu import activate_composer_entry
 
 
 def visual(root, name):
@@ -228,7 +229,10 @@ def test_context_menu_paste_and_file_picker_open(editor, qtbot, tmp_path):
     assert picker.property("visible")
     assert picker.property("openingContext") == area.property("attachmentContext")
     expression(picker, "close()")
-    assert visual(window.contentItem(), "promptAttach").isVisible()
+    # "Allega" stays one click away in the composer's "+" menu, and opens the same picker.
+    activate_composer_entry(window, "promptAttach")
+    assert picker.property("visible")
+    expression(picker, "close()")
 
 
 def test_file_picker_result_cannot_cross_context(editor, qtbot):

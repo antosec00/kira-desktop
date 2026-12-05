@@ -14,5 +14,8 @@
   "Ricevuto dal provider": "Received from provider",
   "Il provider non ha fornito un riepilogo": "The provider did not supply a summary",
   "Riepilogo non supportato dal provider": "Summaries are not supported by this provider",
-  "In attesa del riepilogo del provider": "Waiting for the provider's summary"
+  "In attesa del riepilogo del provider": "Waiting for the provider's summary",
+  "Nascondi i riepiloghi del ragionamento": "Hide reasoning summaries",
+  "aperto": "open",
+  "chiuso": "closed"
 }

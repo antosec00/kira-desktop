@@ -66,8 +66,7 @@ su Linux: il pannello **Browser** mostra la pagina, mentre la vista **Browser
 completo**, con i dialoghi propri del browser, non è disponibile.
 
 Le opzioni web sono per chat. Aprile con **⚙** nel pannello del browser oppure
-con **Impostazioni web** nel vassoio degli strumenti sotto il campo di
-scrittura:
+con **+ → Altro → Impostazioni web** nel campo di scrittura:
 
 - **Modalità della ricerca web**: con OpenAI diretto scegli **Accesso live**,
   **Contenuti indicizzati** o **Ricerca disattivata**;

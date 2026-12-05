@@ -960,8 +960,8 @@ browser opens the kiradesktop.com sign-in page, you confirm linking the device
 and the application is connected. **Your password is never typed inside the
 application.** Alternatively press **Sign in with a token**, paste the link
 token found in your account Console and press **Link**. The same panel also
-opens from the **Sign in to Kira** button in the sidebar and from **Sign in to
-your Kira account** in the provider's status line.
+opens from the **Sign in to Kira** card at the bottom of the sidebar and from
+**Sign in to your Kira account** in the provider's status line.
 
 On your computer Kira keeps only the device link token, in a local profile
 file readable only by your user (`0600`). You can disconnect the device from
@@ -974,7 +974,16 @@ expired and asks you to sign in again.
 The **Kira Cloud** panel shows the active plan, the month's AI credit
 (available and used, in your account currency), the renewal date and the plan
 limits, that is how many requests you can have in progress at once and how
-many per minute. The balance updates at the end of each answer. **Manage your plan in the
+many per minute. The balance updates at the end of each answer and is always
+visible in the account card at the bottom of the sidebar (name, plan and
+credit); a click on the card opens this panel. Under the composer, to the right
+of the permissions line, **This chat:** shows what the chat has cost so far, in
+euro, written in the interface language (for example **This chat: 0.02 €**;
+below a cent **< 0.01 €**); its tooltip and **Usage** also give the cost of the last
+request. Other pay-per-use providers show the cost in their own currency; for
+subscription plans and local models the line does not appear. The credit comes
+back under the composer only when it needs attention: account not linked or
+credit used up. **Manage your plan in the
 Console** takes you to your account page through a single-use link, without
 asking for your password again.
 
@@ -1252,7 +1261,8 @@ this chat** consent returns to per-action confirmation.
 
 ## Usage and resources
 
-**Usage** in the tray below the chat and **Manage usage** open the same panel.
+The context ring in the composer, **+ → More → Usage and costs** and **Manage
+usage** open the same panel.
 The provider selector inside it only chooses which source you are consulting:
 it does not change the chat's provider.
 
@@ -1305,11 +1315,14 @@ default browser.
 
 ## Reasoning summary
 
-When the provider supplies it, the **Reasoning summary** panel appears below
-the chat, next to the activity line. It shows the provider, a compact preview
-and the status (available, partial, truncated); you can expand it, select the
-text and consult the summaries of previous runs of the same chat. The text of
-an old run is never presented as the current one.
+When the provider supplies it, Kira's response shows under its header the
+closed line **› Reasoning** with the title of the step or the status
+(available, partial, truncated, no summary); a click opens it with the provider
+and the text, which you can select. Each response carries the summary of its
+own run: the text of an old run is never presented as the current one. Until
+the response has started, the incoming summary appears in the **Reasoning
+summary** panel above the composer, which also lets you consult the previous
+runs of the same chat.
 
 | Provider | Public summary |
 | --- | --- |

@@ -3,7 +3,7 @@
 from copy import deepcopy
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt
 from PySide6.QtTest import QTest
 
 from kira.ui.controller import Workspace
@@ -259,3 +259,69 @@ def test_limit_status_marks_received_summary_as_truncated_without_losing_content
     assert current["status"] == "Ricevuto dal provider"
     assert current["truncated"] and not current["partial"]
     assert not workspace.activityHasToolIssues and not workspace.transcript.rows
+
+
+def test_reasoning_and_outcome_move_into_kiras_reply(ui, qtbot):
+    workspace, calls, _, window = ui
+    window.resize(1440, 900)
+    active(workspace)
+    summary(workspace, "**Controllo i file**\n\nLeggo il capitolo e confronto le fonti.")
+    qtbot.wait(180)
+    root = window.contentItem()
+    # Before Kira replies, the live summary stays above the composer.
+    assert item(root, "reasoningSummaryPanel").property("visible")
+    workspace.transcript.append(kind="user", title="TU", body="Synthetic request", runId="run")
+    workspace.transcript.append(kind="assistant", title="KIRA", body="First part", runId="run")
+    workspace.transcript.append(kind="tool", title="read_file", body="ok", runId="run", toolId="t1")
+    workspace.transcript.append(kind="assistant", title="KIRA", body="Second part", runId="run", status="completo")
+    qtbot.wait(180)
+    assert workspace.transcript.firstReplyRows == {"run": 1}
+    # The reasoning is a closed line inside the first reply to its run, not above the composer.
+    assert not item(root, "reasoningSummaryPanel").property("visible")
+    line = item(root, "messageReasoning_1")
+    assert line.isVisible() and not line.property("expanded")
+    assert not item(root, "messageReasoning_3").isVisible()
+    toggle = item(root, "messageReasoningToggle_1")
+    assert "Ragionamento · Controllo i file" in evaluate(toggle, "contentItem.children[2].text")
+    assert not item(root, "messageReasoningBody_1").isVisible()
+    toggle.forceActiveFocus()
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    qtbot.waitUntil(lambda: item(root, "messageReasoningBody_1").isVisible())
+    assert item(root, "messageReasoningText_1").property("text").endswith("confronto le fonti.")
+    # A finished run leaves no status row above the composer; its details open from the reply.
+    summary(workspace, "**Controllo i file**\n\nLeggo il capitolo e confronto le fonti.", seq=2,
+            kind="completed", complete=True)
+    workspace._runs["run"].update(state="completed", updated_at="2026-01-01T00:00:04Z")
+    workspace.changed.emit()
+    qtbot.wait(180)
+    assert not item(root, "activityStatusRow").isVisible()
+    assert "Ricevuto dal provider" in item(root, "messageReasoningProvenance_1").property("text")
+    assert item(root, "messageDuration_3").property("text") == "00:04"
+    details = item(root, "messageRunDetails_3")
+    assert evaluate(details, "Accessible.name") == "Apri dettagli esecuzione"
+    calls.clear()
+    details.forceActiveFocus()
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    dialog = window.findChild(QObject, "eventDialog")
+    qtbot.waitUntil(lambda: dialog.property("opened"))
+    assert window.property("eventDetailsIsRun")
+    assert window.property("eventDetails") == workspace.runDetailsText("run") != ""
+    assert not calls
+
+
+def test_provider_without_summary_says_so_inside_the_reply(ui, qtbot):
+    workspace, _, _, window = ui
+    window.resize(1440, 900)
+    active(workspace)
+    summary(workspace, "", kind="status", status="unavailable", provider="deepseek_web")
+    workspace.transcript.append(kind="assistant", title="KIRA", body="Reply", runId="run", status="completo")
+    workspace._runs["run"]["state"] = "completed"
+    workspace.changed.emit()
+    qtbot.wait(180)
+    root = window.contentItem()
+    toggle = item(root, "messageReasoningToggle_0")
+    assert toggle.isVisible()
+    assert "Il provider non ha fornito un riepilogo" in evaluate(toggle, "Accessible.name")
+    workspace.setUiPreference("show_reasoning_summaries", False)
+    qtbot.wait(30)
+    assert not item(root, "messageReasoning_0").isVisible()

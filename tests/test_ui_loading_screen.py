@@ -119,7 +119,8 @@ def test_the_screen_covers_the_window_and_fades_when_ready(workspace, qtbot, qtl
         assert screen.property("opacity") == 1
         assert visual(window.contentItem(), "loadingStatus").property("text") == "Avvio del servizio locale…"
         # The screen takes the clicks meant for the window behind it.
-        header_button = visual(window.contentItem(), "headerNewProjectButton")
+        # "New project" is the "+" beside Projects in the sidebar.
+        header_button = visual(window.contentItem(), "sidebarNewProjectButton")
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
                          header_button.mapToScene(QPointF(header_button.width() / 2, header_button.height() / 2)).toPoint())
         QTest.keyClick(window, Qt.Key.Key_N, Qt.KeyboardModifier.ControlModifier)

@@ -18,6 +18,7 @@ from kira.ui.controller import Workspace
 from kira.ui.i18n import Localization
 from kira.ui.soul_controller import SoulController
 from test_ui_support import wait_opened
+from composer_menu import activate_composer_entry
 
 
 def soul(identifier="a", revision=1, **changes):
@@ -373,7 +374,7 @@ def test_actual_application_entrypoint_and_create_flow(editor, qtbot, qtlog, ent
             click("settingsSoulsButton")
         else:
             qtbot.wait(30)
-            click("chatSoulButton")
+            activate_composer_entry(window, "chatSoulButton")
         replies.reply("soul.list", {"souls": []})
         replies.reply("soul.snapshot", {"snapshot": snapshot()})
         qtbot.wait(30)
