@@ -313,7 +313,8 @@ ColumnLayout {
                 color: appearance.colors.text
                 selectionColor: appearance.colors.selection
                 selectedTextColor: appearance.colors.selectedText
-                text: markdownRenderer.renderForAppearance(qsTr('Un tema per "le tue idee" -- con testo leggibile, **dettagli chiari** e codice.') + '\n\n```python\ndef saluta(nome):\n    return f"Ciao, {nome}!"\n```\n\n```diff\n- titolo = "Bozza"\n+ titolo = "Pronto"\n```', appearance.revision + localization.revision)
+                // The code samples are translated too: an English interface shows English names.
+                text: markdownRenderer.renderForAppearance(qsTr('Un tema per "le tue idee" -- con testo leggibile, **dettagli chiari** e codice.') + '\n\n```python\n' + qsTr('def saluta(nome):\n    return f"Ciao, {nome}!"') + '\n```\n\n```diff\n' + qsTr('- titolo = "Bozza"\n+ titolo = "Pronto"') + '\n```', appearance.revision + localization.revision)
             }
         }
     }

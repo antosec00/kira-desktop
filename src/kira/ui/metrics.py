@@ -220,14 +220,21 @@ def usd_text(value: Any, billing_mode: str = "api", *, with_mode: bool = True) -
     return base
 
 
+def money_text(value: float, currency: str = "EUR", digits: int = 2) -> str:
+    """An amount in the interface language, like the model prices: "14,20 €" in Italian,
+    "14.20 €" in English; dollars lead with their sign ("$0.02")."""
+    amount = decimal(float(value), digits)
+    return "$" + amount if currency == "USD" else amount + " €"
+
+
 def eur_text(value: Any) -> str:
     """A charge in euro as the interface writes amounts: "0,02 €", "< 0,01 €" for less than a cent."""
     valid = number(value)
     if valid is None:
         return tr(UNKNOWN)
     if 0 < valid < 0.005:
-        return "< " + decimal(0.01, 2) + " €"
-    return decimal(float(valid), 2) + " €"
+        return "< " + money_text(0.01)
+    return money_text(float(valid))
 
 
 def charge_text(cost: dict[str, Any], *, with_mode: bool = True) -> str:

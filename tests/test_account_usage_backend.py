@@ -190,3 +190,28 @@ def test_claude_plan_notice_falls_back_to_the_representative_limit_and_bounds_ga
     assert window["used_percent"] is None and window["resets_at"] is None
     assert report["limits"][0]["status"] is None and report["limits"][0]["credits"]["status"] is None
     assert report["observed_at"] is None
+
+
+async def test_kira_cloud_credit_travels_as_numbers_for_the_interface_to_write(monkeypatch):
+    from types import SimpleNamespace
+
+    from kira.service.account_usage import AccountUsage
+
+    class Auth:
+        async def refresh(self):
+            return {"connected": True, "email": "person@example.test", "plan_label": "Synthetic plan",
+                    "currency": "EUR", "monthly_limit": 20.0, "monthly_remaining": 14.2,
+                    "monthly_period_ends_at": "2026-02-07T10:00:00Z",
+                    "credits_limit": 5.0, "credits_remaining": 5.0, "total_remaining": 19.2}
+
+    service = SimpleNamespace(kira_cloud_accounts=SimpleNamespace(auth=Auth()))
+    usage = AccountUsage(service)
+    monkeypatch.setattr(usage, "local", lambda *args: {})
+    result = await usage.read("kira_cloud", None)
+    group = result["limits"][0]
+    # No decimal mark is chosen here: the interface writes the amounts in its language.
+    assert group["credits"] == {"has_credits": True, "unlimited": False, "balance": "19.20", "currency": "EUR"}
+    monthly, extra = group["windows"]
+    assert (monthly["amount_remaining"], monthly["amount_limit"], monthly["currency"]) == (14.2, 20.0, "EUR")
+    assert (extra["amount_remaining"], extra["amount_limit"]) == (5.0, 5.0)
+    assert not any("€" in str(value) for window in group["windows"] for value in window.values())

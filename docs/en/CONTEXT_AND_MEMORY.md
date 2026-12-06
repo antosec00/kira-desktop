@@ -39,13 +39,14 @@ reminds the model of the current request and the saved goal, if any; a
 historical request never becomes a permanent goal, and a later correction of
 yours prevails.
 
-To see exactly what Kira added to the last run open **Context supplied by Kira**
-(in the **Details** panel, or with **Supplied context** in **Project memory and
-instructions**): it shows Kira's contribution, with the **Copy context** button.
-The provider's internal prompt may contain other non-observable context, and
-this view does not expose the model's private reasoning. From the **Research**
-panel, **Read shared context** shows the accepted records the assistant can
-consult with its tools; they are not added to the supplied context.
+To see exactly what Kira added to the last run open **Context supplied by
+Kira** (in the work panel, **Session** tab, or with **Supplied context** in
+**Project memory and instructions**): it shows Kira's contribution, with the
+**Copy context** button. The provider's internal prompt may contain other
+non-observable context, and this view does not expose the model's private
+reasoning. From the **Research** panel, **Read shared context** shows the
+accepted records the assistant can consult with its tools; they are not added
+to the supplied context.
 
 ## 2. Project memory
 

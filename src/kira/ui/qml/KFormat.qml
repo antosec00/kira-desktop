@@ -19,6 +19,40 @@ QtObject {
         return String(backend || "")
     }
 
+    // Kira's operations by kind (read, write, search, command, web, other), as the
+    // compact receipts and the work panel name them: "Ha letto 2 file · eseguito 1 comando".
+    readonly property var workKinds: ["read", "write", "search", "command", "web", "other"]
+    function workKindIcon(kind) {
+        switch (String(kind || "")) {
+        case "read": return "file"
+        case "write": return "pen"
+        case "search": return "search"
+        case "command": return "code"
+        case "web": return "browser"
+        }
+        return "activity"
+    }
+    function workPhrase(kind, count, alone) {
+        const n = Number(count) || 0
+        switch (String(kind || "")) {
+        case "read": return n === 1 ? qsTr("letto 1 file") : qsTr("letto %1 file").arg(n)
+        case "write": return n === 1 ? qsTr("modificato 1 file") : qsTr("modificato %1 file").arg(n)
+        case "search": return n === 1 ? qsTr("cercato nei file 1 volta") : qsTr("cercato nei file %1 volte").arg(n)
+        case "command": return n === 1 ? qsTr("eseguito 1 comando") : qsTr("eseguito %1 comandi").arg(n)
+        case "web": return n === 1 ? qsTr("usato il web 1 volta") : qsTr("usato il web %1 volte").arg(n)
+        }
+        if (alone) return n === 1 ? qsTr("svolto 1 operazione") : qsTr("svolto %1 operazioni").arg(n)
+        return n === 1 ? qsTr("svolto 1 altra operazione") : qsTr("svolto %1 altre operazioni").arg(n)
+    }
+    function workSummary(kinds) {
+        const counts = kinds || ({})
+        const present = workKinds.filter(function(kind) { return Number(counts[kind]) > 0 })
+        if (!present.length) return ""
+        const parts = present.map(function(kind) { return workPhrase(kind, counts[kind], present.length === 1) })
+        const text = qsTr("Ha %1").arg(parts.join(" · "))
+        return text.charAt(0).toUpperCase() + text.slice(1)
+    }
+
     // Ollama has its own thinking choice and DeepSeek Web declares no
     // reasoning levels: every view hides the reasoning level for both.
     function offersEffort(backend) {
@@ -130,19 +164,21 @@ QtObject {
         return moment.toLocaleString(Qt.locale(language), "d MMM yyyy, HH:mm")
     }
 
+    // How long ago, in one short label beside a chat or a project: "5 min", "3 h",
+    // "4 g", "1 mese", "2 anni" (in English "4 d", "1 mo", "2 y").
     function relativeTime(value) {
         const text = String(value || "")
         const moment = new Date(text)
         if (!text.length || isNaN(moment.getTime())) return ""
         const minutes = Math.max(1, Math.floor((Date.now() - moment.getTime()) / 60000))
-        if (minutes < 60) return minutes + "m"
+        if (minutes < 60) return qsTr("%1 min").arg(minutes)
         const hours = Math.floor(minutes / 60)
-        if (hours < 24) return hours + "h"
-        const language = typeof localization !== "undefined" ? localization.language : "it"
+        if (hours < 24) return qsTr("%1 h").arg(hours)
         const days = Math.floor(hours / 24)
-        if (days < 30) return days + (language === "en" ? "d" : "g")
+        if (days < 30) return qsTr("%1 g").arg(days)
         const months = Math.floor(days / 30)
-        if (months < 12) return months + "mo"
-        return Math.floor(days / 365) + (language === "en" ? "y" : "a")
+        if (months < 12) return months === 1 ? qsTr("%1 mese").arg(months) : qsTr("%1 mesi").arg(months)
+        const years = Math.max(1, Math.floor(days / 365))
+        return years === 1 ? qsTr("%1 anno").arg(years) : qsTr("%1 anni").arg(years)
     }
 }

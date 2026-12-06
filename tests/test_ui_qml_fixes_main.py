@@ -194,13 +194,44 @@ def test_provider_identifiers_are_shown_with_selector_labels(ui, qtbot):
     assert tooltip == "Direct chat · OpenAI diretto · ChatGPT · gpt-synthetic"
     assert "openai_chatgpt" not in tooltip
     assert named(window, "chatSelect_ds").property("toolTipText") == "Test domande · DeepSeek Web"
-    assert named(window, "chatAge_ds").property("text") == "5h"
+    assert named(window, "chatAge_ds").property("text") == "5 h"
     assert evaluate(window, 'kformat.providerLabel("deepseek_account")') == "DeepSeek Account"
     assert evaluate(window, 'kformat.providerLabel("future_provider")') == "future_provider"
     localization.setLanguage("en")
     qtbot.wait(60)
     assert named(window, "chatSelect_web").property("toolTipText") == "Direct chat · Direct OpenAI · ChatGPT · gpt-synthetic"
     assert named(window, "chatSelect_ds").property("toolTipText") == "Test domande · DeepSeek Web"
+
+
+def test_relative_times_beside_chats_are_written_in_the_interface_language(ui, qtbot):
+    from datetime import UTC, datetime, timedelta
+
+    workspace, window, calls, localization = ui
+    ages = {"minutes": timedelta(minutes=5, seconds=10), "hours": timedelta(hours=3, minutes=2),
+            "days": timedelta(days=4, hours=1), "weeks": timedelta(days=11, hours=1),
+            "month": timedelta(days=31), "months": timedelta(days=65), "year": timedelta(days=370),
+            "years": timedelta(days=800)}
+    stamps = {name: (datetime.now(UTC) - age).isoformat() for name, age in ages.items()}
+
+    def shown():
+        return {name: evaluate(window, f'kformat.relativeTime("{stamp}")') for name, stamp in stamps.items()}
+
+    # One short label per unit, with a space like the countdowns ("tra 2 g 3 h"); no "mo" in Italian.
+    assert shown() == {"minutes": "5 min", "hours": "3 h", "days": "4 g", "weeks": "11 g",
+                       "month": "1 mese", "months": "2 mesi", "year": "1 anno", "years": "2 anni"}
+    localization.setLanguage("en")
+    qtbot.wait(40)
+    assert shown() == {"minutes": "5 min", "hours": "3 h", "days": "4 d", "weeks": "11 d",
+                       "month": "1 mo", "months": "2 mo", "year": "1 y", "years": "2 y"}
+    workspace._sessions = [workspace._session.copy(),
+                           {"id": "old", "project_id": "p", "backend": "ollama", "model": "local-model",
+                            "title": "Old chat", "updated_at": stamps["month"]}]
+    workspace.changed.emit()
+    qtbot.wait(40)
+    assert named(window, "chatAge_old").property("text") == "1 mo"
+    localization.setLanguage("it")
+    qtbot.wait(40)
+    assert named(window, "chatAge_old").property("text") == "1 mese"
 
 
 def test_reasoning_level_follows_one_rule_in_composer_and_provider_switch(ui, qtbot):

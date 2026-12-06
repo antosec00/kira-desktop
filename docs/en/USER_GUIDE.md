@@ -65,7 +65,7 @@ narrative: it must be compared with the receipts. In the same way, the
 the result is correct: to judge that, rely on responses, receipts, artifacts
 and your own verification.
 
-![The Kira window with the conversation in the center and the sidebar](../images/chat-dark.png)
+![The Kira window with the conversation in the center and the sidebar](../images/chat-dark-en.png)
 
 ## First steps
 
@@ -169,7 +169,7 @@ in to your Kira account**, **Sign in with Codex**, **Continue with ChatGPT** or
 **Refresh** to re-read the catalog, then choose a model with **Use model** and,
 when the model declares it, a reasoning level.
 
-![The Models page with the providers and the model cards](../images/models.png)
+![The Models page with the providers and the model cards](../images/models-en.png)
 
 A model listed in the catalog does not prove that you are entitled to use it:
 the first successful response confirms that. Kira does not change the model on
@@ -213,8 +213,8 @@ hover over them with the pointer to read their name.
 | **Research** | The [Project research](#project-research) registry. It carries the number of proposals to review. |
 | **Resume** | **Resume work**: last outcome, interrupted activities, next step and saved tools (**Ctrl+Shift+R**). |
 | **Actions** | **Quick actions**, the searchable list of all functions (**Ctrl+Shift+P**). |
-| **Details** | The project details panel; Kira remembers whether you keep it open. |
 | **⋯** (**More**) | The rarely used commands: **Export chat as Markdown…**, **Export project memory…**, **Open project folder**, **New project…** (**Ctrl+N**), the Kira account and **Settings**. |
+| **Work panel** | The [work panel](#the-work-panel) beside the chat, with the **Session**, **Files** and **Activity** tabs (**Ctrl+Shift+D**); Kira remembers whether you keep it open. |
 | Theme switch | Switches between light and dark theme. |
 
 When the window is narrow the project name gives way to the chat title.
@@ -315,9 +315,9 @@ in use always stays listed, even when the filters would hide it. On the
 when you choose an order by price or capability. The aids do not appear for
 short lists.
 
-![The Provider, model and reasoning window open above the composer](../images/model-popover.png)
+![The Provider, model and reasoning window open above the composer](../images/model-popover-en.png)
 
-![The Models page with search, filters by kind and maker, and grouped cards; the account, models and prices are examples](../images/model-filters.png)
+![The Models page with search, filters by kind and maker, and grouped cards; the account, models and prices are examples](../images/model-filters-en.png)
 
 ### The composer's + menu
 
@@ -440,6 +440,33 @@ of that run. **Thinking…** is a conventional waiting label, not a trace of the
 reasoning. The time runs from the recording of the request and is not an
 estimate of the time needed to finish it; the counter stops when the window is
 hidden or minimized.
+
+### The work panel
+
+The last icon of the top bar opens the **work panel** beside the chat;
+**Ctrl+Shift+D** and **View → Show work panel** also open and close it. It
+starts closed and Kira remembers whether you keep it open (the same choice is in
+**Settings → Work → Show the work panel**). When the window is narrow the panel
+opens over the chat instead of beside it. **Esc** or the **×** at the top close
+it; with the keyboard, **Tab** and the arrow keys move between the tabs.
+
+- **Session**: provider, model and reasoning level, with **Change model or
+  level** and the **Model capabilities**; with Ollama also **Requested
+  context** and **Model internal reasoning**. Then the **Context used** (with
+  **Context and memory** and **Context supplied by Kira**), the **Costs** of
+  this chat and, with Kira Cloud, the plan balance (with **Usage and costs**),
+  the **Queued requests** and the chat's **Permissions** (with **Project
+  queue** and **Project memory and permissions**), and finally the project
+  folder with **Open folder**.
+- **Files**: the files Kira read or changed in this chat. A click shows the
+  operation in the conversation, the icon beside it opens the file. Below you
+  find the project artifacts and **All project artifacts**.
+- **Activity**: the summary and Kira's latest actions in this chat, each with
+  its outcome. A click shows the operation in the conversation with its details
+  open; **Recorded project activity** opens the [Activity](#activity) page.
+
+The panel only shows what Kira has recorded: closing it interrupts nothing and
+does not change the chat.
 
 ## Writing requests
 
@@ -631,16 +658,19 @@ command started with no restriction at all (see
 Unknown tools keep their literal name. Press the row to open the original
 output, **Copy** and **Data**.
 
-Consecutive operations of the same request are gathered in **Kira activity**,
-with the number of operations and the overall status. Open the group to see the
-individual rows; errors and unconfirmed outcomes remain visible even when
-collapsed. Inside a row, a long output first shows a few lines: **Show all**
-opens the available text and **Collapse** closes it again; **Copy** always
-copies the complete content. For very large outputs use **Export** or the
-artifacts. **Data** opens the event details; the files recorded as results are
-in **Files** (**Project artifacts**). Not every file created by Codex commands
-automatically becomes an artifact: you can also inspect the folder with
-**Open folder** in the project **Details**.
+Consecutive operations of the same request are gathered in a **compact
+receipt** that says what Kira did, for example "Read 2 files · ran 1 command",
+with a tick when the outcome is positive or the outcome written beside it
+(**error**, **unconfirmed outcome**, **in progress**…) and **Details** on the
+right. Press the receipt to see the individual rows; **Hide** closes it again.
+Errors and unconfirmed outcomes remain visible even when collapsed. Inside a
+row, a long output first shows a few lines: **Show all** opens the available
+text and **Collapse** closes it again; **Copy** always copies the complete
+content. For very large outputs use **Export** or the artifacts. **Data** opens
+the event details; the files recorded as results are in **Files** (**Project
+artifacts**). Not every file created by Codex commands automatically becomes an
+artifact: you can also inspect the folder with **Open folder** in the
+**Session** tab of the work panel.
 
 Opening a row keeps the reading position and suspends automatic scrolling;
 **Latest updates** goes back to the bottom and re-enables it. While you read
@@ -912,7 +942,8 @@ memory](CONTEXT_AND_MEMORY.md).
 
 ### Context supplied by Kira
 
-**Context supplied by Kira** (in **Details**, or **Supplied context** in
+**Context supplied by Kira** (in the work panel, **Session** tab, or
+**Supplied context** in
 **Project memory and instructions**) shows what Kira actually added to the
 last run: project instructions, Soul, notes, excerpts, goal and the list of
 sources the model can consult, such as the project memory. The provider may
@@ -921,16 +952,17 @@ model's private reasoning.
 
 ### Ollama: requested context and internal reasoning
 
-Ollama receives a recent, limited window of the chat, with an indication of
-the omitted content; a model with verified tools can retrieve the rest. In
-**Details → Requested context** you choose for this chat **Ollama default** or
-**32K**, **128K** or **256K**: larger windows consume more memory and can slow
-the model down, and the available RAM/VRAM may prevent loading the highest
-values. In **Details** you also choose the **Model internal reasoning**
-(default, off or on); Kira does not show the model's internal text. With
-internal reasoning on and a long history Ollama can take a few minutes before
-sending data: Kira waits up to ten minutes between one update and the next
-before interrupting, a limit on the wait, not on the total duration.
+Ollama receives a recent, limited window of the chat, with an indication of the
+omitted content; a model with verified tools can retrieve the rest. In the work
+panel, **Session** tab, **Requested context** lets you choose for this chat
+**Ollama default** or **32K**, **128K** or **256K**: larger windows consume
+more memory and can slow the model down, and the available RAM/VRAM may prevent
+loading the highest values. In the same tab you also choose the **Model
+internal reasoning** (default, off or on); Kira does not show the model's
+internal text. With internal reasoning on and a long history Ollama can take a
+few minutes before sending data: Kira waits up to ten minutes between one
+update and the next before interrupting, a limit on the wait, not on the total
+duration.
 
 ## Providers at a glance
 
@@ -1428,7 +1460,7 @@ missing, Kira says so instead of trying alternatives.
 The **Settings** are divided into four sections; unsaved fields remain when
 switching from one to another.
 
-![The Settings page](../images/settings.png)
+![The Settings page](../images/settings-en.png)
 
 ### Appearance
 
@@ -1448,7 +1480,7 @@ during work. Details in [Appearance and language](APPEARANCE_AND_LANGUAGE.md).
 - **Conversation**: **Comfortable** or **Compact** density; **Sidebar**
   (**Whole**, **Icons only**, **Hidden**); **Labels next to the tool icons**;
   **Open the model options with the chat**; **Show reasoning summaries**;
-  **Show the Details panel**; **Show the “Next step” hint**.
+  **Show the work panel**; **Show the “Next step” hint**.
 - **Window and files**: **Ask for confirmation before closing the window**
   (**When work is running**, **Always**, **Never**); **Open files with**
   (system application or Visual Studio Code).
@@ -1574,6 +1606,7 @@ beforehand. The complete procedure is in [Installation](INSTALLATION.md).
 | **Ctrl+Shift+R** | Resume work |
 | **Ctrl+Shift+Q** | Open the pending questions |
 | **Ctrl+Shift+C** | Copy the conversation |
+| **Ctrl+Shift+D** | Opens or closes the work panel |
 | **Ctrl+C** | Copy the selected text (in code blocks without the delimiters) |
 | **Ctrl+V** / **Shift+Ins** | Paste text, paths or images from the clipboard |
 | **Esc** | Closes the model window, the panel on the right or a box |
@@ -1653,7 +1686,8 @@ in **Settings → Connections**.
 **Ollama is extremely slow or does not respond.**
 With internal reasoning on and a long history it can take minutes before
 sending data; Kira waits up to ten minutes between one update and the next.
-Reduce **Requested context** in **Details** or turn internal reasoning off;
+Reduce **Requested context** in the work panel (**Session** tab) or turn
+internal reasoning off;
 check in Ollama that the chosen model and context fit in memory.
 
 **I want to change the project permissions but the field is locked.**

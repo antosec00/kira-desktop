@@ -9,7 +9,7 @@ from kira.ui.language_catalog import load_catalog
 ROOT = Path(__file__).parents[1]
 CHECKER = runpy.run_path(str(ROOT / "scripts/check_translations.py"))
 QML_CATALOGS = ("qml.json", "research.json", "reasoning_summary.json", "soul_integration.json",
-                "souls.json", "workbench_ui.json")
+                "souls.json", "workbench_ui.json", "work_panel.json")
 
 
 def test_unused_check_tolerates_table_driven_labels_and_qt_catalogs(tmp_path):

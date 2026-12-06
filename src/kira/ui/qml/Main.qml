@@ -67,8 +67,67 @@ ApplicationWindow {
     readonly property var chatIndicators: workspace.chatStatusIndicators
     readonly property bool browserPresented: window.visible && window.visibility !== Window.Minimized && page === 0 && !projectsOverview
     onBrowserPresentedChanged: workspace.web.setWindowActive(browserPresented)
+    // The work panel (Sessione · File · Attività) beside the chat; closed by default.
+    // "details_visible" is its preference, as it was for the details panel it replaces.
     readonly property bool detailsVisible: workspace.uiPreferences.details_visible
-    readonly property bool detailsDrawerRequested: detailsVisible && width < 1120 && hasProject && page === 0 && !projectsOverview && !workspace.web.paneVisible && !workspace.studio.paneVisible && !workspace.canvas.paneVisible
+    readonly property real workPanelWidth: Math.round(330 + Math.max(0, appearance.uiFont.pixelSize - 13) * 12)
+    // Beside the chat while the chat keeps a readable column; over it otherwise.
+    readonly property bool workPanelSide: workspaceColumn.width >= workPanelWidth + 540
+    property string workPanelTab: "session"
+    readonly property bool detailsDrawerRequested: detailsVisible && !workPanelSide && hasProject && page === 0 && !projectsOverview && !workspace.web.paneVisible && !workspace.studio.paneVisible && !workspace.canvas.paneVisible
+    readonly property bool workPanelShown: detailsPanel.visible || detailsDrawer.visible
+    function toggleWorkPanel(fromKeyboard) {
+        if (!hasProject || page !== 0 || projectsOverview) return
+        if (workPanelShown) { closeWorkPanel(fromKeyboard); return }
+        // Another side panel (Uso, Contesto…) takes the same place: the work panel replaces it.
+        panelHost.closeCurrent()
+        workspace.setUiPreference("details_visible", true)
+        if (fromKeyboard) Qt.callLater(focusWorkPanel)
+    }
+    function closeWorkPanel(returnFocus) {
+        if (detailsDrawer.visible) detailsDrawer.close()
+        workspace.setUiPreference("details_visible", false)
+        if (returnFocus !== false) detailsToggle.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function focusWorkPanel() {
+        const loader = detailsDrawer.visible ? workPanelDrawerLoader : workPanelSideLoader
+        if (loader.item) loader.item.focusTabs()
+        else if (detailsDrawer.visible) Qt.callLater(focusWorkPanel)
+    }
+    // An operation listed in the work panel, shown in the chat with its details open.
+    function showOperation(row) {
+        if (row < 0 || row >= conversation.count) return
+        transcriptModel.setToolGroupExpanded(row, true)
+        transcriptModel.setReceiptExpanded(row, true)
+        window.followOutput = false
+        if (detailsDrawer.visible) detailsDrawer.close()
+        conversation.forceLayout()
+        conversation.positionViewAtIndex(row, ListView.Center)
+    }
+    function openWorkFile(path) {
+        if (!path) return
+        workspace.openMessageLink(String(path).split("/").map(encodeURIComponent).join("/"))
+    }
+    // The composer's context gauge: tokens, fill and this chat's cost. The work panel reads the same.
+    readonly property var contextGauge: {
+        localization.revision
+        return metricsPresenter.contextGauge(
+            workspace.usageData,
+            typeof chatContext !== "undefined" ? chatContext.metricsContext : ({}),
+            workspace.backend,
+            workspace.selectedModel,
+            prompt.text,
+            workspace.transcriptTokenEstimate,
+            workspace.selectedModelContextWindow
+        )
+    }
+    // What this chat may do, as the composer's footnote and the work panel state it.
+    readonly property bool permissionModeReadOnly: !workspace.selectedActiveRunId && workbench.mode !== "execute"
+    readonly property bool permissionReadOnly: workbench.conversationReadOnly || permissionModeReadOnly
+    readonly property bool permissionHostAccess: !permissionReadOnly && ["trusted_host", "full_access"].indexOf(workspace.project.permission) >= 0
+    // Below Host fidato Codex still runs commands itself, in its own sandbox.
+    readonly property bool permissionCodexCommands: workspace.backend === "codex" && !permissionHostAccess
+    readonly property string permissionLevel: workbench.conversationReadOnly ? qsTr("Conversazione in sola lettura") : permissionModeReadOnly ? qsTr("Modalità in sola lettura") : workspace.project.permission === "full_access" ? qsTr("Accesso completo · file oltre il progetto e comandi come il tuo utente") : workspace.project.permission === "trusted_host" ? qsTr("Host fidato · file nel progetto, comandi come il tuo utente") : workspace.project.permission === "project_write" ? (permissionCodexCommands ? qsTr("Scrittura nel progetto") : qsTr("Scrittura nel progetto · comandi Kira non autorizzati")) : qsTr("Sola lettura")
     onDetailsDrawerRequestedChanged: syncDetailsDrawer()
     Component.onCompleted: syncDetailsDrawer()
     function syncDetailsDrawer() {
@@ -298,6 +357,8 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Shift+P"; onActivated: { commandStart = -1; openActions("") } }
     Shortcut { sequence: "Ctrl+K"; onActivated: actionDialog.open() }
     Shortcut { sequence: "Ctrl+B"; onActivated: workspace.cycleSidebarMode() }
+    // Ctrl+Shift+D: Ctrl+Alt+B would also be AltGr+B, a character on some keyboard layouts.
+    Shortcut { sequence: "Ctrl+Shift+D"; enabled: hasProject && page === 0 && !projectsOverview; onActivated: window.toggleWorkPanel(true) }
     Shortcut { sequence: "Ctrl+Shift+R"; onActivated: if (hasProject) resumeDialog.open() }
     Shortcut { sequence: "Ctrl+N"; onActivated: newProject.open() }
     Shortcut { sequence: "Ctrl+Shift+N"; enabled: hasProject; onActivated: window.performAction("new_chat") }
@@ -482,7 +543,7 @@ ApplicationWindow {
                 { id: "menuViewSettings", label: qsTr("Impostazioni"), shortcut: "", icon: "settings", enabled: true, action: function() { window.page = 3 } },
                 { separator: true },
                 { id: "menuViewSidebar", label: qsTr("Alterna barra laterale"), shortcut: "Ctrl+B", icon: "sidebar", enabled: true, action: function() { workspace.cycleSidebarMode() } },
-                { id: "menuViewDetails", label: window.detailsVisible ? qsTr("Nascondi dettagli del progetto") : qsTr("Mostra dettagli del progetto"), shortcut: "", icon: "details", enabled: hasProject, action: function() { workspace.setUiPreference("details_visible", !window.detailsVisible) } },
+                { id: "menuViewDetails", label: window.detailsVisible ? qsTr("Nascondi pannello di lavoro") : qsTr("Mostra pannello di lavoro"), shortcut: "Ctrl+Shift+D", icon: "panel-right", enabled: hasProject, action: function() { if (window.page !== 0 || window.projectsOverview) window.showChat(); window.toggleWorkPanel(false) } },
                 { id: "menuViewToolLabels", label: workspace.toolLabels ? qsTr("Nascondi etichette strumenti") : qsTr("Mostra etichette strumenti"), shortcut: "", icon: "labels", enabled: true, action: function() { workspace.setToolLabels(!workspace.toolLabels) } },
                 { separator: true },
                 { id: "menuViewTheme", label: appearance.dark ? qsTr("Passa al tema chiaro") : qsTr("Passa al tema scuro"), shortcut: "", icon: appearance.dark ? "sun" : "moon", enabled: true, action: function() { appearance.setOption("mode", appearance.dark ? "light" : "dark") } }
@@ -1234,20 +1295,22 @@ ApplicationWindow {
                         }
                         HeaderSecondaryButton { objectName: "quickActionsButton"; label: qsTr("Azioni"); compactIcon: "actions"; toolTipText: qsTr("Azioni rapide · Ctrl+Shift+P"); Accessible.name: toolTipText; onClicked: { window.commandStart = -1; window.openActions("") } }
                         HeaderSecondaryButton {
-                            objectName: "detailsToggle"; label: qsTr("Dettagli"); compactIcon: "details"
-                            visible: hasProject && window.page === 0 && !window.projectsOverview
-                            checked: window.width >= 1120 ? window.detailsVisible : detailsDrawer.visible; quietSelection: true
-                            onClicked: workspace.setUiPreference("details_visible", !window.detailsVisible)
-                            toolTipText: checked ? qsTr("Nascondi dettagli del progetto") : qsTr("Mostra dettagli del progetto")
-                            Accessible.name: toolTipText
-                        }
-                        HeaderSecondaryButton {
                             id: headerMoreButton
                             objectName: "headerMoreButton"; label: qsTr("Altro"); compactIcon: "more"
                             checked: appTopMenuPopup.opened && window.activeTopMenu === "more"; quietSelection: true
                             toolTipText: qsTr("Altro · esporta, nuovo progetto, account")
                             Accessible.name: qsTr("Altre azioni")
                             onClicked: window.openTopMenu("more", headerMoreButton)
+                        }
+                        // The work panel's switch, last in the bar like the panel at the right edge.
+                        HeaderSecondaryButton {
+                            id: detailsToggle
+                            objectName: "detailsToggle"; label: qsTr("Pannello di lavoro"); compactIcon: "panel-right"
+                            visible: hasProject && window.page === 0 && !window.projectsOverview
+                            checked: window.workPanelShown; quietSelection: true
+                            onClicked: window.toggleWorkPanel(false)
+                            toolTipText: checked ? qsTr("Chiudi il pannello di lavoro · Ctrl+Shift+D") : qsTr("Apri il pannello di lavoro: sessione, file e attività · Ctrl+Shift+D")
+                            Accessible.name: checked ? qsTr("Chiudi il pannello di lavoro") : qsTr("Apri il pannello di lavoro")
                         }
                     }
                     KButton {
@@ -1485,7 +1548,16 @@ ApplicationWindow {
                     SplitView {
                         id: browserSplit; objectName: "browserSplit"
                         anchors.fill: parent; visible: hasProject && !window.projectsOverview; orientation: Qt.Horizontal
-                        handle: Rectangle { implicitWidth: 6; color: SplitHandle.pressed ? appearance.colors.accent : appearance.colors.border }
+                        // A thin line with a wider grip: the panes beside the chat keep a quiet edge.
+                        handle: Item {
+                            id: splitGrip
+                            implicitWidth: 6
+                            Rectangle {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: splitGrip.SplitHandle.pressed || splitGrip.SplitHandle.hovered ? 3 : 1; height: parent.height
+                                color: splitGrip.SplitHandle.pressed ? appearance.colors.accent : appearance.colors.border
+                            }
+                        }
                         ColumnLayout {
                             id: chatColumn; objectName: "chatColumn"
                             visible: !window.visualFocused
@@ -1746,6 +1818,7 @@ ApplicationWindow {
                                         required property bool toolGroupHidden
                                         required property bool toolGroupAttention
                                         required property string toolGroupStatus
+                                        required property var toolGroupKinds
                                         required property string receiptLabel
                                         required property string receiptTarget
                                         required property string receiptError
@@ -1832,6 +1905,7 @@ ApplicationWindow {
                                             expanded: entry.toolGroupExpanded
                                             needsAttention: entry.toolGroupAttention
                                             outcome: entry.toolGroupStatus
+                                            summaryText: { localization.revision; return entry.toolGroupStart ? kformat.workSummary(entry.toolGroupKinds) : "" }
                                             motionEnabled: entry.motionAvailable && entry.groupInViewport
                                             onClicked: conversation.toggleToolGroup(entry)
                                         }
@@ -2595,18 +2669,7 @@ ApplicationWindow {
                                         Layout.alignment: Qt.AlignRight | Qt.AlignVCenter; spacing: 6
                                         KButton {
                                             id: contextWindowGauge; objectName: "contextWindowGauge"
-                                            readonly property var gaugeData: {
-                                                localization.revision
-                                                return metricsPresenter.contextGauge(
-                                                    workspace.usageData,
-                                                    typeof chatContext !== "undefined" ? chatContext.metricsContext : ({}),
-                                                    workspace.backend,
-                                                    workspace.selectedModel,
-                                                    prompt.text,
-                                                    workspace.transcriptTokenEstimate,
-                                                    workspace.selectedModelContextWindow
-                                                )
-                                            }
+                                            readonly property var gaugeData: window.contextGauge
                                             readonly property color levelColor: gaugeData.level === "critical" ? appearance.colors.danger : gaugeData.level === "warning" ? appearance.colors.warning : appearance.colors.accent
                                             readonly property real fill: Math.min(1, Math.max(0, (gaugeData.fill_percent || 0) / 100))
                                             // The numbers stay out of the row: they are in the tooltip and the accessible name.
@@ -2822,18 +2885,18 @@ ApplicationWindow {
                                     columns: 1
                                     RowLayout {
                                         id: chatPermissionRow
-                                        readonly property bool modeReadOnly: !workspace.selectedActiveRunId && workbench.mode !== "execute"
-                                        readonly property bool readOnly: workbench.conversationReadOnly || modeReadOnly
-                                        readonly property bool hostAccess: !readOnly && ["trusted_host", "full_access"].indexOf(workspace.project.permission) >= 0
+                                        readonly property bool modeReadOnly: window.permissionModeReadOnly
+                                        readonly property bool readOnly: window.permissionReadOnly
+                                        readonly property bool hostAccess: window.permissionHostAccess
                                         // Below Host fidato Codex still runs commands itself, in its own
                                         // sandbox: the line says so and its tooltip what is not guaranteed.
-                                        readonly property bool codexCommands: workspace.backend === "codex" && !hostAccess
+                                        readonly property bool codexCommands: window.permissionCodexCommands
                                         Layout.fillWidth: true; spacing: 5
                                         KIcon { name: "lock"; ink: chatPermissionRow.hostAccess || chatPermissionRow.codexCommands ? appearance.colors.warning : muted; Layout.preferredWidth: 12; Layout.preferredHeight: 12 }
                                         Text {
                                             objectName: "chatPermissionSummary"
                                             font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText
-                                            readonly property string level: workbench.conversationReadOnly ? qsTr("Conversazione in sola lettura") : chatPermissionRow.modeReadOnly ? qsTr("Modalità in sola lettura") : workspace.project.permission === "full_access" ? qsTr("Accesso completo · file oltre il progetto e comandi come il tuo utente") : workspace.project.permission === "trusted_host" ? qsTr("Host fidato · file nel progetto, comandi come il tuo utente") : workspace.project.permission === "project_write" ? (chatPermissionRow.codexCommands ? qsTr("Scrittura nel progetto") : qsTr("Scrittura nel progetto · comandi Kira non autorizzati")) : qsTr("Sola lettura")
+                                            readonly property string level: window.permissionLevel
                                             readonly property string codexNotice: Qt.platform.os === "windows"
                                                 ? qsTr("Con Codex i comandi non sono negati come con gli altri provider: li esegue Codex nella sua sandbox. Su Windows possono leggere tutti i file del tuo utente, non solo il progetto; scritture e rete sono limitate quanto lo consente la sandbox di Codex configurata sul tuo PC.")
                                                 : qsTr("Con Codex i comandi non sono negati come con gli altri provider: li esegue Codex nella sua sandbox, senza rete. In Sola lettura non modificano file, in Scrittura nel progetto solo quelli del progetto. Leggono solo il progetto con Codex 0.162.1 o successivo; con versioni precedenti possono leggere tutti i tuoi file.")
@@ -2967,10 +3030,12 @@ ApplicationWindow {
                         }
                         Rectangle {
                             id: detailsPanel; objectName: "detailsPanel"
-                            SplitView.preferredWidth: 282; SplitView.minimumWidth: 282
-                            color: appearance.colors.surface; radius: 16; border.color: appearance.colors.border
-                            visible: window.detailsVisible && window.width >= 1120 && !workspace.web.paneVisible && !workspace.studio.paneVisible && !workspace.canvas.paneVisible && !panelHost.activePanel
-                            Loader { anchors.fill: parent; anchors.margins: 0; sourceComponent: projectDetails }
+                            SplitView.preferredWidth: window.workPanelWidth; SplitView.minimumWidth: window.workPanelWidth
+                            color: appearance.colors.sidebar
+                            visible: window.detailsVisible && window.workPanelSide && !workspace.web.paneVisible && !workspace.studio.paneVisible && !workspace.canvas.paneVisible && !panelHost.activePanel
+                            Rectangle { anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom; width: 1; color: appearance.colors.border }
+                            // Built only while shown: a closed panel creates nothing and derives nothing.
+                            Loader { id: workPanelSideLoader; anchors.fill: parent; anchors.leftMargin: 1; active: detailsPanel.visible; sourceComponent: workPanelComponent }
                         }
                     }
                 }
@@ -3643,77 +3708,35 @@ ApplicationWindow {
     }
 
     Component {
-        id: projectDetails
-                            ScrollView {
-                                anchors.fill: parent; anchors.margins: 22; clip: true; contentWidth: availableWidth
-                                ColumnLayout {
-                                    width: parent.width; spacing: 16
-                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("NEL PROGETTO"); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 4); font.letterSpacing: 1.5 }
-                                    ReadText { text: workspace.project.root || ""; Layout.fillWidth: true; color: appearance.colors.text; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2) }
-                                    KButton { text: qsTr("Apri cartella  ↗"); subtle: true; onClicked: workspace.openProjectFolder() }
-                                    Rectangle { Layout.fillWidth: true; height: 1; color: appearance.colors.border }
-                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("MODELLO & CAPACITÀ"); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 4); font.letterSpacing: 1.3 }
-                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: workspace.selectedModel || qsTr("Da selezionare"); color: accent; font.pixelSize: appearance.uiFont.pixelSize + 1; Layout.fillWidth: true; wrapMode: Text.Wrap }
-                                    ReadText { text: workspace.capabilitiesText; Layout.fillWidth: true; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2) }
-                                    RowLayout {
-                                        visible: workspace.backend === "ollama"
-                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Contesto richiesto"); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true }
-                                        KComboBox {
-                                            objectName: "ollamaContextPreset"; Layout.preferredWidth: 150
-                                            model: [qsTr("Predefinito Ollama"), qsTr("32K"), qsTr("128K"), qsTr("256K")]
-                                            currentIndex: [0, 32768, 131072, 262144].indexOf(workspace.requestedContext)
-                                            enabled: !workspace.busy && !assistant.active
-                                            onActivated: workspace.setContextSize([0, 32768, 131072, 262144][currentIndex])
-                                            Accessible.name: qsTr("Dimensione contesto Ollama")
-                                        }
-                                    }
-                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Il contesto effettivo dipende dal modello e dalla memoria disponibile. 128K e 256K possono richiedere molta RAM/VRAM; verifica i dati del modello in Ollama."); visible: workspace.backend === "ollama"; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                                    RowLayout {
-                                        visible: workspace.backend === "ollama"
-                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Ragionamento interno del modello"); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true }
-                                        KComboBox {
-                                            objectName: "ollamaThinkMode"; Layout.preferredWidth: 190
-                                            // The model's own controls when Ollama lists them (0.34.3+): off, on or named levels.
-                                            function label(value) {
-                                                return value === "" ? qsTr("Predefinito del modello") : value === "false" ? qsTr("Ragionamento interno disattivato")
-                                                    : value === "true" ? qsTr("Ragionamento interno attivato") : qsTr("Livello %1").arg(value)
-                                            }
-                                            model: workspace.thinkOptions.map(label)
-                                            currentIndex: Math.max(0, workspace.thinkOptions.indexOf(workspace.selectedThink))
-                                            displayText: currentIndex === 0 && workspace.selectedThink.length > 0 ? qsTr("%1 · salvato").arg(label(workspace.selectedThink)) : currentText
-                                            enabled: !workspace.busy && !assistant.active
-                                            onActivated: workspace.setThinkValue(workspace.thinkOptions[currentIndex])
-                                            Accessible.name: qsTr("Modalità di ragionamento Ollama")
-                                        }
-                                    }
-                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Il ragionamento interno non viene mostrato in Kira. Disattivarlo può lasciare più spazio alla risposta nella finestra del modello."); visible: workspace.backend === "ollama"; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: workspace.backend !== "ollama" ? qsTr("Il catalogo non prova l'accesso: lo conferma un turno riuscito.") : qsTr("Gli strumenti dichiarati vengono verificati prima del primo utilizzo."); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                                    Rectangle { Layout.fillWidth: true; height: 1; color: appearance.colors.border }
-                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("ARTEFATTI"); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 4); font.letterSpacing: 1.3 }
-                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("I risultati compariranno qui."); visible: workspace.artifacts.length === 0; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                                    Repeater {
-                                        model: workspace.artifacts
-                                        delegate: KButton { required property var modelData; Layout.fillWidth: true; text: "↗  " + (modelData.rel_path || String(modelData.path).split("/").pop()); onClicked: workspace.openArtifact(modelData.path); toolTipText: modelData.path }
-                                    }
-                                    Rectangle { Layout.fillWidth: true; height: 1; color: appearance.colors.border }
-                                    KButton { text: qsTr("Contesto fornito da Kira"); Layout.fillWidth: true; onClicked: contextDialog.open() }
-                                    KButton { text: qsTr("Uso e risorse misurati"); Layout.fillWidth: true; onClicked: metricsDialog.open() }
-                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Il lavoro attivo continua alla chiusura della finestra. Arresto e sospensione del sistema sono eventi distinti."); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true; wrapMode: Text.WordWrap; lineHeight: 1.35; Layout.topMargin: 12 }
-                                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Vista limitata a 60 esecuzioni e 600 righe. Esporta per la cronologia completa."); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true; wrapMode: Text.WordWrap }
-                                }
-                            }
+        id: workPanelComponent
+        WorkPanel {
+            tab: window.workPanelTab
+            gauge: window.contextGauge
+            permissionText: window.permissionLevel
+            permissionWarning: window.permissionHostAccess || window.permissionCodexCommands
+            // The side panels it opens take its place and unload it: each opens after the click.
+            onTabChosen: function(key) { window.workPanelTab = key }
+            onCloseRequested: Qt.callLater(window.closeWorkPanel)
+            onModelRequested: Qt.callLater(function() { if (detailsDrawer.visible) detailsDrawer.close(); modelPopover.open() })
+            onContextRequested: Qt.callLater(function() { chatContextDialog.open() })
+            onSentContextRequested: Qt.callLater(function() { contextDialog.open() })
+            onUsageRequested: Qt.callLater(function() { metricsDialog.open() })
+            onQueueRequested: Qt.callLater(function() { workbenchDialog.openSection("queue") })
+            onPermissionsRequested: Qt.callLater(function() { memoryDialog.open() })
+            onArtifactsRequested: Qt.callLater(function() { artifactsDialog.open() })
+            onActivityPageRequested: Qt.callLater(function() { window.page = 2 })
+            onOperationRequested: function(row) { Qt.callLater(window.showOperation, row) }
+            onFileRequested: function(path) { window.openWorkFile(path) }
+        }
     }
     Drawer {
         id: detailsDrawer; objectName: "detailsDrawer"
-        edge: Qt.RightEdge; width: Math.min(340, window.width - 48); height: window.height
+        // A narrow window: the work panel slides over the chat instead of squeezing its column.
+        edge: Qt.RightEdge; width: Math.min(window.workPanelWidth, window.width - 48); height: window.height
         modal: true; interactive: true
         onClosed: if (window.detailsDrawerRequested) workspace.setUiPreference("details_visible", false)
-        background: Rectangle { color: appearance.colors.surface; border.color: appearance.colors.border }
-        ColumnLayout {
-            anchors.fill: parent; spacing: 0
-            KButton { objectName: "detailsDrawerClose"; text: qsTr("Chiudi dettagli"); subtle: true; Layout.alignment: Qt.AlignRight; Layout.margins: 10; onClicked: detailsDrawer.close() }
-            Loader { Layout.fillWidth: true; Layout.fillHeight: true; sourceComponent: projectDetails }
-        }
+        background: Rectangle { color: appearance.colors.sidebar; border.color: appearance.colors.border }
+        Loader { id: workPanelDrawerLoader; anchors.fill: parent; active: detailsDrawer.visible; sourceComponent: workPanelComponent }
     }
 
     Loader {

@@ -344,11 +344,14 @@ def kira_snapshot(**updates):
                         "connected": True},
             "limits": [{"id": "kira_cloud_credit", "name": "Kira Cloud", "plan_type": "Synthetic plan",
                         "status": "allowed",
-                        "credits": {"has_credits": True, "unlimited": False, "balance": "17.00 €"},
+                        "credits": {"has_credits": True, "unlimited": False, "balance": "17.00",
+                                    "currency": "EUR"},
                         "windows": [{"kind": "kira_monthly_credit", "used_percent": 40, "remaining_percent": 60,
-                                     "value_text": "12.00 € / 20.00 €", "resets_at": 1770459600},
+                                     "amount_remaining": 12.0, "amount_limit": 20.0, "currency": "EUR",
+                                     "resets_at": 1770459600},
                                     {"kind": "kira_extra_credit", "used_percent": 0, "remaining_percent": 100,
-                                     "value_text": "5.00 € / 5.00 €", "resets_at": None}]}],
+                                     "amount_remaining": 5.0, "amount_limit": 5.0, "currency": "EUR",
+                                     "resets_at": None}]}],
             "local_usage": {"since": "2026-01-27T10:20:00Z", "until": "2026-02-03T10:20:00Z", "period_days": 7,
                             "runs": 2, "requests": 3, "input_tokens": 1500, "cached_input_tokens": 500,
                             "output_tokens": 250, "total_tokens": 1750},
@@ -384,11 +387,12 @@ def test_kira_cloud_credit_is_shown_as_amounts_with_renewal_and_no_invented_pric
     group = report["groups"][0]
     monthly, extra = group["windows"]
     assert monthly["title"] == "Credito mensile del piano" and monthly["known"] and monthly["remaining"] == 60
-    assert monthly["value"] == "60% disponibile · 12.00 € / 20.00 €"
+    # Amounts are written in the interface language, like the model prices.
+    assert monthly["value"] == "60% disponibile · 12,00 € / 20,00 €"
     assert monthly["reset"].startswith("Rinnovo: ") and "2026" in monthly["reset"]
-    assert extra["title"] == "Crediti extra" and extra["value"] == "100% disponibile · 5.00 € / 5.00 €"
+    assert extra["title"] == "Crediti extra" and extra["value"] == "100% disponibile · 5,00 € / 5,00 €"
     assert extra["reset"] == "Non scadono"
-    assert group["credits"] == "17.00 €" and group["status"] == ""
+    assert group["credits"] == "17,00 €" and group["status"] == ""
     labels = [row["label"] for row in report["local_rows"]]
     assert "Token in ingresso" in labels and report["local_rows"][labels.index("Token in ingresso")]["value"] == "1.500"
     # What was charged is the credit above: no cost is derived from list prices.

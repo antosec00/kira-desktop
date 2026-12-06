@@ -288,3 +288,38 @@ def test_language_switch_preserves_existing_roster_data_and_localizes_only_new_m
     assert team.draft["members"][-1]["name"] == f"Agent {len(members)}"
     assert team.draft["members"][-1]["role"] == "Project collaboration"
     assert not calls
+
+
+def test_amounts_follow_the_interface_language_like_the_model_prices(translated_workspace):
+    from kira.ui.account_usage import present_account_usage
+    from kira.ui.metrics import eur_text
+
+    view, localization, _, calls = translated_workspace
+    account = view.kiraCloudAccount
+    account._status = {"connected": True, "plan_label": "Synthetic plan", "plan_active": True, "currency": "EUR",
+                       "monthly_limit": 20.0, "monthly_remaining": 14.2, "monthly_used": 5.8,
+                       "credits_limit": 0.0, "total_remaining": 14.2}
+    snapshot = {"available": True, "source": "kira_cloud", "scope": "provider_account",
+                "observed_at": "2026-02-03T10:20:00+00:00",
+                "account": {"type": "kira_cloud", "label": "Synthetic", "plan_type": "Synthetic plan",
+                            "connected": True},
+                "limits": [{"id": "kira_cloud_credit", "name": "Kira Cloud", "plan_type": "Synthetic plan",
+                            "status": "allowed",
+                            "credits": {"has_credits": True, "unlimited": False, "balance": "14.20",
+                                        "currency": "EUR"},
+                            "windows": [{"kind": "kira_monthly_credit", "used_percent": 29,
+                                         "remaining_percent": 71, "amount_remaining": 14.2,
+                                         "amount_limit": 20.0, "currency": "EUR", "resets_at": None}]}]}
+
+    def shown():
+        group = present_account_usage(snapshot, "kira_cloud")["groups"][0]
+        return (account.totalAvailableText, account.monthlyText, account.chatFooterText,
+                group["credits"], group["windows"][0]["value"], eur_text(0.02), eur_text(0.001))
+
+    assert shown() == ("14,20 €", "14,20 € disponibili su 20,00 €", "Synthetic plan · 14,20 € disponibili",
+                       "14,20 €", "71% disponibile · 14,20 € / 20,00 €", "0,02 €", "< 0,01 €")
+    localization.setLanguage("en")
+    # In English the amounts take the decimal point, the same "14.20 €" the model prices use.
+    assert shown() == ("14.20 €", "14.20 € available of 20.00 €", "Synthetic plan · 14.20 € available",
+                       "14.20 €", "71% remaining · 14.20 € / 20.00 €", "0.02 €", "< 0.01 €")
+    assert not calls

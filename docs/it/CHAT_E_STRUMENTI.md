@@ -566,15 +566,20 @@ comando**, **Ricerca nel testo**…); il nome nativo dello strumento resta nei
 dati originali della riga. Uno strumento sconosciuto mantiene il suo nome
 letterale.
 
-### Attività di Kira
+### Ricevute compatte
 
-Le operazioni consecutive della stessa richiesta vengono raccolte in un gruppo
-**Attività di Kira**, con il numero di operazioni e il loro stato complessivo.
-Il raggruppamento non attraversa messaggi dell'utente o dell'assistente, avvisi,
-voci del Team o richieste diverse; è solo presentazione: ordine, contenuti e
-dati originali delle singole righe restano intatti. Apri il gruppo per vedere
-le ricevute; errori ed esiti non confermati restano evidenti anche a gruppo
-chiuso.
+Le operazioni consecutive della stessa richiesta vengono raccolte in una
+**ricevuta compatta** che riassume che cosa ha fatto Kira, per esempio «Ha
+letto 2 file · eseguito 1 comando». Le operazioni sono contate per tipo
+(lettura, modifica, ricerca nei file, comando, web, altro). Accanto c'è il
+segno di spunta quando l'esito è positivo; qualunque altro esito è scritto per
+esteso (**errore**, **esito non confermato**, **in corso**, **in attesa del
+browser**…). Un clic sulla ricevuta (a destra c'è **Dettagli**) apre le singole
+ricevute e **Nascondi** le richiude. Il raggruppamento non attraversa messaggi
+dell'utente o dell'assistente, avvisi, voci del Team o richieste diverse; è
+solo presentazione: ordine, contenuti e dati originali delle singole righe
+restano intatti. Errori ed esiti non confermati restano evidenti anche a
+ricevuta chiusa.
 
 ### Anteprima e corpo completo
 
@@ -589,10 +594,10 @@ ripartono compatte.
 Per ogni ricevuta trovi: **Copia** (copia sempre il corpo completo,
 indipendentemente dall'anteprima), **Copia comando** e **Dati** (il JSON
 dell'evento registrato). I file registrati come risultati sono in **File**
-(**Artefatti del progetto**) e **Apri cartella** nei **Dettagli** del progetto
-apre la cartella di lavoro, perché non ogni file creato da un comando diventa
-automaticamente un artefatto. Una frase del modello come «ho eseguito il
-comando» va sempre confrontata con la ricevuta reale.
+(**Artefatti del progetto**) e **Apri cartella**, nella scheda **Sessione** del
+pannello di lavoro, apre la cartella di lavoro, perché non ogni file creato da
+un comando diventa automaticamente un artefatto. Una frase del modello come «ho
+eseguito il comando» va sempre confrontata con la ricevuta reale.
 
 ### Indicatori di stato
 
@@ -609,6 +614,19 @@ strumento.
 
 Aprire una ricevuta mantiene la posizione di lettura e sospende lo scorrimento
 automatico; **Ultimi aggiornamenti** riporta in fondo e lo riattiva.
+
+### Il pannello di lavoro
+
+Le stesse operazioni si ritrovano nel **pannello di lavoro** accanto alla chat:
+l'ultima icona della barra in alto, **Ctrl+Shift+D** o **Visualizza → Mostra
+pannello di lavoro** lo aprono e lo chiudono, **Esc** lo chiude. Parte chiuso e
+Kira ricorda la scelta. Ha tre schede: **Sessione** (modello, contesto usato,
+costi, coda, permessi e cartella del progetto), **File** (i file che Kira ha
+letto o modificato in questa chat, poi gli artefatti del progetto) e
+**Attività** (le ultime azioni di Kira con il loro esito). Un clic su un file o
+su un'azione mostra l'operazione nella conversazione con i dettagli aperti. Il
+pannello legge solo ciò che è già registrato nella chat. Descrizione completa in
+[Guida utente](GUIDA_UTENTE.md#il-pannello-di-lavoro).
 
 ## 12. Risposte formattate
 
@@ -687,7 +705,7 @@ e non toccano permessi dei progetti, modelli o credenziali.
 | **Barra laterale** | **Intera** / **Solo icone** / **Nascosta** | Anche con **Ctrl+B**. |
 | **Etichette accanto alle icone degli strumenti** | sì / no | Mostra il testo accanto alle icone del campo di scrittura (**+**, cerchio del contesto). Anche in **+ → Altro** e nel menu **Visualizza**. |
 | **Apri le opzioni del modello con la chat** | sì / no | Apre **Provider, modello e ragionamento** entrando in una chat. |
-| **Mostra il pannello Dettagli** | sì / no | Il pannello a destra parte chiuso; anche l'icona **Dettagli** nella barra in alto lo apre o lo chiude, e la scelta viene ricordata. |
+| **Mostra il pannello di lavoro** | sì / no | Il pannello di lavoro accanto alla chat (**Sessione**, **File**, **Attività**) parte chiuso; lo aprono o chiudono anche l'ultima icona della barra in alto e **Ctrl+Shift+D**, e la scelta viene ricordata. **Esc** lo chiude. |
 | **Chiedi conferma prima di chiudere la finestra** | **Quando c'è lavoro in corso** / **Sempre** / **Mai** | Chiudere la finestra non ferma mai un turno. |
 | **Apri i file con** | **Applicazione predefinita del sistema** / **Visual Studio Code** | VS Code richiede il comando `code`; se manca, Kira lo segnala. |
 | **Permessi dei nuovi progetti** | **Sola lettura** (predefinito) e gli altri | I progetti esistenti non cambiano; i permessi più ampi vanno scelti esplicitamente. |

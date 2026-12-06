@@ -11,7 +11,7 @@ from kira.domain.account_usage import normalize_claude_plan
 from kira.domain.pricing import calculate_cost_telemetry
 from kira.ui.external_links import BrowserOpenResult
 from kira.ui.i18n import locale
-from kira.ui.metrics import count, decimal, label, mapping, number, usd_text
+from kira.ui.metrics import count, decimal, label, mapping, money_text, number, usd_text
 from kira.ui.presentation import refresh_ui, tr
 from kira.ui.qt_properties import qt_property
 
@@ -127,10 +127,12 @@ def _window(window: Json, recorded: bool) -> Json:
             reset += " · " + _countdown(until)
     kind = window.get("kind")
     if kind in KIRA_CREDIT_WINDOWS:
-        # The account reports amounts: show them beside the share that is left.
-        amounts = window.get("value_text")
-        if remaining is not None and isinstance(amounts, str) and amounts.strip():
-            value += " · " + amounts.strip()[:64]
+        # The account reports amounts: show them beside the share that is left,
+        # written in the interface language like the model prices.
+        left, total = number(window.get("amount_remaining")), number(window.get("amount_limit"))
+        if remaining is not None and left is not None and total is not None:
+            currency = str(window.get("currency") or "EUR")
+            value += " · " + money_text(left, currency) + " / " + money_text(total, currency)
         # The plan's credit renews; extra credits have no date at all.
         reset = (tr("Non scadono") if kind == "kira_extra_credit"
                  else tr("Rinnovo: {date}", date=_date(window.get("resets_at"))))
@@ -139,15 +141,16 @@ def _window(window: Json, recorded: bool) -> Json:
             "remaining": remaining if known else 0, "value": value, "reset": reset}
 
 
-def _balance(text: str) -> str:
-    """A numeric balance is shown with two decimals; any other literal stays literal."""
+def _balance(text: str, currency: Any = None) -> str:
+    """A numeric balance is shown with two decimals (and its currency, when the account
+    names one); any other literal stays literal."""
     try:
         value = float(text)
     except ValueError:
         return text[:128]
     if number(value) is None:
         return text[:128]
-    return decimal(value, 2)
+    return money_text(value, currency) if currency in {"EUR", "USD"} else decimal(value, 2)
 
 
 def _credits(credits: Json) -> tuple[str, str]:
@@ -166,7 +169,7 @@ def _credits(credits: Json) -> tuple[str, str]:
     if credits.get("unlimited") is True:
         text = tr("Illimitati")
     elif isinstance(credits.get("balance"), str) and credits["balance"].strip():
-        text = _balance(credits["balance"].strip())
+        text = _balance(credits["balance"].strip(), credits.get("currency"))
     elif credits.get("has_credits") is False:
         text = tr("Nessun credito disponibile")
     else:

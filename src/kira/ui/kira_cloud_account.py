@@ -9,6 +9,7 @@ from PySide6.QtGui import QDesktopServices
 
 from kira.backends.kira_cloud import BACKEND
 from kira.domain.contracts import Json
+from kira.ui.metrics import money_text
 from kira.ui.presentation import refresh_ui, tr
 from kira.ui.qt_properties import qt_property
 
@@ -49,10 +50,8 @@ class KiraCloudAccountController(QObject):
         return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
 
     def _money(self, value: float) -> str:
-        amount = f"{value:.2f}"
-        if self._status.get("currency") == "USD":
-            return "$" + amount
-        return amount.replace(".", ",") + " €"
+        # The interface language decides the decimal mark, as for the model prices.
+        return money_text(value, "USD" if self._status.get("currency") == "USD" else "EUR")
 
     @staticmethod
     def _percent(remaining: float, limit: float) -> float:

@@ -552,14 +552,19 @@ command and the outcome. The labels are the same for all providers (**Reading
 the file**, **Running the command**, **Searching text**…); the tool's native
 name stays in the row's original data. An unknown tool keeps its literal name.
 
-### Kira activity
+### Compact receipts
 
-Consecutive operations of the same request are gathered in a **Kira
-activity** group, with the number of operations and their overall status. The
+Consecutive operations of the same request are gathered in a **compact
+receipt** that sums up what Kira did, for example "Read 2 files · ran 1
+command". Operations are counted by kind (read, change, file search, command,
+web, other). Beside it there is a tick when the outcome is positive; any other
+outcome is written out (**error**, **unconfirmed outcome**, **in progress**,
+**waiting for browser**…). A click on the receipt (**Details** is on the
+right) opens the individual receipts and **Hide** closes them again. The
 grouping does not cross user or assistant messages, notices, Team entries or
 different requests; it is presentation only: order, contents and original
-data of the individual rows stay intact. Open the group to see the receipts;
-errors and unconfirmed outcomes remain visible even with the group closed.
+data of the individual rows stay intact. Errors and unconfirmed outcomes remain
+visible even with the receipt closed.
 
 ### Preview and full body
 
@@ -574,8 +579,9 @@ compact again.
 For every receipt you find: **Copy** (always copies the full body, regardless
 of the preview), **Copy command** and **Data** (the JSON of the recorded
 event). The files recorded as results are in **Files** (**Project artifacts**)
-and **Open folder** in the project **Details** opens the working folder,
-because not every file created by a command automatically becomes an artifact.
+and **Open folder**, in the **Session** tab of the work panel, opens the
+working folder, because not every file created by a command automatically
+becomes an artifact.
 A sentence from the model such as "I ran the command" must always be compared
 with the actual receipt.
 
@@ -594,6 +600,19 @@ does not become the success of every tool.
 Opening a receipt keeps the reading position and suspends automatic
 scrolling; **Latest updates** brings you back to the bottom and re-enables
 it.
+
+### The work panel
+
+The same operations are also found in the **work panel** beside the chat: the
+last icon of the top bar, **Ctrl+Shift+D** or **View → Show work panel** open
+and close it, **Esc** closes it. It starts closed and Kira remembers the
+choice. It has three tabs: **Session** (model, context used, costs, queue,
+permissions and project folder), **Files** (the files Kira read or changed in
+this chat, then the project artifacts) and **Activity** (Kira's latest actions
+with their outcome). A click on a file or an action shows the operation in the
+conversation with its details open. The panel only reads what is already
+recorded in the chat. Full description in the
+[User guide](USER_GUIDE.md#the-work-panel).
 
 ## 12. Formatted responses
 
@@ -670,7 +689,7 @@ credentials.
 | **Sidebar** | **Whole** / **Icons only** / **Hidden** | Also with **Ctrl+B**. |
 | **Labels next to the tool icons** | yes / no | Shows the text next to the composer's icons (**+**, context ring). Also in **+ → More** and in the **View** menu. |
 | **Open the model options with the chat** | yes / no | Opens **Provider, model and reasoning** when entering a chat. |
-| **Show the Details panel** | yes / no | The right-hand panel starts closed; the **Details** icon in the top bar also opens or closes it, and the choice is remembered. |
+| **Show the work panel** | yes / no | The work panel beside the chat (**Session**, **Files**, **Activity**) starts closed; the last icon of the top bar and **Ctrl+Shift+D** also open or close it, and the choice is remembered. **Esc** closes it. |
 | **Ask for confirmation before closing the window** | **When work is running** / **Always** / **Never** | Closing the window never stops a turn. |
 | **Open files with** | **Default system application** / **Visual Studio Code** | VS Code requires the `code` command; if it is missing, Kira reports it. |
 | **New project permissions** | **Read only** (default) and the others | Existing projects do not change; wider permissions must be chosen explicitly. |

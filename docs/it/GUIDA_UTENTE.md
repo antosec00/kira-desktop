@@ -218,8 +218,8 @@ fermati sopra con il puntatore per leggerne il nome.
 | **Ricerca** | Il registro di [Ricerca del progetto](#ricerca-del-progetto). Porta il numero delle proposte da esaminare. |
 | **Riprendi** | **Riprendi lavoro**: ultimo esito, attività interrotte, prossimo passo e strumenti salvati (**Ctrl+Shift+R**). |
 | **Azioni** | **Azioni rapide**, l'elenco cercabile di tutte le funzioni (**Ctrl+Shift+P**). |
-| **Dettagli** | Il pannello dei dettagli del progetto; Kira ricorda se lo tieni aperto. |
 | **⋯** (**Altro**) | I comandi usati di rado: **Esporta chat in Markdown…**, **Esporta memoria del progetto…**, **Apri cartella del progetto**, **Nuovo progetto…** (**Ctrl+N**), l'account Kira e **Impostazioni**. |
+| **Pannello di lavoro** | Il [pannello di lavoro](#il-pannello-di-lavoro) accanto alla chat, con le schede **Sessione**, **File** e **Attività** (**Ctrl+Shift+D**); Kira ricorda se lo tieni aperto. |
 | Interruttore del tema | Passa tra tema chiaro e scuro. |
 
 Quando la finestra è stretta il nome del progetto lascia spazio al titolo della
@@ -455,6 +455,35 @@ non una traccia del ragionamento. Il tempo decorre dalla registrazione della
 richiesta e non è una stima del tempo necessario a finirla; il contatore si
 ferma quando la finestra è nascosta o minimizzata.
 
+### Il pannello di lavoro
+
+L'ultima icona della barra in alto apre accanto alla chat il **pannello di
+lavoro**; lo aprono e chiudono anche **Ctrl+Shift+D** e **Visualizza → Mostra
+pannello di lavoro**. Parte chiuso e Kira ricorda se lo tieni aperto (la stessa
+scelta è in **Impostazioni → Lavoro → Mostra il pannello di lavoro**). Quando la
+finestra è stretta il pannello si apre sopra la chat invece che accanto. **Esc**
+o la **×** in alto lo chiudono; con la tastiera **Tab** e le frecce passano da
+una scheda all'altra.
+
+- **Sessione**: provider, modello e livello di ragionamento, con **Cambia
+  modello o livello** e le **Capacità del modello**; con Ollama anche
+  **Contesto richiesto** e **Ragionamento interno del modello**. Poi il
+  **Contesto usato** (con **Contesto e memoria** e **Contesto fornito da
+  Kira**), i **Costi** di questa chat e, con Kira Cloud, il saldo del piano
+  (con **Uso e costi**), le **Richieste in coda** e i **Permessi** della chat
+  (con **Coda del progetto** e **Memoria e permessi del progetto**), infine la
+  cartella del progetto con **Apri cartella**.
+- **File**: i file che Kira ha letto o modificato in questa chat. Un clic
+  mostra l'operazione nella conversazione, l'icona accanto apre il file. Sotto
+  trovi gli artefatti del progetto e **Tutti gli artefatti del progetto**.
+- **Attività**: il riepilogo e le ultime azioni di Kira in questa chat, ognuna
+  con il suo esito. Un clic mostra l'operazione nella conversazione con i
+  dettagli aperti; **Attività registrate del progetto** apre la pagina
+  [Attività](#attività).
+
+Il pannello mostra solo ciò che Kira ha registrato: chiuderlo non interrompe
+nulla e non cambia la chat.
+
 ## Scrivere richieste
 
 Questa sezione e la successiva descrivono il ciclo quotidiano: scrivere,
@@ -651,16 +680,20 @@ sistema non lo offre.** quando il comando è partito senza alcuna limitazione
 Gli strumenti sconosciuti mantengono il loro nome letterale. Premi la riga per
 aprire l'output originale, **Copia** e **Dati**.
 
-Le operazioni consecutive della stessa richiesta sono raccolte in **Attività di
-Kira**, con il numero di operazioni e lo stato complessivo. Apri il gruppo per
-vedere le singole righe; errori ed esiti non confermati restano evidenti anche
-da chiuso. Dentro una riga, un output lungo mostra prima poche righe: **Mostra
+Le operazioni consecutive della stessa richiesta sono raccolte in una
+**ricevuta compatta** che dice che cosa ha fatto Kira, per esempio «Ha letto 2
+file · eseguito 1 comando», con il segno di spunta quando l'esito è positivo o
+l'esito scritto accanto (**errore**, **esito non confermato**, **in corso**…) e
+**Dettagli** a destra. Premi la ricevuta per vedere le singole righe;
+**Nascondi** la richiude. Errori ed esiti non confermati restano evidenti anche
+da chiusa. Dentro una riga, un output lungo mostra prima poche righe: **Mostra
 tutto** apre il testo disponibile e **Riduci** lo richiude; **Copia** copia
 sempre il contenuto completo. Per gli output molto grandi usa **Esporta** o gli
 artefatti. **Dati** apre i dettagli dell'evento; i file registrati come
-risultati sono in **File** (**Artefatti del progetto**). Non tutti i file creati
-da comandi Codex diventano automaticamente un artefatto: puoi anche ispezionare
-la cartella con **Apri cartella** nei **Dettagli** del progetto.
+risultati sono in **File** (**Artefatti del progetto**). Non tutti i file
+creati da comandi Codex diventano automaticamente un artefatto: puoi anche
+ispezionare la cartella con **Apri cartella** nella scheda **Sessione** del
+pannello di lavoro.
 
 Aprire una riga mantiene la posizione di lettura e sospende lo scorrimento
 automatico; **Ultimi aggiornamenti** torna in fondo e lo riattiva. Mentre leggi
@@ -941,7 +974,8 @@ memoria](CONTESTO_E_MEMORIA.md).
 
 ### Contesto fornito da Kira
 
-**Contesto fornito da Kira** (in **Dettagli**, oppure **Contesto inviato** in
+**Contesto fornito da Kira** (nel pannello di lavoro, scheda **Sessione**,
+oppure **Contesto inviato** in
 **Memoria e istruzioni del progetto**) mostra ciò che Kira ha effettivamente
 aggiunto all'ultima esecuzione: istruzioni del progetto, Anima, note, estratti,
 obiettivo e l'elenco delle fonti che il modello può consultare, come la memoria
@@ -952,15 +986,16 @@ vista non espone il ragionamento privato del modello.
 
 Ollama riceve una finestra recente e limitata della chat, con l'indicazione dei
 contenuti omessi; un modello con strumenti verificati può recuperare il resto.
-In **Dettagli → Contesto richiesto** scegli per questa chat **Predefinito
-Ollama** oppure **32K**, **128K** o **256K**: finestre maggiori consumano più
-memoria e possono rallentare il modello, e la RAM/VRAM disponibile può impedire
-di caricare i valori più alti. In **Dettagli** scegli anche il **Ragionamento
-interno del modello** (predefinito, disattivato o attivato); Kira non mostra il
-testo interno del modello. Con il ragionamento interno attivo e una cronologia
-lunga Ollama può impiegare alcuni minuti prima di inviare dati: Kira attende
-fino a dieci minuti tra un aggiornamento e l'altro prima di interrompere, un
-limite sull'attesa, non sulla durata totale.
+Nel pannello di lavoro, scheda **Sessione**, in **Contesto richiesto** scegli
+per questa chat **Predefinito Ollama** oppure **32K**, **128K** o **256K**:
+finestre maggiori consumano più memoria e possono rallentare il modello, e la
+RAM/VRAM disponibile può impedire di caricare i valori più alti. Nella stessa
+scheda scegli anche il **Ragionamento interno del modello** (predefinito,
+disattivato o attivato); Kira non mostra il testo interno del modello. Con il
+ragionamento interno attivo e una cronologia lunga Ollama può impiegare alcuni
+minuti prima di inviare dati: Kira attende fino a dieci minuti tra un
+aggiornamento e l'altro prima di interrompere, un limite sull'attesa, non sulla
+durata totale.
 
 ## Provider in breve
 
@@ -1486,7 +1521,7 @@ durante il lavoro. Dettagli in [Aspetto e lingua](ASPETTO_E_LINGUA.md).
 - **Conversazione**: densità **Comoda** o **Compatta**; **Barra laterale**
   (**Intera**, **Solo icone**, **Nascosta**); **Etichette accanto alle icone
   degli strumenti**; **Apri le opzioni del modello con la chat**; **Mostra
-  riepiloghi del ragionamento**; **Mostra il pannello Dettagli**; **Mostra il
+  riepiloghi del ragionamento**; **Mostra il pannello di lavoro**; **Mostra il
   suggerimento «Il prossimo passo»**.
 - **Finestra e file**: **Chiedi conferma prima di chiudere la finestra**
   (**Quando c'è lavoro in corso**, **Sempre**, **Mai**); **Apri i file con**
@@ -1615,6 +1650,7 @@ indietro serve il backup fatto prima. La procedura completa è in
 | **Ctrl+Shift+R** | Riprendi lavoro |
 | **Ctrl+Shift+Q** | Apri le domande in attesa |
 | **Ctrl+Shift+C** | Copia la conversazione |
+| **Ctrl+Shift+D** | Apre o chiude il pannello di lavoro |
 | **Ctrl+C** | Copia il testo selezionato (nei blocchi di codice senza i delimitatori) |
 | **Ctrl+V** / **Shift+Ins** | Incolla testo, percorsi o immagini dagli appunti |
 | **Esc** | Chiude la finestra del modello, il pannello a destra o un riquadro |
@@ -1696,7 +1732,8 @@ Codex** in **Impostazioni → Connessioni**.
 **Ollama è lentissimo o non risponde.**
 Con il ragionamento interno attivo e una cronologia lunga può impiegare minuti
 prima di inviare dati; Kira attende fino a dieci minuti tra un aggiornamento e
-l'altro. Riduci **Contesto richiesto** in **Dettagli** o disattiva il
+l'altro. Riduci **Contesto richiesto** nel pannello di lavoro (scheda
+**Sessione**) o disattiva il
 ragionamento interno; verifica in Ollama che il modello e il contesto scelti
 entrino in memoria.
 

@@ -39,13 +39,13 @@ storica non diventa mai un obiettivo permanente, e una tua correzione successiva
 prevale.
 
 Per vedere esattamente ciò che Kira ha aggiunto all'ultima esecuzione apri
-**Contesto fornito da Kira** (nel pannello **Dettagli**, oppure con **Contesto
-inviato** in **Memoria e istruzioni del progetto**): mostra il contributo di
-Kira, con il pulsante **Copia contesto**. Il prompt interno del provider può
-contenere altro contesto non osservabile e questa vista non espone il
-ragionamento privato del modello. Dal pannello **Ricerca**, **Leggi il contesto
-condiviso** mostra le schede accettate che l'assistente può consultare con i
-suoi strumenti; non vengono aggiunte al contesto fornito.
+**Contesto fornito da Kira** (nel pannello di lavoro, scheda **Sessione**,
+oppure con **Contesto inviato** in **Memoria e istruzioni del progetto**):
+mostra il contributo di Kira, con il pulsante **Copia contesto**. Il prompt
+interno del provider può contenere altro contesto non osservabile e questa
+vista non espone il ragionamento privato del modello. Dal pannello **Ricerca**,
+**Leggi il contesto condiviso** mostra le schede accettate che l'assistente può
+consultare con i suoi strumenti; non vengono aggiunte al contesto fornito.
 
 ## 2. Memoria del progetto
 

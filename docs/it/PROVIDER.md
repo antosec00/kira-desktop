@@ -194,7 +194,8 @@ strumenti disattivati o non supportati, l'archivio resta conservato ma il
 modello non può consultarlo da solo. Le **Note importanti della chat** e le
 istruzioni del progetto restano nel contesto iniziale.
 
-In **Dettagli** trovi due opzioni che si salvano nella chat:
+Nel pannello di lavoro, scheda **Sessione**, trovi due opzioni che si salvano
+nella chat:
 
 - **Contesto richiesto**: il valore predefinito del modello oppure **32K**,
   **128K** e **256K**. È una richiesta, non una garanzia: finestre maggiori

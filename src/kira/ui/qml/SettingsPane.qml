@@ -190,12 +190,12 @@ Item {
                             onToggled: workspace.setUiPreference("show_reasoning_summaries", checked)
                             Accessible.name: qsTr("Mostra riepiloghi del ragionamento")
                         }
-                        Label { text: qsTr("Mostra il pannello Dettagli") }
+                        Label { text: qsTr("Mostra il pannello di lavoro") }
                         Toggle {
                             objectName: "detailsChoice"
                             checked: workspace.uiPreferences.details_visible
                             onToggled: workspace.setUiPreference("details_visible", checked)
-                            Accessible.name: qsTr("Mostra il pannello Dettagli")
+                            Accessible.name: qsTr("Mostra il pannello di lavoro")
                         }
                         Label { text: qsTr("Mostra il suggerimento «Il prossimo passo»") }
                         Toggle {

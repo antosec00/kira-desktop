@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QObject, QPointF, QRectF, Qt
@@ -44,7 +45,9 @@ from kira.ui.presentation import tr  # noqa: E402
 from kira.ui.web_controller import DEFAULTS as WEB_DEFAULTS  # noqa: E402
 
 WIDTH, HEIGHT = 1380, 900
-TIMESTAMP = "2026-10-14T09:00:00+00:00"
+# The recorded request is two days old whenever the images are rendered: the sidebar
+# shows its age ("2 g", "2 d"), so a fixed date would change the images with the calendar.
+TIMESTAMP = (datetime.now(UTC) - timedelta(days=2)).replace(microsecond=0).isoformat()
 GIB = 1024 ** 3
 
 PROJECT = {
@@ -76,9 +79,9 @@ CHATS = [
     {
         "id": "chat-en-2",
         "project_id": "gateway",
-        "title": "OpenRouter failover audit",
-        "backend": "openrouter",
-        "model": "anthropic/claude-sonnet-4",
+        "title": "Gateway failover audit",
+        "backend": "ollama",
+        "model": "qwen3:8b",
         "settings": {"tools": True},
     },
     {

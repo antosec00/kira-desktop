@@ -242,10 +242,8 @@ class AccountUsage:
                     "reason": "not_connected",
                     "local_usage": self.local(backend, None, observed_at),
                 }
-            symbol = "$" if status.get("currency") == "USD" else "€"
-
-            def money(value: Any) -> str:
-                return f"{float(value or 0.0):.2f} {symbol}"
+            # Amounts travel as numbers: the interface writes them in its own language.
+            currency = "USD" if status.get("currency") == "USD" else "EUR"
 
             def window(kind: str, limit: Any, remaining: Any, reset: str) -> Json:
                 total = float(limit or 0.0)
@@ -255,7 +253,9 @@ class AccountUsage:
                     "kind": kind,
                     "used_percent": 100 - percent if total > 0 else 0,
                     "remaining_percent": percent,
-                    "value_text": f"{money(left)} / {money(total)}",
+                    "amount_remaining": round(left, 2),
+                    "amount_limit": round(total, 2),
+                    "currency": currency,
                     "resets_at": _iso_seconds(reset),
                 }
 
@@ -273,7 +273,8 @@ class AccountUsage:
                 "name": "Kira Cloud",
                 "plan_type": plan_label,
                 "status": "allowed" if total_remaining > 0 else "allowed_warning",
-                "credits": {"has_credits": True, "unlimited": False, "balance": money(total_remaining)},
+                "credits": {"has_credits": True, "unlimited": False,
+                            "balance": f"{max(0.0, total_remaining):.2f}", "currency": currency},
                 "windows": windows,
             }
             return {

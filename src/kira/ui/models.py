@@ -10,6 +10,7 @@ from PySide6.QtCore import (
     QObject,
     QPersistentModelIndex,
     Qt,
+    QTimer,
     Signal,
     Slot,
 )
@@ -51,6 +52,8 @@ class DeferredRaw:
 class TranscriptModel(QAbstractListModel):
     RECEIPT_DEFAULTS: dict[str, Any] = {
         "receiptLabel": "", "receiptTarget": "", "receiptError": "", "receiptState": "",
+        # What the operation did, for compact summaries: read, write, search, command, web or other.
+        "receiptKind": "",
     }
     GROUP_DEFAULTS: dict[str, Any] = {
         "toolGroupStart": False,
@@ -59,6 +62,8 @@ class TranscriptModel(QAbstractListModel):
         "toolGroupHidden": False,
         "toolGroupAttention": False,
         "toolGroupStatus": "",
+        # How many of the group's operations are of each kind (see receiptKind).
+        "toolGroupKinds": {},
     }
     # Claude Code and Codex report native tools under their provider prefixes;
     # backends record these literal summary keys beside the provider input.
@@ -75,8 +80,14 @@ class TranscriptModel(QAbstractListModel):
     MAX_BODY = 131_072
     PREVIEW_LINES = 12
     PREVIEW_CHARS = 1600
+    # Operation kinds in the order summaries name them.
+    TOOL_KIND_ORDER = ("read", "write", "search", "command", "web", "other")
+    # The work log keeps the latest operations and files of the visible chat.
+    MAX_WORK_ACTIONS = 40
+    MAX_WORK_FILES = 60
     latestAssistantChanged = Signal()
     replyRowsChanged = Signal()
+    workLogChanged = Signal()
 
     def __init__(self, parent: QObject | None = None):
         super().__init__(parent)
@@ -102,6 +113,18 @@ class TranscriptModel(QAbstractListModel):
             tuple[str, str] | int, tuple[bool, str]
         ] | None = None
         self._find_index: dict[tuple[str, str, str], int] = {}
+        # The work log is derived only while a view shows it (the work panel);
+        # otherwise nothing is computed. Changes are coalesced, never polled.
+        self._work_log_users = 0
+        self._work_actions: list[dict[str, Any]] = []
+        self._work_files: list[dict[str, Any]] = []
+        self._work_counts: dict[str, int] = {}
+        self._work_log_timer = QTimer(self)
+        self._work_log_timer.setSingleShot(True)
+        self._work_log_timer.setInterval(120)
+        self._work_log_timer.timeout.connect(self._publish_work_log)
+        for change in (self.rowsInserted, self.rowsRemoved, self.modelReset, self.dataChanged):
+            change.connect(self._schedule_work_log)
 
     def _rebuild_find_index(self) -> None:
         self._find_index = {
@@ -159,6 +182,73 @@ class TranscriptModel(QAbstractListModel):
     @qt_property("QVariantMap", notify=replyRowsChanged)
     def firstReplyRows(self) -> dict[str, int]:
         return dict(self._first_replies)
+
+    @Slot()
+    def acquireWorkLog(self) -> None:
+        """A view starts showing the work log: derive it now and on later changes."""
+        self._work_log_users += 1
+        if self._work_log_users == 1:
+            self._publish_work_log()
+
+    @Slot()
+    def releaseWorkLog(self) -> None:
+        self._work_log_users = max(0, self._work_log_users - 1)
+        if not self._work_log_users:
+            self._work_log_timer.stop()
+
+    @Slot()
+    def _schedule_work_log(self) -> None:
+        if self._work_log_users and not self._work_log_timer.isActive():
+            self._work_log_timer.start()
+
+    @Slot()
+    def _publish_work_log(self) -> None:
+        if not self._work_log_users:
+            return
+        actions, files, counts = self._derive_work_log()
+        if (actions, files, counts) != (self._work_actions, self._work_files, self._work_counts):
+            self._work_actions, self._work_files, self._work_counts = actions, files, counts
+            self.workLogChanged.emit()
+
+    def _derive_work_log(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, int]]:
+        """Kira's operations in the visible chat, newest first, and the files they read or changed."""
+        rows = self.rows if self._published_rows is None else self._published_rows
+        actions: list[dict[str, Any]] = []
+        files: dict[str, dict[str, Any]] = {}
+        counts: dict[str, int] = {}
+        for index, row in enumerate(rows):
+            if row.get("kind") != "tool":
+                continue
+            kind = str(row.get("receiptKind") or "other")
+            state = str(row.get("receiptState") or "unknown")
+            counts[kind] = counts.get(kind, 0) + 1
+            actions.append({"row": index, "kind": kind, "state": state,
+                            "label": str(row.get("receiptLabel") or row.get("title") or ""),
+                            "target": str(row.get("receiptTarget") or ""),
+                            "error": str(row.get("receiptError") or "")})
+            evidence = row.get("_receiptEvidence") or {}
+            path = evidence.get("file", "") if isinstance(evidence, dict) else ""
+            if path and kind in {"read", "write"}:
+                entry = files.pop(path, None) or {"path": path, "reads": 0, "writes": 0}
+                entry["reads" if kind == "read" else "writes"] += 1
+                entry["row"] = index
+                entry["state"] = state
+                files[path] = entry
+        ordered = {kind: counts[kind] for kind in self.TOOL_KIND_ORDER if kind in counts}
+        latest_files = list(files.values())[-self.MAX_WORK_FILES:]
+        return actions[-self.MAX_WORK_ACTIONS:][::-1], latest_files[::-1], ordered
+
+    @qt_property("QVariantList", notify=workLogChanged)
+    def workActions(self) -> list[dict[str, Any]]:
+        return [dict(action) for action in self._work_actions]
+
+    @qt_property("QVariantList", notify=workLogChanged)
+    def workFiles(self) -> list[dict[str, Any]]:
+        return [dict(entry) for entry in self._work_files]
+
+    @qt_property("QVariantMap", notify=workLogChanged)
+    def workCounts(self) -> dict[str, int]:
+        return dict(self._work_counts)
 
     def roleNames(self) -> dict[int, QByteArray]:
         return {int(Qt.ItemDataRole.UserRole) + i: QByteArray(name.encode())
@@ -282,6 +372,8 @@ class TranscriptModel(QAbstractListModel):
         evidence: dict[str, str] = {}
         if name in {"list_files", "search_files", "read_file", "write_file"}:
             target = values.get("path")
+            if name in {"read_file", "write_file"} and (file := cls._receipt_literal(target, 400)):
+                evidence["file"] = file
         elif name == "run_command":
             argv = values.get("argv")
             target = argv[0] if isinstance(argv, list) and argv else values.get("command")
@@ -307,6 +399,8 @@ class TranscriptModel(QAbstractListModel):
             # URL or query beside the provider input; commands stay bounded.
             key = cls.CLAUDE_CODE_TARGETS.get(tool)
             target = values.get(key) if key else None
+            if tool in cls.NATIVE_FILE_TOOLS and (file := cls._receipt_literal(target, 400)):
+                evidence["file"] = file
             if key == "command":
                 target = cls._receipt_literal(target, 160)
         elif name.startswith(cls.CODEX_PREFIX):
@@ -317,11 +411,15 @@ class TranscriptModel(QAbstractListModel):
                 changes = values.get("changes")
                 if isinstance(changes, list) and changes and isinstance(changes[0], dict):
                     first = cls._receipt_literal(changes[0].get("path"), 200)
+                    if first:
+                        evidence["file"] = first
                     target = f"{first} (+{len(changes) - 1})" if first and len(changes) > 1 else first
             elif tool == "webSearch":
                 target = values.get("query")
             elif tool == "imageView":
                 target = values.get("path")
+                if file := cls._receipt_literal(target, 400):
+                    evidence["file"] = file
             elif tool == "mcpToolCall":
                 server, mcp_tool = values.get("server"), values.get("tool")
                 if server == "kira" and isinstance(mcp_tool, str) and mcp_tool:
@@ -430,6 +528,38 @@ class TranscriptModel(QAbstractListModel):
         "ExitPlanMode": lambda: tr("Fine della pianificazione"),
     }
 
+    # What each operation does, for summaries such as "Read 2 files · ran 1 command".
+    TOOL_KINDS = {"read_file": "read", "write_file": "write", "list_files": "search",
+                  "search_files": "search", "run_command": "command", "web_search": "web"}
+    NATIVE_TOOL_KINDS = {"Read": "read", "NotebookRead": "read", "Write": "write", "Edit": "write",
+                         "MultiEdit": "write", "NotebookEdit": "write", "Glob": "search", "Grep": "search",
+                         "LS": "search", "Bash": "command", "BashOutput": "command", "KillShell": "command",
+                         "WebSearch": "web", "WebFetch": "web"}
+    NATIVE_FILE_TOOLS = frozenset({"Read", "NotebookRead", "Write", "Edit", "MultiEdit", "NotebookEdit"})
+    CODEX_TOOL_KINDS = {"commandExecution": "command", "fileChange": "write", "webSearch": "web",
+                        "imageView": "read"}
+
+    @classmethod
+    def _kira_tool_kind(cls, tool: str) -> str:
+        if tool.startswith("kira.") and tool[5:] in cls.TOOL_KINDS:
+            tool = tool[5:]
+        if tool in cls.TOOL_KINDS:
+            return cls.TOOL_KINDS[tool]
+        if tool.startswith(("browser.", "computer.")):
+            return "web"
+        return "other"
+
+    @classmethod
+    def _tool_kind(cls, name: str, evidence: dict[str, Any]) -> str:
+        if name.startswith(cls.CLAUDE_CODE_PREFIX):
+            tool = name[len(cls.CLAUDE_CODE_PREFIX):]
+            return cls.NATIVE_TOOL_KINDS.get(tool) or cls._kira_tool_kind(tool)
+        if name.startswith(cls.CODEX_PREFIX):
+            if kira_tool := evidence.get("kira_tool", ""):
+                return cls._kira_tool_kind(kira_tool)
+            return cls.CODEX_TOOL_KINDS.get(name[len(cls.CODEX_PREFIX):], "other")
+        return cls._kira_tool_kind(name)
+
     @classmethod
     def _receipt_fields(cls, row: dict[str, Any]) -> dict[str, Any]:
         if row["kind"] != "tool":
@@ -477,7 +607,8 @@ class TranscriptModel(QAbstractListModel):
         else:
             preview = tool_error_summary(name, evidence.get("notice_code")) or ""
         return {"receiptLabel": label, "receiptTarget": evidence.get("target", ""),
-                "receiptError": preview, "receiptState": state}
+                "receiptError": preview, "receiptState": state,
+                "receiptKind": cls._tool_kind(name, evidence)}
 
     @staticmethod
     def _tool_group_run(row: dict[str, Any]) -> str:
@@ -555,8 +686,14 @@ class TranscriptModel(QAbstractListModel):
                               ("error", "unconfirmed", "waiting", "running", "paused", "queued",
                                "unknown", "cancelled", "completed")
                               if candidate in statuses)
+                kinds: dict[str, int] = {}
+                for member in members:
+                    if kind := member.get("receiptKind"):
+                        kinds[kind] = kinds.get(kind, 0) + 1
                 fields.update(toolGroupCount=end - index, toolGroupExpanded=expanded,
-                              toolGroupAttention=attention, toolGroupStatus=status)
+                              toolGroupAttention=attention, toolGroupStatus=status,
+                              toolGroupKinds={kind: kinds[kind] for kind in self.TOOL_KIND_ORDER
+                                              if kind in kinds})
             for position in range(index, end):
                 derived = dict(fields)
                 derived["toolGroupStart"] = bool(run_id) and position == index
@@ -667,6 +804,9 @@ class TranscriptModel(QAbstractListModel):
         self.rows[index]["_receiptEvidence"] = evidence
         if not self._batch_depth:
             receipt = self._receipt_fields(self.rows[index])
+            # A tool identified later (a Codex call naming a Kira tool) changes its group's summary.
+            group_changed = group_changed or (self.rows[index]["kind"] == "tool"
+                                              and receipt["receiptKind"] != self.rows[index]["receiptKind"])
             fields.update({key: value for key, value in receipt.items()
                            if value != self.rows[index][key]})
             self.rows[index].update(receipt)

@@ -509,8 +509,10 @@ for tab in tabs:
 combos = [item for item in window.findChildren(QQuickItem)
           if item.property("indicator") is not None
           and isinstance(item.property("currentIndex"), int)]
-# 46 before 0.34.0, plus the four lists of the «Voce» bar (voice filter, voice, second voice, language).
-assert len(combos) == 50, len(combos)
+# 46 before 0.34.0, plus the four lists of the «Voce» bar (voice filter, voice, second voice, language),
+# less the four Ollama lists of the details panel and drawer: the work panel that replaces them
+# is built only while shown (its lists are checked in test_ui_work_panel.py).
+assert len(combos) == 46, len(combos)
 assert {combo.objectName() for combo in combos} >= {"soulPicker", "soulMode", "reasoningSummaryHistory"}
 for combo in combos:
     foreground = combo.property("indicator").property("color")

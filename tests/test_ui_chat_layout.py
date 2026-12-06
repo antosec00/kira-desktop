@@ -93,11 +93,13 @@ def test_narrow_details_overlay_has_real_content_and_close(chat_ui, qtbot):
     click(window, toggle)
     drawer = window.findChild(QObject, "detailsDrawer")
     qtbot.waitUntil(lambda: drawer.property("opened"))
-    close = item(window.contentItem(), "detailsDrawerClose")
+    # The drawer holds the work panel: its tabs, the session's cards and its close button.
+    close = window.findChild(QObject, "workPanelClose")
     assert view.uiPreferences["details_visible"]
-    assert close.isVisible() and close.width() > 80
-    assert any(c.property("text") == "NEL PROGETTO" for c in window.findChildren(QObject)
-               if c.metaObject().indexOfProperty("text") >= 0)
+    assert close.isVisible() and close.width() >= 30
+    panel = window.findChild(QObject, "workPanel")
+    assert item(panel, "workPanelTab_session").property("checked")
+    assert item(panel, "workPanelModelCard").isVisible()
     click(window, close)
     qtbot.waitUntil(lambda: not drawer.property("visible"))
     qtbot.waitUntil(lambda: not view.uiPreferences["details_visible"])

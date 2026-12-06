@@ -7,6 +7,14 @@ client replays one recorded chat from the fixture below and leaves every other
 request unanswered. Profiles, preferences and caches live in a temporary
 directory that is removed afterwards. On the same machine (same Qt, same fonts)
 every run writes identical files.
+
+The Italian files keep the names below; another language adds its code before
+the extension (settings.png becomes settings-en.png). The English chat, Models
+and model window screenshots come from scripts/render_showcase_media.py, so the
+English guide takes only the shots that one does not draw from here:
+
+    python3 scripts/render_doc_screenshots.py --language en \
+        --shot model-filters.png --shot settings.png
 """
 
 import argparse
@@ -15,6 +23,7 @@ import os
 import sys
 import tempfile
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +39,9 @@ from kira.ui.presentation import tr
 
 ROOT = Path(__file__).resolve().parents[1]
 WIDTH, HEIGHT = 1380, 900
-TIMESTAMP = "2026-10-14T09:00:00+00:00"
+# The recorded request is two days old whenever the images are rendered: the sidebar
+# shows its age ("2 g", "2 d"), so a fixed date would change the images with the calendar.
+TIMESTAMP = (datetime.now(UTC) - timedelta(days=2)).replace(microsecond=0).isoformat()
 GIB = 1024 ** 3
 
 # Neutral fixture data: fictional projects and files, a local Ollama provider. The visible
@@ -175,6 +186,11 @@ SHOTS: dict[str, dict[str, Any]] = {
 }
 
 
+def shot_filename(name: str, language: str) -> str:
+    """The file of composition `name`: Italian keeps the name, other languages add their code."""
+    return name if language == "it" else f"{Path(name).stem}-{language}{Path(name).suffix}"
+
+
 def run_events(data: dict) -> list[dict]:
     """The durable events of the one completed request, in recorded order."""
     run = data["run"]
@@ -279,17 +295,17 @@ def render(profile: Path, data: dict, *, mode: str = "dark", page: int = 0,
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--output", type=Path,
-                        help="directory for the PNG files (default: docs/images, which holds "
-                             "the Italian ones)")
+    parser.add_argument("--output", type=Path, default=ROOT / "docs" / "images",
+                        help="directory for the PNG files (default: docs/images)")
     parser.add_argument("--language", choices=LANGUAGES, default="it",
                         help="interface and fixture language (default: it)")
+    parser.add_argument("--shot", action="append", choices=tuple(SHOTS),
+                        help="render only this composition (repeatable; default: all)")
     args = parser.parse_args()
-    if args.output is None:
-        if args.language != "it":
-            parser.error("--output is required for a language other than it: docs/images "
-                         "holds the Italian screenshots")
-        args.output = ROOT / "docs" / "images"
+    if (args.language != "it" and not args.shot
+            and args.output.resolve() == (ROOT / "docs" / "images").resolve()):
+        parser.error("name the --shot files for a language other than it: docs/images also "
+                     "holds the screenshots of scripts/render_showcase_media.py")
     data = fixture(args.language)
     with tempfile.TemporaryDirectory(prefix="kira-screenshots-") as temporary:
         scratch = Path(temporary)
@@ -305,11 +321,11 @@ def main() -> int:
         QQuickStyle.setStyle("Basic")
         app = QGuiApplication([sys.argv[0]])
         args.output.mkdir(parents=True, exist_ok=True)
-        for name, options in SHOTS.items():
-            image = render(scratch / "profiles" / Path(name).stem, data, **options)
+        for name in args.shot or SHOTS:
+            image = render(scratch / "profiles" / Path(name).stem, data, **SHOTS[name])
             if (image.width(), image.height()) != (WIDTH, HEIGHT):
                 raise RuntimeError(f"{name}: rendered {image.width()}x{image.height()}")
-            target = args.output / name
+            target = args.output / shot_filename(name, args.language)
             if not image.save(str(target)):
                 raise RuntimeError(f"{name}: could not write {target}")
             print(hashlib.sha256(target.read_bytes()).hexdigest(), target)

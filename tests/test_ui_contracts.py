@@ -206,6 +206,10 @@ def test_dynamic_qml_labels_and_tooltips_are_plain_text(workspace, qtbot, monkey
         qtbot.wait(30)
         assert "↗  " + label in assert_labels()
         evaluate(resume, "close()")
+        # The artifacts are listed in the work panel's File tab, built while it is shown.
+        window.setProperty("workPanelTab", "files")
+        workspace.setUiPreference("details_visible", True)
+        qtbot.wait(60)
         items = list(visual_items(window.contentItem()))
         assert {item.property("toolTipText") for item in items} >= {
             project["root"], "/fixture/artifact/" + label}
@@ -245,6 +249,23 @@ def test_shared_button_tooltip_preserves_literal_path(workspace, label):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+WORK_PANEL_COMBOS = ["ollamaContextPreset", "ollamaThinkMode"]
+
+
+def open_work_panel_combo(workspace, window, wait, name):
+    """The work panel is built only while shown: show it, then find one of its lists."""
+    expression = QQmlExpression(QQmlEngine.contextForObject(window), window,
+                                "panelHost.closeCurrent(); showChat(); workPanelTab = \"session\"")
+    expression.evaluate()
+    workspace.setUiPreference("details_visible", True)
+    for _ in range(100):
+        combo = window.findChild(QObject, name)
+        if combo is not None:
+            return combo
+        wait(20)
+    raise AssertionError(("work panel list not shown", name))
+
+
 def test_all_combo_popups_show_string_and_object_model_labels(workspace, qtbot):
     workspace._connected_value = True
     workspace._project = {"id": "fixture-project", "name": "Ordinary project", "permission": "read_only"}
@@ -263,8 +284,14 @@ def test_all_combo_popups_show_string_and_object_model_labels(workspace, qtbot):
     try:
         combos = [item for item in window.findChildren(QQuickItem)
                   if item.inherits("QQuickComboBox") and item.property("count") > 0]
-        assert len(combos) == 40
-        for combo in combos:
+        # The work panel's two Ollama lists exist only while the panel is open: each is
+        # looked up when its turn comes, with the panel shown.
+        assert len(combos) == 36
+        combos += WORK_PANEL_COMBOS
+        for index, combo in enumerate(combos):
+            panel_list = combo if isinstance(combo, str) else ""
+            if panel_list:
+                combo = combos[index] = open_work_panel_combo(workspace, window, qtbot.wait, panel_list)
             evaluate(window.findChild(QObject, "assistantEnvironmentDialog"), "close()")
             if combo.objectName() == "knowledgeScope":
                 evaluate(window.findChild(QObject, "assistantEnvironmentDialog"), "open()")
@@ -316,15 +343,9 @@ def test_all_combo_popups_show_string_and_object_model_labels(workspace, qtbot):
                 # Ollama-only rows live in the details panel and in the narrow-window drawer.
                 workspace._backend = "ollama"
                 workspace.changed.emit()
-                host = combo.parentItem()
-                while host and host.objectName() != "detailsPanel":
-                    host = host.parentItem()
-                if host is not None:
-                    workspace.setUiPreference("details_visible", True)
-                else:
-                    evaluate(window, "detailsDrawer.open()")
-                    qtbot.waitUntil(lambda: evaluate(window, "detailsDrawer.position") >= 1)
                 qtbot.wait(40)
+                # The panel may rebuild its tab when the provider changes: read the list again.
+                combo = combos[index] = open_work_panel_combo(workspace, window, qtbot.wait, panel_list)
                 assert combo.isVisible() and combo.isEnabled()
             evaluate(combo, "popup.open()")
             qtbot.wait(30)
@@ -361,7 +382,7 @@ def test_all_combo_popups_show_string_and_object_model_labels(workspace, qtbot):
         if appearance.style["ui_family"] not in appearance.fontFamilies:
             interface_fonts.insert(1, appearance.style["ui_family"] + " · non installato")
         font_lists.add(tuple(interface_fonts))
-        assert {combo.objectName() for combo in combos} >= {
+        assert {combo.objectName() for combo in combos if isValid(combo)} >= {
             "appearanceModeChoice", "appearanceThemeChoice", "reduceMotionChoice", "diffIndicatorsChoice", "soulMode",
             *("appearanceFont_" + role for role in ("ui", "content", "code")),
             *("appearanceFontStyle_" + role for role in ("ui", "content", "code")),
@@ -416,6 +437,21 @@ from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
 QQuickStyle.setStyle("Basic")
 app = QGuiApplication([])
+WORK_PANEL_COMBOS = ["ollamaContextPreset", "ollamaThinkMode"]
+
+
+def open_work_panel_combo(workspace, window, wait, name):
+    # The work panel is built only while shown: show it, then find one of its lists.
+    expression = QQmlExpression(QQmlEngine.contextForObject(window), window,
+                                "panelHost.closeCurrent(); showChat(); workPanelTab = \"session\"")
+    expression.evaluate()
+    workspace.setUiPreference("details_visible", True)
+    for _ in range(100):
+        combo = window.findChild(QObject, name)
+        if combo is not None:
+            return combo
+        wait(20)
+    raise AssertionError(("work panel list not shown", name))
 native = QPalette(app.palette())
 for name, color in {"Window": "#161a1d", "Base": "#191e21", "Text": "#e7ece9",
                     "Button": "#242c30", "ButtonText": "#e7ece9", "Light": "#242c30",
@@ -469,8 +505,12 @@ def settled_row_center(combo):
 measurements = []
 try:
     combos = [item for item in window.findChildren(QQuickItem) if item.inherits("QQuickComboBox") and item.property("count") > 0]
-    assert len(combos) == 40
+    assert len(combos) == 36
+    combos += WORK_PANEL_COMBOS
     for number, combo in enumerate(combos):
+        panel_list = combo if isinstance(combo, str) else ""
+        if panel_list:
+            combo = combos[number] = open_work_panel_combo(workspace, window, QTest.qWait, panel_list)
         evaluate(window.findChild(QObject, "assistantEnvironmentDialog"), "close()")
         if combo.objectName() == "knowledgeScope":
             evaluate(window.findChild(QObject, "assistantEnvironmentDialog"), "open()")
@@ -522,18 +562,9 @@ try:
             # Ollama-only rows live in the details panel and in the narrow-window drawer.
             workspace._backend = "ollama"
             workspace.changed.emit()
-            host = combo.parentItem()
-            while host and host.objectName() != "detailsPanel":
-                host = host.parentItem()
-            if host is not None:
-                workspace.setUiPreference("details_visible", True)
-            else:
-                evaluate(window, "detailsDrawer.open()")
-                for _ in range(30):
-                    if evaluate(window, "detailsDrawer.position") >= 1:
-                        break
-                    QTest.qWait(30)
             QTest.qWait(40)
+            # The panel may rebuild its tab when the provider changes: read the list again.
+            combo = combos[number] = open_work_panel_combo(workspace, window, QTest.qWait, panel_list)
             assert combo.isVisible() and combo.isEnabled()
         evaluate(combo, "popup.open()")
         QTest.qWait(35)
@@ -621,5 +652,5 @@ finally:
              "QT_QUICK_CONTROLS_STYLE": "Basic"}, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
-    assert len(report["measurements"]) == report["combo_count"] * 4 == 160
+    assert len(report["measurements"]) == report["combo_count"] * 4 == 152
     (tmp_path / "combo-contrast.json").write_text(json.dumps(report, indent=2) + "\n")

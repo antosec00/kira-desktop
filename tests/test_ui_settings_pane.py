@@ -260,3 +260,24 @@ def test_theme_import_dialog_rejects_invalid_json_then_applies_appearance_only(s
     assert {k: v for k, v in view.uiPreferences.items() if k != "appearance"} == {
         k: v for k, v in original.items() if k != "appearance"}
     assert not requests
+
+
+def test_appearance_preview_code_follows_the_interface_language(settings_ui, qtbot):
+    import html
+    import re
+
+    view, window, requests = settings_ui
+    preview = control(window, "appearancePreviewText")
+
+    def shown():
+        return html.unescape(re.sub(r"<[^>]+>", "", preview.property("text")))
+
+    italian = shown()
+    assert "def saluta(nome):" in italian and 'f"Ciao, {nome}!"' in italian and 'titolo = "Pronto"' in italian
+    view.setUiPreference("language", "en")
+    qtbot.waitUntil(lambda: "greet" in shown())
+    english = shown()
+    assert "def greet(name):" in english and 'f"Hello, {name}!"' in english
+    assert '- title = "Draft"' in english and '+ title = "Ready"' in english
+    assert "saluta" not in english and "nome" not in english and "titolo" not in english
+    assert "A theme for" in english

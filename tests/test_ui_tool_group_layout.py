@@ -268,12 +268,12 @@ def test_group_labels_retranslate_without_changing_original_tool_results(group_u
     append_tool(workspace, "second", body="Second result")
     qtbot.wait(60)
     header = control(window, "toolGroupToggle", 0)
-    assert header.property("summary") == "Attività di Kira · 2 operazioni"
+    assert header.property("summary") == "Ha svolto 2 operazioni"
     assert header.property("outcomeLabel") == "completato"
     before = workspace.transcript.plain_text()
     localization.setLanguage("en")
     qtbot.wait(60)
-    assert header.property("summary") == "Kira activity · 2 operations"
+    assert header.property("summary") == "Did 2 operations"
     assert header.property("outcomeLabel") == "completed"
     click(window, header)
     qtbot.wait(50)
@@ -281,7 +281,7 @@ def test_group_labels_retranslate_without_changing_original_tool_results(group_u
     assert control(window, "messageStatus", 0).property("text") == "confirmed"
     localization.setLanguage("it")
     qtbot.wait(60)
-    assert header.property("summary") == "Attività di Kira · 2 operazioni"
+    assert header.property("summary") == "Ha svolto 2 operazioni"
     assert header.property("outcomeLabel") == "completato"
     assert header.property("expanded")
     assert workspace.transcript.plain_text() == before

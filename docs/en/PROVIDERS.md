@@ -187,7 +187,8 @@ archive is still kept but the model cannot consult it on its own. The
 **Important chat notes** and the project instructions stay in the initial
 context.
 
-In **Details** you find two options that are saved with the chat:
+In the work panel, **Session** tab, you find two options that are saved with
+the chat:
 
 - **Requested context**: the model's default value or **32K**, **128K** and
   **256K**. It is a request, not a guarantee: larger windows use more memory

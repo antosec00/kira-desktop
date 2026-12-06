@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from PySide6.QtCore import QObject, Signal, Slot
 
 from kira.backends.openrouter import BACKEND
+from kira.ui.metrics import decimal
 from kira.ui.presentation import refresh_ui, tr
 from kira.ui.qt_properties import qt_property
 
@@ -89,13 +90,13 @@ class OpenRouterAccountController(QObject):
         parts: list[str] = []
         usage = key_info.get("usage")
         if isinstance(usage, (int, float)):
-            parts.append(tr("Utilizzo chiave: ${amount}", amount=f"{float(usage):.4f}"))
+            parts.append(tr("Utilizzo chiave: ${amount}", amount=decimal(float(usage), 4)))
         usage_daily = key_info.get("usage_daily")
         if isinstance(usage_daily, (int, float)):
-            parts.append(tr("Oggi: ${amount}", amount=f"{float(usage_daily):.4f}"))
+            parts.append(tr("Oggi: ${amount}", amount=decimal(float(usage_daily), 4)))
         limit_rem = key_info.get("limit_remaining")
         if isinstance(limit_rem, (int, float)):
-            parts.append(tr("Budget residuo chiave: ${amount}", amount=f"{float(limit_rem):.4f}"))
+            parts.append(tr("Budget residuo chiave: ${amount}", amount=decimal(float(limit_rem), 4)))
         if key_info.get("is_free_tier") is True:
             parts.append(tr("Free tier"))
         self._usage_summary = " · ".join(parts)

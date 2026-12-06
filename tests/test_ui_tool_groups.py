@@ -118,8 +118,11 @@ def test_append_announces_existing_header_changes_and_publishes_new_row_roles(qa
     assert changed.count() == 1
     first, last, roles = changed.at(0)
     assert first == last == model.index(0)
-    assert set(roles) == {role(model, "toolGroupCount"), role(model, "toolGroupStatus")}
+    # The header's summary counts the new operation too.
+    assert set(roles) == {role(model, "toolGroupCount"), role(model, "toolGroupStatus"),
+                          role(model, "toolGroupKinds")}
     assert groups(model, "toolGroupStatus") == ["running", "running"]
+    assert groups(model, "toolGroupKinds") == [{"other": 2}, {"other": 2}]
     changed = QSignalSpy(model.dataChanged)
     model.update(1, status="confermato", body="Completed result")
     assert groups(model, "toolGroupStatus") == ["completed", "completed"]
