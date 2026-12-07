@@ -1,24 +1,22 @@
-## Novità in Kira Desktop 0.38.0
+## Novità in Kira Desktop 0.39.0
 
-- **Pannello di lavoro**: accanto alla chat, al posto di «Dettagli», con tre schede. **Sessione**: modello e livello di ragionamento, contesto usato, costi della chat e saldo, coda, permessi e cartella del progetto. **File**: i file che Kira ha letto o modificato in questa chat, poi gli artefatti del progetto. **Attività**: le ultime azioni di Kira con il loro esito; un clic mostra l'operazione nella chat. Si apre con l'ultima icona della barra in alto, con Visualizza → Mostra pannello di lavoro o con Ctrl+Shift+D; Esc lo chiude. Nelle finestre strette si apre sopra la chat. Parte chiuso e Kira ricorda la scelta.
-- **Ricevute compatte**: le operazioni di Kira in una richiesta si leggono in una riga, per esempio «Ha letto 2 file · eseguito 1 comando», con la spunta quando l'esito è positivo o l'esito scritto accanto. Un clic su Dettagli apre le singole ricevute.
-- **Importi nella lingua dell'interfaccia**: «14,20 €» in italiano e «14.20 €» in inglese, nella scheda dell'account, sotto il campo di scrittura e in Uso e costi.
-- **Tempi relativi tradotti**: accanto a chat e progetti «5 min», «3 h», «4 g», «1 mese».
-- **Esempio di codice tradotto** nell'anteprima di Impostazioni → Aspetto.
-- **Guida inglese con immagini in inglese**.
-- **Guide e immagini** aggiornate al pannello di lavoro e alle ricevute compatte.
+- **Richieste in ordine stabile**: con i provider che non mantengono un proprio thread, come Kira Cloud, Google Cloud e Ollama, Kira mette prima ciò che resta uguale (strumenti, istruzioni, contesto del progetto, cronologia della chat) e in fondo ciò che cambia a ogni richiesta. Così il fornitore riconosce la parte già inviata e può rileggerla dalla sua cache: risposte più rapide e, dove i token in cache costano meno, messaggi successivi di una chat più economici.
+- **Ricordo automatico per i modelli Claude**: Kira sceglie da sola per quanto tempo il fornitore tiene in cache la chat. 5 minuti se scrivi di seguito, 1 ora quando torni in una chat dopo una pausa di 5 minuti o più. Il primo messaggio dopo la pausa costa un po' di più, i messaggi che seguono entro l'ora molto meno; se scrivi di seguito paghi come prima. Per esempio, in una nostra prova su Kira Cloud con Claude Sonnet e pause di 6 minuti e mezzo, rispetto al primo messaggio della chat il primo messaggio dopo una pausa è costato circa il 55% in più e quello dopo la pausa successiva l'84% in meno, con l'89% dei token in ingresso letto dalla cache. È un esempio, non una garanzia: dipende dalla chat e dalle pause.
+- **Conteggio dell'ultima richiesta**: quando il fornitore ha contato i token in ingresso della richiesta, Kira mostra il suo totale con la ripartizione stimata per parte (strumenti, istruzioni, contesto, cronologia, richiesta), i token in cache e, per i modelli Claude, il ricordo chiesto: 5 minuti o 1 ora. Senza quel conteggio resta la stima di Kira. Si vede nel pannello di lavoro (Ctrl+Shift+D), scheda Sessione → «Contesto fornito da Kira», e in Uso e risorse → «Composizione stimata dell'ultima richiesta».
+- **Claude su Google Cloud · Vertex AI**: anche il contesto del progetto e la cronologia della chat ricevono i marcatori di cache, così il messaggio dopo li ritrova.
+- **Meno dati di servizio a ogni richiesta**: i dati che restano uguali per tutta la chat stanno nella parte stabile; ciò che cambia a ogni richiesta è un blocco più piccolo.
+- **Guide aggiornate**: Contesto e memoria spiega l'ordine delle richieste, i marcatori di cache, il ricordo automatico e la composizione dell'ultima richiesta.
 
 ---
 
-## What's New in Kira Desktop 0.38.0
+## What's New in Kira Desktop 0.39.0
 
-- **Work panel**: beside the chat, in place of "Details", with three tabs. **Session**: model and reasoning level, context used, the chat's costs and balance, queue, permissions and project folder. **Files**: the files Kira read or changed in this chat, then the project artifacts. **Activity**: Kira's latest actions with their outcome; a click shows the operation in the chat. It opens from the last icon of the top bar, from View → Show work panel or with Ctrl+Shift+D; Esc closes it. On narrow windows it opens over the chat. It starts closed and Kira remembers the choice.
-- **Compact receipts**: Kira's operations in a request read as one line, for example "Read 2 files · ran 1 command", with a tick when the outcome is positive or the outcome written beside it. A click on Details opens the individual receipts.
-- **Amounts in the interface language**: "14.20 €" in English and "14,20 €" in Italian, in the account card, under the composer and in Usage and costs.
-- **Translated relative times**: beside chats and projects "5 min", "3 h", "4 d", "1 mo".
-- **Translated code sample** in the Settings → Appearance preview.
-- **English guide with English screenshots**.
-- **Guides and images** updated for the work panel and the compact receipts.
+- **Requests in a stable order**: with the providers that keep no thread of their own, such as Kira Cloud, Google Cloud and Ollama, Kira puts first what stays the same (tools, instructions, project context, chat history) and at the end what changes on every request. So the provider recognises the part already sent and can read it again from its cache: faster answers and, where cached tokens cost less, cheaper later messages in a chat.
+- **Automatic cache time for Claude models**: Kira chooses by itself how long the provider keeps the chat in its cache. 5 minutes if you write without breaks, 1 hour when you come back to a chat after a pause of 5 minutes or more. The first message after the pause costs a little more, the messages that follow within the hour much less; if you write without breaks you pay as before. For example, in one of our tests on Kira Cloud with Claude Sonnet and pauses of 6 and a half minutes, compared with the chat's first message the first message after a pause cost about 55% more and the one after the next pause 84% less, with 89% of the input tokens read from the cache. It is an example, not a guarantee: it depends on the chat and on the pauses.
+- **Count of the last request**: when the provider counted the input tokens of the request, Kira shows its total with the estimated split by part (tools, instructions, context, history, request), the cached tokens and, for Claude models, the cache time asked: 5 minutes or 1 hour. Without that count Kira's estimate stays. You can see it in the work panel (Ctrl+Shift+D), Session tab → "Context supplied by Kira", and in Usage and resources → "Estimated make-up of the last request".
+- **Claude on Google Cloud · Vertex AI**: the project context and the chat history get cache markers too, so the next message finds them again.
+- **Less service data on every request**: the data that stays the same for the whole chat is in the stable part; what changes on every request is a smaller block.
+- **Updated guides**: Context and memory explains the order of requests, the cache markers, the automatic cache time and the make-up of the last request.
 
 ---
 
