@@ -47,7 +47,7 @@ src/kira/
 tests/              suite pytest sintetica (pytest-qt, Qt offscreen, provider finti)
 scripts/            check_translations.py, check_public_tree.py, build_deb.py, check_deb.py,
                     installed_smoke.py, render_doc_screenshots.py, live_*.py,
-                    deepseek_web_smoke.py, gui_evidence.py
+                    deepseek_web_smoke.py, gui_evidence.py, request_bench.py
 packaging/          packaging Debian per Ubuntu 24.04 (noble) e 26.04 (resolute):
                     launcher, unità utente, .desktop, testi delle licenze, lock dei requisiti,
                     chiave pubblica di firma delle release
@@ -137,6 +137,13 @@ lavoro autorizzato e vanno lanciati solo con un profilo usa-e-getta sotto
 `build/` (per esempio `KIRA_HOME=$PWD/build/live-state`). Scrivono i loro
 rapporti in `build/`, che è ignorato da Git: **non committare i rapporti**,
 possono contenere identificatori dell'account e percorsi personali.
+
+`scripts/request_bench.py` è invece un banco di prova senza spese: fa girare
+conversazioni dimostrative in un servizio usa-e-getta con Kira Cloud,
+OpenRouter, Google Cloud e Ollama simulati, e mostra la composizione stimata
+delle richieste, come cresce l'ingresso con la chat e con i giri di strumenti e
+quanta parte di ogni richiesta resta identica alla precedente, tra due messaggi
+e tra due giri. Scrive in `build/request-bench/`.
 
 `scripts/installed_smoke.py` gira invece dentro un contenitore usa-e-getta con il
 pacchetto installato, senza checkout e con dati sintetici; lo usa `check_deb.py`.

@@ -39,12 +39,52 @@ reminds the model of the current request and the saved goal, if any; a
 historical request never becomes a permanent goal, and a later correction of
 yours prevails.
 
+With the providers that keep no thread of their own (Kira Cloud, OpenRouter,
+Google Cloud · Vertex AI, Ollama) every request puts first what stays the same
+and then what changes:
+
+1. the tool definitions and Kira's instructions;
+2. the stable context: project instructions, Soul, notes, copied or portable
+   context, and the service data that stays the same for the whole chat
+   (application and version, project, chat and model, fixed capabilities);
+3. the chat history, which only grows at the end;
+4. a delimited block with what changes on every request: the service data tied
+   to the run (identifier, mode, effective permission, active runs and Teams,
+   recent delegations), the anchor of the current request, the excerpts from the
+   other chats, the saved goal;
+5. your request and the turn's tool rounds.
+
+The block of point 4 is not repeated in the history of later turns. So the
+first request of a message repeats the previous message's request up to the
+end of its history, and every tool round repeats the previous round entirely:
+the provider can reuse its prompt cache (Ollama the cache of the model already
+loaded), with faster answers and, where the provider discounts cached tokens,
+a lower cost. The block is an ordinary user message and not a second system
+message, because some providers move every system message to the top.
+
 To see exactly what Kira added to the last run open **Context supplied by
 Kira** (in the work panel, **Session** tab, or with **Supplied context** in
 **Project memory and instructions**): it shows Kira's contribution, with the
 **Copy context** button. The provider's internal prompt may contain other
 non-observable context, and this view does not expose the model's private
-reasoning. From the **Research** panel, **Read shared context** shows the
+reasoning. With the providers without a thread the view also shows the
+make-up of the last request to the model. When the provider counted the input
+tokens of that same request (Kira Cloud, OpenRouter, Google Cloud), the total
+is the provider's and Kira splits it between the parts in proportion to its
+own estimate, in a line such as "Last request to the model: 13,000 tokens
+counted by the provider; estimated split: tools 5,100, Kira instructions
+1,000, … history 5,700 (tool results 5,500), request 4 · cached by the
+provider: 9,800". The total is the same as **Input tokens**; only the split is
+estimated. Without that count Kira's estimate stays, in a line such as "Last
+request to the model: about 12,500 tokens, of which tools 4,900, … · cached by
+the provider: 9,800 of 13,000": this happens with Ollama, which does not count
+the part of the request already in its cache, and with Google Cloud when
+Kira had to change and resend a request after an error. The **Usage and resources** panel shows
+the make-up part by part, in tokens and in bytes, in the **Estimated make-up
+of the last request** card. Kira's estimate counts one token every 3 bytes of
+text and images by their size; the provider also counts its own formatting of
+messages and tools, so the two totals usually differ. From the **Research**
+panel, **Read shared context** shows the
 accepted records the assistant can consult with its tools; they are not added
 to the supplied context.
 
@@ -142,7 +182,9 @@ becomes **two and a half times that value in bytes**, between 4,096 and
 guarantee that the whole request fits in the model.
 Omissions are flagged; instructions and notes are never cut by this window.
 The rest of the conversation remains reachable by the model with the history
-tools (section 8), if the model supports tools.
+tools (section 8), if the model supports tools. When the window slides and the oldest
+run leaves it, the request changes from the start of the history and Ollama
+processes it again from there.
 
 ### Direct OpenAI · ChatGPT
 
@@ -220,10 +262,48 @@ If the provider still answers with a full-context error (or, on Google Cloud,
 a preventive `PROMPT_SAFETY` block on long history), Kira shortens further and
 retries. No summary is produced and no checkpoint is saved: the **Context and
 memory** panel shows only **Chat notes and sources** and **Compact now** is not
-available. For Anthropic Claude and Google Gemini models on OpenRouter, Kira
-also inserts `cache_control: {"type": "ephemeral"}` markers on the system
-prompt and on the latest stable message to take advantage of provider prompt
-caching.
+available.
+
+Requests follow the stable order of section 1, so the provider can reuse its
+prompt cache from one message to the next. On the models that support it Kira
+asks for the cache with `cache_control: {"type": "ephemeral"}`. Anthropic
+Claude models cache only where they find a marker: with Kira Cloud Kira puts
+one on the stable context and on the last message of the history; with
+OpenRouter on the system prompt, on the last tool and on the last message of
+the history; with Google Cloud · Vertex AI on the system prompt, on the last
+tool, on the stable context and on the last block of the history. The marker
+always falls before the block of point 4, which changes on every request, never
+after it, and there are never more than four, Claude's limit. The other models
+reuse the identical start of the request by
+themselves. When the history exceeds its limits and the oldest run leaves it,
+or when Kira shortens messages to fit the window, the request changes from
+that point and the provider processes it again from there.
+
+For Claude models (with Kira Cloud, with OpenRouter with your own key and with
+Google Cloud · Vertex AI) Kira also chooses by itself **how long** the provider
+should keep these points in its cache. By default the provider keeps them for 5
+minutes, counted from the start of the last request that used them: if you
+write without breaks, every message renews them and the next one finds them
+again. After a longer pause they have already expired and the message has to
+write them again. So, at the first request of every message, Kira looks at when
+the last request to the model in the same chat started:
+
+- no earlier request, or less than 5 minutes ago: it asks for **5 minutes**, as
+  always;
+- 5 minutes ago or more: it asks for **1 hour** for the stable context and the
+  history (and, with OpenRouter and Google Cloud, also for the system prompt and
+  the tools, which come before them).
+
+The tool rounds of the same message keep the choice of the first round. The
+marker that covers the end of the request, the part that changes with every
+message, stays at 5 minutes. The trade-off: the first message after a pause
+costs a little more, because writing to the cache for an hour costs twice the
+normal price instead of 1.25 times; the messages that follow within the hour
+find everything in the cache and cost much less than before, even after further
+pauses; if you write without breaks you pay as before. The choice appears in
+the line "Last request to the model…" and in the **Estimated make-up of the last
+request** card, as "cache time asked of the provider: 5 minutes" or "1 hour".
+Nothing changes for the other models.
 
 ## 6. Context and memory: compacting
 

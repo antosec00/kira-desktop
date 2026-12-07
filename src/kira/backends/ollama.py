@@ -32,6 +32,12 @@ from kira.backends.guidance import BoundaryGuidance, deferred_tool_result
 from kira.domain import voice
 from kira.domain.contracts import HOST_PERMISSIONS, WRITE_PERMISSIONS, Json, KiraError, RunContext
 from kira.domain.questions import question_tool_specs, validate_request
+from kira.domain.request_layout import (
+    PROJECT_CONTEXT_HEADER,
+    estimate_request,
+    split_turn_context,
+    turn_context_message,
+)
 
 T = TypeVar("T")
 MAX_RECORD_BYTES = 1_048_576
@@ -838,9 +844,13 @@ class OllamaBackend:
                 "is not an answer or approval.")
         if assistant_instructions:
             messages.append({"role": "system", "content": assistant_instructions})
-        if ctx.supplied_context:
-            messages.append({"role": "user", "content": "Kira-supplied project context:\n" + ctx.supplied_context})
         durable_context = self._deepseek_context(ctx)
+        # Stable context first, what changes on every request last: see request_layout.
+        stable_context, turn_context = split_turn_context(ctx.supplied_context, ctx.supplied_turn_context)
+        if durable_context is not None:
+            stable_context, turn_context = ctx.supplied_context, ""
+        if stable_context:
+            messages.append({"role": "user", "content": PROJECT_CONTEXT_HEADER + stable_context})
         active_turn: list[Json] = [{"role": "user", "content": ctx.prompt}]
         if durable_context is not None:
             await durable_context.prepare(messages, schemas)
@@ -858,6 +868,9 @@ class OllamaBackend:
             for item in history:
                 if item.get("role") in {"user", "assistant", "tool"}:
                     messages.append({k: v for k, v in item.items() if k in fields})
+            if turn_context:
+                # Right before the request it belongs to; the next turn's history does not repeat it.
+                messages.append(turn_context_message(turn_context))
             messages.append(active_turn[0])
         rounds = 0
         recent_results: list[str] = []
@@ -894,6 +907,12 @@ class OllamaBackend:
             if "think" in ctx.settings:
                 body["think"] = ctx.settings["think"]
             item_id = f"{ctx.run_id}:{provider}:{request_index}"
+            # What this request carries, part by part (an estimate, never the text). A backend
+            # that reshapes the request reports its own breakdown in the terminal record. This
+            # one never carries the provider's count: Ollama counts only the prompt tokens it
+            # did not reuse from its cache, and images bound later by a backend are not in it.
+            estimate = (estimate_request(messages, schemas, prompt=ctx.prompt, parts=ctx.supplied_parts)
+                        if durable_context is None else None)
             try:
                 message, terminal = await self._stream(body, ctx, item_id)
             except OllamaMissingUserQuery:
@@ -947,6 +966,10 @@ class OllamaBackend:
                                    ("total_tokens", "total_tokens"),
                                    ("charged_usd", "charged_usd"),
                                    ("charged_eur", "charged_eur"),
+                                   # When the request started, and how long Claude was asked
+                                   # to keep Kira's cache entries ("5m" or "1h").
+                                   ("request_started_at", "request_started_at"),
+                                   ("cache_ttl", "cache_ttl"),
                                    ("eval_duration", "eval_duration_ns"),
                                    ("total_duration", "total_duration_ns"),
                                    ("load_duration", "load_duration_ns")]:
@@ -958,6 +981,11 @@ class OllamaBackend:
                 usage["total_tokens"] = in_tok + out_tok
             if "cached_input_tokens" not in usage and isinstance(in_tok, int):
                 usage["cached_input_tokens"] = 0
+            reported_estimate = terminal.get("request_estimate")
+            if isinstance(reported_estimate, dict):
+                estimate = reported_estimate or None
+            if estimate is not None:
+                usage["request_estimate"] = estimate
             await ctx.emit("usage", usage)
             if durable_context is not None:
                 active_turn.append(message)

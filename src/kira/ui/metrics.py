@@ -10,8 +10,9 @@ from kira.domain.pricing import (
     estimate_context_gauge,
     evaluate_budget,
 )
+from kira.domain.request_layout import PROVIDER_INPUT, apportion
 from kira.ui.i18n import current_language, locale
-from kira.ui.presentation import tr
+from kira.ui.presentation import join_ui, tr
 
 UNKNOWN = "Non disponibile"
 
@@ -101,6 +102,112 @@ def context_card(context: dict[str, Any]) -> dict[str, Any]:
     return {"title": tr("Finestra di contesto"), "rows": rows, "note": note}
 
 
+def _estimate_parts() -> tuple[tuple[str, str, str], ...]:
+    """The parts of a request in the order they are shown; results appear inside their part."""
+    return (("tools", tr("strumenti"), ""), ("instructions", tr("istruzioni di Kira"), ""),
+            ("project", tr("progetto e note"), ""), ("other_chats", tr("altre chat"), ""),
+            ("service", tr("dati del servizio"), ""),
+            ("history", tr("cronologia"), "history_tool_results"), ("prompt", tr("richiesta"), ""),
+            ("turn", tr("giri di strumenti di questo messaggio"), "turn_tool_results"),
+            ("images", tr("immagini"), ""))
+
+
+def _estimate(usage: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any], int, bool] | None:
+    """(tokens per part, bytes per part, total, whether the total is the provider's count).
+
+    When the provider counted this same request, its count is the total and the parts are
+    that count spread in proportion to Kira's estimate; otherwise the estimate is shown.
+    """
+    estimate = mapping(usage.get("request_estimate"))
+    tokens, sizes = mapping(estimate.get("tokens")), mapping(estimate.get("bytes"))
+    total = number(estimate.get("estimated_tokens"))
+    if total is None or int(total) != total or not tokens:
+        return None
+    counted = estimate.get(PROVIDER_INPUT)
+    if type(counted) is int and counted > 0 and counted == usage.get("input_tokens"):
+        shares = apportion(tokens, counted)
+        if shares:
+            return shares, sizes, counted, True
+    return tokens, sizes, int(total), False
+
+
+def _cache_ttl(usage: dict[str, Any]) -> Any:
+    """How long the provider was asked to keep Kira's cache entries, when Kira chose it."""
+    return {"5m": tr("5 minuti"), "1h": tr("1 ora")}.get(str(usage.get("cache_ttl") or ""), "")
+
+
+def request_estimate_line(usage: dict[str, Any]) -> str:
+    """One line on the last request: its parts beside what the provider reported."""
+    found = _estimate(usage)
+    if found is None:
+        return ""
+    tokens, _, total, counted = found
+    parts: list[str] = []
+    for key, name, inner in _estimate_parts():
+        value = number(tokens.get(key)) or 0
+        nested = (number(tokens.get(inner)) or 0) if inner else 0
+        if not value and not nested:
+            continue
+        text = tr("{part} {tokens}", part=name, tokens=count(value + nested))
+        if nested:
+            text = tr("{part} (risultati degli strumenti {tokens})", part=text, tokens=count(nested))
+        parts.append(text)
+    reported, cached = number(usage.get("input_tokens")), number(usage.get("cached_input_tokens"))
+    if counted:
+        provider = tr("in cache dal fornitore: {cached}", cached=count(cached) if cached is not None
+                      else tr(UNKNOWN))
+        provider = _with_cache_ttl(provider, usage)
+        return tr("Ultima richiesta al modello: {total} token contati dal fornitore; "
+                  "ripartizione stimata: {parts} · {provider}",
+                  total=count(total), parts=join_ui(parts, ", "), provider=provider)
+    provider = (tr("in cache dal fornitore: {cached} su {input}", cached=count(cached), input=count(reported))
+                if reported is not None and cached is not None else
+                tr("in cache dal fornitore: {cached}", cached=tr(UNKNOWN)))
+    provider = _with_cache_ttl(provider, usage)
+    return tr("Ultima richiesta al modello: circa {total} token, di cui {parts} · {provider}",
+              total=count(total), parts=join_ui(parts, ", "), provider=provider)
+
+
+def _with_cache_ttl(provider: Any, usage: dict[str, Any]) -> Any:
+    ttl = _cache_ttl(usage)
+    return join_ui((provider, tr("ricordo chiesto al fornitore: {duration}", duration=ttl)), " · ") if ttl else provider
+
+
+def request_estimate_card(usage: dict[str, Any]) -> dict[str, Any] | None:
+    found = _estimate(usage)
+    if found is None:
+        return None
+    tokens, sizes, total, counted = found
+    rows = [row(tr("Totale contato dal fornitore"), tr("{tokens} token", tokens=count(total))) if counted
+            else row(tr("Totale stimato"), tr("circa {tokens} token", tokens=count(total)))]
+    for key, name, inner in _estimate_parts():
+        for part, label_text in ((key, name), (inner, tr("di cui risultati degli strumenti"))):
+            value = number(tokens.get(part)) if part else None
+            if not value:
+                continue
+            size = number(sizes.get(part))
+            rows.append(row(label_text, tr("circa {tokens} token · {bytes} byte", tokens=count(value),
+                                           bytes=count(size)) if size is not None else
+                            tr("circa {tokens} token", tokens=count(value))))
+    ttl = _cache_ttl(usage)
+    if ttl:
+        rows.append(row(tr("Ricordo chiesto al fornitore"), ttl))
+    explanation: Any = (tr(
+        "Il totale è il conteggio del fornitore per questa richiesta. La ripartizione tra le parti è "
+        "una stima di Kira: il totale è diviso in proporzione a un token ogni 3 byte di testo e alle "
+        "dimensioni delle immagini.") if counted else tr(
+        "Stima di Kira, non il conteggio del fornitore: un token ogni 3 byte di testo, le immagini "
+        "in base alle dimensioni. Il fornitore conta anche la propria formattazione dei messaggi e "
+        "degli strumenti; il suo conteggio è in «Token in ingresso»."))
+    if ttl:
+        explanation = join_ui((explanation, tr(
+            "Ricordo chiesto al fornitore: per quanto tempo conservare in cache l’inizio della "
+            "richiesta. Kira chiede 5 minuti, oppure 1 ora quando l’ultima richiesta della chat al "
+            "modello è di più di 5 minuti prima.")), "\n")
+    note = join_ui((request_estimate_line(usage), explanation), "\n")
+    return {"title": tr("Composizione stimata dell’ultima richiesta"), "note": note, "rows": rows}
+
+
 def present_metrics(usage: dict[str, Any], resources: dict[str, Any],
                     context: dict[str, Any] | None = None) -> dict[str, Any]:
     """Keep per-request, cumulative and capacity measures separate, including missing values."""
@@ -129,6 +236,9 @@ def present_metrics(usage: dict[str, Any], resources: dict[str, Any],
         rows.insert(0, row(tr("Richieste al modello"), count(usage.get("requests"))))
         rows.insert(3, row(tr("Scritti in cache"), count(usage.get("cache_creation_input_tokens"))))
     cards: list[dict[str, Any]] = [{"title": heading, "note": note, "rows": rows}]
+    estimate_card = request_estimate_card(usage)
+    if estimate_card is not None:
+        cards.append(estimate_card)
     last = mapping(usage.get("last_request")) if claude else {}
     if last:
         cards.append({

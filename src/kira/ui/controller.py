@@ -41,6 +41,7 @@ from kira.ui.account_usage import AccountUsageController
 from kira.ui.workbench_controller import WorkbenchController, guidance_label
 from kira.ui.ipc import LocalClient
 from kira.ui.markdown import safe_href
+from kira.ui.metrics import request_estimate_line
 from kira.ui import model_catalog
 from kira.ui.models import DeferredRaw, TranscriptModel
 from kira.ui.reasoning_controller import ReasoningController, SUMMARY_EVENTS
@@ -2486,6 +2487,11 @@ class Workspace(QObject):
     @qt_property(str, notify=changed)
     def contextText(self) -> str:
         return self._context
+
+    @qt_property(str, notify=changed)
+    def contextEstimateText(self) -> str:
+        # The breakdown of the last request to the model (providers without a thread).
+        return str(request_estimate_line(self._usage))
 
     @qt_property("QVariantMap", notify=changed)
     def settings(self) -> Json:

@@ -44,6 +44,13 @@ from kira.domain import voice
 from kira.domain.audio_files import MAX_AUDIO_BYTES, audio_type
 from kira.domain.contracts import Json, KiraError, RunContext
 from kira.domain.pricing import ModelPricing, register_dynamic_model_pricing
+from kira.domain.request_layout import (
+    clock,
+    counted_by_provider,
+    estimate_request,
+    mark_cache_breakpoints,
+    message_cache_ttl,
+)
 
 if TYPE_CHECKING:
     from kira.service.server import Service
@@ -1132,7 +1139,9 @@ class KiraCloudBackend(OllamaBackend):
         model_id = _model_name(str(body.get("model") or ctx_model or "kira-auto"))
         detail = await self._show(model_id)
         if ctx is not None and "audio_output" in detail.get("capabilities", []):
-            return await self._audio_turn(base, model_id, detail, ctx, item_id)
+            message, terminal = await self._audio_turn(base, model_id, detail, ctx, item_id)
+            # A voice model reads one message aloud: no conversation to break down.
+            return message, {**terminal, "request_estimate": {}}
         if ctx is not None and "image_output" in detail.get("capabilities", []):
             return await self._image_turn(base, model_id, detail, body, ctx, item_id)
         return await self._exchange(base, model_id, detail, body, ctx, item_id)
@@ -1449,6 +1458,7 @@ class KiraCloudBackend(OllamaBackend):
         max_context_chars = min(MAX_CONTEXT_CHARS, max(60_000, int(window_tokens * 1.8)))
         image_inputs = ctx.image_inputs if ctx else {}
         source: Any = []
+        compacted: list[Json] | None = None
         if image is not None:
             messages, system_text = image.messages, ""
         else:
@@ -1460,8 +1470,8 @@ class KiraCloudBackend(OllamaBackend):
                 source = _bind_active_prompt(raw_source, ctx)
             else:
                 source = raw_source
-            messages, system_text = _chat_messages(
-                _compact_messages(source, max_chars=max_context_chars), image_inputs, vision=vision)
+            compacted = _compact_messages(source, max_chars=max_context_chars)
+            messages, system_text = _chat_messages(compacted, image_inputs, vision=vision)
             if body.get("format"):
                 system_text += ("\nReturn one JSON object matching this schema, with no surrounding text: "
                                 + json.dumps(body["format"]))
@@ -1516,15 +1526,30 @@ class KiraCloudBackend(OllamaBackend):
                 if isinstance(item, dict) and isinstance(item.get("function"), dict)
             ]
 
+        def breakdown(sent: list[Json] | None) -> Json | None:
+            if sent is None:
+                return None
+            return estimate_request(sent, tool_defs, prompt=ctx.prompt if ctx else "",
+                                    parts=ctx.supplied_parts if ctx else (),
+                                    run_images=image_inputs if vision else {})
+
+        request_estimate = breakdown(compacted)
         session_id = str(ctx.session.get("id") or "")[:256] if ctx and isinstance(ctx.session, dict) else ""
         use_cache = bool(detail.get("supports_prompt_cache")) and image is None
         use_temperature = temperature is not None
+        # Claude caches only where a breakpoint says so: mark the stable context and the end
+        # of the history, which the next turn repeats (see request_layout).
+        explicit_breakpoints = "claude" in f"{detail.get('family') or ''} {model_id}".lower()
+        # How long those breakpoints ask to be kept: 5 minutes, or an hour after a pause,
+        # chosen at this message's first request (see request_layout.choose_cache_ttl).
+        cache_ttl = message_cache_ttl(ctx) if use_cache and explicit_breakpoints else ""
 
         def build_request(cur_messages: list[Json], cur_max_tokens: int) -> Json:
             req_messages: list[Json] = []
             if system_text:
                 req_messages.append({"role": "system", "content": system_text})
-            req_messages.extend(cur_messages)
+            req_messages.extend(mark_cache_breakpoints(cur_messages, stable_context=True, ttl=cache_ttl)
+                                if cache_ttl else cur_messages)
             request: Json = {"model": model_id, "messages": req_messages,
                              "max_tokens": cur_max_tokens, "stream": True}
             if image is not None:
@@ -1535,6 +1560,8 @@ class KiraCloudBackend(OllamaBackend):
             if session_id:
                 request["session_id"] = session_id
             if use_cache:
+                # The request-level marker stays at 5 minutes, after any 1-hour breakpoint: it
+                # covers the end of the request, which changes with every message.
                 request["cache_control"] = {"type": "ephemeral"}
             if tool_defs:
                 request["tools"] = tool_defs
@@ -1568,6 +1595,7 @@ class KiraCloudBackend(OllamaBackend):
         charged_eur: float | None = None
         total_tokens: int | None = None
         finish_reason = ""
+        request_started_at = clock()
         while True:
             text = ""
             thought_text = ""
@@ -1586,6 +1614,8 @@ class KiraCloudBackend(OllamaBackend):
                 image.received = []
                 image.error_code = ""
             try:
+                # The attempt that answers is the one that read or wrote the cache.
+                request_started_at = clock()
                 async with self.client.stream(
                     "POST",
                     f"{base}/chat/completions",
@@ -1609,9 +1639,9 @@ class KiraCloudBackend(OllamaBackend):
                             if overflow_retried or image is not None:
                                 raise KiraCloudContextOverflow(detail_message)
                             overflow_retried = True
-                            messages, _ = _chat_messages(
-                                _compact_messages(source, max_chars=max(24_000, max_context_chars // 2)),
-                                image_inputs, vision=vision)
+                            compacted = _compact_messages(source, max_chars=max(24_000, max_context_chars // 2))
+                            messages, _ = _chat_messages(compacted, image_inputs, vision=vision)
+                            request_estimate = breakdown(compacted)
                             max_tokens = min(max_tokens, 4096)
                             continue
                         if code == "invalid_request" and not param_fallback_retried and (use_cache or use_temperature):
@@ -1846,7 +1876,14 @@ class KiraCloudBackend(OllamaBackend):
             "total_tokens": total_tokens,
             "max_output_tokens": max_tokens,
             "tool_input_incomplete": incomplete_tool_input,
+            "request_started_at": request_started_at,
         }
+        if cache_ttl:
+            terminal["cache_ttl"] = cache_ttl
+        # A picture request sends a brief, not the conversation: nothing to break down. The
+        # estimate always describes the request this count belongs to (a retry that compacts
+        # re-measures it), so the provider's count of that one request goes with it.
+        terminal["request_estimate"] = counted_by_provider(request_estimate, input_tokens) or {}
         if charged_usd is not None:
             # The service reports what it actually charged; the UI shows this, not an estimate.
             terminal["charged_usd"] = charged_usd

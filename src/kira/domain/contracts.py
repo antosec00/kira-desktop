@@ -70,6 +70,18 @@ class RunContext:
     save_generated_image: SaveGeneratedImage | None = None
     generated_image_inputs: GeneratedImageInputs | None = None
     save_generated_audio: SaveGeneratedAudio | None = None
+    #: The end of ``supplied_context`` that changes on every request (service data, anchor,
+    #: other chats); the rest is stable. Empty when the service did not split it.
+    supplied_turn_context: str = ""
+    #: (position "static" or "turn", category, UTF-8 bytes) of each piece of
+    #: ``supplied_context``, for the breakdown of a request; never the text itself.
+    supplied_parts: tuple[tuple[str, str, int], ...] = ()
+    #: When the chat's last request to a model started (seconds since the epoch), before
+    #: this run; None when the chat has none. Claude's cache duration depends on it.
+    previous_request_at: float | None = None
+    #: The cache duration ("5m" or "1h") chosen at this run's first request to a Claude
+    #: model and kept by its tool rounds; empty until then (see request_layout).
+    cache_ttl: str = ""
 
     @property
     def root(self) -> Path:

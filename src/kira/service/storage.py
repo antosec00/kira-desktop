@@ -480,6 +480,32 @@ class Store:
                 messages.pop(0)
         return messages
 
+    def last_model_request_at(self, session_id: str, run_id: str) -> float | None:
+        """When the chat's last request to a model before ``run_id`` started (epoch seconds).
+
+        Read from the last usage event of the chat's latest runs: the start of that request
+        when the backend recorded it (a cache entry lives from the start of the request
+        that wrote or read it), otherwise the time the event was saved, at the end of the
+        request. None when no earlier run of the chat reached a model.
+        """
+        runs = self.all("SELECT id FROM runs WHERE session_id=? AND id<>? ORDER BY created_at DESC LIMIT 8",
+                        (session_id, run_id))
+        for run in runs:
+            rows = self.all("SELECT payload,timestamp FROM events WHERE run_id=? AND type='usage' "
+                            "ORDER BY seq DESC LIMIT 4", (run["id"],))
+            for row in rows:
+                payload = row["payload"] if isinstance(row["payload"], dict) else {}
+                if payload.get("scope") == "account" or payload.get("measurement") == "plan_limits":
+                    continue                # plan limits, not a request
+                started = payload.get("request_started_at")
+                if isinstance(started, (int, float)) and not isinstance(started, bool) and started > 0:
+                    return float(started)
+                try:
+                    return datetime.fromisoformat(str(row["timestamp"])).timestamp()
+                except ValueError:
+                    continue
+        return None
+
     def recover(self) -> list[Json]:
         events = []
         for row in self.all("SELECT * FROM runs ORDER BY created_at"):

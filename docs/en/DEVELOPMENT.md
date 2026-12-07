@@ -49,7 +49,7 @@ src/kira/
 tests/              synthetic pytest suite (pytest-qt, offscreen Qt, mock providers)
 scripts/            check_translations.py, check_public_tree.py, build_deb.py, check_deb.py,
                     installed_smoke.py, render_doc_screenshots.py, live_*.py,
-                    deepseek_web_smoke.py, gui_evidence.py
+                    deepseek_web_smoke.py, gui_evidence.py, request_bench.py
 packaging/          Debian packaging for Ubuntu 24.04 (noble) and 26.04 (resolute):
                     launcher, user unit, .desktop, licence texts, requirements lock,
                     public release signing key
@@ -139,6 +139,13 @@ authorized work and must be run only with a throwaway profile under `build/`
 (for example `KIRA_HOME=$PWD/build/live-state`). They write their reports to
 `build/`, which is ignored by Git: **do not commit the reports**, they may
 contain account identifiers and personal paths.
+
+`scripts/request_bench.py` is instead a free test bench: it runs demonstrative
+conversations in a throwaway service with stand-in Kira Cloud, OpenRouter,
+Google Cloud and Ollama providers, and shows the estimated make-up of the
+requests, how the input grows with the chat and with tool rounds and how much of
+each request stays identical to the previous one, between two messages and
+between two rounds. It writes to `build/request-bench/`.
 
 `scripts/installed_smoke.py` instead runs inside a throwaway container with the
 package installed, without a checkout and with synthetic data; `check_deb.py`

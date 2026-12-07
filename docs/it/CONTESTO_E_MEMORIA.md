@@ -38,12 +38,54 @@ modello la richiesta corrente e l'eventuale obiettivo salvato; una richiesta
 storica non diventa mai un obiettivo permanente, e una tua correzione successiva
 prevale.
 
+Con i provider che non mantengono un proprio thread (Kira Cloud, OpenRouter,
+Google Cloud · Vertex AI, Ollama) ogni richiesta mette prima ciò che resta
+uguale e poi ciò che cambia:
+
+1. le definizioni degli strumenti e le istruzioni di Kira;
+2. il contesto stabile: istruzioni del progetto, Anima, note, contesto copiato
+   o portabile, e i dati del servizio che restano uguali per tutta la chat
+   (applicazione e versione, progetto, chat e modello, capacità fisse);
+3. la cronologia della chat, che si allunga solo in fondo;
+4. un blocco delimitato con ciò che cambia a ogni richiesta: i dati del
+   servizio legati all'esecuzione (identificativo, modalità, permesso effettivo,
+   esecuzioni e Team attivi, deleghe recenti), l'ancora della richiesta
+   corrente, gli estratti delle altre chat, l'obiettivo salvato;
+5. la tua richiesta e i giri di strumenti del turno.
+
+Il blocco del punto 4 non viene ripetuto nella cronologia dei turni
+successivi. Così la prima richiesta di un messaggio ripete quella del messaggio
+precedente fino alla fine della sua cronologia, e ogni giro di strumenti ripete
+per intero il giro precedente: il provider può riusare la propria cache del
+prompt (Ollama quella del modello già caricato), con risposte più rapide e,
+dove il provider sconta i token in cache, un costo più basso. Il blocco è un
+normale messaggio utente e non un secondo messaggio di sistema, perché alcuni
+provider spostano in testa tutti i messaggi di sistema.
+
 Per vedere esattamente ciò che Kira ha aggiunto all'ultima esecuzione apri
 **Contesto fornito da Kira** (nel pannello di lavoro, scheda **Sessione**,
 oppure con **Contesto inviato** in **Memoria e istruzioni del progetto**):
 mostra il contributo di Kira, con il pulsante **Copia contesto**. Il prompt
 interno del provider può contenere altro contesto non osservabile e questa
-vista non espone il ragionamento privato del modello. Dal pannello **Ricerca**,
+vista non espone il ragionamento privato del modello. Con i provider senza
+thread la vista riporta anche la composizione dell'ultima richiesta al
+modello. Quando il provider ha contato i token in ingresso di quella stessa
+richiesta (Kira Cloud, OpenRouter, Google Cloud), il totale è il suo e Kira lo
+ripartisce tra le parti in proporzione alla propria stima, in una riga come
+«Ultima richiesta al modello: 13.000 token contati dal fornitore; ripartizione
+stimata: strumenti 5.100, istruzioni di Kira 1.000, … cronologia 5.700
+(risultati degli strumenti 5.500), richiesta 4 · in cache dal fornitore:
+9.800». Il totale è lo stesso di **Token in ingresso**; solo la ripartizione è
+stimata. Senza quel conteggio resta la stima di Kira, in una riga come «Ultima
+richiesta al modello: circa 12.500 token, di cui strumenti 4.900, … · in cache
+dal fornitore: 9.800 su 13.000»: succede con Ollama, che non conta la parte
+della richiesta già nella propria cache, e con Google Cloud quando Kira ha
+dovuto modificare e rimandare una richiesta dopo un errore. Il pannello **Uso e risorse** mostra la
+composizione parte per parte, in token e in byte, nella scheda **Composizione
+stimata dell'ultima richiesta**. La stima di Kira conta un token ogni 3 byte di
+testo e le immagini in base alle dimensioni; il provider conta anche la
+propria formattazione di messaggi e strumenti, per questo i due totali di
+solito sono diversi. Dal pannello **Ricerca**,
 **Leggi il contesto condiviso** mostra le schede accettate che l'assistente può
 consultare con i suoi strumenti; non vengono aggiunte al contesto fornito.
 
@@ -143,7 +185,9 @@ compreso tra 4.096 e 262.144, e le esecuzioni considerate salgono a **14** da
 di token, e non garantisce che tutta la richiesta entri nel modello. Le omissioni sono segnalate; istruzioni e note
 non vengono mai tagliate da questa finestra. Il resto della conversazione
 resta raggiungibile dal modello con gli strumenti di cronologia (sezione 8),
-se il modello supporta gli strumenti.
+se il modello supporta gli strumenti. Quando la finestra scorre ed esce
+l'esecuzione più vecchia, la richiesta cambia dall'inizio della cronologia e
+Ollama la rielabora da quel punto.
 
 ### OpenAI diretto · ChatGPT
 
@@ -224,10 +268,49 @@ errore di contesto pieno (o, su Google Cloud, con un blocco preventivo
 `PROMPT_SAFETY` sulla cronologia lunga), Kira accorcia di più e ritenta. Non
 viene prodotta alcuna sintesi né salvato un checkpoint: il pannello **Contesto
 e memoria** mostra soltanto **Note e fonti della chat** e **Compatta ora** non
-è disponibile. Per i modelli Anthropic Claude e Google Gemini su OpenRouter,
-Kira inserisce inoltre marcatori `cache_control: {"type": "ephemeral"}` sul
-prompt di sistema e sull'ultimo messaggio stabile per sfruttare il prompt
-caching del provider.
+è disponibile.
+
+Le richieste seguono l'ordine stabile della sezione 1, così il provider può
+riusare la cache del prompt da un messaggio all'altro. Sui modelli che la
+supportano Kira chiede la cache con `cache_control: {"type": "ephemeral"}`. I
+modelli Anthropic Claude memorizzano solo dove trovano un marcatore: con Kira
+Cloud Kira lo mette sul contesto stabile e sull'ultimo messaggio della
+cronologia; con OpenRouter sul prompt di sistema, sull'ultimo strumento e
+sull'ultimo messaggio della cronologia; con Google Cloud · Vertex AI sul prompt
+di sistema, sull'ultimo strumento, sul contesto stabile e sull'ultimo blocco
+della cronologia. Il marcatore cade sempre prima del blocco del punto 4, che
+cambia a ogni richiesta, mai dopo, e non sono mai più di quattro, il limite di
+Claude. Gli altri modelli riusano da soli
+l'inizio identico della richiesta. Quando la cronologia supera i limiti ed esce
+l'esecuzione più vecchia, o quando Kira accorcia i messaggi per farli entrare
+nella finestra, la richiesta cambia da quel punto e il provider la rielabora
+da lì.
+
+Per i modelli Claude (con Kira Cloud, con OpenRouter con chiave propria e con
+Google Cloud · Vertex AI) Kira sceglie da sola anche **per quanto tempo** il
+fornitore deve tenere in cache questi punti. Di norma il fornitore li tiene 5
+minuti, contati dall'inizio dell'ultima richiesta che li ha usati: se scrivi di
+fila, ogni messaggio li rinnova e il messaggio dopo li ritrova. Dopo una pausa
+più lunga sono già scaduti e il messaggio deve riscriverli. Per questo, alla
+prima richiesta di ogni messaggio, Kira guarda quando è iniziata l'ultima
+richiesta al modello nella stessa chat:
+
+- nessuna richiesta prima, oppure meno di 5 minuti fa: chiede **5 minuti**,
+  come sempre;
+- 5 minuti fa o più: chiede **1 ora** per il contesto stabile e la cronologia
+  (e, con OpenRouter e Google Cloud, anche per il prompt di sistema e gli
+  strumenti, che li precedono).
+
+I giri di strumenti dello stesso messaggio tengono la scelta del primo giro. Il
+marcatore che copre la fine della richiesta, quella che cambia a ogni messaggio,
+resta a 5 minuti. Il compromesso: il primo messaggio dopo una pausa costa un po'
+di più, perché scrivere in cache per un'ora costa il doppio del prezzo normale
+invece di 1,25 volte; i messaggi che seguono entro l'ora ritrovano tutto in
+cache e costano molto meno di prima, anche dopo altre pause; chi scrive di fila
+paga come prima. La scelta compare nella riga «Ultima richiesta al modello…» e
+nella scheda **Composizione stimata dell'ultima richiesta**, come «ricordo
+chiesto al fornitore: 5 minuti» oppure «1 ora». Per gli altri modelli non cambia
+nulla.
 
 ## 6. Contesto e memoria: compattare
 

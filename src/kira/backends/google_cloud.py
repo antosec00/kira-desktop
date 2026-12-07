@@ -32,6 +32,16 @@ from kira.backends.deepseek_account import (
 )
 from kira.backends.ollama import MAX_MODELS, OllamaBackend, StreamError
 from kira.domain.contracts import KiraError, RunContext
+from kira.domain.request_layout import (
+    TURN_CONTEXT_HEADER,
+    cache_breakpoint,
+    clock,
+    counted_by_provider,
+    estimate_request,
+    is_turn_context,
+    mark_block_breakpoints,
+    message_cache_ttl,
+)
 
 Json = dict[str, Any]
 
@@ -2089,6 +2099,7 @@ def _compact_messages_for_vertex(source: Any, max_chars: int = 75_000) -> list[J
             role in {"tool", "assistant"}
             or "Recorded tool outcome" in content
             or "Kira-supplied project context:" in content
+            or content.startswith(TURN_CONTEXT_HEADER)
         ):
             msg["content"] = (
                 content[:head_len]
@@ -2170,10 +2181,13 @@ def _trim_history_for_safety_retry(source: Any, retry_step: int) -> list[Json]:
     real_user_indices = [
         idx
         for idx, m in enumerate(conv_msgs)
-        if m.get("role") == "user" and not _is_recorded_tool_outcome_message(m)
+        if m.get("role") == "user" and not _is_recorded_tool_outcome_message(m) and not is_turn_context(m)
     ]
     last_user_idx = real_user_indices[-1] if real_user_indices else 0
-    active_turn_msgs = [dict(m) for m in conv_msgs[last_user_idx:]]
+    # The turn context belongs to the current request: it is kept with it.
+    lead = 2 if last_user_idx > 0 and is_turn_context(conv_msgs[last_user_idx - 1]) else 1
+    turn_start = last_user_idx - lead + 1
+    active_turn_msgs = [dict(m) for m in conv_msgs[turn_start:]]
 
     if retry_step <= 1:
         if len(real_user_indices) >= 2 and real_user_indices[-2] > 0:
@@ -2182,22 +2196,23 @@ def _trim_history_for_safety_retry(source: Any, retry_step: int) -> list[Json]:
         if len(real_user_indices) >= 2:
             prev_user_msg = dict(conv_msgs[real_user_indices[-2]])
             bridged: list[Json] = [prev_user_msg]
-            if last_user_idx > 1 and conv_msgs[last_user_idx - 1].get("role") == "assistant":
-                bridged.append(dict(conv_msgs[last_user_idx - 1]))
+            if turn_start > 1 and conv_msgs[turn_start - 1].get("role") == "assistant":
+                bridged.append(dict(conv_msgs[turn_start - 1]))
             return _compact_messages_for_vertex(system_msgs + bridged + active_turn_msgs, max_chars=50_000)
         return _compact_messages_for_vertex(system_msgs + active_turn_msgs, max_chars=40_000)
 
     if retry_step == 2:
         return _compact_messages_for_vertex(system_msgs + active_turn_msgs, max_chars=35_000)
 
-    user_msg = dict(active_turn_msgs[0]) if active_turn_msgs else {"role": "user", "content": "Continue."}
+    user_msgs = ([dict(m) for m in active_turn_msgs[:lead]] if active_turn_msgs
+                 else [{"role": "user", "content": "Continue."}])
     tail_rounds: list[Json] = []
-    rest = active_turn_msgs[1:]
+    rest = active_turn_msgs[lead:]
     for r_idx in range(len(rest) - 1, -1, -1):
         if rest[r_idx].get("role") == "assistant":
             tail_rounds = [dict(m) for m in rest[r_idx:]]
             break
-    return _compact_messages_for_vertex(system_msgs + [user_msg, *tail_rounds], max_chars=16_000)
+    return _compact_messages_for_vertex(system_msgs + [*user_msgs, *tail_rounds], max_chars=16_000)
 
 
 async def _cancelable_sleep(seconds: float, ctx: RunContext | None) -> bool:
@@ -2530,6 +2545,13 @@ class GoogleCloudBackend(OllamaBackend):
         suppress_thinking_config = bool(ctx and ctx.settings.get("_vertex_suppress_thinking"))
         effective_source = _compact_messages_for_vertex(source, max_chars=75_000)
         contents, system_text = _gemini_contents(effective_source, ctx.image_inputs if ctx else {})
+        # The request as first prepared; a retry that compacts further is not re-measured,
+        # so the provider's count goes with the estimate only while that request is the one sent.
+        request_estimate = estimate_request(effective_source, body.get("tools"),
+                                            prompt=ctx.prompt if ctx else "",
+                                            parts=ctx.supplied_parts if ctx else (),
+                                            run_images=ctx.image_inputs if ctx else {})
+        estimate_sent = True
         if system_text and not body.get("format"):
             system_text += VERTEX_SECURITY_RESEARCH_CONTEXT
             if body.get("tools"):
@@ -2722,6 +2744,7 @@ class GoogleCloudBackend(OllamaBackend):
                                 _compact_messages_for_vertex(source, max_chars=40_000),
                                 ctx.image_inputs if ctx else {},
                             )
+                            estimate_sent = False
                             # Rotate to another connected Google Cloud account/project before dropping model tier
                             if response.status_code == 429:
                                 next_acc_id = self._select_best_account_for_model(
@@ -2939,6 +2962,7 @@ class GoogleCloudBackend(OllamaBackend):
                         if VERTEX_TIMEOUT_RECOVERY_HINT not in system_text:
                             system_text += VERTEX_TIMEOUT_RECOVERY_HINT
                         _inject_timeout_recovery_hint(contents, text)
+                        estimate_sent = False
                         if timeout_retries == 1 and effort_str in {"high", "max", None}:
                             effort_str = "medium"
                         elif timeout_retries >= 2:
@@ -3006,6 +3030,7 @@ class GoogleCloudBackend(OllamaBackend):
                 if isinstance(raw_source, list):
                     raw_source[:] = trimmed_source
                 contents, _ = _gemini_contents(trimmed_source, ctx.image_inputs if ctx else {})
+                estimate_sent = False
                 if rate_limit_fallbacks:
                     next_fb = rate_limit_fallbacks.pop(0)
                     target_loc = "global" if project else cur_loc
@@ -3127,6 +3152,8 @@ class GoogleCloudBackend(OllamaBackend):
             "total_tokens": total_tokens,
             "max_output_tokens": max_output,
             "tool_input_incomplete": False,
+            "request_estimate": (counted_by_provider(request_estimate, input_tokens)
+                                 if estimate_sent else request_estimate),
         }
         return message, terminal
 
@@ -3149,6 +3176,11 @@ class GoogleCloudBackend(OllamaBackend):
         if ctx is not None and ctx.image_inputs.get(ctx.run_id):
             source = _bind_active_prompt(source, ctx)
         messages, system_text = _anthropic_messages(source, ctx.image_inputs if ctx else {})
+        # Every attempt sends this same request, so the provider's count of it goes with it.
+        request_estimate = estimate_request(source, body.get("tools"),
+                                            prompt=ctx.prompt if ctx else "",
+                                            parts=ctx.supplied_parts if ctx else (),
+                                            run_images=ctx.image_inputs if ctx else {})
         if body.get("format"):
             system_text += (
                 "\nReturn one JSON object matching this schema, with no surrounding text: "
@@ -3162,10 +3194,15 @@ class GoogleCloudBackend(OllamaBackend):
             if type(byte_limit) is int and byte_limit > 0:
                 request_cap = min(request_cap, max(1024, byte_limit // 4))
 
+        # 5 minutes, or an hour after a pause, chosen at this message's first request (see
+        # request_layout.choose_cache_ttl). All four breakpoints ask for the same duration: a
+        # longer one may never follow a shorter one, and there is no request-level marker here.
+        cache_ttl = message_cache_ttl(ctx)
         request: Json = {
             "anthropic_version": "vertex-2023-10-16",
             "max_tokens": request_cap,
-            "messages": messages,
+            # With the system and the last tool: at most four breakpoints, Claude's limit.
+            "messages": mark_block_breakpoints(messages, ttl=cache_ttl),
             "stream": True,
         }
         if system_text:
@@ -3173,7 +3210,7 @@ class GoogleCloudBackend(OllamaBackend):
                 {
                     "type": "text",
                     "text": system_text,
-                    "cache_control": {"type": "ephemeral"},
+                    "cache_control": cache_breakpoint(cache_ttl),
                 }
             ]
 
@@ -3189,7 +3226,7 @@ class GoogleCloudBackend(OllamaBackend):
                 if isinstance(item, dict) and isinstance(item.get("function"), dict)
             ]
             if built_tools:
-                built_tools[-1] = {**built_tools[-1], "cache_control": {"type": "ephemeral"}}
+                built_tools[-1] = {**built_tools[-1], "cache_control": cache_breakpoint(cache_ttl)}
                 request["tools"] = built_tools
 
         effort = ctx.settings.get("reasoning_effort") if ctx else None
@@ -3231,6 +3268,7 @@ class GoogleCloudBackend(OllamaBackend):
         rate_limit_retries = 0
         await self._pace_before_request(ctx)
         loc_idx = 0
+        request_started_at = clock()
         while loc_idx < len(locations_to_try):
             cur_loc = locations_to_try[loc_idx]
             base = _vertex_base_url(cur_loc)
@@ -3238,6 +3276,8 @@ class GoogleCloudBackend(OllamaBackend):
                 f"{base}/v1/projects/{project}/locations/{cur_loc}"
                 f"/publishers/anthropic/models/{model_id}:streamRawPredict"
             )
+            # The attempt that answers is the one that read or wrote the cache.
+            request_started_at = clock()
             async with self.client.stream(
                 "POST",
                 url,
@@ -3448,6 +3488,9 @@ class GoogleCloudBackend(OllamaBackend):
             "eval_count": output_tokens,
             "max_output_tokens": request_cap,
             "tool_input_incomplete": incomplete_tool_input,
+            "request_estimate": counted_by_provider(request_estimate, input_tokens),
+            "request_started_at": request_started_at,
+            "cache_ttl": cache_ttl,
         }
         return message, terminal
 

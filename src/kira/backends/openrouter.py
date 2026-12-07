@@ -42,6 +42,14 @@ from kira.backends.ollama import (
 from kira.backends.reasoning_levels import EFFORT_ORDER, nearest_effort, ordered_efforts
 from kira.domain.contracts import Json, KiraError, RunContext
 from kira.domain.pricing import ModelPricing, register_dynamic_model_pricing
+from kira.domain.request_layout import (
+    cache_breakpoint,
+    clock,
+    counted_by_provider,
+    estimate_request,
+    mark_cache_breakpoints,
+    message_cache_ttl,
+)
 
 if TYPE_CHECKING:
     from kira.service.server import Service
@@ -1386,6 +1394,12 @@ class OpenRouterBackend(OllamaBackend):
                 if isinstance(item, dict) and isinstance(item.get("function"), dict)
             ]
 
+        def breakdown(sent: list[Json]) -> Json:
+            return estimate_request(sent, tool_defs, prompt=ctx.prompt if ctx else "",
+                                    parts=ctx.supplied_parts if ctx else (),
+                                    run_images=(ctx.image_inputs if ctx else {}) if vision else {})
+
+        request_estimate = breakdown(compacted_source)
         session_id = str(ctx.session.get("id") or "")[:256] if ctx and isinstance(ctx.session, dict) else ""
         include_cache_control = supports_cache_control
         include_reasoning = reasoning_cfg is not None
@@ -1402,9 +1416,17 @@ class OpenRouterBackend(OllamaBackend):
             else []
         )
 
+        # The duration of the explicit breakpoints of the request last built (empty without them).
+        sent_cache_ttl = ""
+
         def build_request(cur_model: str, cur_messages: list[Json], cur_max_tokens: int) -> Json:
+            nonlocal sent_cache_ttl
             req_msgs: list[Json] = []
             anthropic_explicit_cache = include_cache_control and cur_model.startswith("anthropic/")
+            # 5 minutes, or an hour after a pause, chosen at this message's first request (see
+            # request_layout.choose_cache_ttl). Every explicit breakpoint asks for the same
+            # duration: a longer one may never follow a shorter one in the request.
+            sent_cache_ttl = message_cache_ttl(ctx) if anthropic_explicit_cache else ""
             if system_text:
                 if anthropic_explicit_cache:
                     req_msgs.append(
@@ -1414,14 +1436,17 @@ class OpenRouterBackend(OllamaBackend):
                                 {
                                     "type": "text",
                                     "text": system_text,
-                                    "cache_control": {"type": "ephemeral"},
+                                    "cache_control": cache_breakpoint(sent_cache_ttl),
                                 }
                             ],
                         }
                     )
                 else:
                     req_msgs.append({"role": "system", "content": system_text})
-            req_msgs.extend(cur_messages)
+            # With the system and tool breakpoints and the automatic one, the end of the history
+            # is the fourth and last breakpoint Anthropic accepts: the next turn repeats it.
+            req_msgs.extend(mark_cache_breakpoints(cur_messages, stable_context=False, ttl=sent_cache_ttl)
+                            if anthropic_explicit_cache else cur_messages)
             req: Json = {
                 "model": cur_model,
                 "messages": req_msgs,
@@ -1431,12 +1456,14 @@ class OpenRouterBackend(OllamaBackend):
             if session_id:
                 req["session_id"] = session_id
             if include_cache_control:
+                # The automatic marker stays at 5 minutes, after any 1-hour breakpoint: it covers
+                # the end of the request, which changes with every message.
                 req["cache_control"] = {"type": "ephemeral"}
             if tool_defs:
                 if anthropic_explicit_cache:
                     req["tools"] = [
                         *tool_defs[:-1],
-                        {**tool_defs[-1], "cache_control": {"type": "ephemeral"}},
+                        {**tool_defs[-1], "cache_control": cache_breakpoint(sent_cache_ttl)},
                     ]
                 else:
                     req["tools"] = tool_defs
@@ -1474,6 +1501,7 @@ class OpenRouterBackend(OllamaBackend):
         total_tokens: int | None = None
         finish_reason = ""
 
+        request_started_at = clock()
         while True:
             request_payload = build_request(current_model_id, messages, max_tokens)
             text = ""
@@ -1497,6 +1525,8 @@ class OpenRouterBackend(OllamaBackend):
                 first_token_deadline = DEFAULT_FIRST_TOKEN_TIMEOUT
 
             try:
+                # The attempt that answers is the one that read or wrote the cache.
+                request_started_at = clock()
                 async with self.client.stream(
                     "POST",
                     f"{OPENROUTER_API_BASE}/chat/completions",
@@ -1557,6 +1587,7 @@ class OpenRouterBackend(OllamaBackend):
                                     ctx.image_inputs if ctx else {},
                                     vision=vision,
                                 )
+                                request_estimate = breakdown(compacted_source)
                                 max_tokens = min(max_tokens, 4096)
                                 continue
                             raise OpenRouterContextOverflow("OpenRouter rejected the request for context capacity")
@@ -1861,5 +1892,10 @@ class OpenRouterBackend(OllamaBackend):
             "total_tokens": total_tokens,
             "max_output_tokens": max_tokens,
             "tool_input_incomplete": incomplete_tool_input,
+            # Re-measured whenever a retry changes the request: the count is of this one.
+            "request_estimate": counted_by_provider(request_estimate, input_tokens),
+            "request_started_at": request_started_at,
         }
+        if sent_cache_ttl:
+            terminal["cache_ttl"] = sent_cache_ttl
         return message, terminal
