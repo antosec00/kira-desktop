@@ -260,6 +260,31 @@ def test_metadata_tools_allow_explicit_probe_without_false_verified_claim(worksp
     assert workspace.toolsEnabled
 
 
+def test_ollama_new_chat_starts_with_tools_when_the_model_declares_them(workspace):
+    workspace._backend = "ollama"
+    workspace._catalogs = {"ollama": {"models": [
+        {"id": "tools-model", "tools_metadata": True, "capabilities": {"tools": False}},
+        {"id": "chat-model", "capabilities": {"tools": False}}]}}
+    workspace.setModel("tools-model")
+    assert workspace.toolsEnabled
+    workspace.setModel("chat-model")
+    assert not workspace.toolsEnabled
+    workspace.setModel("tools-model")
+    assert workspace.toolsEnabled
+    # An explicit choice for the new chat is kept across model changes.
+    workspace.setTools(False)
+    workspace.setModel("chat-model")
+    workspace.setModel("tools-model")
+    assert not workspace.toolsEnabled
+    # A new chat started from a saved chat with Tools off starts with tools again.
+    workspace._project = {"id": "fixture-project"}
+    workspace._adopt_session({"id": "fixture-session", "backend": "ollama", "model": "tools-model",
+                              "settings": {"tools": False}})
+    assert not workspace.toolsEnabled
+    workspace.newChat()
+    assert not workspace.sessionId and workspace.toolsEnabled
+
+
 def test_disconnected_account_explains_login(workspace):
     workspace._backend = "codex"
     workspace._catalogs = {"codex": {"available": True, "account": {"connected": False}}}

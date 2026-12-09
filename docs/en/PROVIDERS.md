@@ -123,6 +123,15 @@ chat context (files read, project memory, screenshots). An address with embedded
 credentials (`http://user:password@…`) is rejected. Kira never changes the
 endpoint on its own.
 
+After every request Kira asks Ollama to keep the model loaded for 30 minutes, so
+a pause between messages does not force a reload. Change the value in
+**Settings → Connections → Keep the Ollama model loaded after use**; with 0 Kira
+does not send it and the Ollama server setting (`OLLAMA_KEEP_ALIVE`) applies.
+
+If the Ollama server does not recognise a model's format (unknown tokenizer or
+architecture), the chat error names the installed Ollama version and asks you to
+update it: recent models often need an equally recent Ollama.
+
 To use Kira's isolated browser with Ollama too, install the engine once with:
 
 ```sh
@@ -150,6 +159,9 @@ updated model returns to **Tool support advertised · checked on first use**
 until it is checked again. The page only reads recorded outcomes and never runs
 a check. The check and the card work the same way with DeepSeek Account, which
 uses this tool loop.
+
+In a new chat **Tools** is on when the model declares tool support; you can turn
+it off before sending the first message.
 
 With tools verified and **Tools** enabled in the chat, the model receives the
 Kira tools allowed by the context: files and commands according to the project
@@ -220,7 +232,8 @@ attempt per run and does not apply to other server errors.
 ### Limits and safeguards
 
 - Three identical consecutive tool requests, with the same result, stop the
-  turn with an explicit no-progress reason.
+  turn with an explicit no-progress reason. The comparison ignores the
+  identifiers Ollama assigns to each call.
 - **Tool round limit** in **Settings → Connections** (`max_tool_rounds`) sets
   the maximum number of tool rounds per request; 0 means unlimited.
 - The output sizes of commands and files follow **Maximum output per run**;

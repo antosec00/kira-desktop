@@ -126,6 +126,17 @@ riceve tutto il contesto della chat (file letti, memoria del progetto,
 screenshot). Un indirizzo con credenziali incorporate (`http://utente:password@…`)
 viene rifiutato. Kira non cambia mai endpoint da sola.
 
+Dopo ogni richiesta Kira chiede a Ollama di tenere il modello in memoria per 30
+minuti, così una pausa tra un messaggio e l'altro non costringe a ricaricarlo.
+Il valore si cambia in **Impostazioni → Connessioni → Modello Ollama in memoria
+dopo l'uso**; con 0 Kira non lo invia e vale l'impostazione del server Ollama
+(`OLLAMA_KEEP_ALIVE`).
+
+Se il server Ollama non riconosce il formato di un modello (tokenizer o
+architettura sconosciuti), l'errore della chat indica la versione di Ollama
+installata e chiede di aggiornarla: i modelli più recenti richiedono spesso una
+versione di Ollama altrettanto recente.
+
 Per usare il browser isolato di Kira anche con Ollama, installa una volta il
 motore con:
 
@@ -157,6 +168,9 @@ dichiarato · verifica al primo uso** finché non viene verificato di nuovo. La
 pagina legge solo gli esiti registrati e non esegue verifiche. Verifica e
 scheda funzionano allo stesso modo con DeepSeek Account, che usa questo ciclo di
 strumenti.
+
+In una nuova chat **Strumenti** è attivo quando il modello dichiara il supporto
+agli strumenti; puoi spegnerlo prima di inviare il primo messaggio.
 
 Con gli strumenti verificati e **Strumenti** attivo nella chat, il modello riceve
 gli strumenti Kira consentiti dal contesto: file e comandi secondo i permessi del
@@ -229,7 +243,8 @@ applica ad altri errori del server.
 ### Limiti e protezioni
 
 - Tre richieste di strumento identiche consecutive, con lo stesso risultato,
-  fermano il turno con un motivo esplicito di mancato progresso.
+  fermano il turno con un motivo esplicito di mancato progresso. Il confronto
+  ignora gli identificativi che Ollama assegna a ogni chiamata.
 - **Limite turni strumenti** in **Impostazioni → Connessioni** (`max_tool_rounds`)
   fissa il numero massimo di cicli strumento per richiesta; 0 significa
   illimitati.

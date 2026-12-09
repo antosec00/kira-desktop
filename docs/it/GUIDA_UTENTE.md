@@ -291,7 +291,8 @@ due gruppi si dispongono su due righe.
 Premi il chip del modello: sopra il campo si apre una finestra con provider,
 modello, livello di ragionamento (per i provider che lo offrono), sessione, il
 testo di stato del provider e **Aggiorna modelli**. Con Ollama c'è anche
-**Strumenti**, che si sceglie per le nuove chat: in una chat già salvata resta
+**Strumenti**, che si sceglie per le nuove chat (è attivo quando il modello
+dichiara il supporto agli strumenti): in una chat già salvata resta
 bloccato. La conversazione non si sposta. **Esc** o un clic fuori la
 richiudono. Puoi aprirla anche mentre l'agente lavora per controllare le
 scelte, ma provider, modello e ragionamento si cambiano solo quando nel
@@ -1531,8 +1532,9 @@ durante il lavoro. Dettagli in [Aspetto e lingua](ASPETTO_E_LINGUA.md).
 ### Connessioni
 
 **Endpoint Ollama**, **Eseguibile Codex**, **Timeout strumenti
-(secondi)**, **Limite turni strumenti (0 = illimitati)** e **Output massimo per
-esecuzione (byte, fino a 16 MiB)**. Queste impostazioni si applicano solo con
+(secondi)**, **Limite turni strumenti (0 = illimitati)**, **Output massimo per
+esecuzione (byte, fino a 16 MiB)** e **Modello Ollama in memoria dopo l'uso
+(minuti, 0 = impostazione di Ollama)**. Queste impostazioni si applicano solo con
 **Salva impostazioni** e, mentre c'è lavoro in corso, restano in sola lettura
 fino al termine. Le troncature dell'output vengono segnalate nelle ricevute. Gli
 account e le chiavi dei provider cloud si configurano nella pagina **Modelli**.

@@ -444,6 +444,8 @@
   "Limite round, zero illimitati": "Round limit, zero means unlimited",
   "Limite turni strumenti (0 = illimitati)": "Tool round limit (0 = unlimited)",
   "Limite turni strumenti, zero significa illimitati": "Tool round limit, zero means unlimited",
+  "Modello Ollama in memoria dopo l’uso (minuti, 0 = impostazione di Ollama)": "Keep the Ollama model loaded after use (minutes, 0 = Ollama setting)",
+  "Minuti in cui Ollama tiene il modello in memoria, zero lascia l’impostazione di Ollama": "Minutes Ollama keeps the model loaded, zero keeps the Ollama setting",
   "Lingua dell’interfaccia": "Interface language",
   "Livello di ragionamento": "Reasoning effort",
   "Mai": "Never",

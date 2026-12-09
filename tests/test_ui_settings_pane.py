@@ -152,7 +152,8 @@ def test_backend_edits_disabled_while_busy_but_gui_preferences_work(settings_ui,
     view.changed.emit()
     qtbot.wait(20)
     for name in ("settingsEndpoint", "settingsCodexBinary", "settingsToolTimeout",
-                 "settingsToolRounds", "settingsOutputLimit", "settingsSaveButton"):
+                 "settingsToolRounds", "settingsOutputLimit", "settingsOllamaKeepAlive",
+                 "settingsSaveButton"):
         assert not control(window, name).isEnabled(), name
     for name in ("densityChoice", "chatFontChoice", "reduceMotionChoice", "detailsChoice",
                  "closePolicyChoice", "fileOpenerChoice", "permissionDefaultChoice"):
@@ -176,11 +177,14 @@ def test_backend_save_backup_and_resource_actions_are_explicit(settings_ui):
     control(window, "settingsToolTimeout").setProperty("value", 90)
     control(window, "settingsToolRounds").setProperty("value", 8)
     control(window, "settingsOutputLimit").setProperty("value", 8192)
+    assert control(window, "settingsOllamaKeepAlive").property("value") == 30
+    control(window, "settingsOllamaKeepAlive").setProperty("value", 0)
     assert not requests
     click(window, "settingsSaveButton")
     assert requests[-1][:2] == ("settings.update", {
         "ollama_url": "http://127.0.0.1:11435", "codex_binary": "/fixture/codex",
-        "tool_timeout": 90, "max_tool_rounds": 8, "max_output_bytes": 8192})
+        "tool_timeout": 90, "max_tool_rounds": 8, "max_output_bytes": 8192,
+        "ollama_keep_alive_minutes": 0})
     click(window, "settingsBackupButton")
     assert requests[-1][:2] == ("database.backup", {})
     click(window, "settingsResourcesButton")
@@ -198,8 +202,8 @@ def test_settings_scroll_and_controls_fit_supported_window_sizes(settings_ui, qt
     for name in ("densityChoice", "chatFontChoice", "closePolicyChoice", "fileOpenerChoice",
                  "permissionDefaultChoice", "defaultPermissionDescription", "defaultPermissionWarning",
                  "settingsEndpoint", "settingsCodexBinary", "settingsToolTimeout",
-                 "settingsToolRounds", "settingsOutputLimit", "settingsSaveButton",
-                 "settingsBackupButton", "settingsResourcesButton"):
+                 "settingsToolRounds", "settingsOutputLimit", "settingsOllamaKeepAlive",
+                 "settingsSaveButton", "settingsBackupButton", "settingsResourcesButton"):
         item = reveal(window, control(window, name))
         top_left = item.mapToScene(QPointF(0, 0))
         bottom_right = item.mapToScene(QPointF(item.width(), item.height()))

@@ -688,3 +688,17 @@ def test_future_database_schema_is_refused(tmp_path):
         Store(path)
     with sqlite3.connect(path) as database:
         assert database.execute("PRAGMA user_version").fetchone()[0] == 99
+
+
+async def test_ollama_keep_alive_setting_is_validated_and_reaches_ollama_runs(runtime):
+    service, backend, project, session = runtime
+    assert service.settings()["ollama_keep_alive_minutes"] == 30
+    for value in (-1, 1441, True, "30"):
+        with pytest.raises(KiraError) as failure:
+            await service.dispatch("settings.update", {"ollama_keep_alive_minutes": value})
+        assert failure.value.code == "INVALID_ARGUMENT"
+    await service.dispatch("settings.update", {"ollama_keep_alive_minutes": 0})
+    run = await start(runtime)
+    assert backend.contexts[-1].settings["ollama_keep_alive_minutes"] == 0
+    backend.release.set()
+    assert (await settle(service, run["id"]))["state"] == "completed"

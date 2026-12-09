@@ -283,7 +283,8 @@ groups arrange themselves on two rows.
 Press the model chip: a window opens above the field with provider, model,
 reasoning level (for the providers that offer it), session, the provider
 status text and **Refresh models**. With Ollama there is also **Tools**, which
-is chosen for new chats: in a chat already saved it stays locked. The
+is chosen for new chats (it is on when the model declares tool support): in a
+chat already saved it stays locked. The
 conversation does not move. **Esc** or a click outside closes it. You can open
 it while the agent works to check the choices, but provider, model and
 reasoning can be changed only when no work is running in the project; the
@@ -1489,8 +1490,9 @@ during work. Details in [Appearance and language](APPEARANCE_AND_LANGUAGE.md).
 ### Connections
 
 **Ollama endpoint**, **Codex executable**, **Tool timeout (seconds)**, **Tool
-round limit (0 = unlimited)** and **Maximum output per run (bytes, up to 16
-MiB)**. These settings apply only with **Save settings** and, while work is in
+round limit (0 = unlimited)**, **Maximum output per run (bytes, up to 16
+MiB)** and **Keep the Ollama model loaded after use (minutes, 0 = Ollama
+setting)**. These settings apply only with **Save settings** and, while work is in
 progress, remain read only until it ends. Output truncations are reported in
 the receipts. Cloud provider accounts and keys are configured on the **Models**
 page.

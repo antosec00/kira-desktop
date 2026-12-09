@@ -685,6 +685,9 @@ class Workspace(QObject):
         self._model = ""
         self._effort = ""
         self._tools = False
+        # True once the user sets Tools for the new chat; until then an Ollama
+        # model that advertises tool calling starts with tools on.
+        self._tools_chosen = False
         self._num_ctx = 0
         self._think: bool | str | None = None
         self._settings: Json = {}
@@ -1726,6 +1729,7 @@ class Workspace(QObject):
                     "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
                     "claude_code", "google_cloud", "openrouter", "kira_cloud",
                 }
+                self._tools_chosen = False
                 if self.connected:
                     self.discover(fallback)
             if hasattr(self, "teams") and self.teams._draft.get("backend") == backend:
@@ -3144,6 +3148,9 @@ class Workspace(QObject):
             return
         self._save_session_cache()
         self._session = {}
+        if self._backend == "ollama":
+            # A new chat does not inherit Tools off from an older Ollama chat.
+            self._tools, self._tools_chosen = self.canUseTools, False
         self._artifacts = []
         self._artifact_paths.clear()
         self._reset_chat()
@@ -3510,6 +3517,7 @@ class Workspace(QObject):
         self._backend, self._model, self._effort = backend, "", ""
         self._tools = backend in {"codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
                                   "claude_code", "google_cloud", "openrouter", "kira_cloud"}
+        self._tools_chosen = False
         self._num_ctx = 0
         self._think = None
         self._session = {}
@@ -3539,6 +3547,9 @@ class Workspace(QObject):
             self._model, self._effort = model, ""
             if not self.canUseTools:
                 self._tools = False
+            elif self._backend == "ollama" and not self._tools_chosen:
+                # The run still verifies tool calling with a probe before using it.
+                self._tools = True
             self.changed.emit()
 
     @Slot(str)
@@ -3606,6 +3617,7 @@ class Workspace(QObject):
             self._problem(tr("Questo modello è disponibile solo per conversazione; strumenti non verificati."))
             return
         self._tools = enabled
+        self._tools_chosen = True
         self._session = {}
         self._reset_chat()
         self.changed.emit()
@@ -4545,16 +4557,17 @@ class Workspace(QObject):
             self.mcpServers.changed.emit()
         self.changed.emit()
 
-    @Slot(str, str, int, int, int)
+    @Slot(str, str, int, int, int, int)
     def saveSettings(self, endpoint: str, binary: str, timeout: int, rounds: int,
-                     output_bytes: int) -> None:
+                     output_bytes: int, keep_alive_minutes: int) -> None:
         def saved(result: Json) -> None:
             self._receive_settings(result)
             self._problem(tr("Impostazioni salvate. Aggiorna il catalogo dei modelli."))
 
         self.client.request("settings.update", {"ollama_url": endpoint, "codex_binary": binary,
                             "tool_timeout": timeout, "max_tool_rounds": rounds,
-                            "max_output_bytes": output_bytes}, saved)
+                            "max_output_bytes": output_bytes,
+                            "ollama_keep_alive_minutes": keep_alive_minutes}, saved)
 
     @Slot()
     def backup(self) -> None:

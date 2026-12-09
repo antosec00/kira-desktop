@@ -231,6 +231,32 @@ def _json_size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode())
 
 
+# Load errors of an Ollama older than the model's format (tokenizer or architecture).
+_OUTDATED_OLLAMA = re.compile(r"unknown (?:pre-tokenizer|model architecture)", re.IGNORECASE)
+
+
+def _keep_alive(provider: str, settings: Json) -> Json:
+    """How long Ollama keeps the model loaded after a request; 0 keeps Ollama's own setting."""
+    minutes = settings.get("ollama_keep_alive_minutes")
+    if provider != "ollama" or type(minutes) is not int or minutes <= 0:
+        return {}
+    return {"keep_alive": f"{minutes}m"}
+
+
+def _round_signature(calls: list[Json], tool_messages: list[Json]) -> str:
+    """Identify a tool round by what was requested and returned, never by per-call ids.
+
+    Ollama assigns every tool call a fresh identifier, so identifiers would make
+    each round look new and hide a model that repeats the same requests.
+    """
+    requested = [[call.get("function", {}).get("name"), call.get("function", {}).get("arguments")]
+                 for call in calls]
+    returned = [{key: value for key, value in message.items() if key != "tool_call_id"}
+                for message in tool_messages]
+    return hashlib.sha256(json.dumps([requested, returned], sort_keys=True,
+                                     default=str).encode()).hexdigest()
+
+
 def _model_name(value: Any) -> str:
     if not isinstance(value, str) or not value or len(value.encode()) > MAX_MODEL_NAME_BYTES:
         raise StreamError("Ollama model name is missing or exceeds its size limit")
@@ -706,7 +732,8 @@ class OllamaBackend:
         body = {"model": model, "stream": True, "messages": [{"role": "user", "content":
                 f"Call kira_probe exactly once with value {token}. Do not answer in text."}],
                 "tools": [probe], "options": {"temperature": 0, **{
-                    name: settings[name] for name in ("num_ctx",) if name in settings}}}
+                    name: settings[name] for name in ("num_ctx",) if name in settings}},
+                **_keep_alive(provider, settings)}
         if "think" in settings:
             body["think"] = settings["think"]
         try:
@@ -757,6 +784,8 @@ class OllamaBackend:
             detail = getattr(exc, "safe_detail", "")
             suffix = f" — {detail}" if isinstance(detail, str) and detail else ""
             label = "Kira Cloud" if provider == "kira_cloud" else provider
+            if provider == "ollama" and isinstance(detail, str) and _OUTDATED_OLLAMA.search(detail):
+                suffix += await self._outdated_hint()
             return {"state": "failed", "error": f"{label} HTTP {exc.response.status_code}{suffix}"}
         except (httpx.HTTPError, ValueError, StreamError, ClientToolError) as exc:
             return {"state": "interrupted", "error": f"{type(exc).__name__}: {str(exc)[:1000]}"}
@@ -765,6 +794,17 @@ class OllamaBackend:
                 await ctx.emit("input.delivery_failed", {"request_id": identity,
                     "reason": f"{provider} did not confirm receipt of the saved answer; no automatic retry."})
                 pending_question_answers.discard(identity)
+
+    async def _outdated_hint(self) -> str:
+        """Name the installed Ollama when it cannot read a model's format."""
+        try:
+            version = (await self._json("GET", "/api/version")).get("version")
+        except (httpx.HTTPError, ValueError, StreamError, TimeoutError):
+            version = None
+        installed = (f" (installed: {version})" if isinstance(version, str)
+                     and re.fullmatch(r"[0-9A-Za-z.+-]{1,64}", version) else "")
+        return (f". This Ollama{installed} does not support the model's format: "
+                "update Ollama and restart it")
 
     async def _run(self, ctx: RunContext, pending_question_answers: set[str]) -> Json:
         provider = str(ctx.session.get("backend", "ollama"))
@@ -902,6 +942,7 @@ class OllamaBackend:
                        if k in ctx.settings}
             if options:
                 body["options"] = options
+            body.update(_keep_alive(provider, ctx.settings))
             if ctx.output_schema is not None and not schemas:
                 body["format"] = ctx.output_schema
             if "think" in ctx.settings:
@@ -1133,9 +1174,7 @@ class OllamaBackend:
                                       if key != "images"})
             await ctx.emit("backend.notice", {"message": f"{provider} tool results returned to model",
                                                "provider_messages": tool_messages})
-            signature = hashlib.sha256(json.dumps([calls, tool_messages],
-                                                  sort_keys=True).encode()).hexdigest()
-            recent_results.append(signature)
+            recent_results.append(_round_signature(calls, tool_messages))
             recent_results = recent_results[-3:]
             if len(recent_results) == 3 and len(set(recent_results)) == 1:
                 return {"state": "failed", "error": "No progress: the same tool requests and "

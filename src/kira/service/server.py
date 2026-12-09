@@ -94,7 +94,8 @@ from kira.domain import ipc
 from kira.tools.sandbox import probe_sandbox
 
 DEFAULT_SETTINGS: Json = {"ollama_url": "http://127.0.0.1:11434", "codex_binary": "codex",
-                          "tool_timeout": 120, "max_output_bytes": 1_048_576, "max_tool_rounds": 0}
+                          "tool_timeout": 120, "max_output_bytes": 1_048_576, "max_tool_rounds": 0,
+                          "ollama_keep_alive_minutes": 30}
 EVENT_TYPES = {"run.state", "message.user", "message.delta", "message.completed", "context.supplied",
                "context.status", "context.compaction", "goal.state", "ambient.toggle",
                "tool.started", "tool.progress", "tool.completed", "artifact.created", "usage", "session.updated",
@@ -1474,6 +1475,8 @@ class Service:
             integer(config, "max_output_bytes", 1_048_576, 4096, 16_777_216)
         if "max_tool_rounds" in config:
             integer(config, "max_tool_rounds", 0, 0, 10000)
+        if "ollama_keep_alive_minutes" in config:
+            integer(config, "ollama_keep_alive_minutes", 30, 0, 1440)
 
     def _chat_title(self, params: Json) -> str:
         title = string(params, "title", maximum=1500)
@@ -2076,8 +2079,11 @@ class Service:
             elif session.get("backend_ref"):
                 inspected_context += "\nConversation history is managed in the saved Codex provider thread."
             settings = self.settings()
+            keep_alive = ({"ollama_keep_alive_minutes": settings["ollama_keep_alive_minutes"]}
+                          if session["backend"] == "ollama" else {})
             session = {**session, "settings": {"max_tool_rounds": settings["max_tool_rounds"],
                                                 "max_output_bytes": settings["max_output_bytes"],
+                                                **keep_alive,
                                                 **{key: value for key, value in session["settings"].items()
                                                    if key != "chat_title"}}}
             if backend is None:

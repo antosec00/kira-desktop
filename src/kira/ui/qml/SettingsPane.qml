@@ -324,12 +324,22 @@ Item {
                                 Layout.preferredWidth: 190
                                 Accessible.name: qsTr("Output massimo per esecuzione in byte")
                             }
+                            Label { text: qsTr("Modello Ollama in memoria dopo l’uso (minuti, 0 = impostazione di Ollama)") }
+                            SpinBox {
+                                id: keepAliveInput
+                                objectName: "settingsOllamaKeepAlive"
+                                from: 0; to: 1440; editable: true
+                                value: workspace.settings.ollama_keep_alive_minutes !== undefined
+                                    ? workspace.settings.ollama_keep_alive_minutes : 30
+                                Layout.preferredWidth: 190
+                                Accessible.name: qsTr("Minuti in cui Ollama tiene il modello in memoria, zero lascia l’impostazione di Ollama")
+                            }
                         }
                         KButton {
                             objectName: "settingsSaveButton"
                             text: qsTr("Salva impostazioni")
                             primary: true
-                            onClicked: workspace.saveSettings(endpointInput.text, binaryInput.text, timeoutInput.value, roundsInput.value, outputInput.value)
+                            onClicked: workspace.saveSettings(endpointInput.text, binaryInput.text, timeoutInput.value, roundsInput.value, outputInput.value, keepAliveInput.value)
                         }
                     }
                     Rule {}

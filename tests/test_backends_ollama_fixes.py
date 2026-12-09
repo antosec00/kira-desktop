@@ -417,3 +417,72 @@ async def test_deepseek_account_discovery_reports_probes_from_runs_without_probi
     await deepseek_run(tmp_path, script)
     assert badge(await discovery()) == (True, "passed", True)
     assert script.probes == 1 and script.turns == 1
+
+
+# Local model ergonomics: loop detection, keep-alive and outdated servers.
+
+def repeating_reader(bodies, *, rounds=10):
+    """Synthetic Ollama that asks for the same read with a fresh call id every time."""
+    def handler(request):
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": ["completion", "tools"]})
+        body = json.loads(request.content)
+        bodies.append(body)
+        if len(bodies) > rounds:
+            return httpx.Response(200, stream=ChunkStream([{"message": {"content": "done"}, "done": True}]))
+        return httpx.Response(200, stream=ChunkStream([{"message": {"tool_calls": [
+            {"id": f"call_{len(bodies)}", "function": {"name": "read_file",
+                                                      "arguments": {"path": "input.txt"}}}]},
+            "done": True}]))
+    return handler
+
+
+async def test_repeated_tool_rounds_stop_even_with_fresh_call_ids(tmp_path):
+    ctx, _, executed = context(tmp_path)
+    ctx.session["backend"] = "ollama"
+    bodies: list[dict] = []
+    backend = OllamaBackend()
+    backend._probed[ctx.model] = True
+    await install_transport(backend, repeating_reader(bodies))
+    try:
+        result = await backend.run(ctx)
+    finally:
+        await backend.close()
+    assert result["state"] == "failed" and result["error"].startswith("No progress")
+    assert len(executed) == 3 and len(bodies) == 3
+
+
+@pytest.mark.parametrize(("provider", "minutes", "expected"), [
+    ("ollama", 30, "30m"), ("ollama", 0, None), ("ollama", None, None), ("deepseek_account", 30, None)])
+def test_keep_alive_is_sent_only_to_ollama_when_configured(provider, minutes, expected):
+    settings = {} if minutes is None else {"ollama_keep_alive_minutes": minutes}
+    assert ollama._keep_alive(provider, settings).get("keep_alive") == expected
+
+
+async def test_keep_alive_reaches_the_probe_and_every_turn(tmp_path):
+    script = OllamaScript()
+    result, _ = await ollama_run(tmp_path, script, settings={"ollama_keep_alive_minutes": 45})
+    assert result["state"] == "completed"
+    assert script.probes[-1]["keep_alive"] == "45m" and script.turns[-1]["keep_alive"] == "45m"
+    plain = OllamaScript(modified_at="2026-02-02T00:00:00Z")
+    await ollama_run(tmp_path, plain, settings={"ollama_keep_alive_minutes": 0})
+    assert "keep_alive" not in plain.turns[-1]
+
+
+@pytest.mark.parametrize("version", ["0.30.1", None])
+async def test_unknown_model_format_asks_to_update_ollama(tmp_path, version):
+    def handler(request):
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"capabilities": ["completion"]})
+        if request.url.path == "/api/version":
+            return (httpx.Response(200, json={"version": version}) if version
+                    else httpx.Response(404, json={"error": "not found"}))
+        return httpx.Response(500, json={"error": "llama runner process has terminated: error "
+                                         "loading model vocabulary: unknown pre-tokenizer type: 'fixture'"})
+
+    result, _ = await ollama_run(tmp_path, handler, settings={"tools": False})
+    assert result["state"] == "failed"
+    assert result["error"].startswith("ollama HTTP 500 — llama runner process has terminated")
+    installed = f" (installed: {version})" if version else ""
+    assert result["error"].endswith(f"This Ollama{installed} does not support the model's format: "
+                                    "update Ollama and restart it")

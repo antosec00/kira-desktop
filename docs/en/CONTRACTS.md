@@ -507,7 +507,7 @@ later changes apply from the following turn.
 | `backend.login` | `{backend, account_id?}` → login information | Starts the explicit login: Codex (optional), Direct OpenAI (OAuth PKCE with a local listener), DeepSeek Account, Google Cloud (`gcloud auth application-default login`). DeepSeek Web and OpenRouter have no OAuth browser login flow (`INVALID_ARGUMENT`): their credential is saved with `backend.account`. |
 | `backend.account` | `{backend, action, account_id?, ...}` → state | Direct OpenAI: `status, login, select, logout, cancel`; DeepSeek Account: `status, login, cancel, logout, configure_proxy` (`url`, `api_key`, `enabled` for DeeperSeeker); DeepSeek Web: `status, login` (with `token`), `logout`, where `login` and `logout` answer `BUSY` while DeepSeek Web work is active or queued; Google Cloud: `status, login, cancel, logout, configure_auth` (ADC/Vertex mode, Gemini API key, Service Account JSON, `project_id`, `location`, `custom_models`); OpenRouter: `status, configure_auth, logout` (`api_key`, `custom_models`, plus `/api/v1/key` telemetry); Kira Cloud: `status, refresh, login, start_browser_login, poll_browser_login` (with `code`), `connect_token` (with `token`), `console_link, logout`, `voice_estimate` (`model`, `text`, `voice`: the service's estimate for a voice model, nothing held or charged). Credentials stay in the private profile, never in SQLite, in events or in exports. An unsafe or invalid credential store does not stop the service from starting and makes only that provider unavailable; for DeepSeek Web, `status` answers `UNSAFE_PATH` or `CREDENTIAL_STORE` until the token is saved again. |
 | `backend.usage` | `{backend, account_id?}` → reported limits and local measurements | `backend` ∈ `codex, openai_chatgpt, ollama, claude_code, google_cloud, deepseek_account, openrouter, kira_cloud`; read-only, no inference and no billing changes; at most 10,000 recent usage events examined. |
-| `settings.get` / `settings.update` | `{}` / `{ollama_url?, codex_binary?, tool_timeout?, max_output_bytes?, max_tool_rounds?}` → `{settings}` | Rejected with `BUSY` while there is active work or reservations. No automatic endpoint or model change. |
+| `settings.get` / `settings.update` | `{}` / `{ollama_url?, codex_binary?, tool_timeout?, max_output_bytes?, max_tool_rounds?, ollama_keep_alive_minutes?}` → `{settings}` | Rejected with `BUSY` while there is active work or reservations. No automatic endpoint or model change. |
 | `system.resources` | `{}` → `{memory, gpus:[], platform}` | Unknown values are `null`. |
 
 Direct login states: `idle, awaiting_browser, exchanging, completed, failed,
@@ -721,6 +721,7 @@ time limit `TIMEOUT`; every `tool.started` is followed by `tool.completed`.
 | `tool_timeout` | 120 seconds |
 | `max_output_bytes` | 1 MiB captured per command |
 | `max_tool_rounds` | 0 = unlimited |
+| `ollama_keep_alive_minutes` | 30 minutes; 0 = Ollama server setting |
 | File search | 1,000 entries, 100 matches, depth 32, 16 MiB |
 
 Truncations and stops for lack of progress produce visible events.
