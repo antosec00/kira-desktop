@@ -692,7 +692,7 @@ def test_future_database_schema_is_refused(tmp_path):
 
 async def test_ollama_keep_alive_setting_is_validated_and_reaches_ollama_runs(runtime):
     service, backend, project, session = runtime
-    assert service.settings()["ollama_keep_alive_minutes"] == 30
+    assert service.settings()["ollama_keep_alive_minutes"] == 10
     for value in (-1, 1441, True, "30"):
         with pytest.raises(KiraError) as failure:
             await service.dispatch("settings.update", {"ollama_keep_alive_minutes": value})

@@ -177,7 +177,7 @@ def test_backend_save_backup_and_resource_actions_are_explicit(settings_ui):
     control(window, "settingsToolTimeout").setProperty("value", 90)
     control(window, "settingsToolRounds").setProperty("value", 8)
     control(window, "settingsOutputLimit").setProperty("value", 8192)
-    assert control(window, "settingsOllamaKeepAlive").property("value") == 30
+    assert control(window, "settingsOllamaKeepAlive").property("value") == 10
     control(window, "settingsOllamaKeepAlive").setProperty("value", 0)
     assert not requests
     click(window, "settingsSaveButton")

@@ -95,7 +95,7 @@ from kira.tools.sandbox import probe_sandbox
 
 DEFAULT_SETTINGS: Json = {"ollama_url": "http://127.0.0.1:11434", "codex_binary": "codex",
                           "tool_timeout": 120, "max_output_bytes": 1_048_576, "max_tool_rounds": 0,
-                          "ollama_keep_alive_minutes": 30}
+                          "ollama_keep_alive_minutes": 10}
 EVENT_TYPES = {"run.state", "message.user", "message.delta", "message.completed", "context.supplied",
                "context.status", "context.compaction", "goal.state", "ambient.toggle",
                "tool.started", "tool.progress", "tool.completed", "artifact.created", "usage", "session.updated",
@@ -1476,7 +1476,7 @@ class Service:
         if "max_tool_rounds" in config:
             integer(config, "max_tool_rounds", 0, 0, 10000)
         if "ollama_keep_alive_minutes" in config:
-            integer(config, "ollama_keep_alive_minutes", 30, 0, 1440)
+            integer(config, "ollama_keep_alive_minutes", 10, 0, 1440)
 
     def _chat_title(self, params: Json) -> str:
         title = string(params, "title", maximum=1500)

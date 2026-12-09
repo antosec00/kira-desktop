@@ -123,8 +123,10 @@ chat context (files read, project memory, screenshots). An address with embedded
 credentials (`http://user:password@…`) is rejected. Kira never changes the
 endpoint on its own.
 
-After every request Kira asks Ollama to keep the model loaded for 30 minutes, so
-a pause between messages does not force a reload. Change the value in
+After every request Kira asks Ollama to keep the model loaded for 10 minutes, so
+a pause between messages does not force a reload. For that whole time the model
+uses RAM and graphics memory: on a computer with little memory a lower value is
+better. Change the value in
 **Settings → Connections → Keep the Ollama model loaded after use**; with 0 Kira
 does not send it and the Ollama server setting (`OLLAMA_KEEP_ALIVE`) applies.
 

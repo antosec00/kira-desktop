@@ -330,7 +330,7 @@ Item {
                                 objectName: "settingsOllamaKeepAlive"
                                 from: 0; to: 1440; editable: true
                                 value: workspace.settings.ollama_keep_alive_minutes !== undefined
-                                    ? workspace.settings.ollama_keep_alive_minutes : 30
+                                    ? workspace.settings.ollama_keep_alive_minutes : 10
                                 Layout.preferredWidth: 190
                                 Accessible.name: qsTr("Minuti in cui Ollama tiene il modello in memoria, zero lascia l’impostazione di Ollama")
                             }

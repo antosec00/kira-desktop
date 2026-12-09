@@ -721,7 +721,7 @@ time limit `TIMEOUT`; every `tool.started` is followed by `tool.completed`.
 | `tool_timeout` | 120 seconds |
 | `max_output_bytes` | 1 MiB captured per command |
 | `max_tool_rounds` | 0 = unlimited |
-| `ollama_keep_alive_minutes` | 30 minutes; 0 = Ollama server setting |
+| `ollama_keep_alive_minutes` | 10 minutes; 0 = Ollama server setting |
 | File search | 1,000 entries, 100 matches, depth 32, 16 MiB |
 
 Truncations and stops for lack of progress produce visible events.

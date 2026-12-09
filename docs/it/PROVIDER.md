@@ -126,8 +126,10 @@ riceve tutto il contesto della chat (file letti, memoria del progetto,
 screenshot). Un indirizzo con credenziali incorporate (`http://utente:password@…`)
 viene rifiutato. Kira non cambia mai endpoint da sola.
 
-Dopo ogni richiesta Kira chiede a Ollama di tenere il modello in memoria per 30
+Dopo ogni richiesta Kira chiede a Ollama di tenere il modello in memoria per 10
 minuti, così una pausa tra un messaggio e l'altro non costringe a ricaricarlo.
+Per tutto quel tempo il modello occupa RAM e memoria della scheda video: su un
+computer con poca memoria conviene un valore più basso.
 Il valore si cambia in **Impostazioni → Connessioni → Modello Ollama in memoria
 dopo l'uso**; con 0 Kira non lo invia e vale l'impostazione del server Ollama
 (`OLLAMA_KEEP_ALIVE`).
