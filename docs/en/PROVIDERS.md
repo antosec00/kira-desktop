@@ -19,13 +19,14 @@ behind every answer.
 | **Google Cloud · Vertex AI** | **Models → Google Cloud → Add / Switch Google account** (isolated OAuth2 PKCE), read-only system `gcloud` ADC, or API Key | Kira | Yes | Yes (PNG/JPEG/WebP/GIF) | Yes | Yes | Yes | Yes |
 | **Kira Cloud** | **Models → Kira Cloud → Sign in or sign up in the browser**: sign-in is confirmed in the browser, with no API keys | Kira | Yes (Computer with vision for models that accept images) | Yes, with models that accept images | Yes | Yes | Yes | Yes (for reasoning models) |
 | **OpenRouter** | **Models → OpenRouter → OpenRouter API key** (`sk-or-v1-...` stored in your local `0600` profile) or `OPENROUTER_API_KEY` env var | Kira | Yes (Computer with vision for multimodal models) | Yes, with models declaring `image` input in `/api/v1/models` | Yes | Yes | Yes | Yes (for models with `reasoning` / `thinking`) |
+| **OpenAI-compatible endpoint** | A local server already running (llama-server, LM Studio, Jan, vLLM); address and optional key in **Settings → Connections → OpenAI-compatible endpoint** | Kira | Yes (tools verified on first use; Computer only when the server declares vision) | No | No | Yes | Yes | Yes (when the server sends `reasoning_content`) |
 | **DeepSeek Account** (experimental) | **Models → DeepSeek API → Sign in with DeepSeek**, or **Use DeeperSeeker** | Kira | Yes | Yes, vision models only | Yes | Yes | Yes | No |
 | **DeepSeek Web** (experimental) | The web session's `userToken` pasted into the **DeepSeek Web · direct access** panel | Kira (text protocol) | Browser yes, Computer no | Yes (DeepSeek V4 Flash web, DeepSeek Reasoner web) | No | No | Yes | Yes, with DeepSeek Reasoner (web) |
 | **Claude Code · personal use** (experimental) | `claude-code` extra from source; sign-in already done in Claude Code | The provider (Claude Code built-in tools) plus the Kira tools via MCP | Yes | Yes (up to 4 PNG) | No | Yes | Yes | No |
 
 The "Who executes the tools" column is the most important difference between
-providers. With Ollama, Direct OpenAI, Google Cloud · Vertex AI, Kira Cloud,
-OpenRouter and DeepSeek the model *asks* Kira to
+providers. With Ollama, the OpenAI-compatible endpoint, Direct OpenAI, Google
+Cloud · Vertex AI, Kira Cloud, OpenRouter and DeepSeek the model *asks* Kira to
 read a file, run a command or open a page, and Kira performs the operation
 applying the project's permissions, modes and approvals. With Codex and Claude
 Code, file operations and commands are executed by the provider's runtime; Kira
@@ -90,8 +91,9 @@ the model selected for the chat:
 browser cookies, does not import authentication files from other applications
 and does not copy tokens into the database, the events, the exports or the
 diagnostics. When Kira manages a sign-in (ChatGPT, Google Cloud, Kira Cloud,
-OpenRouter, DeepSeek Account, DeepSeek Web), the credentials live in private
-files of the Kira profile (`0600`), separate from the conversation data.
+OpenRouter, DeepSeek Account, DeepSeek Web, the optional key of the
+OpenAI-compatible endpoint), the credentials live in private files of the Kira
+profile (`0600`), separate from the conversation data.
 
 
 **Provider data** shows the raw JSON returned by the catalog, collapsed until
@@ -199,12 +201,13 @@ it Ollama would receive the whole history and, past the model's window, drop
 the beginning of the request without saying so. Kira instead plans every
 request below a threshold of the effective window and, when the next request
 would pass it, compacts **before** sending it, never during an answer. The
-threshold is set in **Settings → Connections → Ollama compaction threshold**:
-by default it is **75%** of the window (50% to 95% can be chosen); the rest
-leaves room for the answer and one tool result, and covers the estimate's
-error before the first measurement. The **Compact Ollama chats before the
-context fills up** switch turns compaction off: the chat then receives a
-recent, limited window of the history.
+threshold is set in **Settings → Connections → Local model compaction
+threshold**: by default it is **75%** of the window (50% to 95% can be chosen);
+the rest leaves room for the answer and one tool result, and covers the
+estimate's error before the first measurement. The same threshold applies to
+the [OpenAI-compatible endpoint](#openai-compatible-endpoint). The **Compact
+local model chats before the context fills up** switch turns compaction off: an
+Ollama chat then receives a recent, limited window of the history.
 
 The effective window is, in this order:
 
@@ -1258,6 +1261,84 @@ on upstream providers that occasionally emit SSE keep-alive comments
   the next request starts from it again. This is one of the two exceptions to
   the rule that Kira does not change model on its own; OpenRouter's paid models
   are never replaced.
+
+## OpenAI-compatible endpoint
+
+The **OpenAI-compatible endpoint** provider (`openai_compatible`) connects Kira
+to a local model server that speaks OpenAI's Chat Completions: **llama-server**
+(llama.cpp), **LM Studio**, **Jan**, **vLLM** and similar servers. Kira neither
+starts nor downloads the server: you start it, with the model you want.
+
+### Connecting
+
+In **Settings → Connections → OpenAI-compatible endpoint**:
+
+- **Base address**: `http://127.0.0.1:8080/v1` by default, llama-server's
+  address. LM Studio usually uses `http://127.0.0.1:1234/v1`. `http://` is
+  accepted only for this computer (`127.0.0.1`, `::1`, `localhost`) and private
+  networks (`10.x`, `172.16-31.x`, `192.168.x`); any other server needs
+  `https://`. The address cannot contain credentials or parameters.
+- **Key (optional)**: only if the server requires one (for example
+  `llama-server --api-key`). It is saved in Kira's private profile
+  (`$XDG_CONFIG_HOME/kira/openai-compatible/account.json`, mode `0600`),
+  redacted from the logs and never shown: the panel only says whether one is
+  saved. Leaving the field empty keeps the saved key; **Remove key** deletes it.
+- **Context window when the server does not report one**: see below.
+
+**Save endpoint** applies the changes; then refresh the catalog in **Models →
+OpenAI-compatible endpoint**.
+
+### Models and context window
+
+Models come from `GET /v1/models`. The context window is, in this order:
+
+1. the one the server reports: for llama-server
+   `default_generation_settings.n_ctx` from `/props` (the context of each slot,
+   chosen with `-c` and `--parallel`), for vLLM `max_model_len` from
+   `/v1/models`;
+2. the **Context window** set in the settings;
+3. otherwise **4,096 tokens**, declared as "assumed" in the **Context and
+   memory** panel.
+
+If your server has a larger window and does not report it (LM Studio, Jan), set
+it in the settings: with 4,096 assumed tokens Kira compacts very early.
+
+### Context and compaction
+
+As with Ollama, the chat has a context managed by Kira, compacted **before** the
+window fills up: same tiers, same guarantees and the same **Context and memory**
+panel (see [Context, window and internal
+reasoning](#context-window-and-internal-reasoning)). The threshold is the same
+setting, **Local model compaction threshold**, shared by Ollama and this
+provider; the **Compact local model chats** switch turns it off for both. Kira
+calibrates its estimate with the answer's `usage.prompt_tokens`. If the server
+still rejects a request because the context is full (llama-server:
+`exceed_context_size_error`), Kira compacts and sends it again once. With
+compaction off, older tool results are shortened as with OpenRouter.
+
+### Tools
+
+Kira's tools go in the request's `tools` field and are verified on first use
+with the same side-effect-free probe as Ollama (`kira_probe`). If the server
+rejects the `tools` field, the chat shows a **NOTICE** saying so and continues
+without tools. The most common case is **llama-server started without
+`--jinja`**: tools only work with `--jinja` and a model whose chat template
+supports tool calls. Attached images are not supported; Browser screenshots
+reach the model only when llama-server's `/props` declares vision.
+
+### Reasoning, settings and limits
+
+- The reasoning the server sends (`reasoning_content`, for example with
+  `--reasoning-format`) appears in the **Reasoning summary**. Kira offers no
+  reasoning levels: they depend on how you started the server.
+- The chat can save **temperature** and **seed**; there is no **Requested
+  context** (`num_ctx`), because the server decides the window.
+- Kira asks for `stream_options.include_usage` to receive token counts; if the
+  server rejects an optional field (`stream_options`, `temperature`, `seed`,
+  `response_format`) the request is sent again once without them.
+- A server still loading its model (HTTP `503`) is retried after 1.5, 3.5 and 7
+  seconds. Kira waits up to 600 seconds for the first fragment, as with Ollama.
+- Teams and attached images are not available with this provider yet.
 
 ## Switching provider or model within the same chat
 

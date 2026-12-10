@@ -201,6 +201,28 @@ se il modello supporta gli strumenti. Quando la finestra scorre ed esce
 l'esecuzione più vecchia, la richiesta cambia dall'inizio della cronologia e
 Ollama la rielabora da quel punto.
 
+### Endpoint compatibile OpenAI
+
+Anche llama-server, LM Studio, Jan e vLLM non hanno memoria tra una richiesta e
+l'altra, e la chat funziona come con Ollama: modalità **Automatico —
+compattazione Kira**, stessi livelli, stessa soglia (l'impostazione **Soglia di
+compattazione dei modelli locali** vale per entrambi i provider) e stesso
+pannello. Cambiano due cose:
+
+- la **finestra** viene dal server quando la dichiara (llama-server:
+  `default_generation_settings.n_ctx` di `/props`; vLLM: `max_model_len`),
+  altrimenti dall'impostazione **Finestra di contesto** del provider, altrimenti
+  4.096 token presunti; il pannello ne mostra la fonte;
+- la **misura** che tara la stima è `usage.prompt_tokens` della risposta. Se il
+  server rifiuta comunque una richiesta per contesto pieno, Kira compatta e la
+  ripete una volta.
+
+Con la compattazione spenta la chat riceve la cronologia portabile, come con
+OpenRouter, e i vecchi risultati degli strumenti vengono accorciati per
+caratteri; non c'è un **Contesto richiesto** per la chat, perché la finestra la
+decide il server. Dettagli in
+[Provider → Endpoint compatibile OpenAI](PROVIDER.md#endpoint-compatibile-openai).
+
 ### OpenAI diretto · ChatGPT
 
 Il diretto usa un **contesto persistente** gestito da Kira per ogni chat,
@@ -327,8 +349,9 @@ nulla.
 ## 6. Contesto e memoria: compattare
 
 Apri **Contesto e memoria** dal pulsante **Contesto** sotto la chat, da
-**Gestisci chat** o dal pannello **Uso**. Con OpenAI diretto, DeepSeek Account e Ollama (con gli
-altri provider, e con Ollama se la compattazione è spenta, il pulsante non compare), **Compatta ora** avvia una
+**Gestisci chat** o dal pannello **Uso**. Con OpenAI diretto, DeepSeek Account, Ollama e l'endpoint
+compatibile OpenAI (con gli altri provider, e con i modelli locali se la compattazione è spenta, il
+pulsante non compare), **Compatta ora** avvia una
 compattazione esplicita:
 richiede una **chat inattiva** e una **coda vuota** (completa o rimuovi le
 richieste in attesa, anche se la coda è in pausa). Durante l'operazione il

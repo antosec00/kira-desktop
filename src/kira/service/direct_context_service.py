@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from kira.domain.context_policy import ContextPolicy
 from kira.domain.contracts import Json, KiraError, RunContext
+from kira.domain.providers import LOCAL_MODEL_BACKENDS
 from kira.service.direct_context_store import MANAGED_BACKENDS, DirectContextStore
 from kira.service.history_tools import history_tool_specs
 from kira.service.image_attachments import MAX_MESSAGE_BYTES
@@ -103,7 +104,7 @@ class DirectContexts:
         return dict(selected)
 
     def local_compaction(self) -> bool:
-        """Whether Kira compacts Ollama chats (Settings → Connections; 0 turns it off)."""
+        """Whether Kira compacts local model chats (Settings → Connections; 0 turns it off)."""
         return bool(self.service.settings().get("ollama_compact_percent"))
 
     def notes(self, session: Json) -> str:
@@ -201,8 +202,8 @@ class DirectContexts:
         if session["backend"] == "deepseek_account":
             from kira.backends.deepseek_context import context_policy
             policy = context_policy(metadata)
-        elif session["backend"] == "ollama":
-            # The window is read from Ollama at each request and saved with the state.
+        elif session["backend"] in LOCAL_MODEL_BACKENDS:
+            # The window is read from the local server at each request and saved with the state.
             policy = {}
         else:
             policy = ContextPolicy.from_catalog(metadata).public()
@@ -221,7 +222,7 @@ class DirectContexts:
                 "provider_generation": saved["generation"],
                 "mode": "automatic_maximum" if session["backend"] == "openai_chatgpt" else
                         "automatic_kira" if session["backend"] == "deepseek_account"
-                        or session["backend"] == "ollama" and self.local_compaction() else "provider_managed",
+                        or session["backend"] in LOCAL_MODEL_BACKENDS and self.local_compaction() else "provider_managed",
                 "policy": policy,
                 "metrics": {**metrics, "compaction_count": metrics.get("compactions", 0 if saved["has_state"] else None),
                     "last_compacted_at": metrics.get("last_compaction_at"),
@@ -236,7 +237,7 @@ class DirectContexts:
             raise KiraError("BUSY", "Service or provider settings are changing")
         session = ProjectChats(self.store).owned_session(project_id, session_id)
         if require_direct and (session["backend"] not in MANAGED_BACKENDS
-                               or session["backend"] == "ollama" and not self.local_compaction()):
+                               or session["backend"] in LOCAL_MODEL_BACKENDS and not self.local_compaction()):
             raise KiraError("UNSUPPORTED", "Automatic context maintenance is unavailable for this provider")
         if ProjectChats(self.store).enrich(session)["archived"]:
             raise KiraError("ARCHIVED", "Restore this chat before changing its context")
@@ -378,7 +379,7 @@ class DirectContexts:
             async def forbidden(*_args: Any) -> Json:
                 raise KiraError("UNSUPPORTED", "Context maintenance cannot execute tools")
 
-            if session["backend"] == "ollama":
+            if session["backend"] in LOCAL_MODEL_BACKENDS:
                 settings = self.service.settings()
                 session = {**session, "settings": {
                     "ollama_keep_alive_minutes": settings["ollama_keep_alive_minutes"],

@@ -13,7 +13,7 @@ from kira.domain.contracts import KiraError
 # Every provider the service routes (service/provider_routing.py BACKENDS); a test
 # keeps the two lists equal, so a new provider cannot be left out of the report.
 DOCTOR_BACKENDS = ("ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
-                   "claude_code", "google_cloud", "openrouter", "kira_cloud")
+                   "claude_code", "google_cloud", "openrouter", "kira_cloud", "openai_compatible")
 
 
 def error_report(exc: BaseException) -> dict[str, Any]:

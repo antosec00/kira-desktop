@@ -198,6 +198,28 @@ tools (section 8), if the model supports tools. When the window slides and the o
 run leaves it, the request changes from the start of the history and Ollama
 processes it again from there.
 
+### OpenAI-compatible endpoint
+
+llama-server, LM Studio, Jan and vLLM have no memory between one request and
+the next either, and the chat works as with Ollama: **Automatic — Kira
+compaction** mode, the same tiers, the same threshold (the **Local model
+compaction threshold** setting applies to both providers) and the same panel.
+Two things differ:
+
+- the **window** comes from the server when it reports one (llama-server:
+  `default_generation_settings.n_ctx` from `/props`; vLLM: `max_model_len`),
+  otherwise from the provider's **Context window** setting, otherwise 4,096
+  assumed tokens; the panel shows its source;
+- the **measurement** that calibrates the estimate is the answer's
+  `usage.prompt_tokens`. If the server still rejects a request because the
+  context is full, Kira compacts and sends it again once.
+
+With compaction off the chat receives the portable history, as with
+OpenRouter, and older tool results are shortened by characters; there is no
+**Requested context** for the chat, because the server decides the window.
+Details in
+[Providers → OpenAI-compatible endpoint](PROVIDERS.md#openai-compatible-endpoint).
+
 ### Direct OpenAI · ChatGPT
 
 The direct provider uses a **persistent context** managed by Kira for each
@@ -321,8 +343,9 @@ Nothing changes for the other models.
 
 Open **Context and memory** from the **Context** button under the chat, from
 **Manage chat** or from the **Usage** panel. With Direct OpenAI, DeepSeek
-Account and Ollama (with the other providers, and with Ollama when compaction is
-off, the button does not appear), **Compact now**
+Account, Ollama and the OpenAI-compatible endpoint (with the other providers,
+and with local models when compaction is off, the button does not appear),
+**Compact now**
 starts an explicit
 compaction: it requires an **idle chat** and an **empty queue** (complete or
 remove the waiting requests, even if the queue is paused). During the operation

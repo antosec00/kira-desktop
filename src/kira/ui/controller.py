@@ -25,7 +25,7 @@ from kira.client import ensure_service
 from kira.domain.contracts import RUN_STATES, TERMINAL_STATES
 from kira.domain.paths import Paths
 from kira.domain.pricing import register_catalog_pricing
-from kira.domain.providers import WEB_BACKENDS
+from kira.domain.providers import LOCAL_MODEL_BACKENDS, WEB_BACKENDS
 from kira.ui.i18n import current_language
 from kira.ui.presentation import join_ui, refresh_ui, tr
 from kira.ui.input_controller import InputController
@@ -36,6 +36,7 @@ from kira.ui.deepseek_account import DeepSeekAccountController
 from kira.ui.google_account import GoogleAccountController
 from kira.ui.openrouter_account import OpenRouterAccountController
 from kira.ui.kira_cloud_account import KiraCloudAccountController
+from kira.ui.endpoint_account import EndpointAccountController
 from kira.ui.external_links import BrowserLauncher, BrowserOpenResult
 from kira.ui.account_usage import AccountUsageController
 from kira.ui.workbench_controller import WorkbenchController, guidance_label
@@ -738,6 +739,7 @@ class Workspace(QObject):
         self.openrouterAccount.changed.connect(self.accountChanged.emit)
         self.kiraCloudAccount = KiraCloudAccountController(self)
         self.kiraCloudAccount.changed.connect(self.accountChanged.emit)
+        self.endpointAccount = EndpointAccountController(self)
         self._kira_cloud_was_connected = False
         self.kiraCloudAccount.changed.connect(self._kira_cloud_account_changed)
         self.providerSwitch = ProviderSwitchController(self)
@@ -810,6 +812,7 @@ class Workspace(QObject):
         self.googleAccount.changed.emit()
         self.openrouterAccount.changed.emit()
         self.kiraCloudAccount.changed.emit()
+        self.endpointAccount.changed.emit()
         # A language notification must not trigger project discovery through a
         # child controller's ordinary workspace-change connection.
         self.teams._retranslating = True
@@ -1671,7 +1674,8 @@ class Workspace(QObject):
                 "claude_code": tr("Claude Code · uso personale"),
                 "google_cloud": tr("Google Cloud · Vertex AI"),
                 "openrouter": tr("OpenRouter"),
-                "kira_cloud": tr("Kira Cloud")}.get(backend, backend)
+                "kira_cloud": tr("Kira Cloud"),
+                "openai_compatible": tr("Endpoint compatibile OpenAI")}.get(backend, backend)
 
     @qt_property(str, notify=changed)
     def backendLabel(self) -> str:
@@ -1683,7 +1687,8 @@ class Workspace(QObject):
         return {"codex": "Codex", "ollama": "Ollama", "openai_chatgpt": tr("OpenAI diretto"),
                 "deepseek_account": tr("DeepSeek Account"), "deepseek_web": tr("DeepSeek Web"),
                 "claude_code": tr("Claude Code"), "google_cloud": tr("Google Cloud"),
-                "openrouter": tr("OpenRouter"), "kira_cloud": tr("Kira Cloud")}.get(self._backend, self._backend)
+                "openrouter": tr("OpenRouter"), "kira_cloud": tr("Kira Cloud"),
+                "openai_compatible": tr("Endpoint OpenAI")}.get(self._backend, self._backend)
 
     @qt_property("QVariantList", notify=preferencesChanged)
     def disabledBackends(self) -> list[str]:
@@ -1930,7 +1935,8 @@ class Workspace(QObject):
 
     def ensure_direct_catalog(self) -> None:
         # Providers not probed at connection time are discovered once a chat selects them.
-        if (self.connected and self._backend in {"openai_chatgpt", "claude_code", "google_cloud", "openrouter", "kira_cloud"}
+        if (self.connected and self._backend in {"openai_chatgpt", "claude_code", "google_cloud", "openrouter", "kira_cloud",
+                                                 "openai_compatible"}
                 and self.provider_catalog() is None):
             self.discover(self._backend)
 
@@ -1983,6 +1989,8 @@ class Workspace(QObject):
                 return tr("Nessun modello Kira Cloud disponibile; verifica il tuo account Kira e aggiorna.")
             if self._backend == "openrouter":
                 return tr("Nessun modello OpenRouter disponibile; verifica la chiave API e aggiorna.")
+            if self._backend == "openai_compatible":
+                return tr("Il server non elenca modelli. Carica un modello nel server (per esempio llama-server), poi aggiorna.")
             return tr("Nessun modello disponibile. Installa un modello tramite Ollama, poi aggiorna.")
         if self._backend == "openai_chatgpt":
             return tr("{count} modelli disponibili · account: {account}", count=len(self.models), account=self.accountLabel)
@@ -1998,6 +2006,9 @@ class Workspace(QObject):
             return tr("{count} modelli Kira Cloud disponibili", count=len(self.models))
         if self._backend == "openrouter":
             return tr("{count} modelli OpenRouter disponibili", count=len(self.models))
+        if self._backend == "openai_compatible":
+            return tr("{count} modelli dall’endpoint compatibile OpenAI · {url}", count=len(self.models),
+                      url=self.endpointAccount.baseUrl)
         return tr("{count} modelli disponibili · nessun download automatico", count=len(self.models))
 
     @qt_property(bool, notify=changed)
@@ -2612,6 +2623,8 @@ class Workspace(QObject):
         self.discover("deepseek_account")
         self.deepseekAccount.refresh()
         self.kiraCloudAccount.refresh()
+        # Only the saved address and window: the server is asked when the provider is chosen.
+        self.endpointAccount.refresh()
         self.openrouterAccount.refresh()
         self.refreshResources()
         if self._startup_stage == "service":
@@ -3148,8 +3161,8 @@ class Workspace(QObject):
             return
         self._save_session_cache()
         self._session = {}
-        if self._backend == "ollama":
-            # A new chat does not inherit Tools off from an older Ollama chat.
+        if self._backend in LOCAL_MODEL_BACKENDS:
+            # A new chat does not inherit Tools off from an older local model chat.
             self._tools, self._tools_chosen = self.canUseTools, False
         self._artifacts = []
         self._artifact_paths.clear()
@@ -3502,7 +3515,7 @@ class Workspace(QObject):
         if self.busy:
             return
         if backend not in {"ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
-                           "claude_code", "google_cloud", "openrouter", "kira_cloud"}:
+                           "claude_code", "google_cloud", "openrouter", "kira_cloud", "openai_compatible"}:
             return
         if not self.isProviderEnabled(backend):
             self._problem(tr("Il provider {provider} è disattivato. Riattivalo nel pannello Modelli.",
@@ -3529,6 +3542,8 @@ class Workspace(QObject):
             self.kiraCloudAccount.refresh()
         elif backend == "openrouter":
             self.openrouterAccount.refresh()
+        elif backend == "openai_compatible":
+            self.endpointAccount.refresh()
         self.discover(backend)
         self.changed.emit()
 
@@ -3547,7 +3562,7 @@ class Workspace(QObject):
             self._model, self._effort = model, ""
             if not self.canUseTools:
                 self._tools = False
-            elif self._backend == "ollama" and not self._tools_chosen:
+            elif self._backend in LOCAL_MODEL_BACKENDS and not self._tools_chosen:
                 # The run still verifies tool calling with a probe before using it.
                 self._tools = True
             self.changed.emit()
@@ -4591,6 +4606,7 @@ class Workspace(QObject):
         self.googleAccount.close()
         self.openrouterAccount.close()
         self.kiraCloudAccount.close()
+        self.endpointAccount.close()
         self.browser.close()
         self.flushDrafts()
         self.assistant.close()

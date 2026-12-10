@@ -31,6 +31,7 @@ from kira.backends.client_tools import (
 from kira.backends.guidance import BoundaryGuidance, deferred_tool_result
 from kira.domain import voice
 from kira.domain.contracts import HOST_PERMISSIONS, WRITE_PERMISSIONS, Json, KiraError, RunContext
+from kira.domain.providers import LOCAL_MODEL_BACKENDS
 from kira.domain.questions import question_tool_specs, validate_request
 from kira.domain.request_layout import (
     PROJECT_CONTEXT_HEADER,
@@ -864,7 +865,7 @@ class OllamaBackend:
                     client_aliases[alias] = canonical
                     client_names.add(canonical)
                     description = tool["description"]
-                    if ctx.session.get("backend") == "ollama":
+                    if ctx.session.get("backend") in LOCAL_MODEL_BACKENDS:
                         description = description.replace("browser.", "browser__").replace(
                             "computer.", "computer__")
                     schemas.append({"type": "function", "function": {
@@ -885,7 +886,7 @@ class OllamaBackend:
                 "\nWhen this turn is complete, return exactly one JSON object matching this "
                 "schema. Registered tool calls remain separate function calls. Schema: "
                 + json.dumps(ctx.output_schema, ensure_ascii=False, separators=(",", ":")))
-        if provider == "ollama" and schemas:
+        if provider in LOCAL_MODEL_BACKENDS and schemas:
             assistant_instructions += TOOL_CALL_GUIDANCE
         if not schemas:
             assistant_instructions += NO_TOOLS_GUIDANCE
@@ -900,7 +901,7 @@ class OllamaBackend:
         durable_context = self._managed_context(ctx)
         # Stable context first, what changes on every request last: see request_layout.
         stable_context, turn_context = split_turn_context(ctx.supplied_context, ctx.supplied_turn_context)
-        if durable_context is not None and provider != "ollama":
+        if durable_context is not None and not durable_context.SEPARATE_TURN_CONTEXT:
             stable_context, turn_context = ctx.supplied_context, ""
         if stable_context:
             messages.append({"role": "user", "content": PROJECT_CONTEXT_HEADER + stable_context})
@@ -999,8 +1000,9 @@ class OllamaBackend:
                     "a long prompt evaluation may have exceeded the read timeout"
                 ) from exc
             except StreamError as exc:
-                if (durable_context is not None and provider == "deepseek_account"
-                        and getattr(exc, "context_overflow", False) and not overflow_recovered):
+                # DeepSeek Account and the OpenAI-compatible endpoint report a full context.
+                if (durable_context is not None and getattr(exc, "context_overflow", False)
+                        and not overflow_recovered):
                     await durable_context.compact_for_overflow(active_turn)
                     overflow_recovered = True
                     continue

@@ -2803,12 +2803,12 @@ ApplicationWindow {
                                                 readonly property var availableBackendIds: {
                                                     workspace.disabledBackends
                                                     const enabled = workspace.enabledBackends || []
-                                                    const all = ["kira_cloud", "ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter"]
+                                                    const all = ["kira_cloud", "ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter", "openai_compatible"]
                                                     const list = enabled.length > 0 ? all.filter(function(b) { return enabled.indexOf(b) >= 0 }) : all
                                                     if (workspace.backend && list.indexOf(workspace.backend) < 0) list.push(workspace.backend)
                                                     return list
                                                 }
-                                                Layout.preferredWidth: ["openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter"].indexOf(workspace.backend) >= 0 ? (chatColumn.width < 650 ? 160 : 255) : 110; implicitHeight: 35
+                                                Layout.preferredWidth: ["openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter", "openai_compatible"].indexOf(workspace.backend) >= 0 ? (chatColumn.width < 650 ? 160 : 255) : 110; implicitHeight: 35
                                                 model: availableBackendIds.map(function(b) { return kformat.providerLabel(b) })
                                                 currentIndex: availableBackendIds.indexOf(workspace.backend)
                                                 onActivated: { workspace.setBackend(availableBackendIds[currentIndex]); currentIndex = Qt.binding(function() { return backendBox.availableBackendIds.indexOf(workspace.backend) }) }
@@ -3067,6 +3067,7 @@ ApplicationWindow {
                             if (backend === "google_cloud") googleAccount.refresh()
                             if (backend === "openrouter") openrouterAccount.refresh()
                             if (backend === "kira_cloud") kiraCloudAccount.refresh()
+                            if (backend === "openai_compatible") endpointAccount.refresh()
                             if ((workspace.sessionId.length === 0 || backend === workspace.backend) && !workspace.busy && !assistant.active) {
                                 workspace.setBackend(backend)
                             } else {
@@ -3094,6 +3095,7 @@ ApplicationWindow {
                             KButton { objectName: "deepseekWebBackendButton"; text: qsTr("DeepSeek Web") + (modelsPage.providerEnabled("deepseek_web") ? "" : " · Off"); opacity: modelsPage.providerEnabled("deepseek_web") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "deepseek_web"; onClicked: modelsPage.show("deepseek_web") }
                             KButton { objectName: "claudeCodeBackendButton"; text: qsTr("Claude Code") + (modelsPage.providerEnabled("claude_code") ? "" : " · Off"); opacity: modelsPage.providerEnabled("claude_code") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "claude_code"; onClicked: modelsPage.show("claude_code") }
                             KButton { objectName: "googleCloudBackendButton"; text: qsTr("Google Cloud · Vertex AI") + (modelsPage.providerEnabled("google_cloud") ? "" : " · Off"); opacity: modelsPage.providerEnabled("google_cloud") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "google_cloud"; onClicked: modelsPage.show("google_cloud") }
+                            KButton { objectName: "endpointBackendButton"; text: qsTr("Endpoint compatibile OpenAI") + (modelsPage.providerEnabled("openai_compatible") ? "" : " · Off"); opacity: modelsPage.providerEnabled("openai_compatible") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "openai_compatible"; onClicked: modelsPage.show("openai_compatible") }
                             KButton { objectName: "openrouterBackendButton"; text: qsTr("OpenRouter") + (modelsPage.providerEnabled("openrouter") ? "" : " · Off"); opacity: modelsPage.providerEnabled("openrouter") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "openrouter"; onClicked: modelsPage.show("openrouter") }
                         }
                         // One status line: what the provider reported and the actions that follow.
@@ -3138,6 +3140,7 @@ ApplicationWindow {
                         DeepSeekWebPane { objectName: "deepseekWebPane"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "deepseek_web"; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
                         GoogleCloudPane { objectName: "googleCloudPane"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "google_cloud"; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
                         KiraCloudPane { objectName: "kiraCloudPane"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "kira_cloud"; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
+                        ReadText { objectName: "endpointProviderNotice"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "openai_compatible"; text: qsTr("Modelli di un server locale compatibile OpenAI (llama-server, LM Studio, Jan, vLLM) all’indirizzo %1. Indirizzo, chiave e finestra di contesto si impostano in Impostazioni → Connessioni; Kira compatta le chat lunghe come con Ollama.").arg(endpointAccount.baseUrl); Layout.fillWidth: true; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin; color: appearance.colors.textSecondary }
                         OpenRouterPane { objectName: "openrouterPane"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "openrouter"; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
                         ReadText { objectName: "claudeCodePersonalNotice"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "claude_code"; text: qsTr("Claude Code usa l'accesso già fatto nel tuo Claude Code locale: Kira non legge né conserva le credenziali. Solo per uso personale: non distribuire Kira con questo provider. I permessi del progetto decidono gli strumenti di Claude Code; Kira blocca i percorsi fuori dal progetto e registra le azioni osservate."); Layout.fillWidth: true; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin; color: muted; wrapMode: Text.Wrap }
                         ModelFilterBar { objectName: "pageModelFilters"; view: modelsPage.shownView; prefix: "page"; visible: modelsPage.shownProviderEnabled && modelsPage.shownView.useful === true; Layout.fillWidth: true; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }

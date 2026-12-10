@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from PySide6.QtCore import QDateTime, QObject, Qt, QTimer, Signal, Slot
 
 from kira.domain.contracts import TERMINAL_STATES
+from kira.domain.providers import LOCAL_MODEL_BACKENDS
 from kira.ui.i18n import locale
 from kira.ui.metrics import context_card, count, mapping
 from kira.ui.presentation import refresh_ui, tr
@@ -253,10 +254,10 @@ class ContextController(QObject):
                     and self.workspace.sessionId and not self.workspace._session.get("team_id"))
 
     def _managed_backends(self) -> set[str]:
-        """Providers whose context Kira keeps and compacts; Ollama unless turned off."""
+        """Providers whose context Kira keeps and compacts; local model servers unless turned off."""
         managed = {"openai_chatgpt", "deepseek_account"}
         if self.workspace.settings.get("ollama_compact_percent", 75):
-            managed.add("ollama")
+            managed |= LOCAL_MODEL_BACKENDS
         return managed
 
     @qt_property(bool, notify=changed)
@@ -265,8 +266,8 @@ class ContextController(QObject):
 
     @qt_property(bool, notify=changed)
     def kiraCompaction(self) -> bool:
-        """Kira itself summarizes the chat (DeepSeek Account, Ollama)."""
-        return self.directContext and self.workspace.backend in {"deepseek_account", "ollama"}
+        """Kira itself summarizes the chat (DeepSeek Account, local model servers)."""
+        return self.directContext and self.workspace.backend in {"deepseek_account", *LOCAL_MODEL_BACKENDS}
 
     @qt_property(bool, notify=changed)
     def canEdit(self) -> bool:

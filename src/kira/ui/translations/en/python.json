@@ -666,6 +666,13 @@
   "Codex · {tool}": "Codex · {tool}",
   "Attendi la conferma di avvio prima di eliminare un progetto.": "Wait for startup confirmation before deleting a project.",
   "Impossibile eliminare il progetto.": "Unable to delete the project.",
-  "Progetto rimosso da Kira. I file nella cartella su disco non sono stati toccati.": "Project removed from Kira. Files in the folder on disk were not touched."
+  "Progetto rimosso da Kira. I file nella cartella su disco non sono stati toccati.": "Project removed from Kira. Files in the folder on disk were not touched.",
+  "Endpoint OpenAI": "OpenAI endpoint",
+  "Il server non elenca modelli. Carica un modello nel server (per esempio llama-server), poi aggiorna.": "The server lists no models. Load a model in the server (for example llama-server), then refresh.",
+  "{count} modelli dall’endpoint compatibile OpenAI · {url}": "{count} models from the OpenAI-compatible endpoint · {url}",
+  "chiave salvata": "key saved",
+  "senza chiave": "no key",
+  "Endpoint salvato: {url}, {key}. Aggiorna il catalogo dei modelli.": "Endpoint saved: {url}, {key}. Refresh the model catalog.",
+  "Indirizzo: {url}, {key}.": "Address: {url}, {key}."
 }
 

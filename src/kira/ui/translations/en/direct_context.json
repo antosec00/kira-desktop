@@ -68,5 +68,8 @@
   "Ultima stima del contesto": "Last context estimate",
   "Ultimo conteggio preliminare del provider": "Last provider preflight count",
   "Ultima stima della parte visibile": "Last visible content estimate",
-  "Stime e conteggi preliminari si riferiscono all’ultimo calcolo e possono non includere la risposta più recente.": "Estimates and preflight counts reflect the last calculation and may not include the latest response."
+  "Stime e conteggi preliminari si riferiscono all’ultimo calcolo e possono non includere la risposta più recente.": "Estimates and preflight counts reflect the last calculation and may not include the latest response.",
+  "Contesto dichiarato dal server": "Context reported by the server",
+  "Finestra indicata nelle Impostazioni": "Window set in Settings",
+  "Finestra non dichiarata, presunta di 4096 token": "Window not reported, 4096 tokens assumed"
 }

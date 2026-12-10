@@ -15,6 +15,7 @@ QtObject {
         case "google_cloud": return qsTr("Google Cloud · Vertex AI")
         case "openrouter": return qsTr("OpenRouter")
         case "kira_cloud": return qsTr("Kira Cloud")
+        case "openai_compatible": return qsTr("Endpoint compatibile OpenAI")
         }
         return String(backend || "")
     }
@@ -53,10 +54,10 @@ QtObject {
         return text.charAt(0).toUpperCase() + text.slice(1)
     }
 
-    // Ollama has its own thinking choice and DeepSeek Web declares no
-    // reasoning levels: every view hides the reasoning level for both.
+    // Ollama has its own thinking choice; DeepSeek Web and the OpenAI-compatible
+    // endpoint declare no reasoning levels: every view hides the reasoning level for them.
     function offersEffort(backend) {
-        return ["ollama", "deepseek_web"].indexOf(String(backend || "")) < 0
+        return ["ollama", "deepseek_web", "openai_compatible"].indexOf(String(backend || "")) < 0
     }
 
     // Model lists. Kinds, orders and the special groups are named here; a maker keeps the

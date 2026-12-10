@@ -77,7 +77,10 @@ def context_card(context: dict[str, Any]) -> dict[str, Any]:
                "ollama_requested_num_ctx": tr("Contesto scelto per questa chat"),
                "ollama_loaded_model": tr("Modello caricato in Ollama"),
                "ollama_modelfile": tr("Parametro num_ctx del modello"),
-               "ollama_default_assumed": tr("Valore di serie di Ollama, presunto")}
+               "ollama_default_assumed": tr("Valore di serie di Ollama, presunto"),
+               "endpoint_server": tr("Contesto dichiarato dal server"),
+               "endpoint_setting": tr("Finestra indicata nelle Impostazioni"),
+               "endpoint_default_assumed": tr("Finestra non dichiarata, presunta di 4096 token")}
     source_key = policy.get("source", policy.get("capacity_source"))
     source = sources.get(str(source_key or ""), label(source_key))
     verification = (tr("Capacità verificata per questa connessione.") if policy.get("verified", policy.get("maximum_verified")) is True
@@ -91,7 +94,8 @@ def context_card(context: dict[str, Any]) -> dict[str, Any]:
             row(tr("Ingresso dell’ultima richiesta misurata"), count(metrics.get("input_tokens"))),
             row(tr("Ultima stima del contesto"), count(None if partial else metrics.get("estimated_tokens")))]
     # DeepSeek keeps Kira-managed compaction; OpenAI direct plans on the catalog maximum.
-    if context.get("mode") == "automatic_kira" or context.get("backend") in {"deepseek_account", "ollama"}:
+    if context.get("mode") == "automatic_kira" or context.get("backend") in {"deepseek_account", "ollama",
+                                                                              "openai_compatible"}:
         note: str = tr("Automatico — compattazione Kira. Fonte: {source}. {verification} Lo spazio residuo non è misurato.",
                        source=source, verification=verification)
     else:
@@ -222,6 +226,7 @@ def present_metrics(usage: dict[str, Any], resources: dict[str, Any],
                 "claude_code": tr("Claude Code"),
                 "google_cloud": tr("Google Cloud · Vertex AI"),
                 "openrouter": tr("OpenRouter"),
+                "openai_compatible": tr("Endpoint compatibile OpenAI"),
         "kira_cloud": tr("Kira Cloud")}.get(source, source)
     scope = usage.get("scope")
     claude = source == "claude_code"

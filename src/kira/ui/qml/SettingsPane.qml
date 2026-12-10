@@ -334,14 +334,14 @@ Item {
                                 Layout.preferredWidth: 190
                                 Accessible.name: qsTr("Minuti in cui Ollama tiene il modello in memoria, zero lascia l’impostazione di Ollama")
                             }
-                            Label { text: qsTr("Compatta le chat Ollama prima di riempire il contesto") }
+                            Label { text: qsTr("Compatta le chat dei modelli locali (Ollama ed endpoint compatibile OpenAI) prima di riempire il contesto") }
                             Toggle {
                                 id: compactInput
                                 objectName: "settingsOllamaCompact"
                                 checked: workspace.settings.ollama_compact_percent !== 0
-                                Accessible.name: qsTr("Compatta le chat Ollama prima di riempire il contesto")
+                                Accessible.name: qsTr("Compatta le chat dei modelli locali prima di riempire il contesto")
                             }
-                            Label { text: qsTr("Soglia di compattazione Ollama (% della finestra di contesto)") }
+                            Label { text: qsTr("Soglia di compattazione dei modelli locali (% della finestra di contesto)") }
                             SpinBox {
                                 id: compactPercentInput
                                 objectName: "settingsOllamaCompactPercent"
@@ -349,7 +349,7 @@ Item {
                                 enabled: compactInput.checked
                                 value: workspace.settings.ollama_compact_percent || 75
                                 Layout.preferredWidth: 190
-                                Accessible.name: qsTr("Percentuale della finestra di contesto oltre la quale Kira compatta una chat Ollama")
+                                Accessible.name: qsTr("Percentuale della finestra di contesto oltre la quale Kira compatta una chat con un modello locale")
                             }
                         }
                         KButton {
@@ -358,6 +358,72 @@ Item {
                             primary: true
                             onClicked: workspace.saveSettings(endpointInput.text, binaryInput.text, timeoutInput.value, roundsInput.value, outputInput.value, keepAliveInput.value, compactInput.checked ? compactPercentInput.value : 0)
                         }
+                    }
+                    Rule {}
+                    Heading { text: qsTr("Endpoint compatibile OpenAI") }
+                    Note {
+                        text: qsTr("Per i server di modelli locali come llama-server, LM Studio, Jan e vLLM. Kira legge i modelli da /v1/models e la finestra di contesto dal server, quando la dichiara; gli strumenti vanno nel campo tools e llama-server li accetta solo se avviato con --jinja.")
+                    }
+                    ColumnLayout {
+                        objectName: "endpointSettingsFields"
+                        Layout.fillWidth: true
+                        enabled: pane.serviceEditable && !endpointAccount.busy
+                        spacing: 12
+                        Label { text: qsTr("Indirizzo base") }
+                        TextField {
+                            id: endpointBaseInput
+                            objectName: "settingsEndpointBaseUrl"
+                            text: endpointAccount.baseUrl
+                            placeholderText: endpointAccount.defaultBaseUrl
+                            Layout.fillWidth: true
+                            selectByMouse: true
+                            Accessible.name: qsTr("Indirizzo base dell’endpoint compatibile OpenAI")
+                        }
+                        Note { text: qsTr("http:// solo verso questo computer e le reti private; per gli altri server serve https://.") }
+                        Label { text: qsTr("Chiave (facoltativa)") }
+                        TextField {
+                            id: endpointKeyInput
+                            objectName: "settingsEndpointApiKey"
+                            echoMode: TextInput.Password
+                            placeholderText: endpointAccount.apiKeyConfigured
+                                ? qsTr("Salvata; lascia vuoto per mantenerla")
+                                : qsTr("Solo se il server la richiede, per esempio llama-server --api-key")
+                            Layout.fillWidth: true
+                            selectByMouse: true
+                            Accessible.name: qsTr("Chiave facoltativa dell’endpoint compatibile OpenAI")
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: pane.availableWidth < 600 ? 1 : 2
+                            columnSpacing: 20
+                            rowSpacing: 12
+                            Label { text: qsTr("Finestra di contesto se il server non la dichiara (token, 0 = 4096 presunti)") }
+                            SpinBox {
+                                id: endpointWindowInput
+                                objectName: "settingsEndpointContextWindow"
+                                from: 0; to: 16777216; stepSize: 1024; editable: true
+                                value: endpointAccount.contextWindow
+                                Layout.preferredWidth: 190
+                                Accessible.name: qsTr("Finestra di contesto dell’endpoint in token, usata se il server non la dichiara")
+                            }
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 10
+                            KButton {
+                                objectName: "settingsEndpointSave"
+                                text: qsTr("Salva endpoint")
+                                primary: true
+                                onClicked: { endpointAccount.configure(endpointBaseInput.text, endpointKeyInput.text, endpointWindowInput.value); endpointKeyInput.text = "" }
+                            }
+                            KButton {
+                                objectName: "settingsEndpointClearKey"
+                                text: qsTr("Rimuovi chiave")
+                                visible: endpointAccount.apiKeyConfigured
+                                onClicked: endpointAccount.clearKey()
+                            }
+                        }
+                        Note { objectName: "settingsEndpointStatus"; text: endpointAccount.statusText }
                     }
                     Rule {}
                     Heading { text: qsTr("Server MCP esterni") }

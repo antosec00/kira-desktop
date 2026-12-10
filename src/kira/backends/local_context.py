@@ -1,4 +1,4 @@
-"""Kira-managed context for local Ollama models, compacted at a configurable share.
+"""Kira-managed context for local models, compacted at a configurable share.
 
 Without it Ollama receives the whole chat and, past the model's window
 (``num_ctx``), silently drops the beginning of the request. Here Kira plans
@@ -13,6 +13,9 @@ tiers, cheapest first, between requests and never during a stream:
    cannot produce valid JSON, a deterministic digest that keeps the user's
    requests and corrections;
 3. as a last resort only the newest tool result of this request stays whole.
+
+The same engine serves the OpenAI-compatible endpoint (``openai_endpoint``),
+which reads the window from its server instead of Ollama.
 
 Instructions, project context, pinned notes and goals are fixed messages and
 are never compacted; neither is the last complete turn. Originals always
@@ -77,7 +80,7 @@ def local_policy(window: int, percent: int, source: str, trained: int | None = N
             "reserved_tokens": window - threshold,
             "reservation_source": "local_compaction_setting",
             "compact_threshold": threshold, "capacity_source": source,
-            "maximum_verified": source in {"ollama_requested_num_ctx", "ollama_loaded_model"}}
+            "maximum_verified": source in {"ollama_requested_num_ctx", "ollama_loaded_model", "endpoint_server"}}
 
 
 def _trained_window(detail: Json) -> int | None:
@@ -108,6 +111,9 @@ class LocalContext(ManagedContext):
     WIRE_FORMAT = "ollama_chat_v1"
     USAGE_SOURCE = "ollama"
     MAX_TOOL_SOURCE_CHARS = LOCAL_TOOL_SOURCE_CHARS
+    #: The context that changes on every request goes last, after the saved history, so
+    #: that the local server reuses its cache of everything before it.
+    SEPARATE_TURN_CONTEXT = True
 
     def __init__(self, backend: Any, ctx: Any):
         self.percent = compact_percent(ctx.settings) or DEFAULT_COMPACT_PERCENT
@@ -213,7 +219,7 @@ class LocalContext(ManagedContext):
         output = terminal.get("eval_count")
         used = input_tokens + (output if type(output) is int and output > 0 else 0)
         if window and used >= window * 0.98:
-            return {"message": f"Ollama counted {input_tokens} prompt tokens in a {window}-token "
+            return {"message": f"{self.LABEL} counted {input_tokens} prompt tokens in a {window}-token "
                     "window: it may have dropped the beginning of this request. Kira compacts "
                     "before the next request; choose a larger context for this chat if it repeats.",
                     "context_window": window, "input_tokens": input_tokens}
@@ -377,7 +383,7 @@ class LocalContext(ManagedContext):
             self._warned = True
             await self.ctx.emit("backend.notice", {
                 "message": f"This request still exceeds {self.percent}% of the {self.window}-token "
-                           "window after compaction; Ollama may drop its beginning. Choose a larger "
+                           f"window after compaction; {self.LABEL} may drop its beginning. Choose a larger "
                            "context for this chat, or shorten the request or pinned notes.",
                 "context_window": self.window, "compact_threshold": self.threshold})
         return bool(kinds)
@@ -454,7 +460,7 @@ class LocalContext(ManagedContext):
     async def _compact_prefix(self, *, reason: str) -> str:
         groups = self._groups()
         if len(groups) < 2:
-            raise KiraError("CONTEXT_LIMIT", "No complete older Ollama history span can be compacted safely")
+            raise KiraError("CONTEXT_LIMIT", f"No complete older {self.LABEL} history span can be compacted safely")
         try:
             selected, selected_sources = self._select_prefix()
         except KiraError:

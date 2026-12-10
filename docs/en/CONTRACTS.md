@@ -503,9 +503,9 @@ later changes apply from the following turn.
 
 | Method | Parameters → result | Rules |
 | --- | --- | --- |
-| `backend.discover` | `{backend, account_id?, language?}` → `{available, models:[{id, name, capabilities, ...}], capabilities, account?, error?}` | `backend` ∈ `ollama, codex, openai_chatgpt, deepseek_account, deepseek_web, claude_code, google_cloud, openrouter, kira_cloud`; `account_id` only for `openai_chatgpt`; `language` (`it`/`en`) only for `kira_cloud`, sent to the service as `X-Kira-Lang`. Kira Cloud voice models carry `capabilities.audio_generation` and an `audio` block with the controls the catalog declares. No automatic model change. |
+| `backend.discover` | `{backend, account_id?, language?}` → `{available, models:[{id, name, capabilities, ...}], capabilities, account?, error?}` | `backend` ∈ `ollama, codex, openai_chatgpt, deepseek_account, deepseek_web, claude_code, google_cloud, openrouter, kira_cloud, openai_compatible`; `account_id` only for `openai_chatgpt`; `language` (`it`/`en`) only for `kira_cloud`, sent to the service as `X-Kira-Lang`. Kira Cloud voice models carry `capabilities.audio_generation` and an `audio` block with the controls the catalog declares. No automatic model change. |
 | `backend.login` | `{backend, account_id?}` → login information | Starts the explicit login: Codex (optional), Direct OpenAI (OAuth PKCE with a local listener), DeepSeek Account, Google Cloud (`gcloud auth application-default login`). DeepSeek Web and OpenRouter have no OAuth browser login flow (`INVALID_ARGUMENT`): their credential is saved with `backend.account`. |
-| `backend.account` | `{backend, action, account_id?, ...}` → state | Direct OpenAI: `status, login, select, logout, cancel`; DeepSeek Account: `status, login, cancel, logout, configure_proxy` (`url`, `api_key`, `enabled` for DeeperSeeker); DeepSeek Web: `status, login` (with `token`), `logout`, where `login` and `logout` answer `BUSY` while DeepSeek Web work is active or queued; Google Cloud: `status, login, cancel, logout, configure_auth` (ADC/Vertex mode, Gemini API key, Service Account JSON, `project_id`, `location`, `custom_models`); OpenRouter: `status, configure_auth, logout` (`api_key`, `custom_models`, plus `/api/v1/key` telemetry); Kira Cloud: `status, refresh, login, start_browser_login, poll_browser_login` (with `code`), `connect_token` (with `token`), `console_link, logout`, `voice_estimate` (`model`, `text`, `voice`: the service's estimate for a voice model, nothing held or charged). Credentials stay in the private profile, never in SQLite, in events or in exports. An unsafe or invalid credential store does not stop the service from starting and makes only that provider unavailable; for DeepSeek Web, `status` answers `UNSAFE_PATH` or `CREDENTIAL_STORE` until the token is saved again. |
+| `backend.account` | `{backend, action, account_id?, ...}` → state | Direct OpenAI: `status, login, select, logout, cancel`; DeepSeek Account: `status, login, cancel, logout, configure_proxy` (`url`, `api_key`, `enabled` for DeeperSeeker); DeepSeek Web: `status, login` (with `token`), `logout`, where `login` and `logout` answer `BUSY` while DeepSeek Web work is active or queued; Google Cloud: `status, login, cancel, logout, configure_auth` (ADC/Vertex mode, Gemini API key, Service Account JSON, `project_id`, `location`, `custom_models`); OpenRouter: `status, configure_auth, logout` (`api_key`, `custom_models`, plus `/api/v1/key` telemetry); Kira Cloud: `status, refresh, login, start_browser_login, poll_browser_login` (with `code`), `connect_token` (with `token`), `console_link, logout`, `voice_estimate` (`model`, `text`, `voice`: the service's estimate for a voice model, nothing held or charged); OpenAI-compatible endpoint (`openai_compatible`): `status, configure, logout`, where `configure` accepts `url` (`http` only for loopback and private networks, `https` otherwise; no credentials, query or fragment), `api_key` (empty = keep the saved one) and `context_window` (0 or 512–16,777,216 tokens, used when the server does not report its window) and `logout` deletes only the key; the state is `{connected, base_url, default_base_url, api_key_configured, context_window}` and never contains the key or any part of it; `login` and `account_id` are refused (`INVALID_ARGUMENT`). Credentials stay in the private profile, never in SQLite, in events or in exports. An unsafe or invalid credential store does not stop the service from starting and makes only that provider unavailable; for DeepSeek Web, `status` answers `UNSAFE_PATH` or `CREDENTIAL_STORE` until the token is saved again. |
 | `backend.usage` | `{backend, account_id?}` → reported limits and local measurements | `backend` ∈ `codex, openai_chatgpt, ollama, claude_code, google_cloud, deepseek_account, openrouter, kira_cloud`; read-only, no inference and no billing changes; at most 10,000 recent usage events examined. |
 | `settings.get` / `settings.update` | `{}` / `{ollama_url?, codex_binary?, tool_timeout?, max_output_bytes?, max_tool_rounds?, ollama_keep_alive_minutes?, ollama_compact_percent?}` → `{settings}` | Rejected with `BUSY` while there is active work or reservations. No automatic endpoint or model change. |
 | `system.resources` | `{}` → `{memory, gpus:[], platform}` | Unknown values are `null`. |
@@ -633,7 +633,11 @@ universal detector of unknown secrets.
 The shared definitions are in `src/kira/domain/contracts.py`. Each provider
 lives in `src/kira/backends/` (`ollama.py`, `codex.py`, `openai_chatgpt.py`,
 `deepseek_account.py`, `deepseek_web.py`, `claude_code.py`, `google_cloud.py`,
-`openrouter.py`).
+`openrouter.py`, `kira_cloud.py`, `openai_endpoint.py`). OpenRouter and the
+OpenAI-compatible endpoint share the Chat Completions wire format (messages,
+tools, SSE reading, reasoning, `tool_calls` in pieces, `usage`, errors) in
+`chat_completions.py`; `OpenAIEndpointBackend` takes the address, the key (or a
+function returning it), and the provider's id and label.
 
 ### `Backend`
 
@@ -722,7 +726,7 @@ time limit `TIMEOUT`; every `tool.started` is followed by `tool.completed`.
 | `max_output_bytes` | 1 MiB captured per command |
 | `max_tool_rounds` | 0 = unlimited |
 | `ollama_keep_alive_minutes` | 10 minutes; 0 = Ollama server setting |
-| `ollama_compact_percent` | 75% of the effective window; 50–95, 0 = Kira does not compact Ollama chats (recent window) |
+| `ollama_compact_percent` | 75% of the effective window; 50–95, 0 = Kira does not compact local model chats (Ollama: recent window). Applies to Ollama and the OpenAI-compatible endpoint |
 | File search | 1,000 entries, 100 matches, depth 32, 16 MiB |
 
 Truncations and stops for lack of progress produce visible events.

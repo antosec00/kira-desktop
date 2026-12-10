@@ -104,6 +104,9 @@ class ManagedContext:
     WIRE_FORMAT = ""
     USAGE_SOURCE = ""
     MAX_TOOL_SOURCE_CHARS = MAX_TOOL_SOURCE_CHARS
+    #: Whether the per-request context is sent apart, after the history (else it joins the
+    #: fixed context).
+    SEPARATE_TURN_CONTEXT = False
 
     def __init__(self, backend: Any, ctx: RunContext):
         self.backend, self.ctx = backend, ctx
