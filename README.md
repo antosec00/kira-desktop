@@ -21,7 +21,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea043" alt="MIT License"></a>
   <a href="docs/en/INSTALLATION.md"><img src="https://img.shields.io/badge/Linux-Ubuntu%2024.04%20%7C%2026.04%20(.deb)-3b82f6" alt="Ubuntu 24.04 and 26.04 packages"></a>
   <a href="docs/en/INSTALLATION.md#native-installation-on-windows-10-and-11"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-0ea5e9" alt="Windows 10 and 11 installer"></a>
-  <a href="#providers"><img src="https://img.shields.io/badge/providers-8%20local%20%26%20cloud-8b5cf6" alt="8 local and cloud providers"></a>
+  <a href="#providers"><img src="https://img.shields.io/badge/providers-11%20local%20%26%20cloud-8b5cf6" alt="11 local and cloud providers"></a>
 </p>
 
 <p align="center">
@@ -43,7 +43,7 @@ always see what really happened.
   screenshots and attachments live in a SQLite database and in private folders
   of your profile. Kira never reads cookies or other applications' credentials;
   the tokens and API keys of the sign-ins it manages (ChatGPT, Google Cloud,
-  OpenRouter, DeepSeek) stay in private files of your profile (`0600`), outside the
+  OpenRouter, DeepSeek, Claude API) stay in private files of your profile (`0600`), outside the
   database, exports and diagnostics. The only external signal is an optional
   anonymous version count during update checks — a random local UUIDv4, the Kira
   version, the operating system (`windows`, `linux`, `wsl2`) and the install kind,
@@ -53,7 +53,9 @@ always see what really happened.
 - **Bring your own model.** Ollama on your computer, OpenAI Codex, your ChatGPT
   plan, Google Cloud · Vertex AI (with your GCP credits or balance and isolated
   multi-account switching), OpenRouter (300+ models with automatic context
-  adaptation and `:free` model fallback) or DeepSeek: pick the
+  adaptation and `:free` model fallback), DeepSeek, the Claude API with your
+  Anthropic key, Kira Local (preview: llama.cpp started by Kira with your Ollama
+  models) or any OpenAI-compatible local server: pick the
   provider per chat, enable or disable the services you use in **Models**, and
   switch providers without losing the conversation.
 
@@ -99,9 +101,12 @@ always see what really happened.
 | Provider | How it connects | Who runs the tools |
 | --- | --- | --- |
 | **Ollama** | Local HTTP API (`http://127.0.0.1:11434` by default) | Kira; tools verified on first use, no automatic model downloads |
+| **Kira Local (preview)** | llama.cpp's `llama-server`, downloaded once into your profile and started by Kira on `127.0.0.1` when needed, with the models Ollama has already downloaded (hard links, no copies); off by default | Kira; Kira Tune splits the model between GPU and RAM and checks the memory before starting it |
+| **OpenAI-compatible endpoint** | A local server you start yourself, speaking OpenAI Chat Completions (llama.cpp's `llama-server`, LM Studio, Jan, vLLM…); off by default | Kira |
 | **Codex** | OpenAI Codex App Server, with the official sign-in | Codex, with its sandboxes; Kira observes every operation and exposes its isolated browser, Computer and project tools via MCP |
 | **OpenAI · ChatGPT** | Your ChatGPT plan, with the official sign-in | Kira; image input, hosted web search, automatically managed context |
 | **Google Cloud · Vertex AI** | Isolated multi-account OAuth2 PKCE in Kira, read-only system `gcloud` ADC, or API Key | Kira; native Google models (`gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.1-pro-preview`) and Vertex AI Partner Claude models, vision, and public reasoning summaries |
+| **Claude API** | Your Anthropic API key (stored in your local `0600` profile), `ANTHROPIC_API_KEY` or `ant auth login`; pay as you go with the Console's API credits; off by default | Kira; adaptive thinking with summaries, prompt caching, append-only history, images |
 | **Kira Cloud** | Kira account with an active plan; sign-in confirmed in the browser, no API keys | Kira; ready-to-use models, image creation and editing |
 | **OpenRouter** | OpenRouter API key (`sk-or-v1-...` stored in your local `0600` profile or `OPENROUTER_API_KEY` env var) | Kira; dynamic catalog (`/api/v1/models`), automatic adaptation to context window, `max_tokens`, `reasoning`/`thinking`, prompt caching (Claude/Gemini), multimodal vision, and anti-stall fallback for `:free` models |
 | **DeepSeek API** | DeepSeek account sign-in or DeeperSeeker proxy | Kira |
