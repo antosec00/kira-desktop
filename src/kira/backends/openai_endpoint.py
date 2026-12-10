@@ -449,7 +449,9 @@ class OpenAIEndpointBackend(OllamaBackend):
 
     def _detail(self, row: Json) -> Json:
         model_id = str(row["id"])
-        meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
+        meta = row.get("meta")
+        if not isinstance(meta, dict):
+            meta = {}
         trained = positive_integer(meta.get("n_ctx_train"))
         window = positive_integer(self._server.get("n_ctx")) or positive_integer(row.get("max_model_len"))
         if window is not None:
@@ -612,7 +614,9 @@ class OpenAIEndpointBackend(OllamaBackend):
             if type(byte_limit) is int and byte_limit > 0:
                 max_tokens = min(max_tokens, max(256, byte_limit // 4))
 
-        options = body.get("options") if isinstance(body.get("options"), dict) else {}
+        options = body.get("options")
+        if not isinstance(options, dict):
+            options = {}
         tools = body.get("tools", [])
         tool_defs = tool_definitions(tools) if isinstance(tools, list) and tools and "tools" in caps else []
 

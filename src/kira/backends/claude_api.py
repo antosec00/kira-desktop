@@ -475,7 +475,9 @@ def _schema_problem(value: Any, schema: Any, path: str = "input", depth: int = 0
     if "enum" in schema and isinstance(schema["enum"], list) and value not in schema["enum"]:
         return f"{path} is not one of the allowed values"
     if isinstance(value, dict):
-        properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        properties = schema.get("properties")
+        if not isinstance(properties, dict):
+            properties = {}
         for name in schema.get("required", []) or []:
             if name not in value:
                 return f"{path}.{name} is missing"

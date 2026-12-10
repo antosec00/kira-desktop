@@ -156,8 +156,12 @@ def tune_text(tune: Any) -> str:
         return tr("Kira Tune non è riuscito: {summary}", summary=summary)
     if state != "done":
         return ""
-    after = tune.get("after") if isinstance(tune.get("after"), dict) else {}
-    before = tune.get("before") if isinstance(tune.get("before"), dict) else None
+    after = tune.get("after")
+    if not isinstance(after, dict):
+        after = {}
+    before = tune.get("before")
+    if not isinstance(before, dict):
+        before = None
     parts = [tr("Kira Tune ha finito con {model}.", model=model)]
     if before:
         parts.append(tr("Prima: {generation} token/s scritti, {prompt} letti.", generation=speed(

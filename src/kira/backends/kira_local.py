@@ -172,7 +172,7 @@ class KiraLocal:
         stop = threading.Event()
         finished = asyncio.Event()
         queue: asyncio.Queue[Progress | None] = asyncio.Queue()
-        last = [0.0, ""]
+        last: list[Any] = [0.0, ""]
 
         def progress(event: Progress) -> None:
             now = time.monotonic()

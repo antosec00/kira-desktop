@@ -1137,9 +1137,9 @@ class OllamaBackend:
                             **({"attachments": produced} if isinstance(produced, list) and produced else {}),
                             **({"audio": spoken} if isinstance(spoken, dict) and spoken else {})})
             answer_cap = (terminal.get("max_output_tokens") if provider != "ollama" else self.output_cap)
-            if (self.local_answers and not calls
-                    and cap_reached(terminal, answer_cap if type(answer_cap) is int else None)):
-                return cap_result(self.answer_label, int(answer_cap), terminal,
+            cap = answer_cap if type(answer_cap) is int else None
+            if self.local_answers and not calls and cap is not None and cap_reached(terminal, cap):
+                return cap_result(self.answer_label, cap, terminal,
                                   tool_input=terminal.get("tool_input_incomplete") is True)
             if terminal.get("tool_input_incomplete") is True:
                 return {"state": "interrupted", "error": f"{provider} returned incomplete tool arguments; no tool from that response was executed. Continue explicitly.",

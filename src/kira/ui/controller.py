@@ -3779,6 +3779,7 @@ class Workspace(QObject):
         code = catalog.get("error_code")
         if catalog.get("available") is not False or not isinstance(code, str):
             return catalog
+        text: str | None
         if code == "PROVIDER_DISABLED":
             text = tr("{provider} è spento: accendilo in Impostazioni → Connessioni o con «Attiva provider» nell’Hub.",
                       provider=self._backend_label_for(backend))
@@ -3789,6 +3790,8 @@ class Workspace(QObject):
             text = tr("Nessun server risponde a {address}. Avvia il server (llama-server, LM Studio, Jan, vLLM) "
                       "o cambia indirizzo in Impostazioni → Connessioni.", address=address)
         else:
+            return catalog
+        if text is None:
             return catalog
         return {**catalog, "error": text, "error_translated": True}
 

@@ -435,7 +435,7 @@ def _fit_full(layout: ModelLayout, hardware: HardwareProfile, context: int, ubat
               projector_bytes: int, projector_in_ram: bool = False) -> Estimate | None:
     """Every non-expert part on the GPU, then as many expert layers as fit (the last ones)."""
     blocks = layout.block_count
-    projector = {"projector_bytes": projector_bytes, "projector_in_ram": projector_in_ram}
+    projector: dict[str, Any] = {"projector_bytes": projector_bytes, "projector_in_ram": projector_in_ram}
     if not layout.is_moe:
         result = estimate(layout, hardware, context, ubatch=ubatch, **projector)
         return result if result.fits_vram else None
@@ -453,7 +453,7 @@ def _fit_partial(layout: ModelLayout, hardware: HardwareProfile, context: int, u
                  projector_bytes: int, projector_in_ram: bool = False) -> Estimate:
     """Whole layers on the GPU, from the last one, with every expert in RAM."""
     cpu_moe = layout.block_count if layout.is_moe else 0
-    projector = {"projector_bytes": projector_bytes, "projector_in_ram": projector_in_ram}
+    projector: dict[str, Any] = {"projector_bytes": projector_bytes, "projector_in_ram": projector_in_ram}
     best = estimate(layout, hardware, context, n_cpu_moe=cpu_moe, gpu_layers=0, ubatch=ubatch, **projector)
     for layers in range(1, layout.block_count):
         candidate = estimate(layout, hardware, context, n_cpu_moe=cpu_moe, gpu_layers=layers, ubatch=ubatch,

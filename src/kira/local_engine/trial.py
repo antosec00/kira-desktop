@@ -74,6 +74,8 @@ async def measure_launch(server_path: Path, candidate: TuneCandidate, *, log_pat
                 response = await client.post("/v1/chat/completions", json=trial_request(candidate.launch.alias),
                                              headers={"Authorization": f"Bearer {server.api_key}"})
             timings = response.json().get("timings") if response.status_code == 200 else None
+            if not isinstance(timings, dict):
+                raise TypeError("no timings")
             prompt = float(timings["prompt_per_second"])
             generation = float(timings["predicted_per_second"])
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):

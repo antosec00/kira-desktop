@@ -239,7 +239,9 @@ def claude_api_cost_usd(model: str, usage: Json) -> float | None:
         return None
     reads = _valid_int(usage.get("cache_read_input_tokens")) or 0
     writes = _valid_int(usage.get("cache_creation_input_tokens")) or 0
-    detail = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
+    detail = usage.get("cache_creation")
+    if not isinstance(detail, dict):
+        detail = {}
     long_writes = _valid_int(detail.get("ephemeral_1h_input_tokens")) or 0
     short_writes = _valid_int(detail.get("ephemeral_5m_input_tokens"))
     if short_writes is None:

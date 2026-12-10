@@ -119,7 +119,8 @@ def run_error_presentation(
         summary = long_answer
     elif type(status) is int and status == 503:
         summary = tr("Il provider non era disponibile per questa richiesta (HTTP 503).")
-    elif local and outcome.get("error_code") == "LOCAL_PLAN_REFUSED" and isinstance(outcome.get("plan"), dict):
+    elif (local and isinstance(outcome, dict) and outcome.get("error_code") == "LOCAL_PLAN_REFUSED"
+          and isinstance(outcome.get("plan"), dict)):
         # «Do not start»: the numbers and the alternatives, in the interface language.
         from kira.ui.kira_local import refusal_text
         summary = refusal_text(str(run.get("model") or fallback_model or ""), outcome["plan"])
