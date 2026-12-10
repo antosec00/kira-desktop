@@ -153,7 +153,8 @@ def test_provider_enable_disable_toggle_button_persists_and_filters_selectors(mo
     qtbot.wait(40)
 
     assert not workspace.isProviderEnabled("ollama")
-    assert workspace.disabledBackends == ["ollama"]
+    # The OpenAI-compatible endpoint and the Claude API stay off until their settings turn them on.
+    assert workspace.disabledBackends == ["ollama", "openai_compatible", "claude_api"]
     assert read_preferences(workspace.paths.config)["disabled_backends"] == ["ollama"]
     assert workspace.backend == "codex"
     assert toggle.property("text") == "Attiva provider"
@@ -168,7 +169,7 @@ def test_provider_enable_disable_toggle_button_persists_and_filters_selectors(mo
     qtbot.wait(40)
 
     assert workspace.isProviderEnabled("ollama")
-    assert workspace.disabledBackends == []
+    assert workspace.disabledBackends == ["openai_compatible", "claude_api"]
     assert read_preferences(workspace.paths.config)["disabled_backends"] == []
     assert toggle.property("text") == "Disattiva provider"
     assert ollama_pill.property("text") == "Ollama"

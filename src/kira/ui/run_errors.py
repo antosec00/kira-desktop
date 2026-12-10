@@ -7,7 +7,7 @@ from typing import Any
 from kira import __version__
 from kira.ui.presentation import tr
 from kira.ui.local_runs import failure_summary as local_answer_summary
-from kira.ui.service_errors import local_engine_error_summary
+from kira.ui.service_errors import claude_api_error_summary, local_engine_error_summary
 from kira.ui.updates import detect_os_platform, redact_report_text
 
 Json = dict[str, Any]
@@ -111,7 +111,11 @@ def run_error_presentation(
     # A local model's long answer (silence past the limit, length cap) before Kira Local's own codes.
     long_answer = local_answer_summary(outcome)
     local = local_engine_error_summary(outcome.get("error_code")) if isinstance(outcome, dict) else None
-    if long_answer:
+    # The Claude API's codes: a translated explanation instead of the provider's English.
+    claude = claude_api_error_summary(outcome.get("error_code"), outcome) if isinstance(outcome, dict) else None
+    if claude:
+        summary = claude
+    elif long_answer:
         summary = long_answer
     elif type(status) is int and status == 503:
         summary = tr("Il provider non era disponibile per questa richiesta (HTTP 503).")
@@ -131,6 +135,9 @@ def run_error_presentation(
     known = _known_failure(literal_error)
     if known is not None:
         preview = known[0]
+    elif claude:
+        # The summary says it in the interface language; the service's English stays in Details.
+        preview = ""
     request = " ".join(str(run.get("prompt") or "").split())
     if len(request) > MAX_REQUEST_PREVIEW:
         request = request[:MAX_REQUEST_PREVIEW].rstrip() + "…"

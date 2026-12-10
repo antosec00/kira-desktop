@@ -197,6 +197,60 @@ def resolve_model_pricing(backend: str, model: str = "") -> ModelPricing:
     return rate("gpt-5-codex", 1.25, 0.125, 10.00, window)
 
 
+#: Claude API list prices in USD per 1M tokens: (input, 5-minute cache write, 1-hour cache
+#: write, cache read, output). Checked 2026-12-10 against platform.claude.com "Pricing".
+_CLAUDE_API_RATES: dict[str, tuple[float, float, float, float, float]] = {
+    "opus": (4.00, 5.00, 8.00, 0.20, 20.00),
+    "sonnet": (2.00, 2.50, 4.00, 0.10, 10.00),
+    "haiku": (0.10, 0.125, 0.20, 0.01, 0.50),
+    "fable": (8.00, 10.00, 16.00, 0.20, 40.00),
+}
+#: Haiku 5.5 above 100K prompt tokens: the whole request at these prices.
+_HAIKU_LONG_RATES = (0.50, 0.625, 1.00, 0.05, 2.50)
+HAIKU_LONG_PROMPT = 100_000
+
+
+def claude_api_rates(model: str, prompt_tokens: int = 0) -> tuple[float, float, float, float, float]:
+    """(input, 5m write, 1h write, cache read, output) USD per 1M tokens of a Claude API model."""
+    m = (model or "").strip().lower()
+    claude = _CLAUDE_VERSION.search(m)
+    line = claude.group(1) if claude else ""
+    version = (int(claude.group(2)), int(claude.group(3) or 0)) if claude else (0, 0)
+    current = {"opus": (5, 5), "sonnet": (5, 5), "haiku": (5, 5), "fable": (5, 2)}.get(line)
+    if current is not None and version >= current:
+        if line == "haiku" and prompt_tokens > HAIKU_LONG_PROMPT:
+            return _HAIKU_LONG_RATES
+        return _CLAUDE_API_RATES[line]
+    # Earlier models: the generic Claude rates, 1-hour writes at twice the input price.
+    pricing = resolve_model_pricing("claude_api", m or "claude")
+    return (pricing.input_per_m, pricing.cache_write_per_m, pricing.input_per_m * 2,
+            pricing.cached_input_per_m, pricing.output_per_m)
+
+
+def claude_api_cost_usd(model: str, usage: Json) -> float | None:
+    """The list-price cost of one Claude API request, from the ``usage`` Claude reported.
+
+    ``input_tokens`` are the uncached ones; cache writes are split into 5-minute and 1-hour
+    entries by ``cache_creation`` when Claude reports it (all at 5 minutes otherwise).
+    """
+    uncached = _valid_int(usage.get("input_tokens"))
+    output = _valid_int(usage.get("output_tokens"))
+    if uncached is None and output is None:
+        return None
+    reads = _valid_int(usage.get("cache_read_input_tokens")) or 0
+    writes = _valid_int(usage.get("cache_creation_input_tokens")) or 0
+    detail = usage.get("cache_creation") if isinstance(usage.get("cache_creation"), dict) else {}
+    long_writes = _valid_int(detail.get("ephemeral_1h_input_tokens")) or 0
+    short_writes = _valid_int(detail.get("ephemeral_5m_input_tokens"))
+    if short_writes is None:
+        short_writes = max(0, writes - long_writes)
+    prompt = (uncached or 0) + reads + short_writes + long_writes
+    rate_in, rate_5m, rate_1h, rate_read, rate_out = claude_api_rates(model, prompt)
+    cost = ((uncached or 0) * rate_in + short_writes * rate_5m + long_writes * rate_1h
+            + reads * rate_read + (output or 0) * rate_out) / 1_000_000.0
+    return round(cost, 8)
+
+
 def calculate_cost_telemetry(usage: Json, backend: str = "", model: str = "") -> Json:
     """Compute exact USD cost, prompt-caching hit rate, and cache savings from a usage mapping."""
     resolved_backend = str(usage.get("source") or backend or "").strip()

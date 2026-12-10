@@ -12,7 +12,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import secrets
 import shutil
 import stat
@@ -24,6 +23,20 @@ import uuid
 import httpx
 
 from kira import __version__
+from kira.backends.claude_messages import (
+    CLAUDE_CONTEXT_1M,
+    CLAUDE_ID,
+    CLAUDE_OUTPUT_128K,
+    MAX_CLAUDE_OUTPUT_TOKENS,
+    ClaudeStreamReader,
+    claude_mode,
+    claude_model_row,
+    claude_thinking,
+    claude_tools,
+    clean_model_id,
+    system_blocks,
+    thinking_budget_for_effort,
+)
 from kira.backends.deepseek_account import (
     MAX_IMAGE_BASE64_CHARS,
     PNG_DATA_URL,
@@ -34,7 +47,6 @@ from kira.backends.ollama import MAX_MODELS, OllamaBackend, StreamError
 from kira.domain.contracts import KiraError, RunContext
 from kira.domain.request_layout import (
     TURN_CONTEXT_HEADER,
-    cache_breakpoint,
     clock,
     counted_by_provider,
     estimate_request,
@@ -49,11 +61,18 @@ BACKEND = "google_cloud"
 DISCOVERY_TIMEOUT = 25.0
 MAX_DISCOVERY_BYTES = 262_144
 MAX_GOOGLE_OUTPUT_TOKENS = 65_536
-MAX_VERTEX_CLAUDE_OUTPUT_TOKENS = 32_768
 # Claude 4.6 and later on Vertex AI: 1M-token context, 128K output (platform.claude.com,
 # "Models overview" and "Claude Models on Google Cloud (Google managed)", 2026-12-04).
-VERTEX_CLAUDE_CONTEXT_1M = 1_000_000
-VERTEX_CLAUDE_OUTPUT_128K = 128_000
+MAX_VERTEX_CLAUDE_OUTPUT_TOKENS = MAX_CLAUDE_OUTPUT_TOKENS
+VERTEX_CLAUDE_CONTEXT_1M = CLAUDE_CONTEXT_1M
+VERTEX_CLAUDE_OUTPUT_128K = CLAUDE_OUTPUT_128K
+# Claude's thinking and effort rules are the Claude API's (claude_messages).
+_CLAUDE_ID = CLAUDE_ID
+_clean_vertex_model_id = clean_model_id
+_vertex_claude_mode = claude_mode
+_vertex_claude_row = claude_model_row
+_vertex_claude_thinking = claude_thinking
+_thinking_budget_for_effort = thinking_budget_for_effort
 OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_OAUTH_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_OAUTH_USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
@@ -1471,102 +1490,6 @@ def _is_anthropic_vertex_model(model: str) -> bool:
     return clean.startswith("claude-") or "publishers/anthropic/" in clean or clean.startswith("anthropic/")
 
 
-def _clean_vertex_model_id(model: str) -> str:
-    clean = model.strip()
-    for prefix in ("publishers/google/models/", "publishers/anthropic/models/", "models/", "google/", "anthropic/"):
-        if clean.startswith(prefix):
-            clean = clean[len(prefix):]
-    return clean
-
-
-_CLAUDE_ID = re.compile(r"claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?:[-@]\d{8})?$")
-
-
-def _vertex_claude_mode(model: str) -> str:
-    """How a Claude model on Vertex AI takes its thinking settings.
-
-    - ``mandatory``: thinking cannot be turned off (Opus 5.5 and later, Fable, Mythos);
-      effort is the only control, and "off" runs at ``low``.
-    - ``between_tools``: Sonnet 5.5 and later turn up-front thinking off with
-      ``between_tools``; ``disabled`` is a 400.
-    - ``adaptive``: Opus 4.7-5, Sonnet 5, Haiku 5.5 and later; ``disabled`` is accepted.
-    - ``adaptive_legacy``: Opus/Sonnet 4.6 (adaptive, sampling parameters still accepted).
-    - ``budget``: earlier models, manual ``budget_tokens``.
-    Sources: platform.claude.com "Effort" and "Models overview", checked 2026-12-04.
-    """
-    match = _CLAUDE_ID.search(_clean_vertex_model_id(model).lower())
-    if match is None:
-        return "budget"
-    line, major, minor = match.group(1), int(match.group(2)), int(match.group(3) or 0)
-    version = (major, minor)
-    if line in {"fable", "mythos"} or (line == "opus" and version >= (5, 5)):
-        return "mandatory"
-    if line == "sonnet" and version >= (5, 5):
-        return "between_tools"
-    if ((line == "opus" and version >= (4, 7)) or (line == "sonnet" and version >= (5, 0))
-            or (line == "haiku" and version >= (5, 5))):
-        return "adaptive"
-    if line in {"opus", "sonnet"} and version >= (4, 6):
-        return "adaptive_legacy"
-    return "budget"
-
-
-def _vertex_claude_row(model_id: str, name: str) -> Json:
-    """Catalog row for a Claude model that is not in the built-in catalog."""
-    mode = _vertex_claude_mode(model_id)
-    if mode == "budget":
-        context, output = 200_000, MAX_VERTEX_CLAUDE_OUTPUT_TOKENS
-        levels, default = ["off", "low", "medium", "high", "max"], "medium"
-    else:
-        context, output = VERTEX_CLAUDE_CONTEXT_1M, VERTEX_CLAUDE_OUTPUT_128K
-        levels = ["off", "low", "medium", "high", "max"] if mode == "adaptive_legacy" else [
-            "off", "low", "medium", "high", "xhigh", "max"]
-        if mode == "mandatory":
-            levels = levels[1:]
-        default = "high"
-    return {
-        "id": model_id,
-        "name": name,
-        "family": "anthropic_vertex",
-        "context_window": context,
-        "max_output_tokens": output,
-        "input_modalities": ["text", "image"],
-        "effort": {"supported_levels": levels, "default_level": default},
-    }
-
-
-def _vertex_claude_thinking(model_id: str, effort: str | None, request_cap: int) -> Json:
-    """The request fields that set thinking, effort and sampling for a Claude model on Vertex AI.
-
-    Returns a dict with any of ``thinking``, ``output_config`` and ``allow_temperature``.
-    Claude 4.7 and later reject ``temperature`` and ``budget_tokens``; Opus 5.5 rejects
-    ``thinking: disabled`` at every effort, so "off" becomes the lowest effort there.
-    """
-    mode = _vertex_claude_mode(model_id)
-    level = effort if isinstance(effort, str) and effort else None
-    if mode == "budget":
-        budget = _thinking_budget_for_effort(level)
-        if budget and budget > 0 and request_cap > budget + 1024:
-            return {"thinking": {"type": "enabled", "budget_tokens": budget}}
-        return {"allow_temperature": True}
-    if mode == "adaptive_legacy":
-        if level is None or level == "off":
-            return {"allow_temperature": True}
-        return {"thinking": {"type": "adaptive"},
-                "output_config": {"effort": "max" if level == "xhigh" else level}}
-    if level == "off":
-        if mode == "mandatory":
-            return {"output_config": {"effort": "low"}}
-        if mode == "between_tools":
-            # Accepted at effort high or below; the model default (high) applies.
-            return {"thinking": {"type": "between_tools"}}
-        return {"thinking": {"type": "disabled"}}
-    fields: Json = {"thinking": {"type": "adaptive", "display": "summarized"}}
-    if level is not None:
-        fields["output_config"] = {"effort": level}
-    return fields
-
-
 def _vertex_base_url(location: str) -> str:
     loc = (location or "global").strip()
     if loc == "global":
@@ -1750,17 +1673,6 @@ def _gemini_contents(source: Any, image_inputs: dict[str, list[Json]]) -> tuple[
     if not contents or contents[-1]["role"] != "user":
         append_turn("user", [{"text": "Continue."}])
     return contents, "\n\n".join(system)
-
-
-def _thinking_budget_for_effort(effort: str | None) -> int | None:
-    if not effort or effort == "off":
-        return 0
-    return {
-        "low": 2048,
-        "medium": 8192,
-        "high": 24576,
-        "max": 32768,
-    }.get(effort)
 
 
 def _thinking_config_for_gemini(model_id: str, effort: str | None, max_output: int) -> Json | None:
@@ -3206,28 +3118,11 @@ class GoogleCloudBackend(OllamaBackend):
             "stream": True,
         }
         if system_text:
-            request["system"] = [
-                {
-                    "type": "text",
-                    "text": system_text,
-                    "cache_control": cache_breakpoint(cache_ttl),
-                }
-            ]
+            request["system"] = system_blocks(system_text, cache_ttl)
 
-        tools = body.get("tools", [])
-        if isinstance(tools, list) and tools:
-            built_tools: list[Json] = [
-                {
-                    "name": item["function"]["name"],
-                    "description": item["function"].get("description", ""),
-                    "input_schema": item["function"].get("parameters", {"type": "object"}),
-                }
-                for item in tools
-                if isinstance(item, dict) and isinstance(item.get("function"), dict)
-            ]
-            if built_tools:
-                built_tools[-1] = {**built_tools[-1], "cache_control": cache_breakpoint(cache_ttl)}
-                request["tools"] = built_tools
+        built_tools = claude_tools(body.get("tools", []), cache_ttl)
+        if built_tools:
+            request["tools"] = built_tools
 
         effort = ctx.settings.get("reasoning_effort") if ctx else None
         thinking_fields = _vertex_claude_thinking(
@@ -3240,15 +3135,8 @@ class GoogleCloudBackend(OllamaBackend):
             if isinstance(temperature, (int, float)) and not isinstance(temperature, bool):
                 request["temperature"] = temperature
 
-        text = ""
-        thought_text = ""
-        blocks: dict[int, Json] = {}
+        reader = ClaudeStreamReader()
         tool_calls: list[Json] = []
-        input_tokens: int | None = None
-        cached_input_tokens: int | None = None
-        output_tokens: int | None = None
-        stop_reason = ""
-        message_stopped = False
         incomplete_tool_input = False
         total = 0
         limit = int(ctx.settings.get("max_output_bytes", 4 * 1024 * 1024)) if ctx else 65_536
@@ -3351,89 +3239,52 @@ class GoogleCloudBackend(OllamaBackend):
                             raise StreamError("Vertex AI Claude emitted invalid Messages data") from exc
                         if not isinstance(record, dict):
                             continue
-                        event_type = event or str(record.get("type") or "")
-                        if event_type == "message_start":
-                            usage = record.get("message", {}).get("usage", {})
-                            if isinstance(usage, dict):
-                                raw_in = usage.get("input_tokens")
-                                cache_read = usage.get("cache_read_input_tokens")
-                                cache_write = usage.get("cache_creation_input_tokens")
-                                parts_in = [v for v in (raw_in, cache_read, cache_write) if type(v) is int and v >= 0]
-                                input_tokens = sum(parts_in) if parts_in else None
-                                if type(cache_read) is int and cache_read >= 0:
-                                    cached_input_tokens = cache_read
-                        elif event_type == "content_block_start":
-                            index = record.get("index")
-                            block = record.get("content_block")
-                            if type(index) is int and isinstance(block, dict):
-                                blocks[index] = dict(block)
-                                if block.get("type") == "text" and isinstance(block.get("text"), str) and block["text"]:
-                                    text += block["text"]
-                                    if ctx:
-                                        await ctx.emit("message.delta", {"content": block["text"], "item_id": item_id})
-                        elif event_type == "content_block_delta":
-                            index = record.get("index")
-                            delta = record.get("delta")
-                            if type(index) is int and isinstance(delta, dict):
-                                dtype = delta.get("type")
-                                if dtype == "text_delta" and isinstance(delta.get("text"), str):
-                                    value = delta["text"]
-                                    text += value
-                                    if ctx and value:
-                                        await ctx.emit("message.delta", {"content": value, "item_id": item_id})
-                                elif dtype == "thinking_delta" and isinstance(delta.get("thinking"), str):
-                                    tval = delta["thinking"]
-                                    if tval:
-                                        thought_text += tval
-                                        if ctx and summary_item_id:
-                                            await ctx.emit(
-                                                "reasoning.summary.delta",
-                                                {
-                                                    "source": "provider_summary",
-                                                    "provider": BACKEND,
-                                                    "item_id": summary_item_id,
-                                                    "content": tval,
-                                                },
-                                            )
-                                elif dtype == "input_json_delta":
-                                    blk = blocks.get(index)
-                                    if blk is not None and blk.get("type") == "tool_use":
-                                        blk["partial_json"] = blk.get("partial_json", "") + str(
-                                            delta.get("partial_json", "")
-                                        )
-                        elif event_type == "message_delta":
-                            delta = record.get("delta", {})
-                            usage = record.get("usage", {})
-                            stop_reason = str(delta.get("stop_reason", "")) if isinstance(delta, dict) else ""
-                            output_tokens = usage.get("output_tokens") if isinstance(usage, dict) else None
-                        elif event_type == "error":
-                            raise StreamError("Vertex AI Claude Messages request failed")
-                        elif event_type == "message_stop":
-                            message_stopped = True
+                        stop = False
+                        for kind, value in reader.read(record, event):
+                            if kind == "text":
+                                if ctx:
+                                    await ctx.emit("message.delta", {"content": value, "item_id": item_id})
+                            elif kind == "thinking":
+                                if ctx and summary_item_id:
+                                    await ctx.emit(
+                                        "reasoning.summary.delta",
+                                        {
+                                            "source": "provider_summary",
+                                            "provider": BACKEND,
+                                            "item_id": summary_item_id,
+                                            "content": value,
+                                        },
+                                    )
+                            elif kind == "error":
+                                raise StreamError("Vertex AI Claude Messages request failed")
+                            elif kind == "stop":
+                                stop = True
+                        if stop:
                             break
                         event = ""
                 break
 
         self._last_request_completed_at = time.monotonic()
+        input_tokens = reader.input_tokens
         if isinstance(input_tokens, int) and input_tokens > 0:
             self._last_prompt_tokens = input_tokens
 
-        if not message_stopped:
+        if not reader.stopped:
             raise StreamError("Vertex AI Claude stream ended without message_stop")
 
-        if ctx and summary_item_id and thought_text:
+        if ctx and summary_item_id and reader.thinking:
             await ctx.emit(
                 "reasoning.summary.completed",
                 {
                     "source": "provider_summary",
                     "provider": BACKEND,
                     "item_id": summary_item_id,
-                    "content": thought_text,
+                    "content": reader.thinking,
                     "complete": True,
                     "truncated": False,
                 },
             )
-        elif ctx and not thought_text:
+        elif ctx and not reader.thinking:
             await ctx.emit(
                 "reasoning.summary.status",
                 {
@@ -3444,7 +3295,8 @@ class GoogleCloudBackend(OllamaBackend):
                 },
             )
 
-        for index, block in sorted(blocks.items()):
+        stop_reason = reader.stop_reason
+        for index, block in sorted(reader.blocks.items()):
             if block.get("type") != "tool_use":
                 continue
             if stop_reason == "max_tokens":
@@ -3469,7 +3321,7 @@ class GoogleCloudBackend(OllamaBackend):
         if incomplete_tool_input:
             tool_calls.clear()
 
-        message: Json = {"role": "assistant", "content": text}
+        message: Json = {"role": "assistant", "content": reader.text}
         if tool_calls:
             message["tool_calls"] = tool_calls
         terminal = {
@@ -3484,8 +3336,8 @@ class GoogleCloudBackend(OllamaBackend):
                 else stop_reason
             ),
             "prompt_eval_count": input_tokens,
-            "cached_input_tokens": cached_input_tokens,
-            "eval_count": output_tokens,
+            "cached_input_tokens": reader.cached_input_tokens,
+            "eval_count": reader.output_tokens,
             "max_output_tokens": request_cap,
             "tool_input_incomplete": incomplete_tool_input,
             "request_estimate": counted_by_provider(request_estimate, input_tokens),

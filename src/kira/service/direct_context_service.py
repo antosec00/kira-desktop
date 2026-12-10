@@ -222,7 +222,7 @@ class DirectContexts:
         return {"backend": session["backend"], "model": session["model"], "account_id": public_account_id,
                 "provider_generation": saved["generation"],
                 "mode": "automatic_maximum" if session["backend"] == "openai_chatgpt" else
-                        "automatic_kira" if session["backend"] == "deepseek_account"
+                        "automatic_kira" if session["backend"] in {"deepseek_account", "claude_api"}
                         or session["backend"] in LOCAL_MODEL_BACKENDS and self.local_compaction() else "provider_managed",
                 "policy": policy,
                 "metrics": {**metrics, "compaction_count": metrics.get("compactions", 0 if saved["has_state"] else None),

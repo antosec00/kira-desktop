@@ -283,6 +283,25 @@ unverified. If the provider responds with an **HTTP 400 or 413** that
 explicitly indicates a full context, Kira compacts **once** and retries that
 request; other errors are not retried.
 
+### Claude API
+
+With the Claude API the mode is **Automatic — Kira compaction**, but the history
+is not rebuilt on every turn: Opus 5.5, Sonnet 5.5 and Fable bind every thinking
+block to the messages before it, which must come back identical. So Kira keeps
+an **append-only history**: every message, including the turn context, tool
+results and thinking blocks with their signature, stays as it was sent or
+received, saved with the chat's context state. The stable context opens the
+history; when it changes, the new version is appended. The first turn of a chat
+that already has turns from other providers reads them from Kira's archive as
+text. The threshold is Claude on OpenRouter's (**120,000 tokens** with a 1M
+window, never more than half the window) and the estimate is calibrated with
+Claude's input token counts. Compaction happens only **between turns**, never in
+the middle of a tool round: Claude summarizes the history and the history starts
+again from the stable context plus the summary; no earlier thinking block is
+sent again. If the API reports a full context before the turn has an answer,
+Kira compacts and retries once; in the middle of a tool round the turn stops and
+asks for a new message.
+
 ### Claude Code · personal use (experimental)
 
 The chat corresponds to a **Claude Code session** that Kira resumes at every
@@ -351,7 +370,7 @@ Nothing changes for the other models.
 
 Open **Context and memory** from the **Context** button under the chat, from
 **Manage chat** or from the **Usage** panel. With Direct OpenAI, DeepSeek
-Account, Ollama and the OpenAI-compatible endpoint (with the other providers,
+Account, Claude API, Ollama and the OpenAI-compatible endpoint (with the other providers,
 and with local models when compaction is off, the button does not appear),
 **Compact now**
 starts an explicit

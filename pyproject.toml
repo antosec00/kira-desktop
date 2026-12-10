@@ -28,6 +28,7 @@ classifiers = [
 ]
 dependencies = [
     "PySide6-Essentials==6.11.3",
+    "anthropic==2.19.0",
     "cryptography==50.0.2",
     "httpx==0.28.1",
     "markdown-it-py==4.0.0",

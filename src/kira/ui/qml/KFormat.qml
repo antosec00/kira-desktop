@@ -16,6 +16,7 @@ QtObject {
         case "openrouter": return qsTr("OpenRouter")
         case "kira_cloud": return qsTr("Kira Cloud")
         case "openai_compatible": return qsTr("Endpoint compatibile OpenAI")
+        case "claude_api": return "Claude API"
         case "kira_local": return qsTr("Kira Local (anteprima)")
         }
         return String(backend || "")

@@ -389,6 +389,19 @@ Item {
                         Layout.fillWidth: true
                         enabled: pane.serviceEditable && !endpointAccount.busy
                         spacing: 12
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: pane.availableWidth < 600 ? 1 : 2
+                            columnSpacing: 20
+                            rowSpacing: 12
+                            Label { text: qsTr("Usa l’endpoint compatibile OpenAI (spento finché non lo accendi)") }
+                            Toggle {
+                                objectName: "settingsEndpointEnabled"
+                                checked: workspace.settings.openai_compatible_enabled === true
+                                onToggled: { workspace.setProviderEnabled("openai_compatible", checked); checked = Qt.binding(function() { return workspace.settings.openai_compatible_enabled === true }) }
+                                Accessible.name: qsTr("Attiva l’endpoint compatibile OpenAI")
+                            }
+                        }
                         Label { text: qsTr("Indirizzo base") }
                         TextField {
                             id: endpointBaseInput
@@ -444,6 +457,68 @@ Item {
                             }
                         }
                         Note { objectName: "settingsEndpointStatus"; text: endpointAccount.statusText }
+                    }
+                    Rule {}
+                    Heading { text: qsTr("Claude API") }
+                    Note {
+                        text: qsTr("I modelli Claude con l’API di Anthropic, pagati a consumo con i crediti della Console. Funzionano qui anche i crediti API inclusi nei piani Claude Max, Ultra e Team.")
+                    }
+                    ColumnLayout {
+                        objectName: "claudeApiSettings"
+                        Layout.fillWidth: true
+                        onVisibleChanged: if (visible && workspace.settings.claude_api_enabled === true) claudeApiAccount.refresh()
+                        enabled: pane.serviceEditable && !claudeApiAccount.busy
+                        spacing: 12
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: pane.availableWidth < 600 ? 1 : 2
+                            columnSpacing: 20
+                            rowSpacing: 12
+                            Label { text: qsTr("Usa Claude API (spento finché non lo accendi)") }
+                            Toggle {
+                                objectName: "settingsClaudeApiEnabled"
+                                checked: workspace.settings.claude_api_enabled === true
+                                onToggled: { workspace.setProviderEnabled("claude_api", checked); checked = Qt.binding(function() { return workspace.settings.claude_api_enabled === true }) }
+                                Accessible.name: qsTr("Attiva Claude API")
+                            }
+                        }
+                        Label { text: qsTr("Chiave API di Anthropic") }
+                        TextField {
+                            id: claudeApiKeyInput
+                            objectName: "settingsClaudeApiKey"
+                            echoMode: TextInput.Password
+                            placeholderText: claudeApiAccount.apiKeyConfigured
+                                ? qsTr("Salvata; scrivine una nuova per sostituirla")
+                                : qsTr("sk-ant-…, oppure lascia vuoto e usa ant auth login")
+                            Layout.fillWidth: true
+                            selectByMouse: true
+                            Accessible.name: qsTr("Chiave API di Anthropic")
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 10
+                            KButton {
+                                objectName: "settingsClaudeApiSave"
+                                text: qsTr("Salva")
+                                primary: true
+                                enabled: claudeApiKeyInput.text.trim().length > 0
+                                onClicked: { claudeApiAccount.saveKey(claudeApiKeyInput.text); claudeApiKeyInput.text = "" }
+                            }
+                            KButton {
+                                objectName: "settingsClaudeApiRemove"
+                                text: qsTr("Rimuovi")
+                                visible: claudeApiAccount.apiKeyConfigured
+                                onClicked: claudeApiAccount.removeKey()
+                            }
+                            KButton {
+                                objectName: "settingsClaudeApiKeysLink"
+                                text: qsTr("Crea una chiave nella Console")
+                                subtle: true
+                                onClicked: Qt.openUrlExternally(claudeApiAccount.keysUrl)
+                                toolTipText: claudeApiAccount.keysUrl
+                            }
+                        }
+                        Note { objectName: "settingsClaudeApiStatus"; text: claudeApiAccount.statusText }
                     }
                     Rule {}
                     Heading { text: qsTr("Kira Local (anteprima)") }

@@ -89,6 +89,16 @@ SETTING_WINDOW = "endpoint_setting"
 ASSUMED_WINDOW_SOURCE = "endpoint_default_assumed"
 
 ENDPOINT_CAPABILITIES: Json = {**CAPABILITIES, "tools": False, "images": False}
+#: Off until turned on in Settings → Connections (setting openai_compatible_enabled).
+OFF_MESSAGE = "The OpenAI-compatible endpoint is off: turn it on in Settings → Connections."
+#: No server answered at the address: the interface explains this code in its own language.
+UNREACHABLE = "ENDPOINT_UNREACHABLE"
+
+
+def disabled_catalog() -> Json:
+    """The catalog of the provider while it is off: no server contacted, no warning."""
+    return {"capabilities": ENDPOINT_CAPABILITIES, "available": False, "disabled": True, "models": [],
+            "error_code": "PROVIDER_DISABLED", "error": OFF_MESSAGE}
 
 
 class EndpointHTTPError(httpx.HTTPStatusError):
@@ -506,7 +516,12 @@ class OpenAIEndpointBackend(OllamaBackend):
                       if status in {401, 403} else exc.safe_detail or "error")
             return {**base, "available": False, "models": [], "error_code": code,
                     "error": f"{self.label} at {self.endpoint}: HTTP {status}, {reason}"[:400]}
-        except (httpx.HTTPError, StreamError, TimeoutError, ValueError) as exc:
+        except (httpx.TransportError, TimeoutError):
+            # Nothing listens at the address (or it never answered): a fixed message, no exception text.
+            return {**base, "available": False, "models": [], "error_code": UNREACHABLE,
+                    "error": f"No server answers at {self.endpoint}. Start the server (llama-server, "
+                             "LM Studio, Jan, vLLM) or change the address in Settings → Connections."}
+        except (httpx.HTTPError, StreamError, ValueError) as exc:
             reason = str(exc)[:200] or type(exc).__name__
             return {**base, "available": False, "models": [], "error_code": "PROVIDER_UNAVAILABLE",
                     "error": f"{self.label} unavailable at {self.endpoint}: {reason}. Start the server "

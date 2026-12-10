@@ -317,6 +317,30 @@ def test_kira_local_is_off_by_default_and_its_switch_saves_the_setting(settings_
     assert not any(request[0] == "run.start" for request in requests)
 
 
+def test_the_openai_compatible_endpoint_is_off_by_default_and_explains_a_silent_server(settings_ui, qtbot):
+    view, window, requests = settings_ui
+    switch = control(window, "settingsEndpointEnabled")
+    assert switch.property("checked") is False
+    assert "openai_compatible" in view.disabledBackends and not view.isProviderEnabled("openai_compatible")
+    assert "openai_compatible" not in evaluate(control(window, "backendBox"), "availableBackendIds.join(',')").split(",")
+    click(window, "settingsEndpointEnabled")
+    assert requests[-1][:2] == ("settings.update", {"openai_compatible_enabled": True})
+    requests[-1][2]({"settings": {"openai_compatible_enabled": True}})
+    qtbot.wait(20)
+    assert switch.property("checked") is True and view.isProviderEnabled("openai_compatible")
+    assert requests[-1][:2] == ("backend.discover", {"backend": "openai_compatible"})
+    # A server that does not answer: a translated explanation, never the exception text.
+    requests[-1][2]({"available": False, "models": [], "error_code": "ENDPOINT_UNREACHABLE",
+                     "endpoint": "http://127.0.0.1:8080/v1",
+                     "error": "No server answers at http://127.0.0.1:8080/v1. Start the server."})
+    view._backend = "openai_compatible"
+    text = view.providerText
+    assert text.startswith("Nessun server risponde a http://127.0.0.1:8080/v1. Avvia il server")
+    assert "ENDPOINT_UNREACHABLE" not in text
+    view.setUiPreference("language", "en")
+    assert view.providerText.startswith("No server answers at http://127.0.0.1:8080/v1. Start the server (llama-server")
+
+
 def test_kira_local_settings_show_the_plan_and_run_kira_tune_with_its_speeds(settings_ui, qtbot):
     view, window, requests = settings_ui
     view._receive_settings({"settings": {"kira_local_enabled": True, "kira_local_idle_minutes": 10}})
@@ -364,3 +388,63 @@ def test_kira_local_settings_show_the_plan_and_run_kira_tune_with_its_speeds(set
     local._apply({**base, "running": {"model": "qwen4-35b-iq2s", "context_window": 65536, "in_use": True}})
     qtbot.wait(20)
     assert not tune.property("enabled")
+
+
+def test_the_claude_api_is_off_by_default_and_its_panel_never_shows_the_key(settings_ui, qtbot):
+    view, window, requests = settings_ui
+    account = view.claudeApiAccount
+    switch = control(window, "settingsClaudeApiEnabled")
+    assert switch.property("checked") is False
+    assert "claude_api" in view.disabledBackends and not view.isProviderEnabled("claude_api")
+    assert "claude_api" not in evaluate(control(window, "backendBox"), "availableBackendIds.join(',')").split(",")
+    assert evaluate(control(window, "backendBox"), "kformat.providerLabel('claude_api')") == "Claude API"
+    # While it is off, showing the panel asks the service nothing and guesses no status.
+    reveal(window, control(window, "settingsClaudeApiStatus"))
+    assert not requests and account.statusText == ""
+    account._apply({"connected": False, "credential": "none", "api_key_configured": False, "library": True})
+    assert account.statusText.startswith("Non configurato")
+    assert evaluate(control(window, "settingsClaudeApiKey"), "echoMode === TextInput.Password") is True
+    assert not control(window, "settingsClaudeApiRemove").property("visible")
+    # Saving a key sends it once; the answer names the credential, never the key.
+    control(window, "settingsClaudeApiKey").setProperty("text", "sk-ant-test-0000")
+    qtbot.wait(20)
+    click(window, "settingsClaudeApiSave")
+    assert requests[-1][:2] == ("backend.account", {"backend": "claude_api", "action": "configure",
+                                                    "api_key": "sk-ant-test-0000"})
+    assert control(window, "settingsClaudeApiKey").property("text") == ""
+    requests[-1][2]({"connected": True, "credential": "saved_key", "api_key_configured": True, "library": True})
+    qtbot.wait(20)
+    assert account.statusText == "In uso: la chiave salvata in Kira."
+    assert control(window, "settingsClaudeApiRemove").property("visible")
+    assert "sk-ant-test-0000" not in account.statusText
+    # Turning it on asks for the catalog; an exhausted credit is explained in the interface language.
+    click(window, "settingsClaudeApiEnabled")
+    assert requests[-1][:2] == ("settings.update", {"claude_api_enabled": True})
+    requests[-1][2]({"settings": {"claude_api_enabled": True}})
+    qtbot.wait(20)
+    assert view.isProviderEnabled("claude_api")
+    assert requests[-2][:2] == ("backend.account", {"backend": "claude_api", "action": "status"})
+    assert requests[-1][:2] == ("backend.discover", {"backend": "claude_api"})
+    requests[-1][2]({"available": False, "models": [], "error_code": "CLAUDE_API_CREDIT_EXHAUSTED",
+                     "error": "The Claude API credit balance is exhausted."})
+    view._backend = "claude_api"
+    assert view.providerText == "Credito API esaurito: si rinnova con il piano o si ricarica nella Console."
+    assert "esaurito" in account.statusText
+    view.setUiPreference("language", "en")
+    assert "API credit" in view.providerText and "Console" in view.providerText
+
+
+def test_claude_api_failures_are_explained_in_the_interface_language():
+    from kira.ui.run_errors import run_error_presentation
+
+    run = {"state": "failed", "backend": "claude_api", "model": "claude-opus-5-5", "prompt": "hi",
+           "error": "Claude declined to continue this request (category: cyber).",
+           "outcome": {"error_code": "CLAUDE_API_REFUSAL", "category": "cyber", "explanation": "Not allowed."}}
+    card = run_error_presentation(run, "")
+    assert card["summary"].startswith("Claude ha rifiutato di continuare questa richiesta.")
+    assert "cyber" in card["summary"] and "Not allowed." in card["summary"]
+    assert card["errorPreview"] == ""
+    limited = run_error_presentation({**run, "error": "The Claude API rate limit was reached (429).",
+                                      "outcome": {"error_code": "CLAUDE_API_RATE_LIMITED",
+                                                  "retry_after_seconds": 12}}, "")
+    assert "12 secondi" in limited["summary"] and "429" not in limited["summary"]

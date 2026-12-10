@@ -287,6 +287,27 @@ verificata. Se il provider risponde con un **HTTP 400 o 413** che indica
 esplicitamente il contesto pieno, Kira compatta **una volta** e ritenta quella
 richiesta; altri errori non vengono ritentati.
 
+### Claude API
+
+Con Claude API la modalità è **Automatico — compattazione Kira**, ma la storia
+non viene ricostruita a ogni turno: Opus 5.5, Sonnet 5.5 e Fable legano ogni
+blocco di ragionamento ai messaggi che lo precedono, che devono tornare
+identici. Kira tiene quindi una **storia che cresce solo in coda**: ogni
+messaggio, compresi il contesto del turno, i risultati degli strumenti e i
+blocchi di ragionamento con la loro firma, resta com'è stato inviato o ricevuto,
+salvato con lo stato del contesto della chat. Il contesto stabile apre la
+storia; quando cambia, la nuova versione si aggiunge in coda. Il primo turno di
+una chat che ha già turni di altri provider li legge dall'archivio di Kira come
+testo. La soglia è quella di Claude su OpenRouter (**120.000 token** con una
+finestra di 1M, mai più di metà della finestra) e la stima è tarata con i
+token d'ingresso di Claude. La compattazione avviene solo **tra un turno e
+l'altro**, mai a metà di un giro di strumenti: Claude riassume la storia e la
+storia riparte dal contesto stabile più il riassunto; nessun blocco di
+ragionamento precedente viene più inviato. Se l'API dice che il contesto è
+pieno prima che il turno abbia avuto risposta, Kira compatta e riprova una
+volta; a metà di un giro di strumenti il turno si ferma e chiede un nuovo
+messaggio.
+
 ### Claude Code · uso personale (sperimentale)
 
 La chat corrisponde a una **sessione Claude Code** che Kira riprende a ogni
@@ -357,7 +378,7 @@ nulla.
 ## 6. Contesto e memoria: compattare
 
 Apri **Contesto e memoria** dal pulsante **Contesto** sotto la chat, da
-**Gestisci chat** o dal pannello **Uso**. Con OpenAI diretto, DeepSeek Account, Ollama e l'endpoint
+**Gestisci chat** o dal pannello **Uso**. Con OpenAI diretto, DeepSeek Account, Claude API, Ollama e l'endpoint
 compatibile OpenAI (con gli altri provider, e con i modelli locali se la compattazione è spenta, il
 pulsante non compare), **Compatta ora** avvia una
 compattazione esplicita:

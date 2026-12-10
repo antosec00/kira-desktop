@@ -106,7 +106,8 @@ def test_optional_claude_code_opentelemetry_floor_is_locked_across_targets():
 
     runtime_lock = (ROOT / "packaging/requirements.lock.txt").read_text()
     assert "claude-agent-sdk" not in runtime_lock
-    assert "opentelemetry-api" not in runtime_lock
+    # The Claude API provider's library needs it at runtime: one locked version for every target.
+    assert f"opentelemetry-api=={otel_packages[0]['version']} " in runtime_lock
 
 
 def test_windows_claude_code_procedure_installs_the_locked_extra():

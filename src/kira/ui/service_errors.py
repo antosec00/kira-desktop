@@ -7,7 +7,7 @@ literal beside it, so no detail is lost and no service text is translated.
 
 from typing import Any
 
-from kira.ui.presentation import tr
+from kira.ui.presentation import join_ui, tr
 
 #: Codes whose outcome cannot be known from the reply: the request may have
 #: been applied. Their durable identity must be kept for an exact retry.
@@ -52,11 +52,53 @@ def local_engine_error_summary(code: Any) -> str | None:
     return None
 
 
+def claude_api_error_summary(code: Any, details: Any = None) -> str | None:
+    """Explain the Claude API's codes (``CLAUDE_API_*``): never the library's English text."""
+    if not isinstance(code, str) or not code.startswith("CLAUDE_API_"):
+        return None
+    details = details if isinstance(details, dict) else {}
+    seconds = details.get("retry_after_seconds")
+    wait = (tr("riprova tra {seconds} secondi", seconds=str(seconds)) if type(seconds) is int and seconds > 0
+            else tr("riprova tra poco"))
+    if code == "CLAUDE_API_REFUSAL":
+        parts = [tr("Claude ha rifiutato di continuare questa richiesta.")]
+        category = details.get("category")
+        if isinstance(category, str) and category:
+            parts.append(tr("Categoria: {category}.", category=category))
+        explanation = details.get("explanation")
+        if isinstance(explanation, str) and explanation:
+            parts.append(tr("Spiegazione: {explanation}", explanation=explanation))
+        return join_ui(parts, " ")
+    known = {
+        "CLAUDE_API_LIBRARY_MISSING": tr("Manca la libreria di Anthropic: aggiorna Kira."),
+        "CLAUDE_API_NO_CREDENTIAL": tr("Claude API non configurato: salva una chiave in Impostazioni → Connessioni "
+                                       "o accedi con ant auth login."),
+        "CLAUDE_API_KEY_INVALID": tr("Chiave API non valida o accesso scaduto: controlla la chiave in Impostazioni → "
+                                     "Connessioni o ripeti ant auth login."),
+        "CLAUDE_API_CREDIT_EXHAUSTED": tr("Credito API esaurito: si rinnova con il piano o si ricarica nella Console."),
+        "CLAUDE_API_SPEND_LIMIT": tr("L’organizzazione ha raggiunto il limite di spesa dell’API: alzalo nella Console "
+                                     "o aspetta il mese prossimo."),
+        "CLAUDE_API_RAMP_LIMIT": tr("L’uso dell’API sta crescendo più in fretta di quanto l’account consente: {wait}.",
+                                    wait=wait),
+        "CLAUDE_API_RATE_LIMITED": tr("Troppe richieste in poco tempo (limite di frequenza dell’API): {wait}.", wait=wait),
+        "CLAUDE_API_OVERLOADED": tr("I server di Anthropic sono sovraccarichi: riprova tra poco."),
+        "CLAUDE_API_MODEL_NOT_FOUND": tr("Modello non trovato, o la chiave non può usarlo: scegline un altro e aggiorna "
+                                         "il catalogo."),
+        "CLAUDE_API_PERMISSION": tr("La chiave non ha il permesso per questa richiesta."),
+        "CLAUDE_API_CONTEXT_FULL": tr("La richiesta supera la finestra di contesto del modello: compatta la chat o "
+                                      "comincia una chat nuova."),
+        "CLAUDE_API_SERVER_ERROR": tr("Errore interno dell’API di Claude: riprova tra poco."),
+        "CLAUDE_API_UNREACHABLE": tr("L’API di Claude non risponde: controlla la connessione a Internet."),
+        "CLAUDE_API_INTERRUPTED": tr("La risposta di Claude si è interrotta prima della fine: riprova."),
+    }
+    return known.get(code, tr("L’API di Claude ha rifiutato la richiesta. Apri i dettagli dell’esecuzione."))
+
+
 def error_summary(code: Any) -> str | None:
     """Explain a known service error code; unknown codes have no summary."""
     if not isinstance(code, str):
         return None
-    local = local_engine_error_summary(code)
+    local = local_engine_error_summary(code) or claude_api_error_summary(code)
     if local is not None:
         return local
     return {
@@ -74,6 +116,7 @@ def error_summary(code: Any) -> str | None:
         "PERMISSION_DENIED": tr("Operazione non consentita dai permessi del progetto o della chat."),
         "UNSAFE_PATH": tr("Percorso non consentito: usa un file contenuto nel progetto."),
         "LIMIT_REACHED": tr("È stato raggiunto un limite del servizio."),
+        "PROVIDER_DISABLED": tr("Questo provider è spento: accendilo in Impostazioni → Connessioni."),
     }.get(code)
 
 

@@ -83,6 +83,7 @@ KNOWN_BACKENDS: tuple[str, ...] = (
     "kira_cloud",
     "openai_compatible",
     "kira_local",
+    "claude_api",
 )
 
 DEFAULTS = {

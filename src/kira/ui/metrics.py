@@ -96,7 +96,7 @@ def context_card(context: dict[str, Any]) -> dict[str, Any]:
             row(tr("Ultima stima del contesto"), count(None if partial else metrics.get("estimated_tokens")))]
     # DeepSeek keeps Kira-managed compaction; OpenAI direct plans on the catalog maximum.
     if context.get("mode") == "automatic_kira" or context.get("backend") in {"deepseek_account", "ollama",
-                                                                              "openai_compatible", "kira_local"}:
+                                                                              "openai_compatible", "claude_api", "kira_local"}:
         note: str = tr("Automatico — compattazione Kira. Fonte: {source}. {verification} Lo spazio residuo non è misurato.",
                        source=source, verification=verification)
     else:
@@ -228,6 +228,7 @@ def present_metrics(usage: dict[str, Any], resources: dict[str, Any],
                 "google_cloud": tr("Google Cloud · Vertex AI"),
                 "openrouter": tr("OpenRouter"),
                 "openai_compatible": tr("Endpoint compatibile OpenAI"),
+                "claude_api": "Claude API",
                 "kira_local": tr("Kira Local (anteprima)"),
         "kira_cloud": tr("Kira Cloud")}.get(source, source)
     scope = usage.get("scope")

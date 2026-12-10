@@ -288,8 +288,9 @@ def test_exported_requirements_are_hash_locked_runtime_dependencies_only(build_w
     build_windows._export_requirements(target)
     text = target.read_text()
     names = set(re.findall(r"^([a-z0-9][a-z0-9_.-]*)==", text, re.M))
-    assert {"pyside6-essentials", "playwright", "wasmtime", "pydantic"} <= names
-    for name in ("claude-agent-sdk", "mcp", "opentelemetry-api"):
+    assert {"pyside6-essentials", "playwright", "wasmtime", "pydantic", "anthropic", "jiter"} <= names
+    # The Claude Code extra stays out. opentelemetry-api is in: the Claude API provider's library needs it.
+    for name in ("claude-agent-sdk", "mcp"):
         assert name not in names
     # No header: it would carry the build machine's path into the installer.
     assert not text.startswith("#")

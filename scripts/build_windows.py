@@ -610,7 +610,7 @@ def _install_wheels(requirements: Path, site_packages: Path) -> None:
         for leftover in sorted(site_packages.rglob(name), reverse=True):
             if leftover.is_dir():
                 shutil.rmtree(leftover)
-    for required in ("PySide6", "playwright", "pydantic_core", "wasmtime"):
+    for required in ("PySide6", "playwright", "pydantic_core", "wasmtime", "anthropic", "jiter"):
         if not (site_packages / required).is_dir():
             raise RuntimeError(f"The Windows wheels did not install {required}")
 

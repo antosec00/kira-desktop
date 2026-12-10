@@ -1056,5 +1056,15 @@
   "Finestra di contesto dell’endpoint in token, usata se il server non la dichiara": "Endpoint context window in tokens, used when the server does not report one",
   "Salva endpoint": "Save endpoint",
   "Rimuovi chiave": "Remove key",
-  "Modelli di un server locale compatibile OpenAI (llama-server, LM Studio, Jan, vLLM) all’indirizzo %1. Indirizzo, chiave e finestra di contesto si impostano in Impostazioni → Connessioni; Kira compatta le chat lunghe come con Ollama.": "Models of a local OpenAI-compatible server (llama-server, LM Studio, Jan, vLLM) at %1. Address, key and context window are set in Settings → Connections; Kira compacts long chats as it does with Ollama."
+  "Modelli di un server locale compatibile OpenAI (llama-server, LM Studio, Jan, vLLM) all’indirizzo %1. Indirizzo, chiave e finestra di contesto si impostano in Impostazioni → Connessioni; Kira compatta le chat lunghe come con Ollama.": "Models of a local OpenAI-compatible server (llama-server, LM Studio, Jan, vLLM) at %1. Address, key and context window are set in Settings → Connections; Kira compacts long chats as it does with Ollama.",
+  "Usa l’endpoint compatibile OpenAI (spento finché non lo accendi)": "Use the OpenAI-compatible endpoint (off until you turn it on)",
+  "Attiva l’endpoint compatibile OpenAI": "Turn on the OpenAI-compatible endpoint",
+  "Attiva Claude API": "Turn on the Claude API",
+  "Chiave API di Anthropic": "Anthropic API key",
+  "Claude API": "Claude API",
+  "Crea una chiave nella Console": "Create a key in the Console",
+  "I modelli Claude con l’API di Anthropic, pagati a consumo con i crediti della Console. Funzionano qui anche i crediti API inclusi nei piani Claude Max, Ultra e Team.": "Claude models through Anthropic's API, paid per use with Console credits. The API credits included in the Claude Max, Ultra and Team plans work here too.",
+  "Salvata; scrivine una nuova per sostituirla": "Saved; type a new one to replace it",
+  "Usa Claude API (spento finché non lo accendi)": "Use the Claude API (off until you turn it on)",
+  "sk-ant-…, oppure lascia vuoto e usa ant auth login": "sk-ant-…, or leave empty and use ant auth login"
 }

@@ -209,6 +209,20 @@ async def test_without_props_the_setting_or_an_assumed_window_is_used():
         assert (detail["context_window"], detail["window_source"]) == expected
 
 
+async def test_a_server_that_does_not_answer_is_reported_without_the_exception_text():
+    def refuse(request):
+        raise httpx.ConnectError("All connection attempts failed", request=request)
+
+    backend = endpoint(refuse)
+    try:
+        catalog = await backend.discover()
+    finally:
+        await backend.close()
+    assert catalog["available"] is False and catalog["error_code"] == "ENDPOINT_UNREACHABLE"
+    assert "All connection attempts failed" not in catalog["error"]
+    assert DEFAULT_BASE_URL in catalog["error"] and catalog["endpoint"] == DEFAULT_BASE_URL
+
+
 async def test_a_rejected_key_is_reported_without_the_key():
     backend = endpoint(LlamaServer(key=KEY), api_key="sk-wrong-key-000000000")
     try:
@@ -304,8 +318,8 @@ async def local(tmp_path):
             service = Service(paths, backend_factory=factory)
             services.append(service)
             await service.start()
-            if settings:
-                await service.dispatch("settings.update", settings)
+            # The provider is off until the user turns it on.
+            await service.dispatch("settings.update", {"openai_compatible_enabled": True, **(settings or {})})
             project = (await service.dispatch("project.create", {
                 "name": "Endpoint fixture", "root": str(tmp_path)}))["project"]
             session = (await service.dispatch("session.create", {
@@ -377,6 +391,36 @@ async def test_tools_rejected_by_the_server_are_reported_and_the_chat_continues(
     assert rejection["level"] == "warning" and rejection["tools_verified"] is False
     assert any("Chat-only mode" in notice["message"] for notice in notices)
     assert "tools" not in server.requests[-1]["body"]
+
+
+async def test_the_provider_is_off_until_turned_on(tmp_path):
+    with tempfile.TemporaryDirectory(prefix="kira-endpoint-off-") as folder:
+        paths = Paths(*(Path(folder) / name for name in ("config", "data", "state", "runtime")))
+        contacted = []
+
+        def factory(_name, _config):
+            return endpoint(lambda request: contacted.append(request) or httpx.Response(500))
+
+        service = Service(paths, backend_factory=factory)
+        await service.start()
+        try:
+            assert service.settings()["openai_compatible_enabled"] is False
+            catalog = await service.dispatch("backend.discover", {"backend": BACKEND})
+            assert catalog["available"] is False and catalog["disabled"] is True
+            assert catalog["error_code"] == "PROVIDER_DISABLED" and contacted == []
+            project = (await service.dispatch("project.create", {
+                "name": "Endpoint off", "root": str(tmp_path)}))["project"]
+            with pytest.raises(KiraError) as refused:
+                await service.dispatch("session.create", {"project_id": project["id"], "backend": BACKEND,
+                                                          "model": MODEL})
+            assert refused.value.code == "PROVIDER_DISABLED"
+            with pytest.raises(KiraError):
+                await service.dispatch("settings.update", {"openai_compatible_enabled": "yes"})
+            await service.dispatch("settings.update", {"openai_compatible_enabled": True})
+            catalog = await service.dispatch("backend.discover", {"backend": BACKEND})
+            assert catalog["error_code"] == "PROVIDER_UNAVAILABLE" and contacted
+        finally:
+            await service.close()
 
 
 async def test_endpoint_settings_through_the_service_hide_the_key(tmp_path):

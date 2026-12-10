@@ -73,7 +73,7 @@ class StudioController(QObject):
                 and self.workspace.toolsEnabled
                 and self.workspace.project.get("permission")
                 in {"project_write", "trusted_host", "full_access"}
-                and self.workspace.backend in {"codex", "openai_chatgpt", "ollama", "deepseek_account", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "kira_local"})
+                and self.workspace.backend in {"codex", "openai_chatgpt", "ollama", "deepseek_account", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api", "kira_local"})
 
     @qt_property(bool, notify=changed)
     def busy(self) -> bool:

@@ -255,7 +255,7 @@ class ContextController(QObject):
 
     def _managed_backends(self) -> set[str]:
         """Providers whose context Kira keeps and compacts; local model servers unless turned off."""
-        managed = {"openai_chatgpt", "deepseek_account"}
+        managed = {"openai_chatgpt", "deepseek_account", "claude_api"}
         if self.workspace.settings.get("ollama_compact_percent", 75):
             managed |= LOCAL_MODEL_BACKENDS
         return managed
@@ -266,8 +266,8 @@ class ContextController(QObject):
 
     @qt_property(bool, notify=changed)
     def kiraCompaction(self) -> bool:
-        """Kira itself summarizes the chat (DeepSeek Account, local model servers)."""
-        return self.directContext and self.workspace.backend in {"deepseek_account", *LOCAL_MODEL_BACKENDS}
+        """Kira itself summarizes the chat (DeepSeek Account, Claude API, local model servers)."""
+        return self.directContext and self.workspace.backend in {"deepseek_account", "claude_api", *LOCAL_MODEL_BACKENDS}
 
     @qt_property(bool, notify=changed)
     def canEdit(self) -> bool:

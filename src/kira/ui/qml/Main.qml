@@ -2804,13 +2804,13 @@ ApplicationWindow {
                                                     workspace.disabledBackends
                                                     const enabled = workspace.enabledBackends || []
                                                     // Kira Local (preview) is offered only once it is turned on in Settings → Connections.
-                                                    const all = ["kira_cloud", "ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter", "openai_compatible"]
+                                                    const all = ["kira_cloud", "ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter", "openai_compatible", "claude_api"]
                                                         .concat(workspace.settings.kira_local_enabled === true ? ["kira_local"] : [])
                                                     const list = enabled.length > 0 ? all.filter(function(b) { return enabled.indexOf(b) >= 0 }) : all
                                                     if (workspace.backend && list.indexOf(workspace.backend) < 0) list.push(workspace.backend)
                                                     return list
                                                 }
-                                                Layout.preferredWidth: ["openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter", "openai_compatible", "kira_local"].indexOf(workspace.backend) >= 0 ? (chatColumn.width < 650 ? 160 : 255) : 110; implicitHeight: 35
+                                                Layout.preferredWidth: ["openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter", "openai_compatible", "claude_api", "kira_local"].indexOf(workspace.backend) >= 0 ? (chatColumn.width < 650 ? 160 : 255) : 110; implicitHeight: 35
                                                 model: availableBackendIds.map(function(b) { return kformat.providerLabel(b) })
                                                 currentIndex: availableBackendIds.indexOf(workspace.backend)
                                                 onActivated: { workspace.setBackend(availableBackendIds[currentIndex]); currentIndex = Qt.binding(function() { return backendBox.availableBackendIds.indexOf(workspace.backend) }) }
@@ -3070,6 +3070,7 @@ ApplicationWindow {
                             if (backend === "openrouter") openrouterAccount.refresh()
                             if (backend === "kira_cloud") kiraCloudAccount.refresh()
                             if (backend === "openai_compatible") endpointAccount.refresh()
+                            if (backend === "claude_api") claudeApiAccount.refresh()
                             if (backend === "kira_local") kiraLocal.refresh()
                             if ((workspace.sessionId.length === 0 || backend === workspace.backend) && !workspace.busy && !assistant.active) {
                                 workspace.setBackend(backend)
@@ -3100,6 +3101,7 @@ ApplicationWindow {
                             KButton { objectName: "googleCloudBackendButton"; text: qsTr("Google Cloud · Vertex AI") + (modelsPage.providerEnabled("google_cloud") ? "" : " · Off"); opacity: modelsPage.providerEnabled("google_cloud") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "google_cloud"; onClicked: modelsPage.show("google_cloud") }
                             KButton { objectName: "kiraLocalBackendButton"; visible: workspace.settings.kira_local_enabled === true; text: qsTr("Kira Local (anteprima)") + (modelsPage.providerEnabled("kira_local") ? "" : " · Off"); opacity: modelsPage.providerEnabled("kira_local") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "kira_local"; onClicked: modelsPage.show("kira_local") }
                             KButton { objectName: "endpointBackendButton"; text: qsTr("Endpoint compatibile OpenAI") + (modelsPage.providerEnabled("openai_compatible") ? "" : " · Off"); opacity: modelsPage.providerEnabled("openai_compatible") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "openai_compatible"; onClicked: modelsPage.show("openai_compatible") }
+                            KButton { objectName: "claudeApiBackendButton"; text: "Claude API" + (modelsPage.providerEnabled("claude_api") ? "" : " · Off"); opacity: modelsPage.providerEnabled("claude_api") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "claude_api"; onClicked: modelsPage.show("claude_api") }
                             KButton { objectName: "openrouterBackendButton"; text: qsTr("OpenRouter") + (modelsPage.providerEnabled("openrouter") ? "" : " · Off"); opacity: modelsPage.providerEnabled("openrouter") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "openrouter"; onClicked: modelsPage.show("openrouter") }
                         }
                         // One status line: what the provider reported and the actions that follow.

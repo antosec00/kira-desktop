@@ -18,6 +18,7 @@ a ogni risposta.
 | **Kira Cloud** | **Modelli → Kira Cloud → Accedi o registrati nel browser**: l'accesso si conferma nel browser, senza chiavi API | Kira | Sì (Computer con visione per i modelli che accettano immagini) | Sì, con i modelli che accettano immagini | Sì | Sì | Sì | Sì (per i modelli con ragionamento) |
 | **OpenRouter** | **Modelli → OpenRouter → Chiave API OpenRouter** (`sk-or-v1-...` nel profilo locale `0600`) o variabile `OPENROUTER_API_KEY` | Kira | Sì (Computer con visione per i modelli multimodali) | Sì, con i modelli che dichiarano input `image` nel catalogo `/api/v1/models` | Sì | Sì | Sì | Sì (per i modelli con `reasoning` / `thinking`) |
 | **Endpoint compatibile OpenAI** | Server locale già avviato (llama-server, LM Studio, Jan, vLLM); indirizzo e chiave facoltativa in **Impostazioni → Connessioni → Endpoint compatibile OpenAI** | Kira | Sì (strumenti verificati al primo uso; Computer solo se il server dichiara la visione) | No | No | Sì | Sì | Sì (se il server invia `reasoning_content`) |
+| **Claude API** | Spento di serie: **Impostazioni → Connessioni → Claude API**. Chiave API salvata in Kira (`0600`), oppure `ANTHROPIC_API_KEY` o `ant auth login` | Kira | Sì (Computer con visione) | Sì, con i modelli che accettano immagini | No | Sì | Sì | Sì |
 | **Kira Local** (anteprima) | Spento di serie: **Impostazioni → Connessioni → Kira Local (anteprima)**. Usa i modelli già scaricati con Ollama; il motore llama.cpp lo scarica Kira al primo messaggio | Kira | Sì (strumenti verificati al primo uso) | Solo se il modello ha il proiettore delle immagini | No | Sì | Sì | Sì (se il modello invia `reasoning_content`) |
 | **DeepSeek Account** (sperimentale) | **Modelli → DeepSeek API → Accedi con DeepSeek**, oppure **Usa DeeperSeeker** | Kira | Sì | Sì, solo modelli con visione | Sì | Sì | Sì | No |
 | **DeepSeek Web** (sperimentale) | `userToken` della sessione web incollato nel pannello **DeepSeek Web · accesso diretto** | Kira (protocollo testuale) | Browser sì, Computer no | Sì (DeepSeek V4 Flash web, DeepSeek Reasoner web) | No | No | Sì | Sì, con DeepSeek Reasoner (web) |
@@ -25,7 +26,7 @@ a ogni risposta.
 
 La colonna «Chi esegue gli strumenti» è la differenza più importante tra i
 provider. Con Ollama, l'endpoint compatibile OpenAI, Kira Local, OpenAI diretto, Google
-Cloud · Vertex AI, Kira Cloud, OpenRouter e DeepSeek il modello *chiede* a Kira di
+Cloud · Vertex AI, Kira Cloud, OpenRouter, Claude API e DeepSeek il modello *chiede* a Kira di
 leggere un file, lanciare un comando o aprire una pagina, e Kira esegue
 l'operazione applicando permessi, modalità e approvazioni del progetto. Con
 Codex e Claude Code le operazioni sui file e i comandi sono eseguiti dal runtime
@@ -1377,6 +1378,13 @@ avvia né scarica il server: lo avvii tu, con il modello che vuoi.
 
 ### Collegamento
 
+Il provider è **spento di serie**: nell'Hub compare come «Endpoint compatibile
+OpenAI · Off» e Kira non contatta nessun server finché non lo accendi con
+l'interruttore in **Impostazioni → Connessioni → Endpoint compatibile OpenAI**
+o con **Attiva provider** nell'Hub. Se è acceso e all'indirizzo non risponde
+nessun server, Kira lo dice con un messaggio tradotto («Nessun server risponde
+a …»): avvia il server o cambia indirizzo.
+
 In **Impostazioni → Connessioni → Endpoint compatibile OpenAI**:
 
 - **Indirizzo base**: di serie `http://127.0.0.1:8080/v1`, l'indirizzo di
@@ -1454,6 +1462,154 @@ vanno al modello solo se `/props` di llama-server dichiara la visione.
   remoto in `https://` Kira attende 600 secondi senza dati e chiede al massimo
   16.384 token per risposta.
 - Team e immagini allegate non sono ancora disponibili con questo provider.
+
+## Claude API
+
+Il provider **Claude API** (`claude_api`) usa i modelli Claude direttamente
+dall'API di Anthropic, con la libreria ufficiale di Anthropic per Python
+(`anthropic`), sempre in streaming. Si paga a consumo con i crediti API della
+Console di Anthropic; funzionano anche i crediti API inclusi nei piani Claude
+Max, Ultra e Team.
+
+### Collegamento
+
+Il provider è **spento di serie**: nell'Hub compare come «Claude API · Off» e
+Kira non contatta Anthropic finché non lo accendi con l'interruttore in
+**Impostazioni → Connessioni → Claude API** o con **Attiva provider** nell'Hub.
+
+Le credenziali, nell'ordine:
+
+1. la **chiave salvata in Kira** nel campo **Chiave API di Anthropic**
+   (**Salva** / **Rimuovi**). È nel profilo privato di Kira
+   (`claude-api/account.json`, permessi `0600`), oscurata nei log e mai
+   mostrata;
+2. altrimenti quello che trova la libreria di Anthropic: la variabile
+   `ANTHROPIC_API_KEY` (o `ANTHROPIC_AUTH_TOKEN`) dell'ambiente del servizio,
+   oppure l'accesso fatto con `ant auth login`.
+
+La riga di stato del pannello dice **quale** credenziale usano le richieste
+(mai il suo valore), quanti modelli ha trovato o l'errore, tradotto. Senza
+nessuna credenziale dice «Non configurato», senza avviso giallo. Il pulsante
+**Crea una chiave nella Console** apre
+`https://platform.claude.com/keys/api-keys`.
+
+Se in un'installazione manca la libreria di Anthropic, il provider dice
+«Manca la libreria di Anthropic: aggiorna Kira» e il servizio parte comunque.
+
+### Modelli
+
+I modelli vengono da `client.models.list()`: il nome è `display_name`, la
+finestra di contesto `max_input_tokens`, l'uscita massima `max_tokens`; il modo
+di ragionare, i livelli di effort e le immagini vengono dalle `capabilities` del
+modello e, se mancano, dalle stesse regole di Claude su Vertex AI. Nel
+selettore un modello compare come «Claude API · Claude Opus 5.5». Il modello
+predefinito è `claude-opus-5-5`.
+
+### Ragionamento ed effort
+
+- **Opus 5.5** (e Fable): il ragionamento è sempre acceso. Scegli l'effort
+  (`low` … `max`); di serie è `medium`. Se la chat aveva «off», Kira usa `low`.
+- **Sonnet 5.5**: «off» diventa `thinking: between_tools` (il modello ragiona
+  solo tra una chiamata di strumento e l'altra); l'effort arriva al massimo a
+  `high`.
+- **Haiku 5.5** e gli altri modelli: come Claude su Vertex AI (con «off» il
+  ragionamento è spento).
+- Il riassunto del ragionamento (`display: "summarized"`) compare nel
+  **Riepilogo del ragionamento**.
+- Kira non invia mai `temperature`, `top_p` o `top_k` (la versione dell'API
+  2026-10-21 li rifiuta: la chat non può salvarli) e lascia `tool_choice` su
+  `auto`.
+
+### Lunghezza delle risposte
+
+Ogni risposta può arrivare all'uscita massima del modello, **al più 64.000
+token**, ridotta dal limite di Kira sulla lunghezza dell'uscita (circa 4 byte
+per token). Con lo streaming le risposte lunghe non scadono; 64.000 token sono
+il punto di partenza che Anthropic indica per i turni lunghi con strumenti e
+bastano per scrivere un file grande con `write_file`.
+
+### Strumenti
+
+Gli strumenti li esegue Kira, con i permessi e le approvazioni del progetto.
+Ogni strumento ha `eager_input_streaming`: l'input arriva mentre il modello lo
+scrive e la riga di stato mostra «Il modello sta scrivendo con write_file
+(percorso) · N caratteri». Kira legge l'input come JSON rigoroso e lo confronta
+con lo schema dello strumento **prima** di eseguirlo: un input incompleto o non
+valido non viene eseguito, e Claude riceve un risultato con `is_error` e
+`INVALID_JSON` per riprovare. Se la risposta si ferma per `max_tokens` o per un
+rifiuto, nessuno strumento di quella risposta viene eseguito.
+
+### Storia, cache e compattazione
+
+Opus 5.5, Sonnet 5.5 e Fable legano ogni blocco di ragionamento alla
+conversazione che l'ha prodotto: `system`, strumenti e messaggi precedenti
+devono tornare identici, byte per byte. Per questo la chat ha una **storia
+propria che cresce solo in coda** («append-only»):
+
+- ogni messaggio va all'API una volta e poi resta com'era; i blocchi di
+  ragionamento tornano identici, con la loro firma, nei giri di strumenti e
+  nei turni successivi;
+- la storia è salvata con lo stato del contesto della chat (pannello
+  **Contesto e memoria**), in un formato proprio (`claude_messages_v1`);
+- il contesto stabile (istruzioni del progetto, note) apre la storia; se cambia,
+  la nuova versione viene aggiunta al turno dopo invece di riscrivere
+  l'inizio; il contesto del turno resta nella storia, com'è stato inviato;
+- ogni richiesta chiede `thinking.block_binding.prefix_mismatch_behavior =
+  "drop_block"` (beta `thinking-binding-controls-2026-08-01`): se qualcosa
+  cambia lo stesso, l'API scarta quel ragionamento invece di rifiutare la
+  richiesta, e ogni scarto (`input_transformations`) finisce nel log del
+  servizio.
+
+La cache usa al massimo quattro punti (system, ultimo strumento, fine della
+risposta precedente, fine della richiesta), con durata di 5 minuti o di 1 ora
+secondo la pausa, come Claude su Vertex AI e OpenRouter.
+
+La **compattazione** ha la stessa soglia di Claude su OpenRouter: 1,8 volte la
+finestra in caratteri, al più 360.000, cioè **120.000 token** per Opus 5.5
+(finestra di 1M), mai più di metà della finestra. Avviene solo tra un turno e
+l'altro, mai a metà di un giro di strumenti: Claude riassume la storia
+(leggendola dalla cache) e la storia riparte dal contesto stabile più il
+riassunto. Con Opus 5.5 una richiesta di 120.000 token costa circa 0,024 $ se
+letta dalla cache, 0,48 $ senza cache, 0,60 $ se scritta nella cache di 5
+minuti (0,96 $ in quella di 1 ora), più l'uscita a 20 $ per milione di token.
+**Compatta ora** in **Contesto e memoria** la avvia a mano.
+
+### Errori e rifiuti
+
+Gli errori dell'API diventano messaggi tradotti, mai il testo inglese della
+libreria: chiave non valida (401), **«Credito API esaurito: si rinnova con il
+piano o si ricarica nella Console»**, limite di spesa dell'organizzazione,
+troppe richieste (429, con l'attesa indicata da `retry-after`), crescita
+dell'uso troppo rapida (ramp limit), server sovraccarichi (529), modello non
+trovato (404). La libreria riprova da sola al massimo due volte; Kira non
+aggiunge altri tentativi.
+
+Se Claude rifiuta di continuare (`stop_reason: "refusal"`), la chat lo dice con
+la categoria e la spiegazione di `stop_details`, e nessuno strumento di quella
+risposta viene eseguito. Il **fallback lato server** (il passaggio automatico a
+un altro modello quando uno rifiuta) **non è attivo**: cambierebbe modello a metà
+chat, il ragionamento di Opus 5.5 verrebbe scartato, la storia «append-only»
+diventerebbe più fragile, la richiesta sarebbe pagata al prezzo dell'altro
+modello e Haiku 5.5 non lo prevede.
+
+### Costi
+
+Kira calcola il costo di ogni richiesta dall'`usage` di Claude, in dollari per
+milione di token:
+
+| Modello | Ingresso | Scrittura cache 5 min | Scrittura cache 1 ora | Lettura cache | Uscita |
+| --- | --- | --- | --- | --- | --- |
+| Opus 5.5 | 4 | 5 | 8 | 0,20 | 20 |
+| Sonnet 5.5 | 2 | 2,50 | 4 | 0,10 | 10 |
+| Haiku 5.5 (fino a 100K di ingresso) | 0,10 | 0,125 | 0,20 | 0,01 | 0,50 |
+| Haiku 5.5 (oltre 100K) | 0,50 | 0,625 | 1 | 0,05 | 2,50 |
+| Fable 5.2 | 8 | 10 | 16 | 0,20 | 40 |
+
+### Limiti
+
+- Team non è ancora disponibile con questo provider.
+- Le immagini allegate vanno a Claude come blocchi immagine; gli screenshot del
+  Browser restano nella storia della chat.
 
 ## Kira Local (anteprima)
 

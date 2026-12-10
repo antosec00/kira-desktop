@@ -25,7 +25,7 @@ from kira.client import ensure_service
 from kira.domain.contracts import RUN_STATES, TERMINAL_STATES
 from kira.domain.paths import Paths
 from kira.domain.pricing import register_catalog_pricing
-from kira.domain.providers import LOCAL_MODEL_BACKENDS, WEB_BACKENDS
+from kira.domain.providers import LOCAL_MODEL_BACKENDS, OPT_IN_PROVIDERS, WEB_BACKENDS
 from kira.ui.i18n import current_language
 from kira.ui.presentation import join_ui, refresh_ui, tr
 from kira.ui.input_controller import InputController
@@ -36,6 +36,7 @@ from kira.ui.deepseek_account import DeepSeekAccountController
 from kira.ui.google_account import GoogleAccountController
 from kira.ui.openrouter_account import OpenRouterAccountController
 from kira.ui.kira_cloud_account import KiraCloudAccountController
+from kira.ui.claude_api_account import ClaudeApiAccountController, credential_text as claude_credential_text
 from kira.ui.endpoint_account import EndpointAccountController
 from kira.ui.kira_local import KiraLocalController, progress_text as kira_local_progress
 from kira.ui.local_runs import is_progress as local_progress_event, progress_text as local_progress_text
@@ -52,7 +53,8 @@ from kira.ui.native_labels import native_text
 from kira.ui.preferences import KNOWN_BACKENDS, read_preferences, valid_preference, write_preferences
 from kira.ui.qt_properties import qt_property
 from kira.ui.run_errors import run_error_presentation
-from kira.ui.service_errors import UNCERTAIN_ERRORS, local_engine_error_summary, service_error_text
+from kira.ui.service_errors import (UNCERTAIN_ERRORS, claude_api_error_summary, local_engine_error_summary,
+                                   service_error_text)
 from kira.ui.status import run_visual_state
 from kira.ui.provider_switch import ProviderSwitchController
 from kira.ui.team_controller import TeamController
@@ -584,6 +586,8 @@ class Workspace(QObject):
     workspaceSaved = Signal()
     actionsChanged = Signal()
     preferencesChanged = Signal()
+    #: The providers turned on or off: the Hub preference or an optional provider's setting.
+    providersChanged = Signal()
     diagnosticsChanged = Signal()
     _report_finished = Signal(object)
     accountChanged = Signal()
@@ -669,6 +673,7 @@ class Workspace(QObject):
         self._model_kind, self._model_group, self._model_query = "all", "", ""
         self.changed.connect(self.modelViewChanged)
         self.preferencesChanged.connect(self.modelViewChanged)
+        self.preferencesChanged.connect(self.providersChanged)
         self._prompt_history = self._draft_store.history.copy()
         self._pending_intents = [row.copy() for row in self._draft_store.pending]
         self._draft_dirty = False
@@ -748,6 +753,9 @@ class Workspace(QObject):
         self.kiraCloudAccount = KiraCloudAccountController(self)
         self.kiraCloudAccount.changed.connect(self.accountChanged.emit)
         self.endpointAccount = EndpointAccountController(self)
+        self.claudeApiAccount = ClaudeApiAccountController(self)
+        # Its status line also reports the models found: it follows the catalogs.
+        self.changed.connect(self.claudeApiAccount.changed.emit)
         self.kiraLocal = KiraLocalController(self)
         self._kira_cloud_was_connected = False
         self.kiraCloudAccount.changed.connect(self._kira_cloud_account_changed)
@@ -822,6 +830,7 @@ class Workspace(QObject):
         self.openrouterAccount.changed.emit()
         self.kiraCloudAccount.changed.emit()
         self.endpointAccount.changed.emit()
+        self.claudeApiAccount.changed.emit()
         self.kiraLocal.changed.emit()
         # A language notification must not trigger project discovery through a
         # child controller's ordinary workspace-change connection.
@@ -1686,6 +1695,7 @@ class Workspace(QObject):
                 "openrouter": tr("OpenRouter"),
                 "kira_cloud": tr("Kira Cloud"),
                 "openai_compatible": tr("Endpoint compatibile OpenAI"),
+                "claude_api": "Claude API",
                 "kira_local": tr("Kira Local (anteprima)")}.get(backend, backend)
 
     @qt_property(str, notify=changed)
@@ -1700,16 +1710,27 @@ class Workspace(QObject):
                 "claude_code": tr("Claude Code"), "google_cloud": tr("Google Cloud"),
                 "openrouter": tr("OpenRouter"), "kira_cloud": tr("Kira Cloud"),
                 "openai_compatible": tr("Endpoint OpenAI"),
+                "claude_api": "Claude API",
                 "kira_local": tr("Kira Local")}.get(self._backend, self._backend)
 
-    @qt_property("QVariantList", notify=preferencesChanged)
-    def disabledBackends(self) -> list[str]:
+    def _preference_disabled(self) -> list[str]:
+        """The providers the user turned off in the Hub (the interface preference)."""
         raw = self._preferences.get("disabled_backends", [])
         if not isinstance(raw, list):
             return []
         return [str(item) for item in raw if isinstance(item, str) and item in KNOWN_BACKENDS]
 
-    @qt_property("QVariantList", notify=preferencesChanged)
+    def _opt_in_enabled(self, backend: str) -> bool:
+        """An optional provider counts as on only once its service setting says so."""
+        flag = OPT_IN_PROVIDERS.get(backend)
+        return flag is None or self._settings.get(flag) is True
+
+    @qt_property("QVariantList", notify=providersChanged)
+    def disabledBackends(self) -> list[str]:
+        disabled = set(self._preference_disabled())
+        return [b for b in KNOWN_BACKENDS if b in disabled or not self._opt_in_enabled(b)]
+
+    @qt_property("QVariantList", notify=providersChanged)
     def enabledBackends(self) -> list[str]:
         disabled = set(self.disabledBackends)
         return [b for b in KNOWN_BACKENDS if b not in disabled]
@@ -1722,7 +1743,7 @@ class Workspace(QObject):
     def setProviderEnabled(self, backend: str, enabled: bool) -> bool:
         if backend not in KNOWN_BACKENDS or type(enabled) is not bool:
             return False
-        disabled = list(self.disabledBackends)
+        disabled = self._preference_disabled()
         if enabled:
             updated = [b for b in disabled if b != backend]
         else:
@@ -1730,12 +1751,23 @@ class Workspace(QObject):
                 self._problem(tr("Non puoi disattivare il provider mentre un'esecuzione è in corso."))
                 return False
             updated = [b for b in KNOWN_BACKENDS if b in disabled or b == backend]
-            if len(updated) >= len(KNOWN_BACKENDS):
+            if len([b for b in KNOWN_BACKENDS if b in updated or not self._opt_in_enabled(b)]) >= len(KNOWN_BACKENDS):
                 self._problem(tr("Almeno un provider deve rimanere attivo."))
                 return False
+        flag = OPT_IN_PROVIDERS.get(backend)
+        if flag is not None:
+            # Optional providers keep their on/off choice in the service settings, so the
+            # service neither contacts nor admits them while they are off.
+            if not self.connected:
+                return False
+            if self._settings.get(flag) is not enabled:
+                self._save_provider_flag(backend, flag, enabled)
+            if enabled and backend in disabled:
+                self.setUiPreference("disabled_backends", updated)
+            return True
         if updated != disabled:
             self.setUiPreference("disabled_backends", updated)
-            if self.disabledBackends != updated:
+            if self._preference_disabled() != updated:
                 return False
         label = self._backend_label_for(backend)
         if not enabled:
@@ -1744,7 +1776,7 @@ class Workspace(QObject):
                 self._backend, self._model, self._effort = fallback, "", ""
                 self._tools = fallback in {
                     "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
-                    "claude_code", "google_cloud", "openrouter", "kira_cloud",
+                    "claude_code", "google_cloud", "openrouter", "kira_cloud", "claude_api",
                 }
                 self._tools_chosen = False
                 if self.connected:
@@ -1760,6 +1792,34 @@ class Workspace(QObject):
                 self.discover(backend)
         self.changed.emit()
         return True
+
+    def _save_provider_flag(self, backend: str, flag: str, enabled: bool) -> None:
+        """Turn an optional provider on or off in the service, then refresh what depends on it."""
+        def saved(result: Json) -> None:
+            self._receive_settings(result)
+            self._catalogs.pop(backend, None)
+            label = self._backend_label_for(backend)
+            if enabled:
+                self._notice = tr("Provider {provider} attivato.", provider=label)
+                if backend == "claude_api":
+                    # Opening the settings asks nothing while it is off: read the credential now.
+                    self.claudeApiAccount.refresh()
+                if self.connected:
+                    self.discover(backend)
+            else:
+                self._notice = tr("Provider {provider} disattivato.", provider=label)
+                if self._backend == backend and not self._session:
+                    fallback = next((b for b in self.enabledBackends), "ollama")
+                    self._backend, self._model, self._effort = fallback, "", ""
+                    self._tools_chosen = False
+                    if self.connected:
+                        self.discover(fallback)
+            self.changed.emit()
+
+        def failed(error: Json) -> None:
+            self._problem(service_error_text(error, tr("Errore")))
+
+        self.client.request("settings.update", {flag: bool(enabled)}, saved, failed)
 
     @Slot(str, result=bool)
     def toggleProviderEnabled(self, backend: str) -> bool:
@@ -1844,7 +1904,7 @@ class Workspace(QObject):
             return True
         model = next((item for item in self.models if item.get("id") == self._model), {})
         capabilities = model.get("capabilities", {})
-        return (self._backend in {"deepseek_account", "deepseek_web", "openrouter", "kira_cloud"}
+        return (self._backend in {"deepseek_account", "deepseek_web", "openrouter", "kira_cloud", "claude_api"}
                 and isinstance(capabilities, dict) and capabilities.get("images") is True)
 
     @qt_property(bool, notify=changed)
@@ -1948,7 +2008,7 @@ class Workspace(QObject):
     def ensure_direct_catalog(self) -> None:
         # Providers not probed at connection time are discovered once a chat selects them.
         if (self.connected and self._backend in {"openai_chatgpt", "claude_code", "google_cloud", "openrouter", "kira_cloud",
-                                                 "openai_compatible", "kira_local"}
+                                                 "openai_compatible", "claude_api", "kira_local"}
                 and self.provider_catalog() is None):
             self.discover(self._backend)
 
@@ -1969,6 +2029,8 @@ class Workspace(QObject):
         if not catalog.get("available"):
             message = str(refresh_ui(catalog.get("error", tr("Provider non disponibile."))))
             code = catalog.get("error_code")
+            if catalog.get("error_translated") is True:
+                return message
             return f"[{code}] {message}" if isinstance(code, str) and code else message
         account = catalog.get("account")
         if self._backend == "codex" and (not account or not account.get("connected")):
@@ -2001,6 +2063,8 @@ class Workspace(QObject):
                 return tr("Nessun modello Kira Cloud disponibile; verifica il tuo account Kira e aggiorna.")
             if self._backend == "openrouter":
                 return tr("Nessun modello OpenRouter disponibile; verifica la chiave API e aggiorna.")
+            if self._backend == "claude_api":
+                return tr("L’API di Claude non elenca modelli per questa credenziale: aggiorna il catalogo.")
             if self._backend == "openai_compatible":
                 return tr("Il server non elenca modelli. Carica un modello nel server (per esempio llama-server), poi aggiorna.")
             if self._backend == "kira_local":
@@ -2020,6 +2084,9 @@ class Workspace(QObject):
             return tr("{count} modelli Kira Cloud disponibili", count=len(self.models))
         if self._backend == "openrouter":
             return tr("{count} modelli OpenRouter disponibili", count=len(self.models))
+        if self._backend == "claude_api":
+            return tr("{count} modelli Claude API · {credential}", count=len(self.models),
+                      credential=claude_credential_text(self.claudeApiAccount.credential))
         if self._backend == "openai_compatible":
             return tr("{count} modelli dall’endpoint compatibile OpenAI · {url}", count=len(self.models),
                       url=self.endpointAccount.baseUrl)
@@ -2038,6 +2105,9 @@ class Workspace(QObject):
         """pending, error, warning or ok: the colour of the status line in Modelli."""
         catalog = self.provider_catalog()
         if catalog is None:
+            return "pending"
+        if catalog.get("error_code") == "CLAUDE_API_NO_CREDENTIAL":
+            # Not configured yet: nothing is wrong, nothing to warn about.
             return "pending"
         if not catalog.get("available"):
             return "error"
@@ -2087,7 +2157,8 @@ class Workspace(QObject):
 
     @qt_property(bool, notify=changed)
     def canUseTools(self) -> bool:
-        if self._backend in {"codex", "openai_chatgpt", "deepseek_account", "claude_code", "google_cloud", "openrouter", "kira_cloud"}:
+        if self._backend in {"codex", "openai_chatgpt", "deepseek_account", "claude_code", "google_cloud", "openrouter",
+                             "kira_cloud", "claude_api"}:
             return True
         model: Json = next((m for m in self.models if m.get("id") == self._model), {})
         caps = model.get("capabilities", {})
@@ -3536,7 +3607,7 @@ class Workspace(QObject):
         if self.busy:
             return
         if backend not in {"ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
-                           "claude_code", "google_cloud", "openrouter", "kira_cloud", "openai_compatible",
+                           "claude_code", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api",
                            "kira_local"}:
             return
         if backend == "kira_local" and self._settings.get("kira_local_enabled") is not True:
@@ -3554,7 +3625,7 @@ class Workspace(QObject):
             return
         self._backend, self._model, self._effort = backend, "", ""
         self._tools = backend in {"codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
-                                  "claude_code", "google_cloud", "openrouter", "kira_cloud"}
+                                  "claude_code", "google_cloud", "openrouter", "kira_cloud", "claude_api"}
         self._tools_chosen = False
         self._num_ctx = 0
         self._think = None
@@ -3569,6 +3640,8 @@ class Workspace(QObject):
             self.openrouterAccount.refresh()
         elif backend == "openai_compatible":
             self.endpointAccount.refresh()
+        elif backend == "claude_api":
+            self.claudeApiAccount.refresh()
         elif backend == "kira_local":
             self.kiraLocal.refresh()
         self.discover(backend)
@@ -3701,6 +3774,24 @@ class Workspace(QObject):
     def discoverForTeam(self, backend: str) -> None:
         self._discover_backend(backend, self.directAccount.activeAccountId if backend == "openai_chatgpt" else "")
 
+    def _translated_catalog(self, backend: str, catalog: Json) -> Json:
+        """Explain in the interface language the catalog errors whose service text is a diagnostic."""
+        code = catalog.get("error_code")
+        if catalog.get("available") is not False or not isinstance(code, str):
+            return catalog
+        if code == "PROVIDER_DISABLED":
+            text = tr("{provider} è spento: accendilo in Impostazioni → Connessioni o con «Attiva provider» nell’Hub.",
+                      provider=self._backend_label_for(backend))
+        elif code.startswith("CLAUDE_API_"):
+            text = claude_api_error_summary(code, catalog)
+        elif code == "ENDPOINT_UNREACHABLE":
+            address = catalog.get("endpoint") if isinstance(catalog.get("endpoint"), str) else ""
+            text = tr("Nessun server risponde a {address}. Avvia il server (llama-server, LM Studio, Jan, vLLM) "
+                      "o cambia indirizzo in Impostazioni → Connessioni.", address=address)
+        else:
+            return catalog
+        return {**catalog, "error": text, "error_translated": True}
+
     def _discover_backend(self, backend: str, account_id: str) -> None:
         key = (backend, account_id)
         if key in self._catalog_pending:
@@ -3712,6 +3803,7 @@ class Workspace(QObject):
             if generation != self._catalog_generation:
                 return
             self._catalog_pending.discard(key)
+            catalog = self._translated_catalog(backend, catalog)
             if backend == "claude_code" and catalog.get("error_code") == "CLAUDE_CODE_MISSING":
                 # The optional extra is not part of the packages or the Windows installer.
                 catalog = {**catalog, "error": tr(
@@ -4616,6 +4708,8 @@ class Workspace(QObject):
             self.mcpServers._apply_servers({"servers": result["mcp_servers"]})
             self.mcpServers.changed.emit()
         self.changed.emit()
+        # Optional providers are on or off according to these settings.
+        self.providersChanged.emit()
 
     @Slot(str, str, int, int, int, int, int, int, int)
     def saveSettings(self, endpoint: str, binary: str, timeout: int, rounds: int,
@@ -4656,6 +4750,7 @@ class Workspace(QObject):
         self.openrouterAccount.close()
         self.kiraCloudAccount.close()
         self.endpointAccount.close()
+        self.claudeApiAccount.close()
         self.kiraLocal.close()
         self.browser.close()
         self.flushDrafts()
