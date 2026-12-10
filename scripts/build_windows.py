@@ -483,6 +483,8 @@ WHEEL_BUILD_LEFTOVERS = ("objects-Debug", "objects-Release", "objects-RelWithDeb
 # Windows paths stay under 260 characters: the installation folder may be as
 # long as 259 minus the longest path inside it (the installer enforces that).
 WINDOWS_MAX_PATH = 259
+# Characters the installation folder can always use (a long user name included).
+MIN_INSTALL_ROOM = 90
 
 LICENSE_PREAMBLE = {
     "it": ("Kira Desktop è software libero, distribuito con la licenza MIT riportata sotto.\r\n\r\n"
@@ -920,23 +922,37 @@ def _stage_payload(stage_dir: Path, work_dir: Path, ico_path: Path, version: str
         shutil.copy2(text, stage_dir / "licenses" / f"Python-{text.name}")
 
 
+def _installed_length(stage_dir: Path, path: Path) -> int:
+    relative = path.relative_to(stage_dir).as_posix()
+    top = relative.split("/", 1)[0]
+    extra = len(".new") if top in ("runtime", "app") else 0
+    return 1 + len(relative) + extra
+
+
 def longest_installed_path(stage_dir: Path) -> int:
     """Length of the longest path under the installation folder, counting the separator
     and the ".new" suffix of the folders an update unpacks first."""
-    longest = 0
-    for path in stage_dir.rglob("*"):
-        relative = path.relative_to(stage_dir).as_posix()
-        top = relative.split("/", 1)[0]
-        extra = len(".new") if top in ("runtime", "app") else 0
-        longest = max(longest, 1 + len(relative) + extra)
-    return longest
+    return max((_installed_length(stage_dir, path) for path in stage_dir.rglob("*")), default=0)
+
+
+def drop_long_bytecode(stage_dir: Path) -> list[str]:
+    """Remove the precompiled .pyc files whose path would leave less than MIN_INSTALL_ROOM
+    characters for the installation folder (deep type modules of the anthropic library).
+    Python compiles those few modules in memory when they are imported."""
+    limit = WINDOWS_MAX_PATH - MIN_INSTALL_ROOM
+    dropped = []
+    for path in sorted(stage_dir.rglob("*.pyc")):
+        if _installed_length(stage_dir, path) > limit:
+            dropped.append(path.relative_to(stage_dir).as_posix())
+            path.unlink()
+    return dropped
 
 
 def makensis_command(version: str, stage_dir: Path, work_dir: Path, output_exe: Path,
                      signed_uninstaller: Path | None = None) -> list[str]:
     licenses = {language: work_dir / "nsis" / f"license-{language}.txt" for language in ("it", "en")}
     room = WINDOWS_MAX_PATH - longest_installed_path(stage_dir)
-    if room < 90:
+    if room < MIN_INSTALL_ROOM:
         raise RuntimeError(f"Paths inside the installation are too long: only {room} characters "
                            "would be left for the installation folder")
     defines = {
@@ -973,6 +989,10 @@ def _build_windows_installer(output_exe: Path, *, signed_uninstaller: Path | Non
         (work_dir / "uninstaller").mkdir()
         shutil.copy2(WINDOWS_ICON, ico_path)
         _stage_payload(stage_dir, work_dir, ico_path, version)
+        dropped = drop_long_bytecode(stage_dir)
+        if dropped:
+            print(f"Left out {len(dropped)} precompiled files with too long a path; "
+                  "Python compiles those modules when they are imported.")
         _write_license_texts(work_dir / "nsis")
     elif not (stage_dir / "runtime" / "Scripts" / "KiraDesktop.exe").is_file():
         raise RuntimeError("Build the installer once without --signed-uninstaller first")

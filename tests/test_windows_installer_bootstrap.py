@@ -378,6 +378,22 @@ def test_paths_stay_under_the_windows_limit(build_windows, tmp_path, nsi, monkey
     too_deep.write_text("")
     with pytest.raises(RuntimeError, match="too long"):
         build_windows.makensis_command("1.2.3", stage, work, tmp_path / "setup.exe")
+    too_deep.unlink()
+    too_deep.parent.rmdir()
+    # A precompiled file too deep for the folder room is left out; its source stays.
+    limit = build_windows.WINDOWS_MAX_PATH - build_windows.MIN_INSTALL_ROOM
+    cache = stage / "runtime" / "Lib" / "anthropic" / "types" / "__pycache__"
+    cache.mkdir(parents=True)
+    source = cache.parent / "deep_module.py"
+    source.write_text("")
+    long_pyc = cache / ("m" * (limit - len(cache.relative_to(stage).as_posix()) - 5) + ".cpython-312.pyc")
+    short_pyc = cache / "deep_module.cpython-312.pyc"
+    long_pyc.write_bytes(b"")
+    short_pyc.write_bytes(b"")
+    assert build_windows.drop_long_bytecode(stage) == [long_pyc.relative_to(stage).as_posix()]
+    assert not long_pyc.exists() and short_pyc.exists() and source.exists()
+    assert build_windows.longest_installed_path(stage) <= limit
+    build_windows.makensis_command("1.2.3", stage, work, tmp_path / "setup.exe")
     # The wizard keeps Next disabled, and a silent installation stops, past that length.
     verify = nsi[nsi.index("Function .onVerifyInstDir"):]
     assert "${If} $0 > ${MAX_INSTDIR_LENGTH}\n    Abort" in verify
