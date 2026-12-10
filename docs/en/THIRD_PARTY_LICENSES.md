@@ -48,6 +48,8 @@ WebAssembly module described below.
 | pyee | MIT | Dependency of Playwright |
 | greenlet | MIT and PSF-2.0 | Dependency of Playwright |
 | wasmtime | Apache-2.0 WITH LLVM-exception | Runs the DeepSeek Web proof-of-work module in a sandbox |
+| anthropic 2.19.0 (Anthropic's Python library) | Apache-2.0 | Claude API provider |
+| httpx2, httpcore2, truststore, jiter, docstring-parser, sniffio, OpenTelemetry API | BSD-3-Clause (httpx2, httpcore2), MIT (truststore, jiter, docstring-parser), MIT or Apache-2.0 (sniffio), Apache-2.0 (OpenTelemetry API) | Dependencies of Anthropic's library |
 
 All full notices remain in the metadata of the installed wheels.
 
@@ -110,6 +112,11 @@ rejects any unreviewed modification.
   `kira-desktop browser-install` into the local profile. The upstream license
   files remain in the engine distribution inside the profile
   (`~/.local/share/kira/browser-engine/`); they are not part of Kira's license.
+- **llama.cpp** (`llama-server`, MIT license), for Kira Local (preview), is
+  downloaded on demand from the official `ggml-org/llama.cpp` releases into the
+  local profile (`local-engine/engine/`). The CUDA build for Windows includes the
+  CUDA runtime libraries, which NVIDIA distributes under its own terms. They are
+  not part of Kira's license.
 - **System and Python libraries** on Ubuntu come from the distribution packages
   (including `xvfb`, `libxtst6` and Chromium's X11 libraries) and keep the
   notices installed by those packages.
