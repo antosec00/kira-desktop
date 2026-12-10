@@ -1,20 +1,26 @@
-## Novità in Kira Desktop 0.40.0
+## Novità in Kira Desktop 0.41.0
 
-- **Ollama: strumenti accesi nelle chat nuove**: con un modello Ollama che dichiara di saper usare gli strumenti, una chat nuova parte con gli strumenti attivi, anche se la chat da cui arrivi li aveva spenti. Prima di usarli Kira controlla comunque che il modello sappia davvero chiamarli. Se per la chat nuova scegli tu, la tua scelta resta anche quando cambi modello.
-- **Ollama: stop ai giri che si ripetono**: se il modello fa tre volte di fila le stesse richieste agli strumenti e riceve gli stessi risultati, Kira ferma il turno, come già descritto nella guida. Prima con Ollama questo controllo non scattava, perché Ollama dà un identificativo nuovo a ogni chiamata.
-- **Modello Ollama in memoria dopo l'uso**: nuova impostazione in Impostazioni → Connessioni. Di serie Kira chiede a Ollama di tenere il modello caricato per 10 minuti dopo ogni richiesta, così una pausa breve non costringe a ricaricarlo. Con 0 vale l'impostazione del server Ollama. Su un computer con poca memoria conviene un valore più basso.
-- **Ollama da aggiornare**: se Ollama non sa leggere il formato di un modello, l'errore indica la versione installata e chiede di aggiornarla.
-- **Guide aggiornate**: Provider, Guida utente e Contratti descrivono la nuova impostazione e il comportamento degli strumenti con Ollama.
+- **Kira Local (anteprima)**: nuovo provider che fa girare sul tuo computer i modelli che Ollama ha già scaricato, con llama-server di llama.cpp, senza copiarli. Non devi avviare niente: al primo messaggio Kira scarica una sola volta il motore adatto al tuo computer (CUDA con una GPU NVIDIA, Vulkan con le altre GPU, oppure solo processore), ne controlla l'integrità, lo avvia quando serve e lo spegne dopo 10 minuti di inattività. È spento di serie: si accende in Impostazioni → Connessioni → Kira Local (anteprima).
+- **Kira Tune**: per Kira Local misura GPU, RAM, processore e disco, decide come dividere il modello tra scheda video e RAM e controlla la memoria prima di avviarlo. **Ottimizza per questo PC** prova alcune configurazioni vicine e cambia solo se ne trova una davvero più veloce.
+- **Claude API**: nuovo provider per usare i modelli Claude, come Opus 5.5 e Sonnet 5.5, con la tua chiave API di Anthropic. Si paga a consumo con i crediti API della Console, compresi quelli inclusi nei piani Claude Max, Ultra e Team. Gli strumenti sono quelli di Kira e vedi il riassunto del ragionamento. La cache e una cronologia che cresce solo in coda tengono basso il costo delle chat lunghe; quando la chat riempie il contesto, Kira la riassume e continua. Credito esaurito, limiti e rifiuti sono spiegati nella lingua dell'interfaccia. È spento di serie: la chiave si salva in Impostazioni → Connessioni → Claude API e resta nel profilo privato di Kira.
+- **Endpoint compatibile OpenAI**: nuovo provider per un server di modelli che avvii tu (llama-server, LM Studio, Jan, vLLM e simili). È spento finché non lo accendi, e se il server non risponde Kira lo dice nella lingua dell'interfaccia.
+- **Chat Ollama lunghe**: quando una chat riempie la parte della finestra del modello scelta in Impostazioni → Connessioni (di serie il 75 %), Kira la riassume e continua da lì. Con 0 la compattazione è spenta.
+- **Risposte lunghe dei modelli locali**: con Ollama, Kira Local e l'endpoint compatibile la riga di stato mostra che cosa sta facendo il modello, per esempio quale file sta scrivendo. Kira aspetta fino a 30 minuti senza dati prima di fermarsi e dice perché; una risposta ha un tetto di 32.768 token e Kira chiede al modello di scrivere a parti i file lunghi. Attesa e tetto si cambiano in Impostazioni → Connessioni.
+- **Per chi sviluppa**: `scripts/bench_local.py` misura i server di modelli locali con la richiesta vera di Kira.
+- **Guide aggiornate**: Provider, Guida utente, Contesto e memoria, Contratti, Sviluppo e Licenze di terze parti descrivono le novità.
 
 ---
 
-## What's New in Kira Desktop 0.40.0
+## What's New in Kira Desktop 0.41.0
 
-- **Ollama: tools on in new chats**: with an Ollama model that declares tool support, a new chat starts with tools on, even when the chat you come from had them off. Before using them Kira still checks that the model can really call them. If you choose for the new chat yourself, your choice stays when you change model.
-- **Ollama: repeated rounds stop**: if the model makes the same tool requests three times in a row and gets the same results, Kira stops the turn, as the guide already said. Before, this check never triggered with Ollama, because Ollama gives every call a new identifier.
-- **Keep the Ollama model loaded after use**: new setting in Settings → Connections. By default Kira asks Ollama to keep the model loaded for 10 minutes after every request, so a short pause does not force a reload. With 0 the Ollama server setting applies. On a computer with little memory a lower value is better.
-- **Ollama needs an update**: if Ollama cannot read a model's format, the error names the installed version and asks to update it.
-- **Updated guides**: Providers, User guide and Contracts describe the new setting and how tools behave with Ollama.
+- **Kira Local (preview)**: a new provider that runs the models Ollama has already downloaded on your computer, with llama.cpp's llama-server, without copying them. You start nothing: at the first message Kira downloads, once, the engine that suits your computer (CUDA with an NVIDIA GPU, Vulkan with other GPUs, or CPU only), checks its integrity, starts it when needed and stops it after 10 idle minutes. It is off by default: turn it on in Settings → Connections → Kira Local (preview).
+- **Kira Tune**: for Kira Local it measures GPU, RAM, processor and disk, decides how to split the model between graphics card and RAM, and checks the memory before starting it. **Optimize for this PC** tries a few nearby configurations and changes only when one is really faster.
+- **Claude API**: a new provider for Claude models, such as Opus 5.5 and Sonnet 5.5, with your Anthropic API key. You pay as you go with the Console's API credits, including those that come with the Claude Max, Ultra and Team plans. The tools are Kira's and you see a summary of the reasoning. The cache and a history that only grows at the end keep long chats cheap; when the chat fills the context, Kira summarizes it and goes on. An exhausted credit, limits and refusals are explained in the interface language. It is off by default: save the key in Settings → Connections → Claude API; it stays in Kira's private profile.
+- **OpenAI-compatible endpoint**: a new provider for a model server you start yourself (llama-server, LM Studio, Jan, vLLM and similar). It is off until you turn it on, and when the server does not answer Kira says so in the interface language.
+- **Long Ollama chats**: when a chat fills the share of the model's window chosen in Settings → Connections (75 % by default), Kira summarizes it and goes on from there. With 0 compaction is off.
+- **Long answers from local models**: with Ollama, Kira Local and the compatible endpoint the status line shows what the model is doing, for example which file it is writing. Kira waits up to 30 minutes without data before stopping and says why; an answer is capped at 32,768 tokens and Kira asks the model to write long files in parts. The wait and the cap can be changed in Settings → Connections.
+- **For developers**: `scripts/bench_local.py` measures local model servers with Kira's real request.
+- **Updated guides**: Providers, User guide, Context and memory, Contracts, Development and Third-party licenses describe the changes.
 
 ---
 
