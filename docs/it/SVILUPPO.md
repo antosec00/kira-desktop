@@ -47,7 +47,8 @@ src/kira/
 tests/              suite pytest sintetica (pytest-qt, Qt offscreen, provider finti)
 scripts/            check_translations.py, check_public_tree.py, build_deb.py, check_deb.py,
                     installed_smoke.py, render_doc_screenshots.py, live_*.py,
-                    deepseek_web_smoke.py, gui_evidence.py, request_bench.py
+                    deepseek_web_smoke.py, gui_evidence.py, request_bench.py,
+                    bench_local.py
 packaging/          packaging Debian per Ubuntu 24.04 (noble) e 26.04 (resolute):
                     launcher, unità utente, .desktop, testi delle licenze, lock dei requisiti,
                     chiave pubblica di firma delle release
@@ -144,6 +145,21 @@ OpenRouter, Google Cloud e Ollama simulati, e mostra la composizione stimata
 delle richieste, come cresce l'ingresso con la chat e con i giri di strumenti e
 quanta parte di ogni richiesta resta identica alla precedente, tra due messaggi
 e tra due giri. Scrive in `build/request-bench/`.
+
+`scripts/bench_local.py` misura invece un server di modelli locale vero, Ollama
+(`--server ollama`) o compatibile OpenAI come llama-server (`--server openai`),
+con richieste come quelle di Kira: tempo al primo token, velocità di lettura e
+di scrittura, caricamento, picco di VRAM (`nvidia-smi`) e RAM dei processi del
+server. Gli scenari vanno da un messaggio breve alle istruzioni e agli strumenti
+veri di Kira (con la percentuale di chiamate valide), ai prompt lunghi, alla
+cache del prefisso e a tre brevi compiti agentici su un progetto di prova.
+Scrive un JSON e una tabella Markdown in `build/bench-local/` (o in
+`--output`); `--compare A.json B.json` confronta due esecuzioni e `--preflight`
+controlla le misure disponibili senza contattare il server. Usa la libreria
+standard; gli scenari con la richiesta di Kira importano `src/kira`. Se il
+server ascolta su Windows e si lavora da WSL, lo si lancia con il Python di
+Windows dell'app installata, passando i percorsi con `wslpath -w` (il comando è
+nell'intestazione dello script).
 
 `scripts/installed_smoke.py` gira invece dentro un contenitore usa-e-getta con il
 pacchetto installato, senza checkout e con dati sintetici; lo usa `check_deb.py`.

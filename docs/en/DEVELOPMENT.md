@@ -49,7 +49,8 @@ src/kira/
 tests/              synthetic pytest suite (pytest-qt, offscreen Qt, mock providers)
 scripts/            check_translations.py, check_public_tree.py, build_deb.py, check_deb.py,
                     installed_smoke.py, render_doc_screenshots.py, live_*.py,
-                    deepseek_web_smoke.py, gui_evidence.py, request_bench.py
+                    deepseek_web_smoke.py, gui_evidence.py, request_bench.py,
+                    bench_local.py
 packaging/          Debian packaging for Ubuntu 24.04 (noble) and 26.04 (resolute):
                     launcher, user unit, .desktop, licence texts, requirements lock,
                     public release signing key
@@ -146,6 +147,20 @@ Google Cloud and Ollama providers, and shows the estimated make-up of the
 requests, how the input grows with the chat and with tool rounds and how much of
 each request stays identical to the previous one, between two messages and
 between two rounds. It writes to `build/request-bench/`.
+
+`scripts/bench_local.py` instead measures a real local model server, Ollama
+(`--server ollama`) or an OpenAI-compatible one such as llama-server
+(`--server openai`), with requests like Kira's: time to the first token, reading
+and writing speed, load time, peak VRAM (`nvidia-smi`) and RAM of the server
+processes. The scenarios range from a short message to Kira's real instructions
+and tools (with the share of valid tool calls), long prompts, the prefix cache
+and three short agentic tasks on a test project. It writes a JSON report and a
+Markdown table to `build/bench-local/` (or `--output`); `--compare A.json
+B.json` compares two runs and `--preflight` checks which measurements are
+available without contacting the server. It uses the standard library; the
+scenarios with Kira's request import `src/kira`. When the server listens on
+Windows and you work from WSL, run it with the installed app's Windows Python,
+passing paths through `wslpath -w` (the command is in the script's header).
 
 `scripts/installed_smoke.py` instead runs inside a throwaway container with the
 package installed, without a checkout and with synthetic data; `check_deb.py`
