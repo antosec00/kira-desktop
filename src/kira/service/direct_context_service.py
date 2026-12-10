@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from kira.domain.context_policy import ContextPolicy
 from kira.domain.contracts import Json, KiraError, RunContext
-from kira.service.direct_context_store import DirectContextStore
+from kira.service.direct_context_store import MANAGED_BACKENDS, DirectContextStore
 from kira.service.history_tools import history_tool_specs
 from kira.service.image_attachments import MAX_MESSAGE_BYTES
 from kira.service.project_context import ProjectChats
@@ -101,6 +101,10 @@ class DirectContexts:
             if len(self.catalogs) > 64:
                 self.catalogs.pop(next(iter(self.catalogs)))
         return dict(selected)
+
+    def local_compaction(self) -> bool:
+        """Whether Kira compacts Ollama chats (Settings → Connections; 0 turns it off)."""
+        return bool(self.service.settings().get("ollama_compact_percent"))
 
     def notes(self, session: Json) -> str:
         pins = self.data.pins(session["id"])
@@ -197,6 +201,9 @@ class DirectContexts:
         if session["backend"] == "deepseek_account":
             from kira.backends.deepseek_context import context_policy
             policy = context_policy(metadata)
+        elif session["backend"] == "ollama":
+            # The window is read from Ollama at each request and saved with the state.
+            policy = {}
         else:
             policy = ContextPolicy.from_catalog(metadata).public()
         for key in ("context_window", "default_context_window", "max_context_window", "reserved_tokens",
@@ -213,7 +220,8 @@ class DirectContexts:
         return {"backend": session["backend"], "model": session["model"], "account_id": public_account_id,
                 "provider_generation": saved["generation"],
                 "mode": "automatic_maximum" if session["backend"] == "openai_chatgpt" else
-                        "automatic_kira" if session["backend"] == "deepseek_account" else "provider_managed",
+                        "automatic_kira" if session["backend"] == "deepseek_account"
+                        or session["backend"] == "ollama" and self.local_compaction() else "provider_managed",
                 "policy": policy,
                 "metrics": {**metrics, "compaction_count": metrics.get("compactions", 0 if saved["has_state"] else None),
                     "last_compacted_at": metrics.get("last_compaction_at"),
@@ -227,7 +235,8 @@ class DirectContexts:
         if self.service._closing or self.service.stopping.is_set() or self.service._settings_changing:
             raise KiraError("BUSY", "Service or provider settings are changing")
         session = ProjectChats(self.store).owned_session(project_id, session_id)
-        if require_direct and session["backend"] not in {"openai_chatgpt", "deepseek_account"}:
+        if require_direct and (session["backend"] not in MANAGED_BACKENDS
+                               or session["backend"] == "ollama" and not self.local_compaction()):
             raise KiraError("UNSUPPORTED", "Automatic context maintenance is unavailable for this provider")
         if ProjectChats(self.store).enrich(session)["archived"]:
             raise KiraError("ARCHIVED", "Restore this chat before changing its context")
@@ -278,7 +287,7 @@ class DirectContexts:
         if method == "session.context.compact":
             if session["backend"] == "openai_chatgpt":
                 await self.service.direct_accounts.prepare(session["settings"])
-            else:
+            elif session["backend"] == "deepseek_account":
                 await self.service.deepseek_accounts.prepare()
             previous = self.store.db.execute("SELECT * FROM direct_context_operations WHERE request_id=?", (request_id,)).fetchone()
             if previous is not None:
@@ -369,6 +378,11 @@ class DirectContexts:
             async def forbidden(*_args: Any) -> Json:
                 raise KiraError("UNSUPPORTED", "Context maintenance cannot execute tools")
 
+            if session["backend"] == "ollama":
+                settings = self.service.settings()
+                session = {**session, "settings": {
+                    "ollama_keep_alive_minutes": settings["ollama_keep_alive_minutes"],
+                    "ollama_compact_percent": settings["ollama_compact_percent"], **session["settings"]}}
             context = RunContext(run_id="context:" + request_id, project={**project, "permission": "read_only"},
                 session={**session, "provider_generation": self.data.identity(session)["generation"],
                          **({"context_account_id": self.data.identity(session)["account_id"]}

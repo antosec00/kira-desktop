@@ -334,12 +334,29 @@ Item {
                                 Layout.preferredWidth: 190
                                 Accessible.name: qsTr("Minuti in cui Ollama tiene il modello in memoria, zero lascia l’impostazione di Ollama")
                             }
+                            Label { text: qsTr("Compatta le chat Ollama prima di riempire il contesto") }
+                            Toggle {
+                                id: compactInput
+                                objectName: "settingsOllamaCompact"
+                                checked: workspace.settings.ollama_compact_percent !== 0
+                                Accessible.name: qsTr("Compatta le chat Ollama prima di riempire il contesto")
+                            }
+                            Label { text: qsTr("Soglia di compattazione Ollama (% della finestra di contesto)") }
+                            SpinBox {
+                                id: compactPercentInput
+                                objectName: "settingsOllamaCompactPercent"
+                                from: 50; to: 95; stepSize: 5; editable: true
+                                enabled: compactInput.checked
+                                value: workspace.settings.ollama_compact_percent || 75
+                                Layout.preferredWidth: 190
+                                Accessible.name: qsTr("Percentuale della finestra di contesto oltre la quale Kira compatta una chat Ollama")
+                            }
                         }
                         KButton {
                             objectName: "settingsSaveButton"
                             text: qsTr("Salva impostazioni")
                             primary: true
-                            onClicked: workspace.saveSettings(endpointInput.text, binaryInput.text, timeoutInput.value, roundsInput.value, outputInput.value, keepAliveInput.value)
+                            onClicked: workspace.saveSettings(endpointInput.text, binaryInput.text, timeoutInput.value, roundsInput.value, outputInput.value, keepAliveInput.value, compactInput.checked ? compactPercentInput.value : 0)
                         }
                     }
                     Rule {}

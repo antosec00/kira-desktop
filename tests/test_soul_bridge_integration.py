@@ -67,6 +67,9 @@ class ScriptedTransport:
             return httpx.Response(200, json={"models": [{"slug": MODEL,
                 "display_name": MODEL, "visibility": "list",
                 "supported_reasoning_levels": ["high"], "context_window": 32000}]})
+        if request.url.path == "/api/ps":
+            # Loaded, with the size Ollama chose: Kira plans its context on it.
+            return httpx.Response(200, json={"models": [{"name": MODEL, "context_length": 32768}]})
         body = json.loads(request.content)
         if request.url.path.endswith("input_tokens"):
             return httpx.Response(200, json={"input_tokens": 120})

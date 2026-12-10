@@ -4557,9 +4557,9 @@ class Workspace(QObject):
             self.mcpServers.changed.emit()
         self.changed.emit()
 
-    @Slot(str, str, int, int, int, int)
+    @Slot(str, str, int, int, int, int, int)
     def saveSettings(self, endpoint: str, binary: str, timeout: int, rounds: int,
-                     output_bytes: int, keep_alive_minutes: int) -> None:
+                     output_bytes: int, keep_alive_minutes: int, compact_percent: int) -> None:
         def saved(result: Json) -> None:
             self._receive_settings(result)
             self._problem(tr("Impostazioni salvate. Aggiorna il catalogo dei modelli."))
@@ -4567,7 +4567,10 @@ class Workspace(QObject):
         self.client.request("settings.update", {"ollama_url": endpoint, "codex_binary": binary,
                             "tool_timeout": timeout, "max_tool_rounds": rounds,
                             "max_output_bytes": output_bytes,
-                            "ollama_keep_alive_minutes": keep_alive_minutes}, saved)
+                            "ollama_keep_alive_minutes": keep_alive_minutes,
+                            # 0 turns compaction off; otherwise 50-95 % of the window.
+                            "ollama_compact_percent": 0 if compact_percent <= 0
+                            else max(50, min(95, compact_percent))}, saved)
 
     @Slot()
     def backup(self) -> None:

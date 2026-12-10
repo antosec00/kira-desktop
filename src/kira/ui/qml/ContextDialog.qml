@@ -21,7 +21,7 @@ KiraPanel {
         spacing: 10
         RowLayout {
             Layout.fillWidth: true
-            ReadText { objectName: "contextMode"; text: workspace.backend === "deepseek_account" ? qsTr("Automatico — compattazione Kira") : chatContext.directContext ? qsTr("Automatico — massimo disponibile") : qsTr("Note e fonti della chat"); Layout.fillWidth: true; color: appearance.colors.accent }
+            ReadText { objectName: "contextMode"; text: chatContext.kiraCompaction ? qsTr("Automatico — compattazione Kira") : chatContext.directContext ? qsTr("Automatico — massimo disponibile") : qsTr("Note e fonti della chat"); Layout.fillWidth: true; color: appearance.colors.accent }
             KButton { objectName: "contextRefresh"; text: qsTr("Aggiorna"); enabled: chatContext.available; onClicked: chatContext.refresh() }
         }
         ReadText { objectName: "contextStatus"; text: chatContext.busy ? qsTr("Preparazione o compattazione in corso…") : chatContext.report.status; Layout.fillWidth: true; color: appearance.colors.muted }

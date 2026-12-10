@@ -1533,8 +1533,12 @@ durante il lavoro. Dettagli in [Aspetto e lingua](ASPETTO_E_LINGUA.md).
 
 **Endpoint Ollama**, **Eseguibile Codex**, **Timeout strumenti
 (secondi)**, **Limite turni strumenti (0 = illimitati)**, **Output massimo per
-esecuzione (byte, fino a 16 MiB)** e **Modello Ollama in memoria dopo l'uso
-(minuti, 0 = impostazione di Ollama)**. Queste impostazioni si applicano solo con
+esecuzione (byte, fino a 16 MiB)**, **Modello Ollama in memoria dopo l'uso
+(minuti, 0 = impostazione di Ollama)**, **Compatta le chat Ollama prima di
+riempire il contesto** (attivo di serie) e **Soglia di compattazione Ollama (%
+della finestra di contesto)** (75 di serie, da 50 a 95; vedi
+[Provider → Ollama](PROVIDER.md#contesto-finestra-e-ragionamento-interno)).
+Queste impostazioni si applicano solo con
 **Salva impostazioni** e, mentre c'è lavoro in corso, restano in sola lettura
 fino al termine. Le troncature dell'output vengono segnalate nelle ricevute. Gli
 account e le chiavi dei provider cloud si configurano nella pagina **Modelli**.

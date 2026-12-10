@@ -203,12 +203,59 @@ eseguito il comando» senza una ricevuta corrispondente non è un'esecuzione.
 
 ### Contesto, finestra e ragionamento interno
 
-Ollama riceve una finestra recente e limitata della cronologia, con
-l'indicazione di quanto è stato omesso. Un modello con strumenti verificati può
-recuperare il resto attraverso gli strumenti di cronologia e Conoscenza; con gli
-strumenti disattivati o non supportati, l'archivio resta conservato ma il
-modello non può consultarlo da solo. Le **Note importanti della chat** e le
-istruzioni del progetto restano nel contesto iniziale.
+Una chat con Ollama ha un contesto gestito da Kira, come DeepSeek Account. Senza
+di esso Ollama riceverebbe tutta la cronologia e, oltre la finestra del modello,
+taglierebbe l'inizio della richiesta senza avvisare. Kira invece prepara ogni
+richiesta sotto una soglia della finestra effettiva e, quando la richiesta
+successiva la supererebbe, compatta **prima** di inviarla, mai durante una
+risposta. La soglia si sceglie in **Impostazioni → Connessioni → Soglia di
+compattazione Ollama**: di serie è il **75%** della finestra (si può scegliere
+dal 50% al 95%); il resto lascia spazio alla risposta e al risultato di uno
+strumento, e copre l'errore della stima prima della prima misura. L'interruttore
+**Compatta le chat Ollama prima di riempire il contesto** spegne la
+compattazione: la chat riceve allora una finestra recente e limitata della
+cronologia.
+
+La finestra effettiva è, nell'ordine:
+
+1. il **Contesto richiesto** della chat (`num_ctx`), limitato alla lunghezza per
+   cui il modello è addestrato;
+2. con il valore predefinito, il contesto con cui Ollama ha caricato il modello
+   (`/api/ps`);
+3. il parametro `num_ctx` del modello (Modelfile);
+4. se il modello non è caricato, Kira lo fa caricare a Ollama (lo farebbe
+   comunque la richiesta) e legge di nuovo il contesto caricato;
+5. se nessuna di queste fonti risponde, **4.096 token**, il valore di serie di
+   Ollama sulle GPU sotto i 24 GiB, dichiarato come «presunto» nel pannello
+   **Contesto e memoria**.
+
+La compattazione procede a livelli, dal meno costoso:
+
+1. accorcia i vecchi risultati degli strumenti (inizio e fine restano), sia nei
+   turni precedenti sia nei giri di strumenti della richiesta in corso, tranne i
+   più recenti;
+2. sostituisce i turni più vecchi con un riassunto strutturato scritto dal
+   modello locale, con memoria e fonti (`h:…`) controllate; se un modello
+   piccolo non restituisce un JSON valido, Kira ripiega su un riassunto
+   senza modello che conserva le richieste e le correzioni dell'utente e lo
+   segnala nella chat;
+3. se ancora non basta, i giri di strumenti più vecchi della richiesta in corso
+   diventano una riga ciascuno, e alla fine solo l'ultimo risultato resta
+   intero.
+
+Le istruzioni, il contesto del progetto, le **Note importanti della chat**,
+l'obiettivo e l'ultimo turno completo non vengono mai compattati. La cronologia
+originale resta sempre nell'archivio della chat: un modello con strumenti
+verificati la recupera con gli strumenti di cronologia e Conoscenza. Se una
+richiesta non entra nella soglia nemmeno dopo la compattazione, o se Ollama
+conta un prompt al limite della finestra, la chat lo dice invece di lasciare
+che Ollama tagli in silenzio. Per tarare la stima Kira usa il conteggio dei
+token restituito da Ollama (`prompt_eval_count`), ignorando i conteggi ridotti
+dalla cache di Ollama. Il pannello **Contesto e memoria** mostra finestra,
+soglia, fonte della finestra, numero e metodo delle compattazioni, e offre
+**Compatta ora**. Quando una chat lunga passa al contesto gestito da Kira (per
+esempio riattivando la compattazione), i turni vecchi vengono accorciati senza
+chiamare il modello, per non rallentare l'avvio.
 
 Nel pannello di lavoro, scheda **Sessione**, trovi due opzioni che si salvano
 nella chat:

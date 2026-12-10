@@ -176,7 +176,19 @@ aperto, Kira può rifiutare la ripresa o la compattazione: va risolto in Codex.
 
 ### Ollama
 
-Ollama non ha memoria tra una richiesta e l'altra: Kira invia una **finestra
+Ollama non ha memoria tra una richiesta e l'altra. Di serie la modalità è
+**Automatico — compattazione Kira**, come con DeepSeek Account: Kira conserva un
+contesto per chat e modello, lo prepara sotto una soglia della finestra
+effettiva (di serie il 75%, in **Impostazioni → Connessioni**) e, prima della
+richiesta che la supererebbe, compatta a livelli: vecchi risultati degli
+strumenti accorciati, turni vecchi riassunti dal modello locale con memoria e
+fonti (o, se il riassunto non è un JSON valido, accorciati senza modello
+conservando richieste e correzioni), giri di strumenti più vecchi della
+richiesta in corso ridotti a una riga. L'ultimo turno completo, le istruzioni e
+le note restano interi; i dettagli (finestra effettiva, ripieghi, avvisi) sono
+in [Provider → Ollama](PROVIDER.md#contesto-finestra-e-ragionamento-interno).
+
+Se spegni la compattazione nelle Impostazioni, Kira invia invece una **finestra
 recente** della chat, per impostazione predefinita le ultime **8 esecuzioni**
 entro **32.000 byte**. Se per la chat scegli un **Contesto richiesto**
 (`num_ctx`), il budget diventa **due volte e mezzo quel valore in byte**,
@@ -315,8 +327,8 @@ nulla.
 ## 6. Contesto e memoria: compattare
 
 Apri **Contesto e memoria** dal pulsante **Contesto** sotto la chat, da
-**Gestisci chat** o dal pannello **Uso**. Con OpenAI diretto e DeepSeek Account (con gli
-altri provider il pulsante non compare), **Compatta ora** avvia una
+**Gestisci chat** o dal pannello **Uso**. Con OpenAI diretto, DeepSeek Account e Ollama (con gli
+altri provider, e con Ollama se la compattazione è spenta, il pulsante non compare), **Compatta ora** avvia una
 compattazione esplicita:
 richiede una **chat inattiva** e una **coda vuota** (completa o rimuovi le
 richieste in attesa, anche se la coda è in pausa). Durante l'operazione il

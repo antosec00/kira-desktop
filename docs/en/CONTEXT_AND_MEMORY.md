@@ -173,7 +173,19 @@ the resume or the compaction: it has to be resolved in Codex.
 
 ### Ollama
 
-Ollama has no memory between one request and the next: Kira sends a **recent
+Ollama has no memory between one request and the next. By default the mode is
+**Automatic — Kira compaction**, as with DeepSeek Account: Kira keeps a context
+per chat and model, plans it below a threshold of the effective window (75% by
+default, in **Settings → Connections**) and, before the request that would pass
+it, compacts in tiers: older tool results shortened, older turns summarized by
+the local model with memory and sources (or, when the summary is not valid
+JSON, shortened without the model while keeping requests and corrections),
+older tool rounds of the current request reduced to one line each. The last
+complete turn, instructions and notes stay whole; the details (effective
+window, fallbacks, warnings) are in
+[Providers → Ollama](PROVIDERS.md#context-window-and-internal-reasoning).
+
+If you turn compaction off in Settings, Kira instead sends a **recent
 window** of the chat, by default the last **8 runs** within **32,000 bytes**.
 If you choose a **Requested context** (`num_ctx`) for the chat, the budget
 becomes **two and a half times that value in bytes**, between 4,096 and
@@ -308,8 +320,9 @@ Nothing changes for the other models.
 ## 6. Context and memory: compacting
 
 Open **Context and memory** from the **Context** button under the chat, from
-**Manage chat** or from the **Usage** panel. With Direct OpenAI and DeepSeek
-Account (with the other providers the button does not appear), **Compact now**
+**Manage chat** or from the **Usage** panel. With Direct OpenAI, DeepSeek
+Account and Ollama (with the other providers, and with Ollama when compaction is
+off, the button does not appear), **Compact now**
 starts an explicit
 compaction: it requires an **idle chat** and an **empty queue** (complete or
 remove the waiting requests, even if the queue is paused). During the operation

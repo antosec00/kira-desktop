@@ -1491,8 +1491,11 @@ during work. Details in [Appearance and language](APPEARANCE_AND_LANGUAGE.md).
 
 **Ollama endpoint**, **Codex executable**, **Tool timeout (seconds)**, **Tool
 round limit (0 = unlimited)**, **Maximum output per run (bytes, up to 16
-MiB)** and **Keep the Ollama model loaded after use (minutes, 0 = Ollama
-setting)**. These settings apply only with **Save settings** and, while work is in
+MiB)**, **Keep the Ollama model loaded after use (minutes, 0 = Ollama
+setting)**, **Compact Ollama chats before the context fills up** (on by default)
+and **Ollama compaction threshold (% of the context window)** (75 by default, 50
+to 95; see [Providers → Ollama](PROVIDERS.md#context-window-and-internal-reasoning)).
+These settings apply only with **Save settings** and, while work is in
 progress, remain read only until it ends. Output truncations are reported in
 the receipts. Cloud provider accounts and keys are configured on the **Models**
 page.

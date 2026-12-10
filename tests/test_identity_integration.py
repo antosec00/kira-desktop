@@ -50,6 +50,9 @@ async def test_identity_pins_and_lazy_project_memory_reach_each_provider(tmp_pat
             await service.dispatch("session.context.pin", {"project_id": project["id"], "session_id": session["id"],
                 "request_id": "pin-fixture", "content": "Binding pinned fixture constraint"})
             # Pin support is common; provider-specific compaction remains explicit.
+            if provider == "ollama":
+                # Kira compacts Ollama chats unless Settings → Connections turns it off.
+                await service.dispatch("settings.update", {"ollama_compact_percent": 0})
             if provider != "openai_chatgpt":
                 with pytest.raises(KiraError, match="requires OpenAI direct|unavailable for this provider"):
                     await service.dispatch("session.context.compact", {"project_id": project["id"],

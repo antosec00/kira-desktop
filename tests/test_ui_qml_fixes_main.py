@@ -131,7 +131,7 @@ def test_onboarding_models_button_only_navigates(ui, qtbot):
 
 @pytest.mark.parametrize("backend,model,expected", [
     ("deepseek_account", "account-model", "context"),
-    ("ollama", "local-model", "note"),
+    ("ollama", "local-model", "context"),
     ("codex", "explicit-model", "confirmation"),
 ])
 def test_compact_action_never_confirms_a_compaction_that_cannot_start(ui, qtbot, backend, model, expected):

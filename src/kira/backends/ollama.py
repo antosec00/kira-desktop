@@ -346,12 +346,19 @@ def _detail(value: Json) -> Json:
         not isinstance(item, str) or len(item) > 64 for item in capabilities
     ):
         raise StreamError("Ollama capabilities must be a bounded list of strings")
-    result = {"capabilities": capabilities,
+    result: Json = {"capabilities": capabilities,
               "model_info": _metadata_mapping(value.get("model_info", {}), "model_info"),
               "details": _metadata_mapping(value.get("details", {}), "details")}
     thinking = _thinking(value.get("thinking"))
     if thinking is not None:
         result["thinking"] = thinking
+    # The model's own context size (Modelfile ``PARAMETER num_ctx``), used when a
+    # chat requests none and the model is not loaded.
+    parameters = value.get("parameters")
+    if isinstance(parameters, str):
+        found = _NUM_CTX_PARAMETER.search(parameters[:16_384])
+        if found and 0 < int(found.group(1)) < 2**31:
+            result["parameters_num_ctx"] = int(found.group(1))
     # Changes when the model is pulled or created again under the same name.
     modified = value.get("modified_at")
     if isinstance(modified, str) and len(modified) <= 64:
@@ -359,6 +366,9 @@ def _detail(value: Json) -> Json:
     if _json_size(result) > MAX_DETAIL_BYTES:
         raise StreamError("Ollama model detail exceeds metadata size limit")
     return result
+
+
+_NUM_CTX_PARAMETER = re.compile(r"(?m)^\s*num_ctx\s+([0-9]{1,10})\s*$")
 
 
 def _invalid_constant(value: str) -> Any:
@@ -509,6 +519,9 @@ def repair_interrupted_history(history: list[Json]) -> tuple[list[Json], int]:
 
 
 class OllamaBackend:
+    # The service gives an "ollama" chat Kira's compacted context (local_context).
+    supports_local_context = True
+
     def __init__(self, endpoint: str = "http://127.0.0.1:11434") -> None:
         parsed = urlparse(endpoint)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
@@ -884,15 +897,18 @@ class OllamaBackend:
                 "is not an answer or approval.")
         if assistant_instructions:
             messages.append({"role": "system", "content": assistant_instructions})
-        durable_context = self._deepseek_context(ctx)
+        durable_context = self._managed_context(ctx)
         # Stable context first, what changes on every request last: see request_layout.
         stable_context, turn_context = split_turn_context(ctx.supplied_context, ctx.supplied_turn_context)
-        if durable_context is not None:
+        if durable_context is not None and provider != "ollama":
             stable_context, turn_context = ctx.supplied_context, ""
         if stable_context:
             messages.append({"role": "user", "content": PROJECT_CONTEXT_HEADER + stable_context})
         active_turn: list[Json] = [{"role": "user", "content": ctx.prompt}]
         if durable_context is not None:
+            if turn_context:
+                # Last, so that Ollama reuses its cache of everything before it.
+                durable_context.turn_context = [turn_context_message(turn_context)]
             await durable_context.prepare(messages, schemas)
             messages = await durable_context.before_request(active_turn)
         else:
@@ -953,7 +969,7 @@ class OllamaBackend:
             # one never carries the provider's count: Ollama counts only the prompt tokens it
             # did not reuse from its cache, and images bound later by a backend are not in it.
             estimate = (estimate_request(messages, schemas, prompt=ctx.prompt, parts=ctx.supplied_parts)
-                        if durable_context is None else None)
+                        if durable_context is None or provider == "ollama" else None)
             try:
                 message, terminal = await self._stream(body, ctx, item_id)
             except OllamaMissingUserQuery:
@@ -963,7 +979,8 @@ class OllamaBackend:
                 # turn after tool-only history. The preceding tool effects are
                 # already recorded in `messages`; preserve them and restate the
                 # original request once so the template can continue.
-                messages.append({"role": "user", "content": (
+                # With Kira's context the next request is built from the active turn.
+                (active_turn if durable_context is not None else messages).append({"role": "user", "content": (
                     "Kira is continuing the original user request after the local model template "
                     "rejected a tool continuation. Original request:\n" + ctx.prompt + "\n\n"
                     "The preceding tool calls and results are already part of the conversation. "
@@ -990,7 +1007,9 @@ class OllamaBackend:
                 raise
             overflow_recovered = False
             if durable_context is not None:
-                durable_context.observe(messages, terminal)
+                notice = durable_context.observe(messages, terminal)
+                if notice:
+                    await ctx.emit("backend.notice", notice)
             for identity in tuple(pending_question_answers):
                 await ctx.emit("input.delivered", {"request_id": identity,
                                                     "transport": "ollama-chat" if provider == "ollama"
@@ -1180,11 +1199,24 @@ class OllamaBackend:
                 return {"state": "failed", "error": "No progress: the same tool requests and "
                         "results repeated three consecutive times. Continue explicitly."}
 
-    def _deepseek_context(self, ctx: RunContext) -> Any | None:
-        if (ctx.session.get("backend") != "deepseek_account" or ctx.context_save is None):
+    def _managed_context(self, ctx: RunContext) -> Any | None:
+        """Kira's durable, compacted context: DeepSeek Account, and Ollama unless turned off."""
+        backend = ctx.session.get("backend")
+        if ctx.context_save is None:
             return None
-        from kira.backends.deepseek_context import DeepSeekContext
-        return DeepSeekContext(self, ctx)
+        if backend == "deepseek_account":
+            from kira.backends.deepseek_context import DeepSeekContext
+            return DeepSeekContext(self, ctx)
+        if backend == "ollama":
+            from kira.backends.local_context import LocalContext, compact_percent
+            if compact_percent(ctx.settings):
+                return LocalContext(self, ctx)
+        return None
+
+    async def compact_context(self, ctx: RunContext) -> Json:
+        """Manual compaction of a local Ollama chat (Context and memory → Compact now)."""
+        from kira.backends.local_context import LocalContext
+        return await LocalContext(self, ctx).compact_now()
 
     async def close(self) -> None:
         await self.client.aclose()

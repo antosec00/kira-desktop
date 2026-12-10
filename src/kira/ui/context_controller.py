@@ -86,7 +86,9 @@ def present_context(data: Json) -> Json:
     method = metrics.get("method")
     methods = {"native": tr("Compattazione nativa"), "native_compaction": tr("Compattazione nativa"),
                "kira": tr("Sintesi strutturata Kira"), "structured": tr("Sintesi strutturata Kira"),
-               "kira_structured": tr("Sintesi strutturata Kira")}
+               "kira_structured": tr("Sintesi strutturata Kira"),
+               "kira_digest": tr("Accorciamento dei turni vecchi senza sintesi"),
+               "kira_tool_outputs": tr("Accorciamento dei vecchi risultati degli strumenti")}
     return {"capacity": context_card(data), "pins": pins, "sections": sections,
             "sources": _sources(memory.get("sources")), "loaded": bool(data.get("status")),
             "status": {"idle": tr("Pronto"), "preparing": tr("Preparazione del contesto…"),
@@ -179,7 +181,7 @@ class ContextController(QObject):
         run_id = _literal(event.get("run_id"), 128)
         run = self.workspace._runs.get(run_id, {})
         if (not run or run.get("session_id") != self.workspace.sessionId or run.get("team_id")
-                or run.get("backend", self.workspace.backend) not in {"openai_chatgpt", "deepseek_account"}
+                or run.get("backend", self.workspace.backend) not in self._managed_backends()
                 or run.get("model", self.workspace.selectedModel) != self.workspace.selectedModel
                 or run.get("provider_generation", self.workspace._session.get("provider_generation", 0))
                    != self.workspace._session.get("provider_generation", 0)):
@@ -250,9 +252,21 @@ class ContextController(QObject):
         return bool(self.workspace.connected and self.workspace.project.get("id")
                     and self.workspace.sessionId and not self.workspace._session.get("team_id"))
 
+    def _managed_backends(self) -> set[str]:
+        """Providers whose context Kira keeps and compacts; Ollama unless turned off."""
+        managed = {"openai_chatgpt", "deepseek_account"}
+        if self.workspace.settings.get("ollama_compact_percent", 75):
+            managed.add("ollama")
+        return managed
+
     @qt_property(bool, notify=changed)
     def directContext(self) -> bool:
-        return self.workspace.backend in {"openai_chatgpt", "deepseek_account"}
+        return self.workspace.backend in self._managed_backends()
+
+    @qt_property(bool, notify=changed)
+    def kiraCompaction(self) -> bool:
+        """Kira itself summarizes the chat (DeepSeek Account, Ollama)."""
+        return self.directContext and self.workspace.backend in {"deepseek_account", "ollama"}
 
     @qt_property(bool, notify=changed)
     def canEdit(self) -> bool:
@@ -268,10 +282,10 @@ class ContextController(QObject):
 
     @qt_property("QVariantMap", notify=changed)
     def metricsContext(self) -> Json:
-        if self.workspace.backend not in {"openai_chatgpt", "deepseek_account"}:
+        if not self.directContext:
             return {"backend": self.workspace.backend, "model": self.workspace.selectedModel,
                     **self._data, "policy": {}, "metrics": {}}
-        if self.workspace.backend == "deepseek_account":
+        if self.kiraCompaction:
             return {"backend": self.workspace.backend, "model": self.workspace.selectedModel,
                     **self._data, "policy": {**mapping(self._data.get("policy")), **self._live_policy},
                     "metrics": {**mapping(self._data.get("metrics")), **self._live_metrics},

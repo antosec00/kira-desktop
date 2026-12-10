@@ -223,12 +223,43 @@ def test_common_chat_notes_do_not_enable_direct_compaction(context, provider):
     workspace, controller, requests = context
     workspace._backend = provider
     workspace._session["backend"] = provider
+    # Ollama chats are compacted by Kira unless the setting turns it off.
+    workspace._settings = {"ollama_compact_percent": 0}
     assert controller.available and controller.canEdit and not controller.directContext
     controller.compact()
     assert not requests
     controller.pin("Preserve this cross-provider note")
     assert requests[-1][0] == "session.context.pin"
     assert requests[-1][1]["content"] == "Preserve this cross-provider note"
+
+
+def test_ollama_chats_show_kira_compaction_and_its_live_events(context):
+    workspace, controller, requests = context
+    workspace._backend = workspace._session["backend"] = "ollama"
+    workspace._session["settings"] = {"num_ctx": 16384}
+    workspace._settings = {"ollama_compact_percent": 75}
+    assert controller.directContext and controller.kiraCompaction
+    workspace._runs = {"run-local": {"id": "run-local", "session_id": "chat", "state": "running",
+                                     "backend": "ollama", "model": "synthetic-model", "provider_generation": 2}}
+    policy = {"context_window": 16384, "compact_threshold": 12288,
+              "capacity_source": "ollama_requested_num_ctx", "maximum_verified": True}
+    controller._event({"type": "context.status", "run_id": "run-local", "seq": 1,
+                       "payload": {**policy, "estimated_tokens": 9000, "compactions": 0}})
+    controller._event({"type": "context.compaction", "run_id": "run-local", "seq": 2,
+                       "payload": {**policy, "phase": "started", "reason": "capacity"}})
+    assert controller.compacting
+    controller._event({"type": "context.compaction", "run_id": "run-local", "seq": 3,
+                       "payload": {**policy, "phase": "completed", "kind": "kira_digest"}})
+    assert not controller.compacting
+    report = controller.report
+    values = {row["label"]: row["value"] for row in report["capacity"]["rows"]}
+    assert values["Soglia di compattazione"] == "12.288"
+    assert "compattazione Kira" in report["capacity"]["note"]
+    assert "Contesto scelto per questa chat" in report["capacity"]["note"]
+    assert report["method"] == "Accorciamento dei turni vecchi senza sintesi"
+    workspace._runs = {}
+    controller.compact()
+    assert requests[-1][0] == "session.context.compact"
 
 
 def test_source_pagination_reads_exact_original_without_provider_request(context):

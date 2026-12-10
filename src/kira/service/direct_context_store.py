@@ -20,6 +20,8 @@ from kira.service.storage import Store, encode, new_id, now
 
 MEMORY_KINDS = {"objective", "constraint", "decision", "correction", "result", "open_question", "next_step"}
 BOUNDARIES = {"bootstrap", "tools_complete", "response_complete"}
+#: Providers whose chat context Kira keeps and compacts (Ollama: local_context).
+MANAGED_BACKENDS = frozenset({"openai_chatgpt", "deepseek_account", "ollama"})
 PUBLIC_METRICS = {
     "context_window", "max_context_window", "capacity", "capacity_source", "capacity_provenance",
     "input_tokens", "output_tokens", "total_tokens", "cached_input_tokens", "estimated_tokens",
@@ -84,7 +86,7 @@ class DirectContextStore:
     def _current(self, session: Json) -> Json:
         actual = self.store.one("sessions", session["id"])
         expected, current = self.identity(session), self.identity(actual)
-        if actual["backend"] not in {"openai_chatgpt", "deepseek_account"} or expected != current:
+        if actual["backend"] not in MANAGED_BACKENDS or expected != current:
             raise KiraError("CONTEXT_STALE", "The saved context belongs to a different provider, account or model")
         supplied_generation = session.get("provider_generation", session.get("generation"))
         if supplied_generation is not None and supplied_generation != current["generation"]:
@@ -225,7 +227,7 @@ class DirectContextStore:
 
     def snapshot(self, session: Json) -> Json:
         identity = self.identity(session)
-        state = self._raw_load(identity) if session["backend"] in {"openai_chatgpt", "deepseek_account"} else None
+        state = self._raw_load(identity) if session["backend"] in MANAGED_BACKENDS else None
         return {**identity, "revision": state["revision"] if state else 0,
                 "has_state": state is not None, "updated_at": state["updated_at"] if state else None,
                 "boundary": state["boundary"] if state else None,

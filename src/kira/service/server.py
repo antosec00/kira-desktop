@@ -95,7 +95,7 @@ from kira.tools.sandbox import probe_sandbox
 
 DEFAULT_SETTINGS: Json = {"ollama_url": "http://127.0.0.1:11434", "codex_binary": "codex",
                           "tool_timeout": 120, "max_output_bytes": 1_048_576, "max_tool_rounds": 0,
-                          "ollama_keep_alive_minutes": 10}
+                          "ollama_keep_alive_minutes": 10, "ollama_compact_percent": 75}
 EVENT_TYPES = {"run.state", "message.user", "message.delta", "message.completed", "context.supplied",
                "context.status", "context.compaction", "goal.state", "ambient.toggle",
                "tool.started", "tool.progress", "tool.completed", "artifact.created", "usage", "session.updated",
@@ -1477,6 +1477,10 @@ class Service:
             integer(config, "max_tool_rounds", 0, 0, 10000)
         if "ollama_keep_alive_minutes" in config:
             integer(config, "ollama_keep_alive_minutes", 10, 0, 1440)
+        if "ollama_compact_percent" in config:
+            # 0 turns Kira's compaction off; below half the window compaction would run constantly.
+            if 0 < integer(config, "ollama_compact_percent", 75, 0, 95) < 50:
+                raise KiraError("INVALID_ARGUMENT", "ollama_compact_percent must be 0 or between 50 and 95")
 
     def _chat_title(self, params: Json) -> str:
         title = string(params, "title", maximum=1500)
@@ -2005,10 +2009,13 @@ class Service:
             dynamic_supplied.add("service", turn_metadata)
             if not managed_member:
                 dynamic_supplied.add("service", self.knowledge.bootstrap(run_id, project, session, selected_mode))
-            if session["backend"] in {DIRECT_BACKEND, "deepseek_account", "deepseek_web", GOOGLE_CLOUD_BACKEND, OPENROUTER_BACKEND, KIRA_CLOUD_BACKEND}:
+            local_context = (session["backend"] == "ollama" and not managed_member
+                             and self.settings()["ollama_compact_percent"] > 0)
+            if local_context or session["backend"] in {DIRECT_BACKEND, "deepseek_account", "deepseek_web", GOOGLE_CLOUD_BACKEND, OPENROUTER_BACKEND, KIRA_CLOUD_BACKEND}:
                 backend = self._backend(session["backend"])
             durable_context = bool(not managed_member and backend
-                and getattr(backend, "supports_durable_context", False))
+                and (getattr(backend, "supports_durable_context", False)
+                     or local_context and getattr(backend, "supports_local_context", False)))
             binding = self.store.db.execute("SELECT generation FROM run_provider_bindings WHERE run_id=?", (run_id,)).fetchone()
             generation = int(binding[0]) if binding else 0
             image_inputs: dict[str, list[Json]] = {}
@@ -2079,7 +2086,8 @@ class Service:
             elif session.get("backend_ref"):
                 inspected_context += "\nConversation history is managed in the saved Codex provider thread."
             settings = self.settings()
-            keep_alive = ({"ollama_keep_alive_minutes": settings["ollama_keep_alive_minutes"]}
+            keep_alive = ({"ollama_keep_alive_minutes": settings["ollama_keep_alive_minutes"],
+                           "ollama_compact_percent": settings["ollama_compact_percent"] if durable_context else 0}
                           if session["backend"] == "ollama" else {})
             session = {**session, "settings": {"max_tool_rounds": settings["max_tool_rounds"],
                                                 "max_output_bytes": settings["max_output_bytes"],

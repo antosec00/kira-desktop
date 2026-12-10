@@ -194,12 +194,54 @@ execution.
 
 ### Context, window and internal reasoning
 
-Ollama receives a recent, limited window of the history, with an indication of
-how much was omitted. A model with verified tools can retrieve the rest through
-the history and Knowledge tools; with tools disabled or unsupported, the
-archive is still kept but the model cannot consult it on its own. The
-**Important chat notes** and the project instructions stay in the initial
-context.
+An Ollama chat has a context managed by Kira, as DeepSeek Account does. Without
+it Ollama would receive the whole history and, past the model's window, drop
+the beginning of the request without saying so. Kira instead plans every
+request below a threshold of the effective window and, when the next request
+would pass it, compacts **before** sending it, never during an answer. The
+threshold is set in **Settings → Connections → Ollama compaction threshold**:
+by default it is **75%** of the window (50% to 95% can be chosen); the rest
+leaves room for the answer and one tool result, and covers the estimate's
+error before the first measurement. The **Compact Ollama chats before the
+context fills up** switch turns compaction off: the chat then receives a
+recent, limited window of the history.
+
+The effective window is, in this order:
+
+1. the chat's **Requested context** (`num_ctx`), capped at the length the model
+   was trained for;
+2. with the default value, the context Ollama loaded the model with
+   (`/api/ps`);
+3. the model's own `num_ctx` parameter (Modelfile);
+4. when the model is not loaded, Kira asks Ollama to load it (the request would
+   load it anyway) and reads the loaded context again;
+5. when none of these answers, **4,096 tokens**, Ollama's default on GPUs under
+   24 GiB, shown as "assumed" in the **Context and memory** panel.
+
+Compaction works in tiers, cheapest first:
+
+1. older tool results are shortened (their beginning and end stay), both in
+   earlier turns and in the tool rounds of the current request, except the most
+   recent ones;
+2. the oldest turns are replaced by a structured summary written by the local
+   model, with checked memory and sources (`h:…`); when a small model does not
+   return valid JSON, Kira falls back to a summary without the model that keeps
+   the user's requests and corrections, and says so in the chat;
+3. if that is still not enough, the older tool rounds of the current request
+   become one line each, and at last only the newest result stays whole.
+
+Instructions, project context, **Important chat notes**, the goal and the last
+complete turn are never compacted. The original history always stays in the
+chat archive: a model with verified tools retrieves it through the history and
+Knowledge tools. When a request does not fit the threshold even after
+compaction, or Ollama counts a prompt at the edge of the window, the chat says
+so instead of letting Ollama cut it silently. To calibrate its estimate Kira
+uses the token count Ollama returns (`prompt_eval_count`), ignoring counts that
+Ollama's cache made smaller. The **Context and memory** panel shows the window,
+threshold, window source, number and method of compactions, and offers
+**Compact now**. When a long chat moves to the context managed by Kira (for
+example when compaction is turned back on), its older turns are shortened
+without calling the model, so that starting is not slowed down.
 
 In the work panel, **Session** tab, you find two options that are saved with
 the chat:

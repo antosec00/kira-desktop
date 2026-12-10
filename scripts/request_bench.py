@@ -186,8 +186,13 @@ def ollama_handler(rec: Recorder) -> Callable[[httpx.Request], httpx.Response]:
         if request.url.path == "/api/show":
             return httpx.Response(200, json={"capabilities": ["completion", "tools"], "model_info": {},
                                              "details": {}, "modified_at": "2026-01-01T00:00:00Z"})
-        if request.url.path in {"/api/tags", "/api/ps"}:
+        if request.url.path == "/api/tags":
             return httpx.Response(200, json={"models": []})
+        if request.url.path == "/api/ps":
+            # The model stays loaded after the first request, with the size Ollama chose.
+            return httpx.Response(200, json={"models": [{"name": MODELS["ollama"], "context_length": 32_768}]})
+        if request.url.path == "/api/generate":
+            return httpx.Response(200, json={"model": MODELS["ollama"], "done": True, "done_reason": "load"})
         body = json.loads(request.content)
         tools = body.get("tools") or []
         if tools and tools[0]["function"]["name"] == "kira_probe":
