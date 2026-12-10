@@ -38,6 +38,9 @@ src/kira/
   service/          server.py (dispatch IPC), assistant.py, teams.py, web.py (attore browser),
                     research.py, knowledge.py, questions.py, attachment_inputs.py,
                     provider_routing.py, tool_policy.py, storage.py
+  local_engine/     motore locale llama-server: build fissata, download e installazione,
+                    supervisore del processo, lettura dei GGUF, riuso dei modelli di Ollama,
+                    profilo dell'hardware, piano di carico e Kira Tune
   tools/            strumenti file/comandi, worker Chromium e Computer, ponte di
                     autenticazione del browser, worker degli strumenti di progetto
   resources/        risorse di conoscenza incluse nel pacchetto
@@ -48,7 +51,7 @@ tests/              suite pytest sintetica (pytest-qt, Qt offscreen, provider fi
 scripts/            check_translations.py, check_public_tree.py, build_deb.py, check_deb.py,
                     installed_smoke.py, render_doc_screenshots.py, live_*.py,
                     deepseek_web_smoke.py, gui_evidence.py, request_bench.py,
-                    bench_local.py
+                    bench_local.py, local_engine_live.py
 packaging/          packaging Debian per Ubuntu 24.04 (noble) e 26.04 (resolute):
                     launcher, unità utente, .desktop, testi delle licenze, lock dei requisiti,
                     chiave pubblica di firma delle release
@@ -160,6 +163,87 @@ standard; gli scenari con la richiesta di Kira importano `src/kira`. Se il
 server ascolta su Windows e si lavora da WSL, lo si lancia con il Python di
 Windows dell'app installata, passando i percorsi con `wslpath -w` (il comando è
 nell'intestazione dello script).
+
+Con `--server kira-local --model <modello di Ollama>` il banco misura Kira Local
+come la userebbe l'app (`scripts/bench_kira_local.py`): sceglie e installa il
+motore con l'installatore dell'app, collega il modello con hard link, calcola il
+piano di Kira Tune per `--num-ctx` (di serie il `num_ctx` del Modelfile), avvia
+llama-server con il supervisore e lo ferma alla fine. Il motore va nel profilo di
+Kira, dove l'app lo ritrova (il CUDA si scarica una volta sola): un motore già
+installato si verifica e si usa senza scriverci, e il download parte solo se
+nessun llama-server partito dal profilo è acceso; il banco non scrive
+`tune.json` e tiene il log di llama-server accanto al rapporto. Le opzioni
+`--n-cpu-moe`, `--ubatch-size`, `--projector gpu|ram|off`, `--threads` e `--mtp`
+cambiano il piano a mano; `--plan-only` stampa il piano e dice se si può avviare,
+senza installare né avviare nulla. Un piano che dice «non avviare» non si forza,
+e l'avvio viene rifiutato se Ollama tiene un modello in memoria. Il rapporto
+mette le stime del piano accanto a ciò che llama-server scrive nel log
+(`--log-verbosity 4`: buffer dei pesi, della cache KV e di calcolo per
+dispositivo, strati sulla GPU, cache dell'indicizzatore, tensori MTP ignorati,
+stima di `--fit`) e ai picchi misurati di VRAM e RAM: servono a tarare le
+costanti in cima a `plan.py`. `--compare` resta valido tra Ollama e Kira Local e
+riporta il rapporto mediano della velocità di scrittura. Le versioni recenti di
+Ollama eseguono i modelli con un proprio `llama-server.exe`: il banco lo conta
+tra i processi di Ollama e lo distingue da Kira Local per percorso.
+
+`src/kira/local_engine/` contiene i pezzi del motore locale basato su
+llama-server (llama.cpp). `builds.py` fissa la build di llama.cpp con indirizzo,
+dimensione e SHA-256 di ogni archivio; per cambiarla si aggiornano tutte le
+voci insieme, prendendo gli SHA-256 dal campo `digest` degli asset nell'API di
+GitHub, e si verifica nel sorgente del tag che l'architettura dei modelli
+previsti e la variabile `LLAMA_API_KEY` ci siano ancora. `hardware.py` sceglie
+l'archivio (CUDA, Vulkan o CPU), `install.py` lo scarica nel profilo e lo
+estrae in modo sicuro, `supervisor.py` avvia e ferma llama-server, `gguf.py`
+legge solo l'intestazione dei GGUF e `ollama_models.py` collega con hard link
+i modelli già scaricati da Ollama. I test usano un llama-server finto
+(`tests/fixtures/fake_llama_server.py`) e archivi finti serviti in locale.
+`scripts/local_engine_live.py` è invece una prova dal vivo leggera, fuori dai
+test automatici: `linux` installa la build CPU per Linux in un profilo
+usa-e-getta e avvia llama-server con un modello GGUF minuscolo, mentre
+`windows-job`, lanciato con il Python di Windows, prova solo il Job Object con
+processi figli finti.
+
+Kira Tune decide come dividere un modello tra GPU e RAM prima di avviare
+llama-server, senza leggere i pesi. `machine.py` misura VRAM totale e libera,
+RAM totale e disponibile, core fisici e tipo di disco (una query a
+`nvidia-smi`, file di `/proc` e `/sys`, chiamate Win32; mai PowerShell).
+`plan.py` legge dall'intestazione GGUF le dimensioni dei tensori e divide i pesi
+per strato in esperti e resto; cache KV q8_0 solo per gli strati che la tengono
+(nei dubbi conta tutto). Sulla GPU vanno un margine fisso, cache KV, buffer di
+calcolo, parti non esperte e output; nello spazio che resta, quanti più strati
+di esperti possibile (`--n-cpu-moe` lascia in RAM gli altri). Se non entra, il
+contesto scende fino a 32K. Le tabelle di consultazione come
+`per_layer_token_embd` restano in RAM con `--override-tensor`. I pesi in RAM
+sono mappati dai file: il piano conta come residenti la memoria allocata (KV e
+buffer in RAM, proiettore) e i pesi letti a ogni token (esperti, strati, output),
+non le tabelle lette a righe (`COLD_RAM_PARTS`: tabelle di consultazione ed
+embedding di ingresso). Se la RAM disponibile non basta per la parte residente
+più il margine (il più grande tra 4 GB e il 15%), il piano dice «non avviare» e
+propone alternative; se mancano solo le tabelle, avvisa con
+`lookup_tables_from_disk`. Avvisi e
+motivi sono codici stabili: i testi li scrive l'interfaccia. `launch.py`
+(`launch_for`) sceglie il contesto, chiede il piano con l'hardware misurato a
+llama-server di Kira fermo e applica la configurazione ricordata da Kira Tune
+se passa ancora il controllo della RAM; `ModelLaunch` porta micro-batch, batch,
+posto del proiettore e `--fit off`. `tune.py` prepara 3-4 configurazioni vicine
+al piano, le misura con `trial.py` e ricorda la più veloce in
+`local-engine/tune.json` per modello, PC, build e contesto; cambia
+configurazione solo se scrive più veloce di oltre il 3%, o se a parità di
+scrittura legge più veloce di oltre il 3%. `trial.py` avvia
+llama-server con ogni configurazione, manda una richiesta fissa (circa 900 token
+da leggere, 128 da scrivere), legge le velocità dai `timings` del server e lo
+ferma; il log va in `kira-tune.log`. La prova parte dalle Impostazioni
+(«Ottimizza per questo PC») tramite `backends/kira_local.py`. Le costanti delle
+stime (margini, buffer di calcolo) vanno tarate con le misure vere: stanno in
+cima a `plan.py`.
+
+`backends/local_progress.py` gestisce le risposte lunghe dei modelli locali
+(Ollama, Kira Local e l'endpoint compatibile OpenAI su questo computer o in rete
+privata): sorveglia il silenzio della connessione, comprese le intestazioni
+che i server locali mandano con il primo token, emette gli eventi di
+avanzamento `local_progress` e costruisce gli esiti `LOCAL_MODEL_SILENT` e
+`LOCAL_OUTPUT_CAP`. I testi per l'utente stanno in `ui/local_runs.py`. Nei test
+il minuto si accorcia con `local_progress.MINUTE`.
 
 `scripts/installed_smoke.py` gira invece dentro un contenitore usa-e-getta con il
 pacchetto installato, senza checkout e con dati sintetici; lo usa `check_deb.py`.

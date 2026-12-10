@@ -262,7 +262,8 @@ async def test_ollama_user_persona_does_not_change_model_or_options(tmp_path, pe
             return httpx.Response(200, json={"capabilities": ["completion"]})
         requests.append(body)
         assert body["model"] == "fixture-model"
-        assert body["options"] == {"num_ctx": 8192, "temperature": 0.2}
+        # num_predict is Kira's cap on one local answer (32768 tokens by default).
+        assert body["options"] == {"num_ctx": 8192, "temperature": 0.2, "num_predict": 32768}
         assert body["think"] is True
         assert "tools" not in body
         assert body["messages"][0] == {"role": "system", "content": APP_INSTRUCTIONS + NO_TOOLS_GUIDANCE}

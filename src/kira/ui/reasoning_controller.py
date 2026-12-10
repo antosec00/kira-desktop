@@ -16,7 +16,7 @@ Json = dict[str, Any]
 MAX_SUMMARY_BYTES = 65_536
 MAX_SUMMARY_ITEMS = 64
 MAX_SUMMARY_RUNS = 60
-PROVIDERS = frozenset({"openai_chatgpt", "codex", "ollama", "deepseek_account", "deepseek_web", "google_cloud", "openrouter", "kira_cloud", "openai_compatible"})
+PROVIDERS = frozenset({"openai_chatgpt", "codex", "ollama", "deepseek_account", "deepseek_web", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "kira_local"})
 SUMMARY_EVENTS = {"reasoning.summary.delta", "reasoning.summary.completed", "reasoning.summary.status"}
 _STEP_HEADING_RE = re.compile(r"(?:^|\n)\s*(?:\*\*([^\*\n]{3,80})\*\*|#{1,3}\s+([^\n]{3,80}))")
 
@@ -48,6 +48,7 @@ def provider_label(provider: str) -> str:
             "google_cloud": tr("Google Cloud · Vertex AI"),
             "openrouter": tr("OpenRouter"),
             "openai_compatible": tr("Endpoint compatibile OpenAI"),
+            "kira_local": tr("Kira Local (anteprima)"),
         "kira_cloud": tr("Kira Cloud")}.get(provider, provider)
 
 

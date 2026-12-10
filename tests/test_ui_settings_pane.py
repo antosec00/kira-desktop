@@ -184,7 +184,12 @@ def test_backend_save_backup_and_resource_actions_are_explicit(settings_ui):
     assert requests[-1][:2] == ("settings.update", {
         "ollama_url": "http://127.0.0.1:11435", "codex_binary": "/fixture/codex",
         "tool_timeout": 90, "max_tool_rounds": 8, "max_output_bytes": 8192,
-        "ollama_keep_alive_minutes": 0, "ollama_compact_percent": 75})
+        "ollama_keep_alive_minutes": 0, "ollama_compact_percent": 75,
+        "local_silence_minutes": 30, "local_max_output_tokens": 32768})
+    control(window, "settingsLocalSilence").setProperty("value", 0)
+    control(window, "settingsLocalAnswerTokens").setProperty("value", 65536)
+    click(window, "settingsSaveButton")
+    assert (requests[-1][1]["local_silence_minutes"], requests[-1][1]["local_max_output_tokens"]) == (0, 65536)
     control(window, "settingsOllamaCompactPercent").setProperty("value", 60)
     click(window, "settingsSaveButton")
     assert requests[-1][1]["ollama_compact_percent"] == 60
@@ -293,3 +298,69 @@ def test_appearance_preview_code_follows_the_interface_language(settings_ui, qtb
     assert '- title = "Draft"' in english and '+ title = "Ready"' in english
     assert "saluta" not in english and "nome" not in english and "titolo" not in english
     assert "A theme for" in english
+
+
+def test_kira_local_is_off_by_default_and_its_switch_saves_the_setting(settings_ui, qtbot):
+    view, window, requests = settings_ui
+    assert not requests
+    switch = control(window, "settingsKiraLocalEnabled")
+    assert switch.property("checked") is False
+    assert "kira_local" not in evaluate(control(window, "backendBox"), "availableBackendIds.join(',')").split(",")
+    click(window, "settingsKiraLocalEnabled")
+    assert requests[-1][:2] == ("settings.update", {"kira_local_enabled": True})
+    # The switch follows the service's saved state, and the selector offers Kira Local only then.
+    view._receive_settings({"settings": {"kira_local_enabled": True, "kira_local_idle_minutes": 10}})
+    qtbot.wait(20)
+    assert switch.property("checked") is True
+    assert "kira_local" in evaluate(control(window, "backendBox"), "availableBackendIds.join(',')").split(",")
+    assert evaluate(control(window, "backendBox"), "kformat.providerLabel('kira_local')") == "Kira Local (anteprima)"
+    assert not any(request[0] == "run.start" for request in requests)
+
+
+def test_kira_local_settings_show_the_plan_and_run_kira_tune_with_its_speeds(settings_ui, qtbot):
+    view, window, requests = settings_ui
+    view._receive_settings({"settings": {"kira_local_enabled": True, "kira_local_idle_minutes": 10}})
+    local = view.kiraLocal
+    gib = 1024 ** 3
+    plan = {"model": "qwen4-35b-iq2s", "refused": False, "tuned": False, "plan": {
+        "can_start": True, "context": 65536, "n_cpu_moe": 6,
+        "vram": {"needed": int(10.5 * gib), "budget": int(10.8 * gib)},
+        "ram": {"needed": 24 * gib, "reserve": 6 * gib, "available": 33 * gib},
+        "warnings": [{"code": "projector_in_ram", "bytes": int(0.84 * gib)}]}}
+    base = {"enabled": True, "running": None, "plan": plan, "tune": None,
+            "last_model": {"model": "qwen4-35b-iq2s", "requested_context": None}}
+    tune = reveal(window, control(window, "settingsKiraLocalTune"))
+    # Showing the panel asks the service for Kira Local's state; it answers.
+    refresh = [request for request in requests if request[:2] == ("backend.account", {
+        "backend": "kira_local", "action": "status"})]
+    assert refresh and local.busy
+    refresh[-1][2](base)
+    qtbot.wait(20)
+    assert tune.property("visible") and tune.property("enabled")
+    assert tune.property("text") == "Ottimizza per questo PC (circa 2 minuti): qwen4-35b-iq2s"
+    shown = control(window, "settingsKiraLocalPlan").property("text")
+    assert "Ultimo piano per qwen4-35b-iq2s" in shown and "Esperti di 6 strati in RAM" in shown
+    assert "proiettore delle immagini" in shown
+    click(window, "settingsKiraLocalTune")
+    assert requests[-1][:2] == ("backend.account", {"backend": "kira_local", "action": "tune"})
+    running = {**base, "tune": {"state": "running", "model": "qwen4-35b-iq2s", "step": 2, "total": 4}}
+    requests[-1][2](running)  # the service answers: the trial runs in the background
+    qtbot.wait(20)
+    cancel = control(window, "settingsKiraLocalTuneCancel")
+    assert cancel.property("visible") and not tune.property("visible")
+    assert "configurazione 2 di 4" in control(window, "settingsKiraLocalTuneStatus").property("text")
+    # Progress is read quietly while the trial runs.
+    qtbot.waitUntil(lambda: requests[-1][1] == {"backend": "kira_local", "action": "status"}, timeout=3000)
+    done = {**base, "tune": {"state": "done", "model": "qwen4-35b-iq2s", "context": 65536,
+                             "before": {"generation_tps": 18.2, "prompt_tps": 160.0},
+                             "after": {"label": "more_experts_on_gpu", "generation_tps": 23.4,
+                                       "prompt_tps": 171.5}}}
+    requests[-1][2](done)
+    qtbot.wait(20)
+    text = control(window, "settingsKiraLocalTuneStatus").property("text")
+    assert "Prima: 18,2 token/s scritti" in text and "Ora: 23,4 token/s scritti" in text
+    assert tune.property("visible") and not cancel.property("visible")
+    # A chat receiving an answer: the trial cannot start.
+    local._apply({**base, "running": {"model": "qwen4-35b-iq2s", "context_window": 65536, "in_use": True}})
+    qtbot.wait(20)
+    assert not tune.property("enabled")

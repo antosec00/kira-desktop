@@ -351,12 +351,32 @@ Item {
                                 Layout.preferredWidth: 190
                                 Accessible.name: qsTr("Percentuale della finestra di contesto oltre la quale Kira compatta una chat con un modello locale")
                             }
+                            Label { text: qsTr("Attesa massima senza dati da un modello locale (minuti, 0 = nessun limite)") }
+                            SpinBox {
+                                id: localSilenceInput
+                                objectName: "settingsLocalSilence"
+                                from: 0; to: 1440; editable: true
+                                value: workspace.settings.local_silence_minutes !== undefined
+                                    ? workspace.settings.local_silence_minutes : 30
+                                Layout.preferredWidth: 190
+                                Accessible.name: qsTr("Minuti senza dati dopo i quali Kira chiude la richiesta a un modello locale, zero significa nessun limite")
+                            }
+                            Label { text: qsTr("Lunghezza massima di una risposta di un modello locale (token, ragionamento compreso)") }
+                            SpinBox {
+                                id: localAnswerTokensInput
+                                objectName: "settingsLocalAnswerTokens"
+                                from: 1024; to: 1048576; stepSize: 1024; editable: true
+                                value: workspace.settings.local_max_output_tokens || 32768
+                                Layout.preferredWidth: 190
+                                Accessible.name: qsTr("Token massimi di una risposta di un modello locale, ragionamento compreso")
+                            }
                         }
+                        Note { text: qsTr("Valgono per Ollama, Kira Local e l’endpoint compatibile OpenAI su questo computer o in rete locale. Un modello locale può lavorare a lungo senza mandare testo, per esempio mentre scrive un file intero: la riga di stato della chat lo mostra e il pulsante Ferma resta sempre disponibile.") }
                         KButton {
                             objectName: "settingsSaveButton"
                             text: qsTr("Salva impostazioni")
                             primary: true
-                            onClicked: workspace.saveSettings(endpointInput.text, binaryInput.text, timeoutInput.value, roundsInput.value, outputInput.value, keepAliveInput.value, compactInput.checked ? compactPercentInput.value : 0)
+                            onClicked: workspace.saveSettings(endpointInput.text, binaryInput.text, timeoutInput.value, roundsInput.value, outputInput.value, keepAliveInput.value, compactInput.checked ? compactPercentInput.value : 0, localSilenceInput.value, localAnswerTokensInput.value)
                         }
                     }
                     Rule {}
@@ -424,6 +444,87 @@ Item {
                             }
                         }
                         Note { objectName: "settingsEndpointStatus"; text: endpointAccount.statusText }
+                    }
+                    Rule {}
+                    Heading { text: qsTr("Kira Local (anteprima)") }
+                    Note {
+                        text: qsTr("Anteprima: Kira fa girare da sola i modelli che Ollama ha già scaricato, con llama-server (llama.cpp) sulla GPU, senza copiarli e anche con Ollama spento. Al primo messaggio scarica il motore llama.cpp da GitHub nel profilo di Kira: circa 770 MB con una GPU NVIDIA (CUDA), circa 40 MB con le altre GPU (Vulkan), circa 25 MB senza GPU. Tutto resta su questo computer: l’unico accesso a internet è quel download.")
+                    }
+                    ColumnLayout {
+                        objectName: "kiraLocalSettings"
+                        Layout.fillWidth: true
+                        onVisibleChanged: if (visible && workspace.settings.kira_local_enabled === true) kiraLocal.refresh()
+                        enabled: pane.serviceEditable && !kiraLocal.busy
+                        spacing: 12
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: pane.availableWidth < 600 ? 1 : 2
+                            columnSpacing: 20
+                            rowSpacing: 12
+                            Label { text: qsTr("Mostra Kira Local (anteprima) nel selettore dei modelli") }
+                            Toggle {
+                                objectName: "settingsKiraLocalEnabled"
+                                checked: workspace.settings.kira_local_enabled === true
+                                onToggled: { kiraLocal.setEnabled(checked); checked = Qt.binding(function() { return workspace.settings.kira_local_enabled === true }) }
+                                Accessible.name: qsTr("Attiva Kira Local (anteprima)")
+                            }
+                            Label { text: qsTr("Spegni llama-server dopo (minuti senza richieste)") }
+                            SpinBox {
+                                id: kiraLocalIdleInput
+                                objectName: "settingsKiraLocalIdle"
+                                from: 1; to: 1440; editable: true
+                                value: workspace.settings.kira_local_idle_minutes || 10
+                                onValueModified: { kiraLocal.setIdleMinutes(value); value = Qt.binding(function() { return workspace.settings.kira_local_idle_minutes || 10 }) }
+                                Layout.preferredWidth: 190
+                                Accessible.name: qsTr("Minuti senza richieste dopo i quali Kira spegne llama-server")
+                            }
+                        }
+                        Note { visible: kiraLocal.downloadText.length > 0; text: kiraLocal.downloadText }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 10
+                            KButton {
+                                objectName: "settingsKiraLocalRefresh"
+                                text: qsTr("Stato")
+                                onClicked: kiraLocal.refresh()
+                            }
+                            KButton {
+                                objectName: "settingsKiraLocalStop"
+                                text: qsTr("Spegni ora")
+                                visible: kiraLocal.running
+                                onClicked: kiraLocal.stopNow()
+                            }
+                            KButton {
+                                objectName: "settingsKiraLocalReinstall"
+                                text: qsTr("Reinstalla il motore")
+                                visible: kiraLocal.engineInstalled
+                                onClicked: kiraLocal.reinstall()
+                            }
+                        }
+                        Note { objectName: "settingsKiraLocalStatus"; visible: text.length > 0; text: kiraLocal.statusText }
+                        Note { objectName: "settingsKiraLocalPlan"; visible: text.length > 0; text: kiraLocal.planText }
+                        Note {
+                            text: qsTr("Kira Tune calcola come dividere il modello tra GPU e RAM con la memoria libera in quel momento e non lo avvia se la RAM non basta, perché il PC si bloccherebbe. «Ottimizza per questo PC» prova 3-4 configurazioni vicine con l’ultimo modello avviato, misura le velocità e ricorda la più veloce per questo PC. Parte solo se nessuna chat sta usando Kira Local; durante la prova le chat di Kira Local aspettano.")
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 10
+                            KButton {
+                                objectName: "settingsKiraLocalTune"
+                                text: kiraLocal.tuneModel.length > 0 ? qsTr("Ottimizza per questo PC (circa 2 minuti): %1").arg(kiraLocal.tuneModel) : qsTr("Ottimizza per questo PC (circa 2 minuti)")
+                                visible: !kiraLocal.tuning
+                                enabled: kiraLocal.canTune
+                                onClicked: kiraLocal.tune()
+                            }
+                            KButton {
+                                objectName: "settingsKiraLocalTuneCancel"
+                                text: qsTr("Annulla la prova")
+                                visible: kiraLocal.tuning
+                                onClicked: kiraLocal.cancelTune()
+                            }
+                        }
+                        Note { objectName: "settingsKiraLocalTuneStatus"; visible: text.length > 0; text: kiraLocal.tuneText }
+                        Note { text: qsTr("I modelli sono collegati ai file di Ollama con collegamenti fisici: non occupano altro spazio, ma i GB restano occupati finché esistono i collegamenti, anche se togli il modello da Ollama. Kira si chiude senza lasciare llama-server aperto.") }
                     }
                     Rule {}
                     Heading { text: qsTr("Server MCP esterni") }

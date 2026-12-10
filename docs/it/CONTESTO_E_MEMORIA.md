@@ -223,6 +223,14 @@ caratteri; non c'è un **Contesto richiesto** per la chat, perché la finestra l
 decide il server. Dettagli in
 [Provider → Endpoint compatibile OpenAI](PROVIDER.md#endpoint-compatibile-openai).
 
+**Kira Local (anteprima)** funziona allo stesso modo, con llama-server avviato da
+Kira: la finestra è quella di `/props` mentre il server è acceso; prima del primo
+avvio il pannello mostra quella prevista (dal `num_ctx` del Modelfile di Ollama,
+oppure **Contesto di serie di Kira Local**, 16.384 token). Qui il **Contesto
+richiesto** c'è: sceglie con quale contesto Kira avvia llama-server, che riparte
+se lo cambi. **Compatta ora** avvia il modello se è spento. Dettagli in
+[Provider → Kira Local](PROVIDER.md#kira-local-anteprima).
+
 ### OpenAI diretto · ChatGPT
 
 Il diretto usa un **contesto persistente** gestito da Kira per ogni chat,

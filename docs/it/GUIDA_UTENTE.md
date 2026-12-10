@@ -1003,6 +1003,7 @@ durata totale.
 | Provider | Browser e Computer di Kira | Immagini allegate | Team | Obiettivi autonomi | Riepilogo del ragionamento |
 | --- | --- | --- | --- | --- | --- |
 | **Ollama** | Sì (strumenti verificati al primo uso; screenshot e Computer solo con un modello che accetta immagini) | No (percorsi come testo) | Sì | Sì | No |
+| **Kira Local** (anteprima) | Sì (strumenti verificati al primo uso) | Solo modelli con proiettore delle immagini | No | Sì | Sì, se il modello lo invia |
 | **Codex** | Sì | Sì (fino a 4 PNG) | Sì | Sì | Sì |
 | **OpenAI diretto · ChatGPT** | Sì | Sì (fino a 4) | Sì | Sì | Sì |
 | **Google Cloud · Vertex AI** | Sì | Sì (fino a 4) | Sì | Sì | Sì |
@@ -1026,6 +1027,18 @@ sono attivi, Ollama riceve file, comandi secondo i permessi, domande,
 cronologia, conoscenza, ricerca di progetto, obiettivi, browser e team; Kira lo
 istruisce a eseguire il passo successivo con uno strumento invece di
 annunciarlo, ma la chiamata resta una decisione del modello.
+
+**Kira Local (anteprima).** Spento di serie: lo accendi in **Impostazioni →
+Connessioni → Kira Local (anteprima)**, e solo allora compare nel selettore dei
+modelli. Usa i modelli che Ollama ha già scaricato, senza copiarli e anche con
+Ollama spento, e li fa girare con llama-server sulla GPU. Al primo messaggio
+scarica il motore llama.cpp da GitHub nel profilo di Kira (circa 770 MB con una
+GPU NVIDIA, 40 MB con Vulkan, 25 MB senza GPU) e la chat mostra l'avanzamento:
+**Ferma** annulla. llama-server si spegne dopo 10 minuti senza richieste (si
+cambia nello stesso pannello), con **Spegni ora** e alla chiusura di Kira. Tutto
+resta su questo computer; l'unico accesso a internet è lo scaricamento del
+motore. I dettagli, compreso lo spazio su disco dei collegamenti ai modelli,
+sono in [Provider](PROVIDER.md#kira-local-anteprima).
 
 **Codex.** In **Modelli → Codex → Accedi con Codex** completa il login nel
 browser, poi **Aggiorna**. Codex va installato separatamente: il pacchetto non
@@ -1537,7 +1550,11 @@ esecuzione (byte, fino a 16 MiB)**, **Modello Ollama in memoria dopo l'uso
 (minuti, 0 = impostazione di Ollama)**, **Compatta le chat Ollama prima di
 riempire il contesto** (attivo di serie) e **Soglia di compattazione Ollama (%
 della finestra di contesto)** (75 di serie, da 50 a 95; vedi
-[Provider → Ollama](PROVIDER.md#contesto-finestra-e-ragionamento-interno)).
+[Provider → Ollama](PROVIDER.md#contesto-finestra-e-ragionamento-interno)),
+**Attesa massima senza dati da un modello locale (minuti, 0 = nessun limite)**
+(30 di serie) e **Lunghezza massima di una risposta di un modello locale
+(token, ragionamento compreso)** (32.768 di serie; vedi
+[Provider → Risposte lunghe](PROVIDER.md#risposte-lunghe-attesa-avanzamento-e-tetto)).
 Queste impostazioni si applicano solo con
 **Salva impostazioni** e, mentre c'è lavoro in corso, restano in sola lettura
 fino al termine. Le troncature dell'output vengono segnalate nelle ricevute. Gli

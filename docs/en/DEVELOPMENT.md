@@ -40,6 +40,9 @@ src/kira/
   service/          server.py (IPC dispatch), assistant.py, teams.py, web.py (browser actor),
                     research.py, knowledge.py, questions.py, attachment_inputs.py,
                     provider_routing.py, tool_policy.py, storage.py
+  local_engine/     llama-server local engine: pinned build, download and installation,
+                    process supervisor, GGUF reading, reuse of Ollama's models,
+                    hardware profile, load plan and Kira Tune
   tools/            file/command tools, Chromium and Computer workers, browser
                     authentication bridge, project tool worker
   resources/        knowledge resources bundled with the package
@@ -50,7 +53,7 @@ tests/              synthetic pytest suite (pytest-qt, offscreen Qt, mock provid
 scripts/            check_translations.py, check_public_tree.py, build_deb.py, check_deb.py,
                     installed_smoke.py, render_doc_screenshots.py, live_*.py,
                     deepseek_web_smoke.py, gui_evidence.py, request_bench.py,
-                    bench_local.py
+                    bench_local.py, local_engine_live.py
 packaging/          Debian packaging for Ubuntu 24.04 (noble) and 26.04 (resolute):
                     launcher, user unit, .desktop, licence texts, requirements lock,
                     public release signing key
@@ -161,6 +164,86 @@ available without contacting the server. It uses the standard library; the
 scenarios with Kira's request import `src/kira`. When the server listens on
 Windows and you work from WSL, run it with the installed app's Windows Python,
 passing paths through `wslpath -w` (the command is in the script's header).
+
+With `--server kira-local --model <Ollama model>` the bench measures Kira Local
+as the app would run it (`scripts/bench_kira_local.py`): it picks and installs
+the engine with the app's installer, links the model with hard links, computes
+Kira Tune's plan for `--num-ctx` (by default the Modelfile's `num_ctx`), starts
+llama-server through the supervisor and stops it at the end. The engine goes
+into the Kira profile, where the app finds it (the CUDA archives are downloaded
+once): an engine already installed is verified and used without writing to it,
+and a download starts only when no llama-server started from the profile is
+running; the bench never writes `tune.json` and keeps llama-server's log next to
+the report. `--n-cpu-moe`, `--ubatch-size`, `--projector gpu|ram|off`,
+`--threads` and `--mtp` change the plan by hand; `--plan-only` prints the plan
+and whether it may start, installing and starting nothing. A plan that says "do
+not start" is never forced, and the start is refused while Ollama keeps a model
+loaded. The report puts the plan's estimates beside what llama-server logs
+(`--log-verbosity 4`: weight, KV-cache and compute buffers per device, layers on
+the GPU, the indexer cache, MTP tensors left out, the `--fit` projection) and
+beside the measured VRAM and RAM peaks: they calibrate the constants at the top
+of `plan.py`. `--compare` still works between Ollama and Kira Local and reports
+the median ratio of the writing speed. Recent Ollama versions run models through
+their own `llama-server.exe`: the bench counts it among Ollama's processes and
+tells it apart from Kira Local by its path.
+
+`src/kira/local_engine/` holds the pieces of the local engine based on
+llama-server (llama.cpp). `builds.py` pins the llama.cpp build with the address,
+size and SHA-256 of every archive; to change it, update every entry together,
+taking the SHA-256 values from the `digest` field of the assets in GitHub's API,
+and check in the tag's source that the architecture of the intended models and
+the `LLAMA_API_KEY` variable are still there. `hardware.py` chooses the archive
+(CUDA, Vulkan or CPU), `install.py` downloads it into the profile and extracts
+it safely, `supervisor.py` starts and stops llama-server, `gguf.py` reads only
+the header of GGUF files and `ollama_models.py` hard-links the models Ollama has
+already downloaded. The tests use a stand-in llama-server
+(`tests/fixtures/fake_llama_server.py`) and stand-in archives served locally.
+`scripts/local_engine_live.py` is instead a light live check, outside the
+automated tests: `linux` installs the Linux CPU build into a disposable profile
+and starts llama-server with a tiny GGUF model, while `windows-job`, run with
+the Windows Python, only checks the Job Object with stand-in child processes.
+
+Kira Tune decides how to split a model between GPU and RAM before llama-server
+starts, without reading the weights. `machine.py` measures total and free VRAM,
+total and available RAM, physical cores and the disk type (one `nvidia-smi`
+query, `/proc` and `/sys` files, Win32 calls; never PowerShell). `plan.py` reads
+the tensor sizes from the GGUF header and splits the weights per layer into
+experts and the rest; the q8_0 KV cache is counted only for the layers that keep
+one (when in doubt, everything is counted). The GPU holds a fixed reserve, the KV
+cache, the compute buffer, the non-expert parts and the output; the space left
+takes as many expert layers as possible (`--n-cpu-moe` keeps the others in
+RAM). If it does not fit, the context steps down to 32K. Look-up tables such as
+`per_layer_token_embd` stay in RAM through `--override-tensor`. Weights in RAM are
+mapped from the files: the plan counts as resident the allocated memory (KV and
+buffers in RAM, projector) and the weights read at every token (experts, layers,
+output), not the tables read by rows (`COLD_RAM_PARTS`: look-up tables and the
+input embedding). If the available RAM cannot hold the resident part plus the
+reserve (the larger of 4 GB and 15%), the plan says "do not start" and proposes
+alternatives; if only the tables do not fit, it warns with
+`lookup_tables_from_disk`. Warnings and reasons are
+stable codes: the interface writes the text. `launch.py` (`launch_for`)
+chooses the context, asks for the plan with the hardware measured while Kira's
+llama-server is stopped and applies the configuration Kira Tune remembered when
+it still passes the RAM check; `ModelLaunch` carries the micro-batch, the
+batch, the projector's place and `--fit off`. `tune.py` prepares 3-4
+configurations near the plan, measures them with `trial.py` and remembers the
+fastest in `local-engine/tune.json` per model, computer, build and context; it
+changes configuration only when another one writes more than 3% faster, or
+writes as fast and reads more than 3% faster.
+`trial.py` starts llama-server with each configuration, sends one fixed request
+(about 900 tokens to read, 128 to write), reads the speeds from the server's
+`timings` and stops it; its log goes to `kira-tune.log`. The trial starts from
+Settings ("Optimize for this PC") through `backends/kira_local.py`. The
+estimate constants (reserves, compute buffer) must be calibrated with real
+measurements: they are at the top of `plan.py`.
+
+`backends/local_progress.py` handles the long answers of local models (Ollama,
+Kira Local and the OpenAI-compatible endpoint on this computer or a private
+network): it watches the connection's silence, including the headers that
+local servers send with the first token, emits the `local_progress` events and
+builds the `LOCAL_MODEL_SILENT` and `LOCAL_OUTPUT_CAP` outcomes. The texts for
+the user are in `ui/local_runs.py`. Tests shorten the minute through
+`local_progress.MINUTE`.
 
 `scripts/installed_smoke.py` instead runs inside a throwaway container with the
 package installed, without a checkout and with synthetic data; `check_deb.py`

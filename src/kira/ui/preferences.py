@@ -82,6 +82,7 @@ KNOWN_BACKENDS: tuple[str, ...] = (
     "openrouter",
     "kira_cloud",
     "openai_compatible",
+    "kira_local",
 )
 
 DEFAULTS = {

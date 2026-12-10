@@ -49,6 +49,7 @@ from kira.backends.chat_completions import (
 )
 from kira.backends.direct_context import SUMMARY_INSTRUCTIONS, SUMMARY_SCHEMA
 from kira.backends.local_context import ASSUMED_WINDOW, LocalContext, compact_percent, local_policy
+from kira.backends.local_progress import read_timeout
 from kira.backends.ollama import (
     CAPABILITIES,
     DISCOVERY_TIMEOUT,
@@ -387,6 +388,12 @@ class OpenAIEndpointBackend(OllamaBackend):
         self._catalog_loaded_at = 0.0
         self._server: Json = {}
         self._tools_rejection = ""
+        self.answer_label = label
+
+    def serves_local_models(self) -> bool:
+        """Kira Local, or a server on this computer or a private network: the local-model limits apply."""
+        host = urlparse(self.endpoint).hostname or ""
+        return self.backend_id != BACKEND or local_address(host)
 
     # Connection ----------------------------------------------------------------
 
@@ -542,6 +549,7 @@ class OpenAIEndpointBackend(OllamaBackend):
 
     async def compact_context(self, ctx: RunContext) -> Json:
         """Manual compaction (Context and memory → Compact now)."""
+        self.configure_local(ctx)
         return await EndpointContext(self, ctx).compact_now()
 
     # Streaming ---------------------------------------------------------------------
@@ -579,7 +587,11 @@ class OpenAIEndpointBackend(OllamaBackend):
         requested = body.get("max_tokens", DEFAULT_REQUEST_MAX_TOKENS)
         if type(requested) is not int or requested <= 0:
             requested = DEFAULT_REQUEST_MAX_TOKENS
-        max_tokens = min(requested, max(1024, window // 4)) if window_known else requested
+        # Some servers (vLLM) refuse a request whose prompt and max_tokens exceed the window, so the
+        # answer stays within a quarter of it. Kira Local's llama-server stops by itself when its
+        # context is full: it gets the whole cap.
+        bounded = window_known and self.backend_id == BACKEND
+        max_tokens = min(requested, max(1024, window // 4)) if bounded else requested
         if ctx:
             byte_limit = ctx.settings.get("max_output_bytes")
             if type(byte_limit) is int and byte_limit > 0:
@@ -617,8 +629,10 @@ class OpenAIEndpointBackend(OllamaBackend):
             return request
 
         key = self.api_key()
+        activity = self.activity(ctx)
         reader = ChatCompletionsStream(provider=self.backend_id, label=label, ctx=ctx, item_id=item_id,
-                                       call_prefix=self.backend_id, secret=key)
+                                       call_prefix=self.backend_id, secret=key, activity=activity)
+        read = read_timeout(self.silence_limit) if activity else OLLAMA_CHAT_READ_TIMEOUT
         limit = int(ctx.settings.get("max_output_bytes", 4 * 1024 * 1024)) if ctx else 4 * 1024 * 1024
         retries = 0
         overflow_retried = False
@@ -626,10 +640,10 @@ class OpenAIEndpointBackend(OllamaBackend):
         while True:
             reader.reset()
             request_started_at = clock()
-            async with self.client.stream(
-                    "POST", "/chat/completions", json=build_request(), headers=self._headers(),
-                    timeout=httpx.Timeout(OLLAMA_CHAT_READ_TIMEOUT, connect=5.0, write=180.0, pool=5.0),
-            ) as response:
+            opening = self.client.stream("POST", "/chat/completions", json=build_request(), headers=self._headers(),
+                                         timeout=httpx.Timeout(read, connect=5.0, write=180.0, pool=5.0))
+            # A local server sends its headers with the first token: the wait is watched too.
+            async with (activity.opened(opening) if activity else opening) as response:
                 if response.status_code >= 400:
                     error_body = await read_error_body(response)
                     status = response.status_code

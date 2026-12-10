@@ -6,7 +6,16 @@ Two kinds of server:
 * ``--server ollama``: Ollama's native API (``/api/chat``, ``/api/ps``, ``/api/show``),
   the one Kira uses today;
 * ``--server openai``: any OpenAI-compatible server (``/v1/chat/completions`` with
-  streaming, ``/v1/models``), such as llama-server.
+  streaming, ``/v1/models``), such as llama-server;
+* ``--server kira-local``: Kira Local as the app runs it, from an Ollama model name: the
+  pinned llama.cpp engine (installed in the Kira profile when missing, with its progress),
+  the model linked with hard links, Kira Tune's load plan for ``--num-ctx`` (with manual
+  overrides: ``--n-cpu-moe``, ``--ubatch-size``, ``--projector``, ``--threads``), then
+  llama-server started on 127.0.0.1 with a new key, measured in OpenAI mode and stopped.
+  The report adds the plan's estimates next to what llama-server logged (compute buffer,
+  KV cache, layers and experts on the GPU, MTP head) and the measured VRAM and RAM peaks.
+  ``--plan-only`` prints the plan, and whether it may start, without starting anything.
+  See ``bench_kira_local.py``.
 
 For every request it records the time to the first token, the prompt reading and the
 writing speed (from the server's own counters when it reports them), the model load
@@ -81,7 +90,9 @@ DEFAULT_URLS = {"ollama": "http://127.0.0.1:11434", "openai": "http://127.0.0.1:
 ALL_SCENARIOS = ("short", "kira_tool", "long", "prefix_cache", "agentic", "cold_load")
 DEFAULT_SCENARIOS = "short,kira_tool,long,prefix_cache,agentic"
 KIRA_SCENARIOS = {"kira_tool", "prefix_cache", "agentic"}
-PROCESS_NAMES = {"ollama": "ollama,ollama app,ollama_llama_server", "openai": "llama-server"}
+# Recent Ollama versions run models through their own llama-server(.exe) in lib/ollama.
+PROCESS_NAMES = {"ollama": "ollama,ollama app,ollama_llama_server,llama-server", "openai": "llama-server",
+                 "kira-local": "llama-server"}
 MAX_TOKENS = {"short": 512, "kira_tool": 2048, "long": 256, "prefix_cache": 256, "agentic": 2048,
               "cold_load": 16}
 CHARS_PER_TOKEN = 3.6  # Italian prose with numbers; the server reports the real count
@@ -343,6 +354,73 @@ class NoProbes(Probes):
         return None, None
 
 
+def _windows_process_memory(pid: int) -> Json | None:
+    from ctypes import wintypes
+
+    class Counters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS_EX
+        _fields_ = [("cb", wintypes.DWORD), ("page_faults", wintypes.DWORD),
+                    *((name, ctypes.c_size_t) for name in (
+                        "peak_working_set", "working_set", "quota_peak_paged", "quota_paged",
+                        "quota_peak_non_paged", "quota_non_paged", "pagefile", "peak_pagefile", "private"))]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.OpenProcess(0x1000 | 0x0010, False, pid)  # QUERY_LIMITED_INFORMATION | VM_READ
+    if not handle:
+        return None
+    try:
+        counters = Counters()
+        counters.cb = ctypes.sizeof(Counters)
+        if not kernel32.K32GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+            return None
+        return {"rss_mib": round(counters.working_set / MIB, 1),
+                "peak_rss_mib": round(counters.peak_working_set / MIB, 1),
+                "private_mib": round(counters.private / MIB, 1)}
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def process_memory(pid: int) -> Json | None:
+    """RAM of one process in MiB: resident now, peak kept by the system, private (not file-mapped)."""
+    try:
+        import psutil  # type: ignore[import-not-found]
+    except ImportError:
+        psutil = None
+    try:
+        if psutil is not None and sys.platform == "win32":
+            info = psutil.Process(pid).memory_info()
+            return {"rss_mib": round(info.rss / MIB, 1), "peak_rss_mib": round(info.peak_wset / MIB, 1),
+                    "private_mib": round(info.private / MIB, 1)}
+        if sys.platform == "win32":
+            return _windows_process_memory(pid)
+        fields = {}
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            key, _, value = line.partition(":")
+            if key in ("VmRSS", "VmHWM", "RssAnon"):
+                fields[key] = round(int(value.split()[0]) / 1024, 1)
+        return {"rss_mib": fields.get("VmRSS"), "peak_rss_mib": fields.get("VmHWM"),
+                "private_mib": fields.get("RssAnon")} if fields else None
+    except Exception:  # the process may have ended: no reading, never an error
+        return None
+
+
+class PidProbes(Probes):
+    """GPU and system probes, and the RAM of one server process found by its pid (Kira Local)."""
+
+    def __init__(self, pid: Callable[[], int | None]) -> None:
+        super().__init__("llama-server")
+        self.pid = pid
+        self.ram_method = "pid"
+
+    def server_ram_mib(self) -> float | None:
+        pid = self.pid()
+        reading = process_memory(pid) if pid else None
+        return reading.get("rss_mib") if reading else None
+
+
 class Sampler:
     """Samples the probes in a thread while one request runs; keeps the peaks."""
 
@@ -389,14 +467,15 @@ class ServerUnavailable(RuntimeError):
     """The server cannot be reached or does not have the model: nothing was measured."""
 
 
-def _request(url: str, body: Any = None, timeout: float = 30.0) -> urllib.request.Request:
+def _request(url: str, body: Any = None, headers: dict[str, str] | None = None) -> urllib.request.Request:
     data = None if body is None else json.dumps(body).encode()
-    headers = {"content-type": "application/json"} if data is not None else {}
-    return urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
+    sent = {"content-type": "application/json"} if data is not None else {}
+    return urllib.request.Request(url, data=data, headers={**sent, **(headers or {})},
+                                  method="POST" if data else "GET")
 
 
-def http_json(url: str, body: Any = None, timeout: float = 30.0) -> Any:
-    with urllib.request.urlopen(_request(url, body), timeout=timeout) as response:
+def http_json(url: str, body: Any = None, timeout: float = 30.0, headers: dict[str, str] | None = None) -> Any:
+    with urllib.request.urlopen(_request(url, body, headers), timeout=timeout) as response:
         return json.loads(response.read() or b"null")
 
 
@@ -413,9 +492,10 @@ class Server:
 
     def __init__(self, url: str, model: str, *, num_ctx: int | None = None, keep_alive: str = "",
                  temperature: float | None = None, think: bool | None = None,
-                 timeout: float = 1800.0) -> None:
+                 timeout: float = 1800.0, headers: dict[str, str] | None = None) -> None:
         self.url, self.model, self.num_ctx = url.rstrip("/"), model, num_ctx
         self.keep_alive, self.temperature, self.think, self.timeout = keep_alive, temperature, think, timeout
+        self.headers = headers or {}
 
     def _stream(self, path: str, body: Json, parse: Callable[[Json, Json, float], None]) -> Json:
         """POST a streaming request; ``parse`` folds every record into the reply."""
@@ -423,7 +503,8 @@ class Server:
                        "ttft_s": None, "first_content_s": None}
         started = time.perf_counter()
         try:
-            with urllib.request.urlopen(_request(self.url + path, body), timeout=self.timeout) as response:
+            with urllib.request.urlopen(_request(self.url + path, body, self.headers),
+                                        timeout=self.timeout) as response:
                 for raw in response:
                     line = raw.decode("utf-8", "replace").strip()
                     if not line:
@@ -558,13 +639,13 @@ class OpenAIServer(Server):
 
     def describe(self) -> Json:
         try:
-            listing = http_json(self.url + "/v1/models", timeout=10)
+            listing = http_json(self.url + "/v1/models", timeout=10, headers=self.headers)
         except (OSError, ValueError) as exc:
             raise ServerUnavailable(f"Il server non risponde su {self.url}: {exc}") from exc
         rows = listing.get("data") or [] if isinstance(listing, dict) else []
         row = next((r for r in rows if r.get("id") == self.model), rows[0] if rows else {})
         try:
-            props = http_json(self.url + "/props", timeout=10)
+            props = http_json(self.url + "/props", timeout=10, headers=self.headers)
         except (OSError, ValueError):
             props = {}
         props = props if isinstance(props, dict) else {}
@@ -997,29 +1078,96 @@ def scenario_list(text: str) -> list[str]:
     return names
 
 
+def kira_local_module() -> Any:
+    """``bench_kira_local``, imported once with this copy's ``src`` and ``scripts`` on the path."""
+    _import_kira()
+    import bench_kira_local
+    return bench_kira_local
+
+
 def run(args: argparse.Namespace, probes: Probes | None = None,
-        log: Callable[[str], None] = print) -> Json:
+        log: Callable[[str], None] = print, *, session_factory: Callable[..., Any] | None = None) -> Json:
     """Run the selected scenarios and return the report (also written to ``args.output``)."""
     scenarios = scenario_list(args.scenarios)
     if "cold_load" in scenarios and args.server != "ollama":
         raise SystemExit("cold_load needs Ollama: an OpenAI-compatible server loads the model at start")
+    if args.server == "kira-local":
+        return run_kira_local(args, probes, log, scenarios, session_factory)
     server = SERVERS[args.server](args.url or DEFAULT_URLS[args.server], args.model, num_ctx=args.num_ctx,
                                   keep_alive=args.keep_alive, temperature=args.temperature,
                                   think=args.think, timeout=args.timeout)
     probes = probes or (NoProbes() if args.no_memory else Probes(args.process_names
                                                                   or PROCESS_NAMES[args.server]))
+    return measure_server(args, server, probes, log, scenarios, {})
+
+
+def run_kira_local(args: argparse.Namespace, probes: Probes | None, log: Callable[[str], None],
+                   scenarios: list[str], session_factory: Callable[..., Any] | None) -> Json:
+    """Kira Local: plan, engine and links, llama-server started, the scenarios, stopped, calibrated."""
+    local = (session_factory or kira_local_module().KiraLocalSession)(args, log)
+    local.prepare()
+    probes = probes or (NoProbes() if args.no_memory else PidProbes(lambda: local.pid))
+    # The whole run, loading included, is sampled more slowly next to the per-request samplers.
+    whole = Sampler(probes, max(args.sample_interval, 2.0))
+    holder: Json = {}
+    process: Json | None = None
+    try:
+        with whole:
+            try:
+                local.start()
+                server = OpenAIServer(local.base_url, args.model, num_ctx=args.num_ctx,
+                                      temperature=args.temperature, think=args.think, timeout=args.timeout,
+                                      headers=local.headers)
+                measure_server(args, server, probes, log, scenarios, holder,
+                               extra=lambda: {"kira_local": local.report()}, kind="kira-local")
+            finally:
+                process = process_memory(local.pid) if local.pid else None
+                local.stop()
+    finally:
+        report = holder.get("report")
+        if report is not None:
+            sampled = whole.result()
+            memory = {"vram_before_mib": sampled["vram_before_mib"], "vram_peak_mib": sampled["vram_peak_mib"],
+                      "vram_delta_mib": _delta(sampled["vram_peak_mib"], sampled["vram_before_mib"]),
+                      "ram_system_before_mib": sampled["ram_system_before_mib"],
+                      "ram_system_peak_mib": sampled["ram_system_peak_mib"],
+                      "ram_system_delta_mib": _delta(sampled["ram_system_peak_mib"],
+                                                     sampled["ram_system_before_mib"]),
+                      "process_sampled_peak_mib": sampled["ram_server_peak_mib"],
+                      "process_peak_mib": peak([(process or {}).get("peak_rss_mib"), sampled["ram_server_peak_mib"]]),
+                      "process_private_mib": (process or {}).get("private_mib"), "samples": sampled["samples"]}
+            report["meta"]["kira_local"] = local.report(memory, final=True)
+            write_report(report, args.output)
+    return report
+
+
+def _delta(after: Any, before: Any) -> float | None:
+    if isinstance(after, (int, float)) and isinstance(before, (int, float)):
+        return round(after - before, 1)
+    return None
+
+
+def measure_server(args: argparse.Namespace, server: Server, probes: Probes, log: Callable[[str], None],
+                   scenarios: list[str], holder: Json, *, extra: Callable[[], Json] | None = None,
+                   kind: str | None = None) -> Json:
+    """The scenarios against a running server; ``holder["report"]`` always has the latest report."""
     started_at, started = datetime.now(timezone.utc), time.perf_counter()
     meta: Json = {"tool": "bench_local", "schema": SCHEMA, "label": args.label,
                   "started_at": started_at.isoformat(timespec="seconds"),
                   "args": {k: v for k, v in vars(args).items() if k not in ("compare", "output")},
                   "host": host_info(probes), "server": server.describe()}
+    if kind:
+        meta["server"]["kind"] = kind
+    if extra:
+        meta.update(extra())
     if meta["server"].get("model_found") is False:
         log(f"Attenzione: il server non elenca {args.model}; risponde con il modello che ha caricato")
-    log(f"{server.kind} {meta['server'].get('version')} · {args.model} · contesto "
+    log(f"{meta['server']['kind']} {meta['server'].get('version')} · {args.model} · contesto "
         f"{meta['server'].get('context_length')} · scenari {', '.join(scenarios)}")
     bench = Bench(args, server, probes, log)
     bench.context = meta["server"].get("context_length")
     results: Json = {}
+    holder["report"] = {"schema": SCHEMA, "meta": {**meta, "complete": False}, "scenarios": results}
     with tempfile.TemporaryDirectory(prefix="kira-bench-local-", ignore_cleanup_errors=True) as directory:
         bench.root = Path(directory) / "progetto"
         reset_project(bench.root)
@@ -1040,10 +1188,11 @@ def run(args: argparse.Namespace, probes: Probes | None = None,
                 meta["server"]["loaded"] = server.loaded()
             # Saved after every scenario: an interrupted run keeps what it measured.
             meta["duration_s"] = round(time.perf_counter() - started, 1)
-            write_report({"schema": SCHEMA, "meta": {**meta, "complete": False}, "scenarios": results},
-                         args.output)
+            holder["report"] = {"schema": SCHEMA, "meta": {**meta, "complete": False}, "scenarios": results}
+            write_report(holder["report"], args.output)
     meta.update(duration_s=round(time.perf_counter() - started, 1), complete=True)
     report = {"schema": SCHEMA, "meta": meta, "scenarios": results}
+    holder["report"] = report
     write_report(report, args.output)
     return report
 
@@ -1128,6 +1277,8 @@ def markdown(report: Json) -> str:
     estimated = sorted({e for r in report["scenarios"].values() for e in r["summary"].get("estimated", [])})
     if estimated:
         lines += ["", f"Stimati dal client (il server non li riporta): {', '.join(estimated)}."]
+    if meta.get("kira_local"):
+        lines += kira_local_module().markdown_section(meta["kira_local"])
     return "\n".join(lines) + "\n"
 
 
@@ -1152,6 +1303,12 @@ def compare(a: Json, b: Json) -> str:
                      + (f" · «{report['meta']['label']}»" if report["meta"].get("label") else ""))
         if kira:
             lines[-1] += f" · richiesta Kira {kira.get('stable_sha256', '')[:12]}"
+        local = report["meta"].get("kira_local")
+        if local:
+            launched = local["launched"]
+            lines[-1] += (f" · Kira Local {local['engine']['variant']}: --n-cpu-moe {launched['n_cpu_moe']}, "
+                          f"ubatch {launched['estimate']['ubatch']}, proiettore {launched['projector']}"
+                          + (f", modifiche {json.dumps(launched['overrides'])}" if launched["overrides"] else ""))
     ka, kb = (r["meta"].get("kira_request") or {} for r in (a, b))
     if ka and kb and ka.get("stable_sha256") != kb.get("stable_sha256"):
         lines.append("- Attenzione: istruzioni o strumenti di Kira diversi tra A e B.")
@@ -1166,6 +1323,18 @@ def compare(a: Json, b: Json) -> str:
             factor = f"{vb / va:.2f}×" if isinstance(va, (int, float)) and isinstance(vb, (int, float)) and va else "–"
             lines.append(f"| {name} | {label} | {_fmt(va, digits)} | {_fmt(vb, digits)} | {factor} |")
     lines += ["", "B/A sopra 1: B più alto (meglio per velocità e percentuali, peggio per tempi e memoria)."]
+    ratio_values, names = [], []
+    for name, result in a["scenarios"].items():
+        va = (result.get("summary") or {}).get("gen_tps")
+        vb = ((b["scenarios"].get(name) or {}).get("summary") or {}).get("gen_tps")
+        if isinstance(va, (int, float)) and isinstance(vb, (int, float)) and va > 0:
+            ratio_values.append(vb / va)
+            names.append(name)
+    if ratio_values:
+        middle = statistics.median(ratio_values)
+        lines.append(f"Scrittura, B/A mediano sugli scenari comuni ({', '.join(names)}): {middle:.2f}× "
+                     f"({'+' if middle >= 1 else ''}{100 * (middle - 1):.0f}%). Decisione del ciclo 4: almeno 1.30×, "
+                     "oppure una quantizzazione migliore a velocità simile.")
     return "\n".join(lines) + "\n"
 
 
@@ -1192,11 +1361,12 @@ def preflight(args: argparse.Namespace) -> Json:
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--server", choices=sorted(SERVERS), default="ollama")
+    p.add_argument("--server", choices=sorted([*SERVERS, "kira-local"]), default="ollama")
     p.add_argument("--url", default="", help="default: Ollama 127.0.0.1:11434, OpenAI 127.0.0.1:8080")
-    p.add_argument("--model", default=DEFAULT_MODEL)
+    p.add_argument("--model", default=DEFAULT_MODEL, help="for kira-local: the name of an Ollama model")
     p.add_argument("--num-ctx", type=int, default=None,
-                   help="Ollama num_ctx for every request (default: the model's own)")
+                   help="Ollama num_ctx for every request; kira-local: the context asked to the plan "
+                        "(default: the model's own)")
     p.add_argument("--scenarios", default=DEFAULT_SCENARIOS, help=f"among {', '.join(ALL_SCENARIOS)}")
     p.add_argument("--reps", type=int, default=3, help="repetitions of short, kira_tool, prefix_cache, agentic")
     p.add_argument("--long-sizes", default="16000,32000", help="approximate prompt tokens of long")
@@ -1217,6 +1387,22 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--output", type=Path, default=None, help="report .json (a .md is written next to it)")
     p.add_argument("--compare", nargs=2, type=Path, metavar=("A_JSON", "B_JSON"))
     p.add_argument("--preflight", action="store_true", help="check probes and Kira's request, no server")
+    local = p.add_argument_group("kira-local", "Kira Local: engine, plan and manual overrides")
+    local.add_argument("--plan-only", action="store_true",
+                       help="print Kira Tune's plan and whether it may start; install and start nothing")
+    local.add_argument("--n-cpu-moe", type=int, default=None, help="expert layers kept in RAM (overrides the plan)")
+    local.add_argument("--ubatch-size", type=int, default=None, help="micro-batch (overrides the plan's 512)")
+    local.add_argument("--projector", choices=("gpu", "ram", "off"), default="gpu",
+                       help="image projector on the GPU (as the plan), in RAM (--no-mmproj-offload) or not loaded")
+    local.add_argument("--threads", type=int, default=None, help="CPU threads (default: physical cores)")
+    local.add_argument("--mtp", action="store_true", help="load the MTP head for speculative decoding (draft-mtp)")
+    local.add_argument("--kira-home", default="", help="Kira profile (default: the app's, where the engine goes)")
+    local.add_argument("--ollama-models", default="", help="Ollama's models folder (default: Ollama's own)")
+    local.add_argument("--engine-variant", default="", help="force an engine variant, e.g. windows-vulkan-x64")
+    local.add_argument("--ollama-url", default="http://127.0.0.1:11434",
+                       help="refuse to start while this Ollama keeps a model loaded ('' to skip the check)")
+    local.add_argument("--startup-timeout", type=float, default=1200.0, help="seconds to wait for the model load")
+    local.add_argument("--llama-log", default="", help="llama-server log (default: next to --output)")
     return p
 
 
@@ -1226,6 +1412,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args.long_sizes = [int(s) for s in args.long_sizes.split(",") if s.strip()]
     if args.reps < 1 or args.long_reps < 1:
         raise SystemExit("--reps e --long-reps devono essere almeno 1")
+    for name in ("n_cpu_moe", "ubatch_size", "threads"):
+        value = getattr(args, name)
+        if value is not None and value < (0 if name == "n_cpu_moe" else 1):
+            raise SystemExit(f"--{name.replace('_', '-')} non valido: {value}")
     if args.output is None and not args.compare:
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         safe = re.sub(r"[^A-Za-z0-9._-]+", "_", args.model)
@@ -1247,11 +1437,29 @@ def main(argv: list[str] | None = None) -> int:
     if args.preflight:
         print(json.dumps(preflight(args), ensure_ascii=False, indent=1))
         return 0
+    log = lambda text: print(text, flush=True)  # noqa: E731
+    refused: tuple[type[BaseException], ...] = ()
+    if args.server == "kira-local":
+        kl = kira_local_module()
+        refused = (kl.LocalRefused, kl.LocalEngineError)
+        if args.plan_only:
+            try:
+                result = kl.plan_only(args, log)
+            except refused as exc:
+                print(f"Kira Local: {exc}", file=sys.stderr)
+                return 3
+            return 0 if result["can_start"] else 3
     try:
-        report = run(args, log=lambda text: print(text, flush=True))
+        report = run(args, log=log)
     except ServerUnavailable as exc:
         print(f"Nessuna misura: {exc}", file=sys.stderr)
         return 2
+    except refused as exc:
+        print(f"Kira Local non avviato: {exc}", file=sys.stderr)
+        return 3
+    except KeyboardInterrupt:
+        print(f"Interrotto: il server è stato fermato; risultati parziali in {args.output}", file=sys.stderr)
+        return 130
     print(markdown(report), end="")
     print(f"Rapporto: {args.output} (e .md)")
     return 0

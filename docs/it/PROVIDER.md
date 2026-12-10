@@ -18,12 +18,13 @@ a ogni risposta.
 | **Kira Cloud** | **Modelli → Kira Cloud → Accedi o registrati nel browser**: l'accesso si conferma nel browser, senza chiavi API | Kira | Sì (Computer con visione per i modelli che accettano immagini) | Sì, con i modelli che accettano immagini | Sì | Sì | Sì | Sì (per i modelli con ragionamento) |
 | **OpenRouter** | **Modelli → OpenRouter → Chiave API OpenRouter** (`sk-or-v1-...` nel profilo locale `0600`) o variabile `OPENROUTER_API_KEY` | Kira | Sì (Computer con visione per i modelli multimodali) | Sì, con i modelli che dichiarano input `image` nel catalogo `/api/v1/models` | Sì | Sì | Sì | Sì (per i modelli con `reasoning` / `thinking`) |
 | **Endpoint compatibile OpenAI** | Server locale già avviato (llama-server, LM Studio, Jan, vLLM); indirizzo e chiave facoltativa in **Impostazioni → Connessioni → Endpoint compatibile OpenAI** | Kira | Sì (strumenti verificati al primo uso; Computer solo se il server dichiara la visione) | No | No | Sì | Sì | Sì (se il server invia `reasoning_content`) |
+| **Kira Local** (anteprima) | Spento di serie: **Impostazioni → Connessioni → Kira Local (anteprima)**. Usa i modelli già scaricati con Ollama; il motore llama.cpp lo scarica Kira al primo messaggio | Kira | Sì (strumenti verificati al primo uso) | Solo se il modello ha il proiettore delle immagini | No | Sì | Sì | Sì (se il modello invia `reasoning_content`) |
 | **DeepSeek Account** (sperimentale) | **Modelli → DeepSeek API → Accedi con DeepSeek**, oppure **Usa DeeperSeeker** | Kira | Sì | Sì, solo modelli con visione | Sì | Sì | Sì | No |
 | **DeepSeek Web** (sperimentale) | `userToken` della sessione web incollato nel pannello **DeepSeek Web · accesso diretto** | Kira (protocollo testuale) | Browser sì, Computer no | Sì (DeepSeek V4 Flash web, DeepSeek Reasoner web) | No | No | Sì | Sì, con DeepSeek Reasoner (web) |
 | **Claude Code · uso personale** (sperimentale) | Extra `claude-code` dal sorgente; accesso già fatto in Claude Code | Il provider (strumenti integrati di Claude Code) più gli strumenti Kira via MCP | Sì | Sì (fino a 4 PNG) | No | Sì | Sì | No |
 
 La colonna «Chi esegue gli strumenti» è la differenza più importante tra i
-provider. Con Ollama, l'endpoint compatibile OpenAI, OpenAI diretto, Google
+provider. Con Ollama, l'endpoint compatibile OpenAI, Kira Local, OpenAI diretto, Google
 Cloud · Vertex AI, Kira Cloud, OpenRouter e DeepSeek il modello *chiede* a Kira di
 leggere un file, lanciare un comando o aprire una pagina, e Kira esegue
 l'operazione applicando permessi, modalità e approvazioni del progetto. Con
@@ -203,6 +204,15 @@ concreto. Questo migliora il comportamento dei modelli locali ma non può
 forzarli: la chiamata resta una decisione del modello. Un testo che dice «ho
 eseguito il comando» senza una ricevuta corrispondente non è un'esecuzione.
 
+Se il modello può scrivere file, Kira gli chiede anche di scrivere i contenuti
+lunghi **a pezzi**: `write_file` sostituisce un file intero, quindi ogni chiamata
+deve restare breve (circa 300 righe al massimo) e un programma grande va
+diviso in più file, prima uno scheletro (per esempio `index.html` che carica
+`style.css` e `game.js`) e poi ogni parte con la sua chiamata. Vale anche per
+Kira Local e per l'endpoint compatibile OpenAI. Se un modello scrive comunque
+un file enorme in una chiamata sola, conviene chiederglielo esplicitamente:
+«scrivi il gioco in più file, uno alla volta».
+
 ### Contesto, finestra e ragionamento interno
 
 Una chat con Ollama ha un contesto gestito da Kira, come DeepSeek Account. Senza
@@ -274,13 +284,50 @@ nella chat:
   quelli. Kira non mostra né salva il testo del ragionamento interno; resta nello scambio
   in memoria del turno e viene rimosso dai messaggi conservati.
 
-Con il ragionamento attivo e una cronologia lunga, un modello locale può
-impiegare alcuni minuti a elaborare il prompt prima di produrre il primo
-frammento. Kira attende fino a 600 secondi (dieci minuti) senza ricevere dati
-prima di interrompere la richiesta; il limite riguarda l'attesa tra un
-aggiornamento e il successivo, non la durata totale del turno. **Ferma** resta
-sempre disponibile e un'interruzione per inattività viene riportata con la sua
-causa.
+### Risposte lunghe: attesa, avanzamento e tetto
+
+Un modello locale può lavorare a lungo su una sola risposta: leggere una
+cronologia lunga, ragionare per migliaia di token e poi scrivere una chiamata a
+uno strumento lunga quanto un file intero. Ollama trasmette il ragionamento
+mentre il modello lo scrive, ma una chiamata a uno strumento **solo quando è
+finita**: intanto la connessione resta muta anche per molti minuti, con il
+modello al lavoro. Per Ollama, Kira Local e l'endpoint compatibile OpenAI su
+questo computer o in rete privata:
+
+- **Attesa massima senza dati**: in **Impostazioni → Connessioni e limiti degli
+  strumenti → Attesa massima senza dati da un modello locale** (di serie **30
+  minuti**, da 0 a 1440; **0 = nessun limite**). Conta il tempo tra un dato e il
+  successivo, non la durata del turno, e comprende la lettura del prompt prima
+  del primo token. **Ferma** resta sempre disponibile.
+- **Avanzamento nella riga di stato** della chat, sopra il campo di scrittura:
+  «Il modello sta leggendo la richiesta · 2 min» prima del primo token;
+  «Il modello sta ragionando · 12.034 token · 11 min» mentre ragiona (il testo
+  del ragionamento resta nascosto, si contano solo i pezzi che arrivano);
+  con llama-server, che trasmette le chiamate mentre vengono scritte, «Il
+  modello sta scrivendo con write_file (index.html) · 12.345 caratteri»; dopo un
+  minuto senza dati, «Il modello sta scrivendo senza mandare testo · 3 min (con
+  Ollama succede mentre prepara una chiamata a uno strumento)». L'avanzamento
+  non aggiunge righe alla conversazione.
+- **Lunghezza massima di una risposta**: in **Impostazioni → Connessioni e
+  limiti degli strumenti** (di serie **32.768 token**, ragionamento compreso, da
+  1.024 a 1.048.576). Kira la invia come `num_predict` a Ollama e come
+  `max_tokens` a llama-server. Con l'endpoint compatibile vale il più piccolo tra
+  il tetto e un quarto della finestra dichiarata dal server, perché alcuni server
+  rifiutano richieste che non ci starebbero; llama-server di Kira Local riceve il
+  tetto intero e, se il contesto si riempie prima, si ferma da solo. Non fa
+  ricaricare il modello e non tocca la cache del prompt né la compattazione.
+
+Se l'attesa supera il limite, il turno si interrompe con `LOCAL_MODEL_SILENT` e
+la scheda dell'errore spiega il caso probabile: se nessun token era ancora
+arrivato, una lettura del prompt troppo lunga (alza il limite, scegli un
+contesto più piccolo o inizia una nuova chat); se il modello aveva già
+cominciato a rispondere con Ollama, una chiamata a uno strumento molto lunga,
+che Ollama trasmette solo alla fine (chiedi di scrivere i file a pezzi, usa
+[Kira Local](#kira-local-anteprima) o alza il limite). Se la risposta raggiunge
+il tetto, il turno si interrompe con `LOCAL_OUTPUT_CAP` invece di troncare in
+silenzio: la chat lo dice, e una chiamata a uno strumento rimasta a metà non
+viene eseguita. Conviene chiedere il lavoro in passi più piccoli o alzare il
+tetto.
 
 ### Recupero dall'errore «No user query found in messages»
 
@@ -1399,9 +1446,238 @@ vanno al modello solo se `/props` di llama-server dichiara la visione.
   il server rifiuta un campo facoltativo (`stream_options`, `temperature`,
   `seed`, `response_format`) la richiesta viene ripetuta una volta senza.
 - Un server che sta ancora caricando il modello (HTTP `503`) viene riprovato
-  dopo 1,5, 3,5 e 7 secondi. L'attesa del primo frammento arriva a 600 secondi,
-  come con Ollama.
+  dopo 1,5, 3,5 e 7 secondi.
+- Con un server su questo computer o in rete privata valgono l'**attesa massima
+  senza dati** e la **lunghezza massima di una risposta** dei modelli locali,
+  con l'avanzamento nella riga di stato (vedi
+  [Risposte lunghe](#risposte-lunghe-attesa-avanzamento-e-tetto)); con un server
+  remoto in `https://` Kira attende 600 secondi senza dati e chiede al massimo
+  16.384 token per risposta.
 - Team e immagini allegate non sono ancora disponibili con questo provider.
+
+## Kira Local (anteprima)
+
+Il provider **Kira Local (anteprima)** (`kira_local`) fa girare su questo
+computer i modelli che **Ollama** ha già scaricato, con **llama-server** di
+[llama.cpp](https://github.com/ggml-org/llama.cpp). A differenza
+dell'endpoint compatibile OpenAI non devi avviare niente: Kira scarica il
+motore, avvia llama-server quando serve e lo spegne. È un'anteprima ed è
+**spento di serie**.
+
+### Accenderlo
+
+In **Impostazioni → Connessioni → Kira Local (anteprima)** attiva **Mostra Kira
+Local (anteprima) nel selettore dei modelli**. Da quel momento «Kira Local
+(anteprima)» compare nel selettore dei modelli e in **Modelli**; finché è spento
+non compare e una chat non può usarlo. Spegnendolo, llama-server si ferma subito;
+le chat restano e tornano utilizzabili quando lo riaccendi.
+
+Il pannello mostra anche quale motore serve a questo computer e quanti MB pesa,
+se è già installato, quale modello è in esecuzione e con quale contesto, l'ultimo
+piano di carico con i suoi avvisi, i pulsanti **Spegni ora** e **Reinstalla il
+motore** e la prova **Ottimizza per questo PC** (vedi [Kira Tune](#kira-tune-il-modello-diviso-bene-tra-gpu-e-ram)).
+
+### Che cosa scarica, da dove e dove lo mette
+
+- Al primo messaggio Kira scarica, **una sola volta**, la build di llama.cpp
+  fissata per questa versione di Kira (oggi `b13120`) dalle release ufficiali di
+  `ggml-org/llama.cpp` su GitHub. La scelta è automatica: **CUDA 12.4** con una
+  GPU NVIDIA e un driver abbastanza recente (Windows, circa 770 MB con le
+  librerie CUDA), **Vulkan** con le altre GPU e con NVIDIA su Linux (circa 40
+  MB), **solo processore** come ultima risorsa (circa 25 MB).
+- La chat mostra l'avanzamento in una riga **KIRA LOCAL** (MB scaricati, poi
+  estrazione, controllo, avvio). **Ferma** annulla lo scaricamento senza
+  lasciare file a metà; il messaggio successivo riparte da capo.
+- Prima di estrarre, Kira controlla dimensione e SHA-256 di ogni archivio, che
+  sono scritti nel codice di Kira; poi estrae solo file normali dentro la
+  cartella del motore, e scrive a velocità moderata per non bloccare i dischi
+  lenti.
+- Il motore va nel profilo di Kira: `%LOCALAPPDATA%\Kira\data\local-engine\engine\`
+  su Windows, `~/.local/share/kira/local-engine/engine/` su Linux. Il registro di
+  llama-server è in `…\state\local-engine\llama-server.log` (al massimo 2 MB,
+  più la versione precedente; la chiave non vi compare mai).
+- **Controllo d'integrità.** All'installazione Kira salva lo SHA-256 di ogni
+  file estratto. Prima del primo avvio di ogni sessione di Kira li ricontrolla:
+  se un file è cambiato, è stato aggiunto o manca, Kira non avvia il motore e lo
+  dice. **Reinstalla il motore** lo cancella, e il messaggio successivo lo
+  scarica di nuovo.
+
+### I modelli: quelli di Ollama, senza copiarli
+
+- L'elenco mostra i modelli che Ollama ha sul disco, letti dai suoi file anche
+  con Ollama spento: Kira non chiama mai Ollama. Li cerca nella cartella di
+  `OLLAMA_MODELS`, se impostata, altrimenti in `%USERPROFILE%\.ollama\models`
+  (Windows) o `~/.ollama/models` (Linux). Compaiono solo i modelli GGUF che
+  llama-server può caricare.
+- Kira legge solo l'intestazione dei file GGUF e crea dei **collegamenti
+  fisici** (hard link) ai file di Ollama in `…\data\local-engine\models\<modello>\`,
+  con i nomi che llama.cpp vuole per i modelli divisi in più parti. Nessuna
+  copia: il modello non occupa altro spazio. Per questo il modello e il profilo
+  di Kira devono stare sullo stesso disco; se non è così Kira lo dice e non
+  copia nulla.
+- **Spazio su disco.** Un file resta sul disco finché esiste almeno un
+  collegamento che lo indica. Se togli un modello da Ollama (`ollama rm`), i suoi
+  GB **restano occupati** finché esiste il collegamento di Kira. Per liberarli,
+  con Kira Local spento, cancella la cartella del modello in
+  `local-engine\models\`: i file di Ollama non vengono mai toccati.
+- Il contesto è quello del Modelfile di Ollama (`num_ctx`), oppure 16.384 token
+  se manca, mai oltre quello con cui il modello è stato addestrato. Per una chat
+  si può cambiare con **Contesto richiesto** nel pannello di lavoro (32K, 128K,
+  256K), come con Ollama: llama-server riparte con il nuovo contesto.
+
+### Come Kira avvia llama-server
+
+- Un server alla volta, solo su `127.0.0.1`, su una porta libera scelta a caso,
+  con una chiave nuova a ogni avvio (passata nell'ambiente, mai sulla riga di
+  comando), senza interfaccia web e con `--offline`. Kira aspetta che sia pronto
+  e verifica che rifiuti le richieste senza chiave.
+- I parametri vengono dal **piano di carico di Kira Tune**, calcolato a ogni
+  avvio con la memoria libera in quel momento (vedi sotto): strati sulla GPU,
+  esperti in RAM (`--n-cpu-moe`), contesto, micro-batch (`--ubatch-size`,
+  `--batch-size`), thread pari ai core fisici, cache KV in `q8_0` e flash
+  attention, un solo slot. La tabella `per_layer_token_embd`, se il modello ce
+  l'ha, resta in RAM; il proiettore delle immagini, se c'è, viene caricato con
+  `--mmproj`.
+- llama.cpp `b13120` ha una sua regolazione automatica, `--fit`, attiva di
+  serie: prima di caricare il modello rimisura la memoria e cambia i valori non
+  impostati. Kira li imposta tutti e la spegne (`--fit off`), così gira proprio
+  il piano che Kira ha calcolato e mostrato.
+- Lo stesso server risponde ai messaggi successivi finché modello e contesto
+  richiesto restano uguali; con un altro modello o un altro contesto Kira lo
+  riavvia. Se un'altra chat sta ancora ricevendo una risposta da un modello
+  diverso, Kira lo dice e non la interrompe.
+
+### Kira Tune: il modello diviso bene tra GPU e RAM
+
+Molti modelli non entrano tutti nella memoria della GPU (per esempio un MoE da
+35B su una RTX 3060 da 12 GB). Kira Tune decide come dividerli prima di ogni
+avvio, leggendo solo l'intestazione del file GGUF:
+
+- **Misura il PC a server fermo.** Prima di avviare (o riavviare) un modello,
+  Kira ferma il suo llama-server e poi misura VRAM libera, RAM disponibile, core
+  fisici e tipo di disco. Così la memoria occupata dal vecchio server non
+  sembra usata da altri programmi.
+- **Calcola il piano.** Sulla GPU vanno un margine fisso per il desktop e il
+  driver, la cache KV, il buffer di calcolo, attenzione e parti condivise di ogni
+  strato e l'output; nello spazio che resta, quanti più strati di esperti
+  possibile, gli altri in RAM. Se la VRAM non basta il contesto scende, fino a
+  32K. Se la VRAM è stretta, il **proiettore delle immagini resta in RAM**
+  (`--no-mmproj-offload`): la visione funziona, più lentamente, e la GPU tiene
+  qualche strato di esperti in più.
+- **Avvisi.** Contesto ridotto, proiettore in RAM, modello solo in parte sulla
+  GPU, RAM al limite, GPU già occupata da altri programmi, configurazione di Kira
+  Tune in uso: compaiono nella riga **KIRA LOCAL** della chat all'avvio e in
+  **Impostazioni → Connessioni → Kira Local**, con l'ultimo piano (contesto, GB
+  di GPU e di RAM, esperti in RAM).
+
+### La protezione dai blocchi
+
+I pesi che restano in RAM sono letti direttamente dai file del modello (mappati
+in memoria): Windows può liberare quelle pagine e rileggerle quando servono, ma
+non le scrive mai sul disco. Kira distingue quindi due parti:
+
+- **ciò che deve restare in RAM**: la memoria che llama-server alloca (cache KV
+  e buffer in RAM, proiettore delle immagini) e i pesi letti a ogni token
+  (esperti, strati e output in RAM);
+- **le tabelle consultate poche righe alla volta**, come la tabella ngram di
+  alcuni modelli e l'embedding di ingresso, che possono restare in parte sul
+  disco.
+
+Se la prima parte, più una riserva per il sistema (il più grande tra 4 GB e il
+15% della RAM), supera la RAM disponibile in quel momento, **Kira non avvia il
+modello**: Windows dovrebbe spostare memoria sul disco, e su un SSD economico
+(QLC senza DRAM) il disco si satura e l'intero PC si blocca. Se invece non
+entrano anche le tabelle, Kira avvia il modello e lo dice: le righe che servono
+vengono rilette dal disco, più lentamente, senza scritture e senza blocchi.
+
+La riga **KIRA LOCAL** e la scheda dell'errore (`LOCAL_PLAN_REFUSED`) dicono, in
+italiano e in inglese, quanta RAM servirebbe e quanta è disponibile, quanta VRAM
+userebbe il piano, e che cosa si può fare:
+
+- scegliere un contesto più piccolo in **Contesto richiesto** (Kira indica il
+  primo che entra, mai sotto 32K);
+- chiudere programmi per liberare almeno i GB che mancano;
+- usare una quantizzazione più piccola dello stesso modello, con pesi sotto la
+  dimensione indicata.
+
+Il vecchio llama-server viene comunque fermato: senza, la misura non sarebbe
+affidabile.
+
+### Ottimizza per questo PC (la prova di Kira Tune)
+
+Il piano è una stima. In **Impostazioni → Connessioni → Kira Local**, il
+pulsante **Ottimizza per questo PC (circa 2 minuti)** misura davvero l'ultimo
+modello avviato da Kira Local, con il suo contesto. Dopo il primo avvio riuscito
+di un modello, la riga **KIRA LOCAL** lo suggerisce una volta.
+
+- Kira prova 3-4 configurazioni vicine al piano: il piano stesso, due strati di
+  esperti in più o in meno sulla GPU, un altro micro-batch. Ognuna deve passare
+  il controllo della RAM.
+- Per ognuna avvia llama-server, manda una richiesta fissa (circa 900 token da
+  leggere, 128 da scrivere), legge le velocità che llama-server stesso riporta
+  (`timings`: token al secondo letti e scritti) e lo ferma. Una configurazione
+  che finisce la memoria viene segnata e la prova continua.
+- Il piano resta, a meno che un'altra configurazione sia davvero più veloce:
+  più del 3% più veloce a scrivere, oppure veloce uguale a scrivere (entro il
+  3%) e più del 3% più veloce a leggere. Differenze più piccole sono rumore
+  della misura. Kira ricorda la scelta per quel modello, quel PC, quella build
+  del motore e quel contesto (`local-engine\tune.json` nel profilo) e la usa a
+  ogni avvio, finché passa il controllo della RAM con la memoria libera di quel
+  momento.
+- Il pannello mostra l'avanzamento («configurazione 2 di 4») e alla fine le
+  velocità **prima** (il piano calcolato) e **dopo** (la scelta di Kira Tune).
+  Se la prova supererebbe i 2 minuti, Kira si ferma alle configurazioni già
+  misurate e lo dice.
+- **Limiti.** La prova parte solo se nessuna chat sta ricevendo una risposta da
+  Kira Local; mentre gira, le chat di Kira Local rispondono «Kira Tune sta
+  misurando questo PC» (`LOCAL_TUNE_RUNNING`) e vanno rimandate dopo.
+  **Annulla la prova** la ferma subito, senza lasciare processi e senza
+  cambiare la configurazione ricordata; anche **Spegni ora**, spegnere Kira
+  Local o chiudere Kira la annullano. Il registro della prova è in
+  `…\state\local-engine\kira-tune.log`.
+
+### Come si spegne
+
+- Dopo i minuti di **Spegni llama-server dopo (minuti senza richieste)**: 10 di
+  serie, come il keep-alive di Ollama.
+- Subito, con **Spegni ora** o spegnendo l'interruttore.
+- Alla chiusura di Kira. Il processo è anche legato al servizio di Kira (Job
+  Object su Windows, segnale alla chiusura del processo padre su Linux): se Kira
+  si chiude male, llama-server si chiude con lui. Chiusa Kira, non resta nessun
+  processo.
+
+### Chat, strumenti e contesto
+
+Funzionano come con l'[endpoint compatibile OpenAI](#endpoint-compatibile-openai):
+gli strumenti sono verificati al primo uso con `kira_probe`; la chat ha il
+contesto gestito e compattato da Kira, con la stessa **Soglia di compattazione
+dei modelli locali**; la finestra è quella che llama-server dichiara in `/props`
+(**Contesto dichiarato dal server** in **Contesto e memoria**) e **Compatta ora**
+avvia il modello se è spento. La chat può salvare temperatura, seed e contesto
+richiesto. Team non ancora disponibili. Attesa massima senza dati, avanzamento
+e lunghezza massima di una risposta sono quelli dei modelli locali (vedi
+[Risposte lunghe](#risposte-lunghe-attesa-avanzamento-e-tetto)): llama-server
+trasmette le chiamate agli strumenti mentre il modello le scrive, quindi la
+riga di stato mostra strumento, file e caratteri e la connessione non resta
+muta come con Ollama.
+
+### Privacy
+
+Modelli, richieste e risposte restano su questo computer. L'unico accesso a
+internet di Kira Local è lo scaricamento del motore da GitHub, una volta per
+versione di Kira o dopo **Reinstalla il motore**.
+
+### Errori
+
+Ogni errore di Kira Local ha un codice stabile (`LOCAL_ENGINE_MODIFIED`,
+`LOCAL_ENGINE_DOWNLOAD`, `LOCAL_MODEL_OTHER_VOLUME`, `OLLAMA_MODEL_NOT_FOUND`,
+`LOCAL_PLAN_REFUSED`, `LOCAL_TUNE_RUNNING`, `LOCAL_MODEL_SILENT`,
+`LOCAL_OUTPUT_CAP`…) spiegato in italiano e in inglese
+nella scheda dell'errore, con accanto il messaggio del servizio. Con
+`LOCAL_PLAN_REFUSED` la scheda riporta i numeri e le alternative. Se
+llama-server non parte, il messaggio riporta le ultime righe del suo registro:
+spesso il modello non entra nella memoria, e conviene scegliere un contesto più
+piccolo.
 
 ## Cambiare provider o modello nella stessa chat
 
@@ -1482,6 +1758,7 @@ stai consultando: non cambia il provider della chat.
 | Kira Cloud | Account e piano, **Credito mensile del piano** e **Crediti extra** con la quota disponibile, gli importi residuo e totale e la data di rinnovo, più il credito complessivo, letti dal tuo account Kira (**Aggiorna**). I limiti di richieste del piano sono in **Modelli → Kira Cloud** | Token registrati negli ultimi sette giorni per questo profilo; nessun costo ricavato dai prezzi di listino, perché la spesa reale è il credito |
 | OpenRouter | Etichetta chiave API, utilizzo totale/giornaliero, budget residuo e stato *Free tier* da `/api/v1/key` | Token di input/cache/output e costo reale o stimato dai prezzi dinamici del catalogo OpenRouter |
 | Ollama | Nessun account | Token, durate e contesto caricato dall'ultima risposta; RAM/VRAM del modello se Ollama le riporta |
+| Kira Local | Nessun account | Token riportati da llama-server nelle risposte |
 | DeepSeek Account | Nessuna quota esposta | Token riportati dalle risposte |
 | DeepSeek Web | Nessuna quota esposta | Nessuna: il sito non riporta conteggi di token |
 | Claude Code | Finestre di 5 ore e settimanale comunicate da Claude Code, uso extra | Token del turno e dell'ultima richiesta, finestra del modello |

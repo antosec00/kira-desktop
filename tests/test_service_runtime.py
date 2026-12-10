@@ -702,3 +702,20 @@ async def test_ollama_keep_alive_setting_is_validated_and_reaches_ollama_runs(ru
     assert backend.contexts[-1].settings["ollama_keep_alive_minutes"] == 0
     backend.release.set()
     assert (await settle(service, run["id"]))["state"] == "completed"
+
+
+async def test_local_answer_limits_are_validated_and_reach_ollama_runs(runtime):
+    service, backend, project, session = runtime
+    settings = service.settings()
+    assert settings["local_silence_minutes"] == 30 and settings["local_max_output_tokens"] == 32_768
+    for key, value in (("local_silence_minutes", -1), ("local_silence_minutes", 1441),
+                       ("local_max_output_tokens", 512), ("local_max_output_tokens", True)):
+        with pytest.raises(KiraError) as failure:
+            await service.dispatch("settings.update", {key: value})
+        assert failure.value.code == "INVALID_ARGUMENT"
+    await service.dispatch("settings.update", {"local_silence_minutes": 0, "local_max_output_tokens": 8192})
+    run = await start(runtime)
+    assert backend.contexts[-1].settings["local_silence_minutes"] == 0
+    assert backend.contexts[-1].settings["local_max_output_tokens"] == 8192
+    backend.release.set()
+    assert (await settle(service, run["id"]))["state"] == "completed"

@@ -29,6 +29,15 @@ from kira.backends.client_tools import (
     validate_tools,
 )
 from kira.backends.guidance import BoundaryGuidance, deferred_tool_result
+from kira.backends.local_progress import (
+    LocalActivity,
+    LocalSilence,
+    cap_reached,
+    cap_result,
+    output_cap,
+    read_timeout,
+    silence_limit,
+)
 from kira.domain import voice
 from kira.domain.contracts import HOST_PERMISSIONS, WRITE_PERMISSIONS, Json, KiraError, RunContext
 from kira.domain.providers import LOCAL_MODEL_BACKENDS
@@ -193,6 +202,13 @@ TOOL_CALL_GUIDANCE = (
     "continue with the next useful tool call while work remains. Finish with a result "
     "only when the requested work is complete, or state the concrete blocker. Never "
     "claim an action or progress without a corresponding tool result.")
+# Appended for local models (Ollama, Kira Local, the OpenAI-compatible endpoint) that can
+# write files: one very long tool call keeps Ollama silent until it is complete.
+LARGE_FILE_GUIDANCE = (
+    "\nWrite long content in parts. write_file replaces a whole file, so keep each call short "
+    "(about 300 lines at most): for a large program, first write a small skeleton that loads "
+    "separate files (for example index.html with style.css and game.js, or several modules), "
+    "then write each part with its own call.")
 # Appended when the chat has no callable tools at all.
 NO_TOOLS_GUIDANCE = (
     "\nNo callable tools are enabled for this chat. Do not emit XML-like tool-call "
@@ -534,6 +550,35 @@ class OllamaBackend:
                                        timeout=httpx.Timeout(180.0, connect=5.0))
         self._details: dict[str, Json] = {}
         self._probed: dict[str, bool] = {}
+        #: Set by run() for local models: the silence limit (None = no limit) and the cap.
+        self.local_answers = False
+        self.local_provider = "ollama"
+        self.silence_limit: float | None = OLLAMA_CHAT_READ_TIMEOUT
+        self.output_cap: int | None = None
+        self.answer_label = "Ollama"
+
+    def serves_local_models(self) -> bool:
+        """Whether this server runs models on this computer or a private network (Ollama always)."""
+        return True
+
+    def configure_local(self, ctx: RunContext) -> None:
+        """Apply the local-model settings: a long silence limit and a length cap for each answer."""
+        provider = str(ctx.session.get("backend", "ollama"))
+        if provider not in LOCAL_MODEL_BACKENDS or not self.serves_local_models():
+            return
+        settings = ctx.settings
+        self.local_answers = True
+        self.local_provider = provider
+        self.silence_limit = silence_limit(settings)
+        self.output_cap = output_cap(settings)
+
+    def activity(self, ctx: RunContext | None) -> LocalActivity | None:
+        """The progress and silence watch of one local answer; None for other providers."""
+        if not self.local_answers:
+            return None
+        provider = self.local_provider
+        return LocalActivity(ctx, provider=provider, label=self.answer_label, limit=self.silence_limit,
+                             buffers_tool_calls=provider == "ollama")
 
     async def _json(self, method: str, path: str, body: Json | None = None) -> Json:
         try:
@@ -656,9 +701,12 @@ class OllamaBackend:
         fragmented: dict[int, Json] = {}
         total_bytes = 0
         limit = int(ctx.settings.get("max_output_bytes", 4 * 1024 * 1024)) if ctx else 65536
-        timeout = httpx.Timeout(OLLAMA_CHAT_READ_TIMEOUT, connect=5.0, write=180.0, pool=5.0)
-        async with self.client.stream("POST", "/api/chat", json=body,
-                                      timeout=timeout) as response:
+        # A local model may stay silent for minutes (see local_progress): Kira watches the wait.
+        activity = self.activity(ctx)
+        read = read_timeout(self.silence_limit) if activity else OLLAMA_CHAT_READ_TIMEOUT
+        timeout = httpx.Timeout(read, connect=5.0, write=180.0, pool=5.0)
+        opening = self.client.stream("POST", "/api/chat", json=body, timeout=timeout)
+        async with (activity.opened(opening) if activity else opening) as response:
             if response.status_code >= 400:
                 error_body = await _error_body(response)
                 if _is_missing_user_query_error(error_body):
@@ -666,7 +714,8 @@ class OllamaBackend:
                         "The Ollama model template rejected a tool continuation because it found no user query")
                 raise OllamaHTTPError(response, _error_text(error_body)[:MAX_ERROR_DETAIL_CHARS])
             response.raise_for_status()
-            async for record in ndjson(response.aiter_bytes()):
+            chunks = response.aiter_bytes()
+            async for record in ndjson(activity.watch(chunks) if activity else chunks):
                 if "error" in record:
                     raise StreamError(str(record["error"])[:1000])
                 part = record.get("message", {})
@@ -681,6 +730,11 @@ class OllamaBackend:
                         raise StreamError(f"Ollama response exceeded configured {limit} byte limit")
                     if value:
                         message[field] = message.get(field, "") + value
+                        if activity is not None:
+                            if field == "thinking":
+                                await activity.reasoning(value)
+                            else:
+                                activity.content(value)
                         if field == "content" and ctx:
                             await ctx.emit("message.delta", {"content": value, "item_id": item_id})
                 tool_calls = part.get("tool_calls", [])
@@ -704,6 +758,8 @@ class OllamaBackend:
                         dest["arguments"] += function["arguments"]
                     else:
                         calls.append(call)
+                    if activity is not None:
+                        activity.tool_call(function.get("name", ""))
                     total_bytes += len(json.dumps(call).encode())
                     if total_bytes > limit:
                         raise StreamError("Ollama tool requests exceeded configured output limit")
@@ -787,6 +843,7 @@ class OllamaBackend:
     async def run(self, ctx: RunContext) -> Json:
         provider = str(ctx.session.get("backend", "ollama"))
         pending_question_answers: set[str] = set()
+        self.configure_local(ctx)
         try:
             return await cancellable(self._run(ctx, pending_question_answers), ctx.cancel)
         except asyncio.CancelledError:
@@ -794,6 +851,9 @@ class OllamaBackend:
                 raise
             return {"state": "cancelled", "outcome": {"scope": "client_stream_closed",
                     "remote_generation_termination_confirmed": False}}
+        except LocalSilence as exc:
+            # The local server stayed silent past the limit: say what was probably happening.
+            return {"state": "interrupted", "error": str(exc), "outcome": exc.outcome()}
         except httpx.HTTPStatusError as exc:
             detail = getattr(exc, "safe_detail", "")
             suffix = f" — {detail}" if isinstance(detail, str) and detail else ""
@@ -888,6 +948,8 @@ class OllamaBackend:
                 + json.dumps(ctx.output_schema, ensure_ascii=False, separators=(",", ":")))
         if provider in LOCAL_MODEL_BACKENDS and schemas:
             assistant_instructions += TOOL_CALL_GUIDANCE
+            if any(schema["function"]["name"] == "write_file" for schema in schemas):
+                assistant_instructions += LARGE_FILE_GUIDANCE
         if not schemas:
             assistant_instructions += NO_TOOLS_GUIDANCE
         elif question_aliases:
@@ -957,6 +1019,12 @@ class OllamaBackend:
                 body["tools"] = schemas
             options = {k: ctx.settings[k] for k in ("num_ctx", "temperature", "seed")
                        if k in ctx.settings}
+            if self.output_cap is not None:
+                # Kira's cap on one answer, reasoning included; it does not reload the model.
+                if provider == "ollama":
+                    options["num_predict"] = self.output_cap
+                else:
+                    body["max_tokens"] = self.output_cap
             if options:
                 body["options"] = options
             body.update(_keep_alive(provider, ctx.settings))
@@ -1068,6 +1136,11 @@ class OllamaBackend:
                             "provider_messages": [public_message],
                             **({"attachments": produced} if isinstance(produced, list) and produced else {}),
                             **({"audio": spoken} if isinstance(spoken, dict) and spoken else {})})
+            answer_cap = (terminal.get("max_output_tokens") if provider != "ollama" else self.output_cap)
+            if (self.local_answers and not calls
+                    and cap_reached(terminal, answer_cap if type(answer_cap) is int else None)):
+                return cap_result(self.answer_label, int(answer_cap), terminal,
+                                  tool_input=terminal.get("tool_input_incomplete") is True)
             if terminal.get("tool_input_incomplete") is True:
                 return {"state": "interrupted", "error": f"{provider} returned incomplete tool arguments; no tool from that response was executed. Continue explicitly.",
                         "outcome": {"done_reason": "tool_input_incomplete",
@@ -1218,6 +1291,7 @@ class OllamaBackend:
     async def compact_context(self, ctx: RunContext) -> Json:
         """Manual compaction of a local Ollama chat (Context and memory → Compact now)."""
         from kira.backends.local_context import LocalContext
+        self.configure_local(ctx)
         return await LocalContext(self, ctx).compact_now()
 
     async def close(self) -> None:

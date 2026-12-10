@@ -21,7 +21,7 @@ from kira.service.storage import Store, encode, new_id, now
 MEMORY_KINDS = {"objective", "constraint", "decision", "correction", "result", "open_question", "next_step"}
 BOUNDARIES = {"bootstrap", "tools_complete", "response_complete"}
 #: Providers whose chat context Kira keeps and compacts (local model servers: local_context).
-MANAGED_BACKENDS = frozenset({"openai_chatgpt", "deepseek_account", "ollama", "openai_compatible"})
+MANAGED_BACKENDS = frozenset({"openai_chatgpt", "deepseek_account", "ollama", "openai_compatible", "kira_local"})
 PUBLIC_METRICS = {
     "context_window", "max_context_window", "capacity", "capacity_source", "capacity_provenance",
     "input_tokens", "output_tokens", "total_tokens", "cached_input_tokens", "estimated_tokens",

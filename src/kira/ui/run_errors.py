@@ -6,6 +6,8 @@ from typing import Any
 
 from kira import __version__
 from kira.ui.presentation import tr
+from kira.ui.local_runs import failure_summary as local_answer_summary
+from kira.ui.service_errors import local_engine_error_summary
 from kira.ui.updates import detect_os_platform, redact_report_text
 
 Json = dict[str, Any]
@@ -106,8 +108,20 @@ def run_error_presentation(
     outcome = run.get("outcome")
     status = outcome.get("http_status") if isinstance(outcome, dict) else None
     summary: Any = ""
-    if type(status) is int and status == 503:
+    # A local model's long answer (silence past the limit, length cap) before Kira Local's own codes.
+    long_answer = local_answer_summary(outcome)
+    local = local_engine_error_summary(outcome.get("error_code")) if isinstance(outcome, dict) else None
+    if long_answer:
+        summary = long_answer
+    elif type(status) is int and status == 503:
         summary = tr("Il provider non era disponibile per questa richiesta (HTTP 503).")
+    elif local and outcome.get("error_code") == "LOCAL_PLAN_REFUSED" and isinstance(outcome.get("plan"), dict):
+        # «Do not start»: the numbers and the alternatives, in the interface language.
+        from kira.ui.kira_local import refusal_text
+        summary = refusal_text(str(run.get("model") or fallback_model or ""), outcome["plan"])
+    elif local:
+        # Kira Local's stable codes: a translated explanation, the service text stays below.
+        summary = local
     elif not literal_error:
         summary = (tr("L’esecuzione è stata interrotta e l’esito non è confermato.") if state == "interrupted"
                    else tr("Il servizio non ha fornito un motivo. Apri i dettagli dell’esecuzione."))

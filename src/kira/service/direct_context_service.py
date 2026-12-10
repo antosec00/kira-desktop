@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from kira.domain.context_policy import ContextPolicy
 from kira.domain.contracts import Json, KiraError, RunContext
 from kira.domain.providers import LOCAL_MODEL_BACKENDS
+from kira.backends.local_progress import local_answer_settings
 from kira.service.direct_context_store import MANAGED_BACKENDS, DirectContextStore
 from kira.service.history_tools import history_tool_specs
 from kira.service.image_attachments import MAX_MESSAGE_BYTES
@@ -383,7 +384,8 @@ class DirectContexts:
                 settings = self.service.settings()
                 session = {**session, "settings": {
                     "ollama_keep_alive_minutes": settings["ollama_keep_alive_minutes"],
-                    "ollama_compact_percent": settings["ollama_compact_percent"], **session["settings"]}}
+                    "ollama_compact_percent": settings["ollama_compact_percent"],
+                    **local_answer_settings(settings), **session["settings"]}}
             context = RunContext(run_id="context:" + request_id, project={**project, "permission": "read_only"},
                 session={**session, "provider_generation": self.data.identity(session)["generation"],
                          **({"context_account_id": self.data.identity(session)["account_id"]}

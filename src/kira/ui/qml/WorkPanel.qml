@@ -252,17 +252,25 @@ FocusScope {
                         Layout.fillWidth: true; Layout.leftMargin: 4
                     }
                     RowLayout {
-                        visible: workspace.backend === "ollama"
+                        visible: workspace.backend === "ollama" || workspace.backend === "kira_local"
                         Layout.fillWidth: true
                         Text { text: qsTr("Contesto richiesto"); textFormat: Text.PlainText; font.family: appearance.uiFont.family; font.pixelSize: panel.smallSize; color: appearance.colors.textSecondary; Layout.fillWidth: true; wrapMode: Text.Wrap }
                         KComboBox {
                             objectName: "ollamaContextPreset"; Layout.preferredWidth: 150
-                            model: [qsTr("Predefinito Ollama"), qsTr("32K"), qsTr("128K"), qsTr("256K")]
+                            model: [workspace.backend === "kira_local" ? qsTr("Dal modello (num_ctx)") : qsTr("Predefinito Ollama"), qsTr("32K"), qsTr("128K"), qsTr("256K")]
                             currentIndex: [0, 32768, 131072, 262144].indexOf(workspace.requestedContext)
                             enabled: !workspace.busy && !assistant.active
                             onActivated: workspace.setContextSize([0, 32768, 131072, 262144][currentIndex])
                             Accessible.name: qsTr("Dimensione contesto Ollama")
                         }
+                    }
+                    Text {
+                        visible: workspace.backend === "kira_local"
+                        text: qsTr("Kira Local riavvia llama-server con il contesto scelto. Senza scelta usa il num_ctx del Modelfile di Ollama; la cache del contesto è in q8_0, ma 128K e 256K possono comunque richiedere molta memoria.")
+                        textFormat: Text.PlainText; wrapMode: Text.Wrap
+                        font.family: appearance.uiFont.family; font.pixelSize: panel.smallSize
+                        color: appearance.colors.muted
+                        Layout.fillWidth: true
                     }
                     Text {
                         visible: workspace.backend === "ollama"

@@ -405,8 +405,10 @@ class ChatCompletionsStream:
     """
 
     def __init__(self, *, provider: str, label: str, ctx: RunContext | None, item_id: str | None,
-                 call_prefix: str = "call", secret: str = "") -> None:
+                 call_prefix: str = "call", secret: str = "", activity: Any = None) -> None:
         self.provider = provider
+        #: A local model's progress and silence watch (``local_progress.LocalActivity``), or None.
+        self.activity = activity
         self.label = label
         self.ctx = ctx
         self.item_id = item_id
@@ -456,7 +458,10 @@ class ChatCompletionsStream:
         """
         ctx = self.ctx
         data_lines: list[str] = []
-        async for line in response.aiter_lines():
+        lines = response.aiter_lines()
+        if self.activity is not None:
+            lines = self.activity.watch(lines)
+        async for line in lines:
             if ctx is not None and ctx.cancel.is_set():
                 raise asyncio.CancelledError
             if len(line.encode("utf-8")) > MAX_STREAM_RECORD_BYTES:
@@ -538,6 +543,8 @@ class ChatCompletionsStream:
         if delta_reasoning_text:
             self.received = True
             self.thought_text += delta_reasoning_text
+            if self.activity is not None:
+                await self.activity.reasoning(delta_reasoning_text)
             if ctx and self.summary_item_id:
                 if not self.summary_status_emitted:
                     self.summary_status_emitted = True
@@ -559,6 +566,8 @@ class ChatCompletionsStream:
         if isinstance(content_delta, str) and content_delta:
             self.received = True
             self.text += content_delta
+            if self.activity is not None:
+                self.activity.content(content_delta)
             if ctx:
                 await ctx.emit("message.delta", {"content": content_delta, "item_id": self.item_id})
 
@@ -587,6 +596,9 @@ class ChatCompletionsStream:
                         entry["function"]["name"] += fn_delta["name"]
                     if isinstance(fn_delta.get("arguments"), str) and fn_delta["arguments"]:
                         entry["function"]["arguments"] += fn_delta["arguments"]
+                if self.activity is not None:
+                    # llama-server streams the arguments while the model writes them.
+                    await self.activity.tool_input(entry["function"]["name"], entry["function"]["arguments"])
 
     def tool_calls(self) -> tuple[list[Json], bool]:
         """The complete tool calls, and whether any call's arguments were incomplete.
@@ -678,5 +690,6 @@ class ChatCompletionsStream:
             "reasoning_output_tokens": self.reasoning_output_tokens,
             "total_tokens": self.total_tokens,
             "tool_input_incomplete": incomplete_tool_input,
+            "finish_reason": self.finish_reason,
         }
         return message, terminal

@@ -37,6 +37,8 @@ from kira.ui.google_account import GoogleAccountController
 from kira.ui.openrouter_account import OpenRouterAccountController
 from kira.ui.kira_cloud_account import KiraCloudAccountController
 from kira.ui.endpoint_account import EndpointAccountController
+from kira.ui.kira_local import KiraLocalController, progress_text as kira_local_progress
+from kira.ui.local_runs import is_progress as local_progress_event, progress_text as local_progress_text
 from kira.ui.external_links import BrowserLauncher, BrowserOpenResult
 from kira.ui.account_usage import AccountUsageController
 from kira.ui.workbench_controller import WorkbenchController, guidance_label
@@ -50,7 +52,7 @@ from kira.ui.native_labels import native_text
 from kira.ui.preferences import KNOWN_BACKENDS, read_preferences, valid_preference, write_preferences
 from kira.ui.qt_properties import qt_property
 from kira.ui.run_errors import run_error_presentation
-from kira.ui.service_errors import UNCERTAIN_ERRORS, service_error_text
+from kira.ui.service_errors import UNCERTAIN_ERRORS, local_engine_error_summary, service_error_text
 from kira.ui.status import run_visual_state
 from kira.ui.provider_switch import ProviderSwitchController
 from kira.ui.team_controller import TeamController
@@ -240,6 +242,10 @@ def run_state_presentation(run: Json, event: Json) -> Json:
     body += timestamp(event.get("timestamp"))
     error = str(payload.get("error", run.get("error")) or "")
     if error:
+        outcome = payload.get("outcome", run.get("outcome"))
+        local = local_engine_error_summary(outcome.get("error_code")) if isinstance(outcome, dict) else None
+        if local:
+            error = tr("{summary}\nDettaglio del servizio: {message}", summary=local, message=error)
         body += tr("\nErrore: ") + error
     details = {
         "execution_id": run_id, "session_id": run.get("session_id"),
@@ -710,6 +716,8 @@ class Workspace(QObject):
         # transcript window. Success removes a prior issue for the same tool.
         self._tool_issues: dict[str, dict[str, str]] = {}
         self._streaming_items: dict[str, set[str]] = {}
+        # What a local model is doing while it sends no text (reasoning, a tool call, silence).
+        self._local_progress: dict[str, Json] = {}
         self._pending_start: Json | None = None
         self._pending_raw_prompt: str = ""
         self._creating_session = False
@@ -740,6 +748,7 @@ class Workspace(QObject):
         self.kiraCloudAccount = KiraCloudAccountController(self)
         self.kiraCloudAccount.changed.connect(self.accountChanged.emit)
         self.endpointAccount = EndpointAccountController(self)
+        self.kiraLocal = KiraLocalController(self)
         self._kira_cloud_was_connected = False
         self.kiraCloudAccount.changed.connect(self._kira_cloud_account_changed)
         self.providerSwitch = ProviderSwitchController(self)
@@ -813,6 +822,7 @@ class Workspace(QObject):
         self.openrouterAccount.changed.emit()
         self.kiraCloudAccount.changed.emit()
         self.endpointAccount.changed.emit()
+        self.kiraLocal.changed.emit()
         # A language notification must not trigger project discovery through a
         # child controller's ordinary workspace-change connection.
         self.teams._retranslating = True
@@ -1675,7 +1685,8 @@ class Workspace(QObject):
                 "google_cloud": tr("Google Cloud · Vertex AI"),
                 "openrouter": tr("OpenRouter"),
                 "kira_cloud": tr("Kira Cloud"),
-                "openai_compatible": tr("Endpoint compatibile OpenAI")}.get(backend, backend)
+                "openai_compatible": tr("Endpoint compatibile OpenAI"),
+                "kira_local": tr("Kira Local (anteprima)")}.get(backend, backend)
 
     @qt_property(str, notify=changed)
     def backendLabel(self) -> str:
@@ -1688,7 +1699,8 @@ class Workspace(QObject):
                 "deepseek_account": tr("DeepSeek Account"), "deepseek_web": tr("DeepSeek Web"),
                 "claude_code": tr("Claude Code"), "google_cloud": tr("Google Cloud"),
                 "openrouter": tr("OpenRouter"), "kira_cloud": tr("Kira Cloud"),
-                "openai_compatible": tr("Endpoint OpenAI")}.get(self._backend, self._backend)
+                "openai_compatible": tr("Endpoint OpenAI"),
+                "kira_local": tr("Kira Local")}.get(self._backend, self._backend)
 
     @qt_property("QVariantList", notify=preferencesChanged)
     def disabledBackends(self) -> list[str]:
@@ -1936,7 +1948,7 @@ class Workspace(QObject):
     def ensure_direct_catalog(self) -> None:
         # Providers not probed at connection time are discovered once a chat selects them.
         if (self.connected and self._backend in {"openai_chatgpt", "claude_code", "google_cloud", "openrouter", "kira_cloud",
-                                                 "openai_compatible"}
+                                                 "openai_compatible", "kira_local"}
                 and self.provider_catalog() is None):
             self.discover(self._backend)
 
@@ -1991,6 +2003,8 @@ class Workspace(QObject):
                 return tr("Nessun modello OpenRouter disponibile; verifica la chiave API e aggiorna.")
             if self._backend == "openai_compatible":
                 return tr("Il server non elenca modelli. Carica un modello nel server (per esempio llama-server), poi aggiorna.")
+            if self._backend == "kira_local":
+                return tr("Kira Local non trova modelli di Ollama su questo disco. Scarica un modello con Ollama, poi aggiorna.")
             return tr("Nessun modello disponibile. Installa un modello tramite Ollama, poi aggiorna.")
         if self._backend == "openai_chatgpt":
             return tr("{count} modelli disponibili · account: {account}", count=len(self.models), account=self.accountLabel)
@@ -2009,6 +2023,9 @@ class Workspace(QObject):
         if self._backend == "openai_compatible":
             return tr("{count} modelli dall’endpoint compatibile OpenAI · {url}", count=len(self.models),
                       url=self.endpointAccount.baseUrl)
+        if self._backend == "kira_local":
+            return tr("{count} modelli di Ollama sul disco · Kira Local (anteprima) avvia llama-server da sola",
+                      count=len(self.models))
         return tr("{count} modelli disponibili · nessun download automatico", count=len(self.models))
 
     @qt_property(bool, notify=changed)
@@ -2132,6 +2149,8 @@ class Workspace(QObject):
             return tr("In attesa del browser · controllo tuo")
         if self._active_tools.get(run_id):
             return tr("Eseguo strumenti…")
+        if self._local_progress.get(run_id):
+            return local_progress_text(self._local_progress[run_id])
         if self._streaming_items.get(run_id):
             return tr("Sto rispondendo…")
         return tr("Sto pensando…")
@@ -2816,6 +2835,7 @@ class Workspace(QObject):
         self._deltas.clear()
         self._active_tools.clear()
         self._streaming_items.clear()
+        self._local_progress.clear()
         self._waiting_browser_tools.clear()
         self._tool_issues.clear()
         self._usage = {}
@@ -2894,6 +2914,7 @@ class Workspace(QObject):
                 self._session = {}
             self._active_tools.clear()
             self._streaming_items.clear()
+            self._local_progress.clear()
             self._approval = {}
             self._workspace = {}
             self._workspace_error = ""
@@ -3515,7 +3536,11 @@ class Workspace(QObject):
         if self.busy:
             return
         if backend not in {"ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
-                           "claude_code", "google_cloud", "openrouter", "kira_cloud", "openai_compatible"}:
+                           "claude_code", "google_cloud", "openrouter", "kira_cloud", "openai_compatible",
+                           "kira_local"}:
+            return
+        if backend == "kira_local" and self._settings.get("kira_local_enabled") is not True:
+            self._problem(tr("Kira Local (anteprima) è spento: accendilo in Impostazioni → Connessioni."))
             return
         if not self.isProviderEnabled(backend):
             self._problem(tr("Il provider {provider} è disattivato. Riattivalo nel pannello Modelli.",
@@ -3544,6 +3569,8 @@ class Workspace(QObject):
             self.openrouterAccount.refresh()
         elif backend == "openai_compatible":
             self.endpointAccount.refresh()
+        elif backend == "kira_local":
+            self.kiraLocal.refresh()
         self.discover(backend)
         self.changed.emit()
 
@@ -3639,7 +3666,7 @@ class Workspace(QObject):
 
     @Slot(int)
     def setContextSize(self, value: int) -> None:
-        if self.busy or self._backend != "ollama" or value < 0 or value and value < 4096:
+        if self.busy or self._backend not in {"ollama", "kira_local"} or value < 0 or value and value < 4096:
             return
         if value != self._num_ctx:
             if self._session:
@@ -3836,7 +3863,7 @@ class Workspace(QObject):
         settings: Json = {"tools": self._tools}
         if self._effort:
             settings["reasoning_effort"] = self._effort
-        if self._num_ctx and self._backend == "ollama":
+        if self._num_ctx and self._backend in {"ollama", "kira_local"}:
             settings["num_ctx"] = self._num_ctx
         if self._voice.active:
             settings["voice"] = self._voice.saved_setting()
@@ -4016,6 +4043,7 @@ class Workspace(QObject):
                     self._active_tools.pop(run_id, None)
                     self._waiting_browser_tools.pop(run_id, None)
                     self._streaming_items.pop(run_id, None)
+                    self._local_progress.pop(run_id, None)
                     if self._approval.get("run_id") == run_id:
                         self._approval = {}
             elif kind == "approval.requested":
@@ -4037,6 +4065,8 @@ class Workspace(QObject):
         item_id = "" if raw_item_id is None else str(raw_item_id)
         if kind == "message.delta":
             streaming = self._streaming_items.setdefault(run_id, set())
+            if self._local_progress.pop(run_id, None) is not None and not self._chat_loading:
+                self.changed.emit()
             if item_id not in streaming:
                 streaming.add(item_id)
                 if not self._chat_loading:
@@ -4074,6 +4104,7 @@ class Workspace(QObject):
                                    runId=run_id, attachments=payload.get("attachments", []))
         elif kind == "message.completed":
             self._streaming_items.get(run_id, set()).discard(item_id)
+            self._local_progress.pop(run_id, None)
             row = self.transcript.find(run_id, "assistant", item_id)
             text = payload.get("content")
             # Pictures the model produced: Kira's private normalized copies, shown with the answer.
@@ -4098,6 +4129,7 @@ class Workspace(QObject):
                 self.transcript.update(row, **fields)
         elif kind == "tool.started":
             tool_id = str(payload.get("tool_id", ""))
+            self._local_progress.pop(run_id, None)
             self._active_tools.setdefault(run_id, set()).add(tool_id)
             self._waiting_browser_tools.get(run_id, set()).discard(tool_id)
             arguments = payload.get("arguments", {})
@@ -4177,6 +4209,7 @@ class Workspace(QObject):
                 self._active_tools.pop(run_id, None)
                 self._waiting_browser_tools.pop(run_id, None)
                 self._streaming_items.pop(run_id, None)
+                self._local_progress.pop(run_id, None)
                 self._approval = {}
                 if self._backend == "kira_cloud":
                     self.kiraCloudAccount.refreshSoon()
@@ -4280,6 +4313,18 @@ class Workspace(QObject):
         elif kind == "approval.requested":
             self._approval = {**payload, "run_id": run_id,
                               "description": browser_approval_description(payload) or formatted(payload)}
+        elif kind == "backend.notice" and local_progress_event(payload):
+            # A local model's progress: the status line shows it; the conversation stays as it is.
+            self._local_progress[run_id] = dict(payload)
+        elif kind == "backend.notice" and payload.get("source") == "kira_local" and payload.get("phase"):
+            # Kira Local's engine and server progress: one row per turn, updated in place.
+            body = kira_local_progress(payload)
+            row = self.transcript.find(run_id, "notice", "kira-local-progress")
+            if row is None:
+                self.transcript.append(kind="notice", title=tr("KIRA LOCAL"), runId=run_id, body=body,
+                                       toolId="kira-local-progress", raw="")
+            else:
+                self.transcript.update(row, body=body)
         elif kind == "backend.notice":
             if (payload.get("approval_id") and payload.get("decision")
                     and payload["approval_id"] == self._approval.get("approval_id")):
@@ -4572,9 +4617,10 @@ class Workspace(QObject):
             self.mcpServers.changed.emit()
         self.changed.emit()
 
-    @Slot(str, str, int, int, int, int, int)
+    @Slot(str, str, int, int, int, int, int, int, int)
     def saveSettings(self, endpoint: str, binary: str, timeout: int, rounds: int,
-                     output_bytes: int, keep_alive_minutes: int, compact_percent: int) -> None:
+                     output_bytes: int, keep_alive_minutes: int, compact_percent: int,
+                     silence_minutes: int, answer_tokens: int) -> None:
         def saved(result: Json) -> None:
             self._receive_settings(result)
             self._problem(tr("Impostazioni salvate. Aggiorna il catalogo dei modelli."))
@@ -4585,7 +4631,10 @@ class Workspace(QObject):
                             "ollama_keep_alive_minutes": keep_alive_minutes,
                             # 0 turns compaction off; otherwise 50-95 % of the window.
                             "ollama_compact_percent": 0 if compact_percent <= 0
-                            else max(50, min(95, compact_percent))}, saved)
+                            else max(50, min(95, compact_percent)),
+                            # Local models: minutes without data (0 = no limit), tokens of one answer.
+                            "local_silence_minutes": max(0, min(1440, silence_minutes)),
+                            "local_max_output_tokens": max(1024, min(1_048_576, answer_tokens))}, saved)
 
     @Slot()
     def backup(self) -> None:
@@ -4607,6 +4656,7 @@ class Workspace(QObject):
         self.openrouterAccount.close()
         self.kiraCloudAccount.close()
         self.endpointAccount.close()
+        self.kiraLocal.close()
         self.browser.close()
         self.flushDrafts()
         self.assistant.close()

@@ -15,10 +15,50 @@ UNCERTAIN_ERRORS = frozenset({"DISCONNECTED", "INTERRUPTED", "DELIVERY_UNKNOWN",
                               "TIMEOUT", "INTERNAL", "INTERNAL_ERROR"})
 
 
+def local_engine_error_summary(code: Any) -> str | None:
+    """Explain Kira Local's error codes (engine, Ollama models, GGUF files)."""
+    if not isinstance(code, str):
+        return None
+    known = {
+        "LOCAL_DISABLED": tr("Kira Local (anteprima) è spento: accendilo in Impostazioni → Connessioni."),
+        "LOCAL_ENGINE_MODIFIED": tr("I file del motore di Kira Local sono cambiati dopo l’installazione, quindi Kira non lo avvia. Reinstallalo da Impostazioni → Connessioni → Kira Local: il prossimo messaggio lo scarica di nuovo da GitHub."),
+        "LOCAL_ENGINE_CANCELLED": tr("Download del motore di Kira Local annullato. Riprenderà dall’inizio al prossimo messaggio."),
+        "LOCAL_ENGINE_DOWNLOAD": tr("Il download del motore di Kira Local da GitHub non è riuscito. Controlla la connessione e riprova."),
+        "LOCAL_ENGINE_CHECKSUM": tr("Il motore scaricato non corrisponde a quello previsto da Kira ed è stato scartato. Riprova più tardi."),
+        "LOCAL_ENGINE_ARCHIVE": tr("L’archivio del motore di Kira Local non è valido ed è stato scartato."),
+        "LOCAL_ENGINE_DISK_SPACE": tr("Non c’è abbastanza spazio sul disco del profilo di Kira per il motore di Kira Local."),
+        "LOCAL_ENGINE_BUSY": tr("Kira Local è occupato (sta installando il motore o risponde a un’altra chat). Riprova quando ha finito."),
+        "LOCAL_ENGINE_UNSUPPORTED": tr("Kira Local funziona solo su Windows e Linux con processore x86 a 64 bit."),
+        "LOCAL_ENGINE_MISSING": tr("Il motore di Kira Local non è installato: il prossimo messaggio lo scarica."),
+        "LOCAL_ENGINE_START_FAILED": tr("llama-server non è partito. Il dettaglio riporta le ultime righe del suo registro; spesso il modello non entra nella memoria disponibile: prova un contesto più piccolo."),
+        "LOCAL_ENGINE_START_TIMEOUT": tr("llama-server non è stato pronto in tempo. Il modello potrebbe essere troppo grande per questo computer."),
+        "LOCAL_ENGINE_NOT_RUNNING": tr("Kira Local non è in esecuzione."),
+        "LOCAL_PLAN_REFUSED": tr("Kira Local non ha avviato il modello perché la RAM non basta: avviarlo potrebbe bloccare il PC. La riga KIRA LOCAL della chat mostra i numeri e le alternative."),
+        "LOCAL_TUNE_RUNNING": tr("Kira Tune sta misurando questo PC con Kira Local: riprova quando ha finito, oppure annulla la prova in Impostazioni → Connessioni → Kira Local."),
+        "LOCAL_TUNE_NO_MODEL": tr("Avvia prima un modello di Kira Local in una chat: Kira Tune ottimizza l’ultimo modello avviato."),
+        "LOCAL_TUNE_FAILED": tr("Kira Tune non è riuscito a misurare nessuna configurazione. Il registro della prova è kira-tune.log nel profilo di Kira."),
+        "LOCAL_MODEL_MISSING": tr("Il file del modello non c’è più. Scaricalo di nuovo con Ollama."),
+        "LOCAL_MODEL_OTHER_VOLUME": tr("Il modello di Ollama è su un disco diverso dal profilo di Kira: Kira lo riusa con collegamenti fisici, che funzionano solo sullo stesso disco, e non lo copia."),
+        "LOCAL_MODEL_NO_HARD_LINKS": tr("Il disco del profilo di Kira non supporta i collegamenti fisici, quindi Kira non può riusare il modello di Ollama senza copiarlo."),
+        "LOCAL_MODEL_LINK_FAILED": tr("Kira non è riuscito a collegare il file del modello di Ollama."),
+        "OLLAMA_MODEL_NOT_FOUND": tr("Ollama non ha questo modello su questo computer. Scaricalo con Ollama, poi aggiorna l’elenco."),
+        "OLLAMA_BLOB_MISSING": tr("Manca un file del modello di Ollama: scaricalo di nuovo con Ollama."),
+        "OLLAMA_MODEL_UNSUPPORTED": tr("Questo modello di Ollama non è un modello GGUF che llama-server può caricare."),
+    }
+    if code in known:
+        return known[code]
+    if code.startswith(("LOCAL_", "OLLAMA_", "GGUF_")):
+        return tr("Kira Local non è riuscito a usare il motore o il modello.")
+    return None
+
+
 def error_summary(code: Any) -> str | None:
     """Explain a known service error code; unknown codes have no summary."""
     if not isinstance(code, str):
         return None
+    local = local_engine_error_summary(code)
+    if local is not None:
+        return local
     return {
         "BUSY": tr("Il servizio sta completando altro lavoro o aggiornando le impostazioni. Riprova quando ha finito."),
         "ARCHIVED": tr("La chat è archiviata: ripristinala prima di continuare."),

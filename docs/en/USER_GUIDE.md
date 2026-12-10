@@ -970,6 +970,7 @@ duration.
 | Provider | Browser and Kira's Computer | Attached images | Teams | Autonomous goals | Reasoning summary |
 | --- | --- | --- | --- | --- | --- |
 | **Ollama** | Yes (tools verified on first use; screenshots and Computer only with a model that accepts images) | No (paths as text) | Yes | Yes | No |
+| **Kira Local** (preview) | Yes (tools verified on first use) | Only models with an image projector | No | Yes | Yes, if the model sends it |
 | **Codex** | Yes | Yes (up to 4 PNGs) | Yes | Yes | Yes |
 | **Direct OpenAI · ChatGPT** | Yes | Yes (up to 4) | Yes | Yes | Yes |
 | **Google Cloud · Vertex AI** | Yes | Yes (up to 4) | Yes | Yes | Yes |
@@ -992,6 +993,18 @@ files, commands according to the permissions, questions, history, knowledge,
 project research, goals, browser and teams; Kira instructs it to carry out the
 next step with a tool instead of announcing it, but the call remains a decision
 of the model.
+
+**Kira Local (preview).** Off by default: turn it on in **Settings →
+Connections → Kira Local (preview)**, and only then does it appear in the model
+selector. It uses the models Ollama has already downloaded, without copying
+them and even with Ollama stopped, and runs them with llama-server on the GPU.
+On the first message it downloads the llama.cpp engine from GitHub into the
+Kira profile (about 770 MB with an NVIDIA GPU, 40 MB with Vulkan, 25 MB without
+a GPU) and the chat shows the progress: **Stop** cancels. llama-server stops
+after 10 minutes without requests (changed in the same panel), with **Stop
+now** and when Kira closes. Everything stays on this computer; the only
+internet access is the engine download. Details, including the disk space of
+the model links, are in [Providers](PROVIDERS.md#kira-local-preview).
 
 **Codex.** In **Models → Codex → Sign in with Codex** complete the login in the
 browser, then **Refresh**. Codex must be installed separately: the package
@@ -1494,7 +1507,11 @@ round limit (0 = unlimited)**, **Maximum output per run (bytes, up to 16
 MiB)**, **Keep the Ollama model loaded after use (minutes, 0 = Ollama
 setting)**, **Compact Ollama chats before the context fills up** (on by default)
 and **Ollama compaction threshold (% of the context window)** (75 by default, 50
-to 95; see [Providers → Ollama](PROVIDERS.md#context-window-and-internal-reasoning)).
+to 95; see [Providers → Ollama](PROVIDERS.md#context-window-and-internal-reasoning)),
+**Longest wait without data from a local model (minutes, 0 = no limit)** (30 by
+default) and **Maximum length of a local model's answer (tokens, reasoning
+included)** (32,768 by default; see
+[Providers → Long answers](PROVIDERS.md#long-answers-wait-progress-and-cap)).
 These settings apply only with **Save settings** and, while work is in
 progress, remain read only until it ends. Output truncations are reported in
 the receipts. Cloud provider accounts and keys are configured on the **Models**

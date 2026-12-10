@@ -7,7 +7,14 @@ from typing import Any
 import httpx
 import pytest
 
-from kira.backends.ollama import NO_TOOLS_GUIDANCE, TOOL_CALL_GUIDANCE, OllamaBackend, StreamError, ndjson
+from kira.backends.ollama import (
+    LARGE_FILE_GUIDANCE,
+    NO_TOOLS_GUIDANCE,
+    TOOL_CALL_GUIDANCE,
+    OllamaBackend,
+    StreamError,
+    ndjson,
+)
 from kira.domain.contracts import RunContext
 from kira.domain.knowledge import IDENTITY_INSTRUCTIONS, knowledge_tool_specs
 from kira.domain.project_tools import project_tool_specs
@@ -668,7 +675,8 @@ async def test_common_kira_identity_and_json_gateway_use_verified_ollama_transpo
             return httpx.Response(200, json={"capabilities": ["completion", "tools"]})
         body = json.loads(request.content)
         bodies.append(body)
-        guidance = TOOL_CALL_GUIDANCE if verified else NO_TOOLS_GUIDANCE
+        # A local model that can write files is also told to write long files in parts.
+        guidance = TOOL_CALL_GUIDANCE + LARGE_FILE_GUIDANCE if verified else NO_TOOLS_GUIDANCE
         assert body["messages"][0] == {"role": "system", "content": IDENTITY_INSTRUCTIONS + guidance}
         assert body["messages"][1]["role"] == "user"
         assert "fixture context" in body["messages"][1]["content"]

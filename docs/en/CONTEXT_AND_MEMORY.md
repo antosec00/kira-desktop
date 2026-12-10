@@ -220,6 +220,14 @@ OpenRouter, and older tool results are shortened by characters; there is no
 Details in
 [Providers → OpenAI-compatible endpoint](PROVIDERS.md#openai-compatible-endpoint).
 
+**Kira Local (preview)** works the same way, with llama-server started by Kira:
+the window is the one from `/props` while the server runs; before the first
+start the panel shows the planned one (from the Ollama Modelfile's `num_ctx`, or
+**Kira Local default context**, 16,384 tokens). Here the **Requested context**
+exists: it chooses the context Kira starts llama-server with, and llama-server
+restarts when it changes. **Compact now** starts the model if it is stopped.
+Details in [Providers → Kira Local](PROVIDERS.md#kira-local-preview).
+
 ### Direct OpenAI · ChatGPT
 
 The direct provider uses a **persistent context** managed by Kira for each

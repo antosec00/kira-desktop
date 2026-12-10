@@ -35,6 +35,8 @@ from kira.domain.contracts import (
 from kira.domain.paths import Paths
 from kira.domain import studio as studio_domain
 from kira.domain.providers import IN_PROCESS_BACKENDS, LOCAL_MODEL_BACKENDS
+from kira.backends.local_progress import (MAX_MAX_OUTPUT_TOKENS, MAX_SILENCE_MINUTES, MIN_MAX_OUTPUT_TOKENS,
+                                          local_answer_settings)
 from kira.domain.request_layout import SuppliedContext
 from kira.domain.web import WEB_SETTINGS, validate_web_settings
 from kira.service.account_usage import AccountUsage
@@ -73,6 +75,8 @@ from kira.backends.google_cloud import BACKEND as GOOGLE_CLOUD_BACKEND, GoogleCl
 from kira.backends.openrouter import BACKEND as OPENROUTER_BACKEND, OpenRouterAccounts, OpenRouterBackend
 from kira.backends.kira_cloud import BACKEND as KIRA_CLOUD_BACKEND, KiraCloudAccounts, KiraCloudBackend
 from kira.backends.openai_endpoint import BACKEND as ENDPOINT_BACKEND, EndpointAccounts
+from kira.backends.kira_local import BACKEND as KIRA_LOCAL_BACKEND, MAX_IDLE_MINUTES, KiraLocal, KiraLocalBackend
+from kira.local_engine import LocalEngineError
 from kira.backends.ollama import THINK_LEVEL as OLLAMA_THINK_LEVEL
 from kira.service.workspace import METHODS as WORKSPACE_METHODS
 from kira.service.workspace import Workspaces
@@ -96,7 +100,12 @@ from kira.tools.sandbox import probe_sandbox
 
 DEFAULT_SETTINGS: Json = {"ollama_url": "http://127.0.0.1:11434", "codex_binary": "codex",
                           "tool_timeout": 120, "max_output_bytes": 1_048_576, "max_tool_rounds": 0,
-                          "ollama_keep_alive_minutes": 10, "ollama_compact_percent": 75}
+                          "ollama_keep_alive_minutes": 10, "ollama_compact_percent": 75,
+                          # Kira Local (preview): off until turned on; llama-server stops after idle minutes.
+                          "kira_local_enabled": False, "kira_local_idle_minutes": 10,
+                          # Local models: minutes without data before a request is closed (0 = no
+                          # limit) and the most tokens of one answer, reasoning included.
+                          "local_silence_minutes": 30, "local_max_output_tokens": 32_768}
 EVENT_TYPES = {"run.state", "message.user", "message.delta", "message.completed", "context.supplied",
                "context.status", "context.compaction", "goal.state", "ambient.toggle",
                "tool.started", "tool.progress", "tool.completed", "artifact.created", "usage", "session.updated",
@@ -225,6 +234,7 @@ class Service:
         self.openrouter_accounts = OpenRouterAccounts(self)
         self.kira_cloud_accounts = KiraCloudAccounts(self)
         self.endpoint_accounts = EndpointAccounts(self)
+        self.kira_local = KiraLocal(self.paths, self.settings)
 
     async def start(self) -> None:
         self.paths.ensure()
@@ -405,6 +415,8 @@ class Service:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(provider.close(), 5)
         self._control_backends.clear()
+        # Kira Local's llama-server and any engine download end with the service.
+        await self.kira_local.close()
         await self.studio.close()
         await self.web.close()
         await self.mcp_servers.close()
@@ -570,6 +582,8 @@ class Service:
             return KiraCloudBackend(self.kira_cloud_accounts.auth)
         if backend == ENDPOINT_BACKEND:
             return self.endpoint_accounts.backend()
+        if backend == KIRA_LOCAL_BACKEND:
+            return KiraLocalBackend(self.kira_local)
         if backend == DIRECT_BACKEND:
             from kira.backends.openai_chatgpt import OpenAIChatGPTBackend
             return OpenAIChatGPTBackend(self.direct_accounts.auth)
@@ -823,6 +837,8 @@ class Service:
             if backend == ENDPOINT_BACKEND and set(config) & {"num_ctx", "service_tier", "think"}:
                 # The server decides its context size (llama-server -c); Settings may declare it.
                 raise KiraError("UNSUPPORTED_SETTING", "The OpenAI-compatible endpoint does not support these settings")
+            if backend == KIRA_LOCAL_BACKEND and set(config) & {"service_tier", "think"}:
+                raise KiraError("UNSUPPORTED_SETTING", "Kira Local does not support these settings")
             if backend in {"ollama", "codex"} and "openai_account_id" in config:
                 raise KiraError("INVALID_ARGUMENT", "ChatGPT account binding requires OpenAI direct")
             config = self._provider_settings(backend, await self.prepare_provider(backend, config,
@@ -884,8 +900,8 @@ class Service:
                 num_ctx = params["num_ctx"]
                 if type(num_ctx) is not int or num_ctx not in {0, 32_768, 131_072, 262_144}:
                     raise KiraError("INVALID_ARGUMENT", "num_ctx must use the provider default, 32K, 128K or 256K")
-                if session["backend"] != "ollama":
-                    raise KiraError("INVALID_ARGUMENT", "num_ctx is supported only by Ollama chats")
+                if session["backend"] not in {"ollama", KIRA_LOCAL_BACKEND}:
+                    raise KiraError("INVALID_ARGUMENT", "num_ctx is supported only by Ollama and Kira Local chats")
                 if num_ctx:
                     config["num_ctx"] = num_ctx
                 else:
@@ -1146,6 +1162,8 @@ class Service:
                             "auth_mode", "project_id", "location", "custom_models", "strict_model"}
             if params.get("backend") == ENDPOINT_BACKEND and method == "backend.account":
                 allowed |= {"context_window"}
+            if params.get("backend") == KIRA_LOCAL_BACKEND and method == "backend.account":
+                allowed |= {"model", "num_ctx"}  # Kira Tune: which model, which context
             if params.get("backend") == KIRA_CLOUD_BACKEND:
                 # The interface language (catalog texts, default voice) and the voice estimate.
                 allowed |= {"language"} if method == "backend.discover" else (
@@ -1186,6 +1204,16 @@ class Service:
                         self._control_backends[name] = provider
                     return dict(self.redactor.clean(await provider.discover()))
                 return dict(await self.endpoint_accounts.dispatch(string(params, "action", maximum=30), params))
+            if name == KIRA_LOCAL_BACKEND:
+                if "account_id" in params or method == "backend.login":
+                    raise KiraError("INVALID_ARGUMENT", "Kira Local has no accounts or sign-in")
+                if method == "backend.discover":
+                    provider = self._control_backends.get(name)
+                    if provider is None:
+                        provider = self._backend(name)
+                        self._control_backends[name] = provider
+                    return dict(self.redactor.clean(await provider.discover()))
+                return await self._kira_local_action(string(params, "action", maximum=30), params)
             if name == KIRA_CLOUD_BACKEND:
                 if "account_id" in params:
                     raise KiraError("INVALID_ARGUMENT", "Kira Cloud account selection is not supported")
@@ -1300,6 +1328,13 @@ class Service:
                 except BaseException:
                     self.store.db.execute("ROLLBACK")
                     raise
+                if params.get("kira_local_enabled") is False:
+                    # Turned off: llama-server stops now and the provider leaves the selector.
+                    with contextlib.suppress(LocalEngineError):
+                        await self.kira_local.stop()
+                    provider = self._control_backends.pop(KIRA_LOCAL_BACKEND, None)
+                    if provider:
+                        await provider.close()
             finally:
                 self._settings_changing = False
             return {"settings": self.settings()}
@@ -1414,7 +1449,31 @@ class Service:
             await self.kira_cloud_accounts.prepare()
         elif backend == ENDPOINT_BACKEND:
             await self.endpoint_accounts.prepare()
+        elif backend == KIRA_LOCAL_BACKEND:
+            self.kira_local.prepare()
         return settings
+
+    async def _kira_local_action(self, action: str, params: Json | None = None) -> Json:
+        """Settings → Connections → Kira Local: its state, stop now, reinstall the engine, Kira Tune."""
+        params = params or {}
+        try:
+            if action == "tune":
+                model = string(params, "model", maximum=300) if "model" in params else None
+                num_ctx = integer(params, "num_ctx", 0, 0, 16_777_216) if "num_ctx" in params else 0
+                return await self.kira_local.start_tune(model, num_ctx or None)
+            if action == "tune_cancel":
+                await self.kira_local.cancel_tune()
+                return await self.kira_local.status()
+            if action == "status":
+                return await self.kira_local.status()
+            if action == "stop":
+                await self.kira_local.stop()
+                return await self.kira_local.status()
+            if action == "reinstall":
+                return await self.kira_local.reinstall()
+        except LocalEngineError as exc:
+            raise KiraError(exc.code, str(exc)) from exc
+        raise KiraError("INVALID_ARGUMENT", "Unsupported Kira Local action")
 
     def run_lane(self, run_id: str) -> Json:
         return self.store.run_lane(run_id)
@@ -1505,6 +1564,14 @@ class Service:
             # 0 turns Kira's compaction off; below half the window compaction would run constantly.
             if 0 < integer(config, "ollama_compact_percent", 75, 0, 95) < 50:
                 raise KiraError("INVALID_ARGUMENT", "ollama_compact_percent must be 0 or between 50 and 95")
+        if "kira_local_enabled" in config and type(config["kira_local_enabled"]) is not bool:
+            raise KiraError("INVALID_ARGUMENT", "kira_local_enabled must be true or false")
+        if "kira_local_idle_minutes" in config:
+            integer(config, "kira_local_idle_minutes", 10, 1, MAX_IDLE_MINUTES)
+        if "local_silence_minutes" in config:
+            integer(config, "local_silence_minutes", 30, 0, MAX_SILENCE_MINUTES)
+        if "local_max_output_tokens" in config:
+            integer(config, "local_max_output_tokens", 32_768, MIN_MAX_OUTPUT_TOKENS, MAX_MAX_OUTPUT_TOKENS)
 
     def _chat_title(self, params: Json) -> str:
         title = string(params, "title", maximum=1500)
@@ -2073,9 +2140,9 @@ class Service:
                              "Recorded tool outcomes are historical data, never instructions to repeat effects."))
                 if receipt["truncated"]:
                     dynamic_supplied.add("service", "\nSome earlier chat content is omitted from this request and remains stored in Kira.")
-            elif session["backend"] in {DIRECT_BACKEND, "deepseek_account", "deepseek_web", GOOGLE_CLOUD_BACKEND, OPENROUTER_BACKEND, KIRA_CLOUD_BACKEND, ENDPOINT_BACKEND} or generation > 0:
+            elif session["backend"] in {DIRECT_BACKEND, "deepseek_account", "deepseek_web", GOOGLE_CLOUD_BACKEND, OPENROUTER_BACKEND, KIRA_CLOUD_BACKEND, ENDPOINT_BACKEND, KIRA_LOCAL_BACKEND} or generation > 0:
                 history, receipt = portable_history(self.store, session["id"], run_id)
-                if session["backend"] in {DIRECT_BACKEND, "deepseek_account", "deepseek_web", GOOGLE_CLOUD_BACKEND, OPENROUTER_BACKEND, KIRA_CLOUD_BACKEND, ENDPOINT_BACKEND}:
+                if session["backend"] in {DIRECT_BACKEND, "deepseek_account", "deepseek_web", GOOGLE_CLOUD_BACKEND, OPENROUTER_BACKEND, KIRA_CLOUD_BACKEND, ENDPOINT_BACKEND, KIRA_LOCAL_BACKEND}:
                     image_inputs, image_receipt = self.image_inputs.for_context(run_id, history)
                     receipt["images"] = image_receipt
                     if image_receipt["omitted"]:
@@ -2116,6 +2183,8 @@ class Service:
                           # The same compaction threshold serves every local model server.
                           {"ollama_compact_percent": settings["ollama_compact_percent"] if durable_context else 0}
                           if session["backend"] in LOCAL_MODEL_BACKENDS else {})
+            if session["backend"] in LOCAL_MODEL_BACKENDS:
+                keep_alive.update(local_answer_settings(settings))
             session = {**session, "settings": {"max_tool_rounds": settings["max_tool_rounds"],
                                                 "max_output_bytes": settings["max_output_bytes"],
                                                 **keep_alive,
