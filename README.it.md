@@ -55,6 +55,9 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
   fallback per i modelli `:free`), DeepSeek, la Claude API con la tua chiave di
   Anthropic, Kira Local (anteprima: llama.cpp avviato da Kira con i tuoi modelli
   Ollama) o un server locale compatibile OpenAI: scegli il provider per ogni chat, abilita o disattiva i servizi che usi in **Modelli** e puoi cambiarlo senza perdere la conversazione.
+  In un'installazione nuova sono tutti spenti e Kira non ne contatta nessuno
+  finché non li accendi: al primo avvio **Benvenuto in Kira** ti consiglia
+  quelli adatti al tuo computer.
 
 ## In evidenza
 
@@ -63,6 +66,15 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
   allegate con anteprima, `@Mentions` universali (`@file`, `@folder`, `@git`,
   `@terminal`, `@web`, `@soul`, `@team`) e `/Slash Commands` contestuali nel
   campo di scrittura.
+- **Editor delle immagini** (Kira Cloud). Sotto un'immagine creata o una tua
+  foto, **Modifica** apre una pagina sopra la chat: descrivi la modifica,
+  cambia lo stile, colora la zona da cambiare o da cancellare, allarga il
+  formato. Ogni modifica diventa una versione nuova, con **Prima/Dopo**, e il
+  prezzo si vede prima di inviare.
+- **Conservazione dei dati in vista.** Con Kira Cloud ogni modello dice se chi
+  lo esegue conserva i dati («Conservazione zero», «Senza conservazione zero»,
+  «Non dichiarato») e il filtro **Conservazione zero** mostra solo quelli che
+  non li conservano.
 - **Strumenti con ricevuta.** Lettura, ricerca, scrittura, comandi, ricerca web,
   navigazione: ogni chiamata mostra il riferimento letterale e l'esito
   registrato, espandibile fino ai dati originali.
@@ -106,7 +118,7 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
 | **OpenAI · ChatGPT** | Il tuo piano ChatGPT, con l'accesso ufficiale | Kira; immagini in ingresso, ricerca web ospitata, contesto gestito automaticamente |
 | **Google Cloud · Vertex AI** | Multi-account OAuth2 PKCE isolato in Kira, `gcloud` ADC di sistema (in sola lettura) o API Key | Kira; modelli nativi Google (`gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.1-pro-preview`) e modelli Partner Claude su Vertex AI, visione e riepiloghi del ragionamento |
 | **Claude API** | La tua chiave API di Anthropic (nel profilo locale `0600`), `ANTHROPIC_API_KEY` o `ant auth login`; a consumo con i crediti API della Console; spento di serie | Kira; ragionamento adattivo con riassunti, cache dei prompt, storia solo in coda, immagini |
-| **Kira Cloud** | Account Kira con un piano attivo; accesso confermato nel browser, senza chiavi API | Kira; modelli già pronti, creazione e modifica di immagini |
+| **Kira Cloud** | Account Kira con un piano attivo; accesso confermato nel browser, senza chiavi API | Kira; modelli già pronti, creazione e modifica di immagini (anche delle tue foto) con l'editor, conservazione dei dati indicata per ogni modello |
 | **OpenRouter** | Chiave API OpenRouter (`sk-or-v1-...` nel profilo locale `0600` o variabile `OPENROUTER_API_KEY`) | Kira; catalogo dinamico (`/api/v1/models`), adattamento automatico a contesto, `max_tokens`, `reasoning`/`thinking`, prompt caching (Claude/Gemini), visione multimodale e fallback anti-stallo per modelli `:free` |
 | **DeepSeek API** | Accesso account DeepSeek o proxy DeeperSeeker | Kira |
 | **DeepSeek Web** | Token di sessione del sito | Kira, con un protocollo testuale per gli strumenti |
@@ -169,9 +181,11 @@ Su Linux dal sorgente servono anche le librerie di sistema elencate in
 [Installazione → Avvio dal sorgente con `uv`](docs/it/INSTALLAZIONE.md#avvio-dal-sorgente-con-uv);
 il pacchetto `.deb` le installa da solo.
 
-Al primo avvio la schermata iniziale offre **Come funziona Kira**, che apre la
-**Guida iniziale**. Crea un progetto scegliendo una cartella, seleziona provider
-e modello in **Modelli** e scrivi la prima richiesta. La
+Al primo avvio **Benvenuto in Kira** ti fa scegliere i provider da accendere
+(si riapre da **Aiuto → Scegli i provider…**); poi la schermata iniziale offre
+**Come funziona Kira**, che apre la **Guida iniziale**. Crea un progetto
+scegliendo una cartella, seleziona provider e modello in **Modelli** e scrivi
+la prima richiesta. La
 [guida utente](docs/it/GUIDA_UTENTE.md) spiega ogni pannello.
 
 **Costruire i pacchetti.** `python3 scripts/build_deb.py` costruisce il

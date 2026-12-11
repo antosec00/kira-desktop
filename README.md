@@ -57,7 +57,9 @@ always see what really happened.
   Anthropic key, Kira Local (preview: llama.cpp started by Kira with your Ollama
   models) or any OpenAI-compatible local server: pick the
   provider per chat, enable or disable the services you use in **Models**, and
-  switch providers without losing the conversation.
+  switch providers without losing the conversation. In a new installation they
+  are all off and Kira contacts none of them until you turn them on: at first
+  start **Welcome to Kira** recommends the ones that suit your computer.
 
 ## Highlights
 
@@ -65,6 +67,15 @@ always see what really happened.
   reasoning effort per chat, drafts that survive restarts, attached images with
   previews, universal `@Mentions` (`@file`, `@folder`, `@git`, `@terminal`,
   `@web`, `@soul`, `@team`) and contextual `/Slash Commands` in the composer.
+- **Picture editor** (Kira Cloud). Under a picture Kira made or one of your
+  photos, **Edit** opens a page over the chat: describe the change, change the
+  style, paint the area to change or erase, widen the format. Every edit
+  becomes a new version, with **Before/After**, and you see the price before
+  sending.
+- **Data retention in sight.** With Kira Cloud every model says whether
+  whoever runs it keeps your data ("Zero data retention", "No zero data
+  retention", "Not declared"), and the **Zero data retention** filter shows
+  only the models that keep nothing.
 - **Tools with receipts.** Read, search, write, commands, web search,
   navigation: every call shows the literal reference and the recorded outcome,
   expandable down to the original data.
@@ -107,7 +118,7 @@ always see what really happened.
 | **OpenAI · ChatGPT** | Your ChatGPT plan, with the official sign-in | Kira; image input, hosted web search, automatically managed context |
 | **Google Cloud · Vertex AI** | Isolated multi-account OAuth2 PKCE in Kira, read-only system `gcloud` ADC, or API Key | Kira; native Google models (`gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.1-pro-preview`) and Vertex AI Partner Claude models, vision, and public reasoning summaries |
 | **Claude API** | Your Anthropic API key (stored in your local `0600` profile), `ANTHROPIC_API_KEY` or `ant auth login`; pay as you go with the Console's API credits; off by default | Kira; adaptive thinking with summaries, prompt caching, append-only history, images |
-| **Kira Cloud** | Kira account with an active plan; sign-in confirmed in the browser, no API keys | Kira; ready-to-use models, image creation and editing |
+| **Kira Cloud** | Kira account with an active plan; sign-in confirmed in the browser, no API keys | Kira; ready-to-use models, image creation and editing (your photos too) in the picture editor, data retention shown for every model |
 | **OpenRouter** | OpenRouter API key (`sk-or-v1-...` stored in your local `0600` profile or `OPENROUTER_API_KEY` env var) | Kira; dynamic catalog (`/api/v1/models`), automatic adaptation to context window, `max_tokens`, `reasoning`/`thinking`, prompt caching (Claude/Gemini), multimodal vision, and anti-stall fallback for `:free` models |
 | **DeepSeek API** | DeepSeek account sign-in or DeeperSeeker proxy | Kira |
 | **DeepSeek Web** | Session token from the website | Kira, with a text protocol for the tools |
@@ -169,9 +180,11 @@ On Linux from source you also need the system libraries listed in
 [Installation → Running from source with `uv`](docs/en/INSTALLATION.md#running-from-source-with-uv);
 the `.deb` package installs them on its own.
 
-On first start the start screen offers **How Kira works**, which opens the
-**Getting started** guide. Create a project by choosing a folder, select
-provider and model in **Models** and write your first request. The
+On first start **Welcome to Kira** lets you choose the providers to turn on
+(it opens again from **Help → Choose providers…**); then the start screen
+offers **How Kira works**, which opens the **Getting started** guide. Create a
+project by choosing a folder, select provider and model in **Models** and write
+your first request. The
 [user guide](docs/en/USER_GUIDE.md) explains every panel.
 
 **Building the packages.** `python3 scripts/build_deb.py` builds the `.deb`
