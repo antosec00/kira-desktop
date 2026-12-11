@@ -1120,7 +1120,8 @@ residuo e limiti. I modelli indicati come **Crea e modifica immagini**
 generano immagini dalla chat: descrivi l'immagine, oppure allegane una da
 modificare; il risultato compare nella risposta e, se il progetto consente la
 scrittura, viene salvato in `generated_images/`. **Modifica**, sotto
-un'immagine creata, apre l'editor delle immagini: descrivi la modifica, cambia
+un'immagine creata o sotto una tua foto (nel campo di testo o in un messaggio
+inviato), apre l'editor delle immagini: descrivi la modifica, cambia
 lo stile, cambia o cancella una zona colorata con il pennello, allarga il
 formato; ogni modifica è un messaggio della chat e diventa una versione nuova.
 Dettagli in [Provider](PROVIDER.md#kira-cloud) e

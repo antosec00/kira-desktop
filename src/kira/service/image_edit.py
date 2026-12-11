@@ -1,11 +1,15 @@
-"""Edits of pictures made by Kira Cloud: what the model receives, and what Kira keeps.
+"""Edits of pictures in a Kira Cloud chat: what the model receives, and what Kira keeps.
 
-An edit is an ordinary turn of its chat. The interface sends the user's brush strokes; the
-service draws them into a private mask and a highlighted copy of the source (select, erase),
-or places the source on a larger canvas (format). These pictures are prepared on this
-computer, in the private attachment cache, and travel only as the turn's explicit
-attachments. When the answer arrives, the service puts the source's own pixels back outside
-the zone, so only what the user selected changes. Nothing here contacts a provider.
+The original of an edit is a picture an answer of the chat produced, a photo the user
+attached to one of its messages, or a photo still waiting in the composer. An edit is an
+ordinary turn of its chat. The interface sends the user's brush strokes; the service draws
+them into a private mask and a highlighted copy of the source (select, erase), or places the
+source on a larger canvas (format); a large photo also gets a reduced copy, so the model
+receives no more pixels than it uses. These pictures are prepared on this computer, in the
+private attachment cache, and travel only as the turn's explicit attachments. When the
+answer arrives, the service puts the source's own pixels back outside the zone, at the
+source's full resolution, so only what the user selected changes. Nothing here contacts a
+provider.
 """
 
 from __future__ import annotations
@@ -22,7 +26,7 @@ from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPat
 
 from kira.domain.contracts import Json, KiraError
 from kira.domain.image_edit import ASPECT_RATIOS, MASK_TOOLS, RECOMPOSED_TOOLS, TOOLS, ratio_value
-from kira.service.image_attachments import _decode, _png
+from kira.service.image_attachments import MAX_IMAGE_BYTES, _decode, _png
 
 if TYPE_CHECKING:
     from kira.service.server import Service
@@ -36,8 +40,15 @@ HIGHLIGHT_LINE = QColor(255, 0, 200)
 HIGHLIGHT_LINE_PX = 4
 #: The empty sides of a format canvas.
 CANVAS_FILL = QColor(128, 128, 128)
-#: The longest side of a format canvas, like Kira's private copies.
-MAX_CANVAS_SIDE = 2048
+#: The longest side of what the model receives: a format canvas, and the reduced copy of a
+#: large photo (with its selection). Kira Cloud's models return about 1K pictures; a phone's
+#: photo is several times larger, and its extra pixels would only cost and fill the 8 MiB.
+MODEL_SIDE = 2048
+MAX_CANVAS_SIDE = MODEL_SIDE
+#: Sides tried in turn when a very detailed picture would weigh too much at the first one.
+MODEL_SIDES = (2048, 1536, 1024, 768)
+#: What the pictures of an edit may weigh together, leaving room for references within 16 MiB.
+EDIT_BYTES = 12 * 1024 * 1024
 #: A returned picture "has the same format" when its aspect ratio is within 2%.
 RATIO_TOLERANCE = 0.02
 #: Pixels around the zone that neither count as inside nor outside it (the blended edge).
@@ -56,8 +67,11 @@ MAX_VERSIONS = 200
 #: How the kept picture of an edit was made.
 RECOMPOSED = "recomposed"
 MODEL_IMAGE = "model_image"
-#: Pictures the editor prepares; they belong to one edit of one chat.
-PREPARED_KINDS = frozenset({"mask", "highlight", "canvas"})
+#: Pictures the editor prepares; they belong to one edit of one chat and are never an original.
+PREPARED_KINDS = frozenset({"mask", "highlight", "canvas", "reduced"})
+#: Where the original of an edit comes from: an answer of the chat, a photo the user sent in
+#: it, or a photo still in the composer (saved in the private cache, sent nowhere yet).
+GENERATED, PHOTO, DRAFT = "generated", "photo", "draft"
 
 _ARGB = QImage.Format.Format_ARGB32_Premultiplied
 _Stroke = tuple[bool, float, list[tuple[float, float]]]
@@ -82,6 +96,33 @@ def _number(value: object) -> bool:
 
 
 # ---------------------------------------------------------------------------------- drawing
+def model_scale(width: int, height: int) -> float:
+    """How much a picture is reduced before it goes to the model (1.0: sent as it is)."""
+    longest = max(width, height)
+    return MODEL_SIDE / longest if longest > MODEL_SIDE else 1.0
+
+
+def model_copy(image: QImage, side: int = MODEL_SIDE) -> QImage:
+    """The picture with its longest side at most ``side`` (the same picture when smaller)."""
+    longest = max(image.width(), image.height())
+    if longest <= side:
+        return image
+    scale = side / longest
+    out = image.scaled(max(1, round(image.width() * scale)), max(1, round(image.height() * scale)),
+                       Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    if out.isNull():
+        raise _invalid("The picture could not be reduced within local memory limits", "INVALID_ATTACHMENT")
+    return out
+
+
+def scaled_strokes(drawn: list[_Stroke], scale: float) -> list[_Stroke]:
+    """Brush strokes in the pixels of a reduced copy."""
+    if scale == 1.0:
+        return drawn
+    return [(erase, max(1.0, size * scale), [(x * scale, y * scale) for x, y in points])
+            for erase, size, points in drawn]
+
+
 def _blank(width: int, height: int) -> QImage:
     image = QImage(width, height, _ARGB)
     if image.isNull():
@@ -235,8 +276,8 @@ def highlight(source: QImage, mask: QImage) -> QImage:
     return out
 
 
-def canvas_geometry(width: int, height: int, ratio: str) -> Json:
-    """Size of the enlarged canvas, and where the source sits in it (centred)."""
+def canvas_geometry(width: int, height: int, ratio: str, side: int = MAX_CANVAS_SIDE) -> Json:
+    """Size of the enlarged canvas, at most ``side`` long, and where the source sits in it (centred)."""
     if ratio not in ASPECT_RATIOS:
         raise _invalid("Choose one of the formats Kira Cloud accepts")
     target, current = ratio_value(ratio), width / height
@@ -244,7 +285,7 @@ def canvas_geometry(width: int, height: int, ratio: str) -> Json:
         raise _invalid("The picture already has this format: choose another one")
     full_width, full_height = (round(height * target), height) if target > current \
         else (width, round(width / target))
-    scale = min(1.0, MAX_CANVAS_SIDE / max(full_width, full_height))
+    scale = min(1.0, side / max(full_width, full_height))
     canvas_width, canvas_height = max(1, round(full_width * scale)), max(1, round(full_height * scale))
     box_width = min(canvas_width, max(1, round(width * scale)))
     box_height = min(canvas_height, max(1, round(height * scale)))
@@ -339,6 +380,23 @@ def _masked(image: QImage, alpha: QImage) -> QImage:
     return out
 
 
+def _not_compared(source: QImage, zone: QImage | None) -> QImage | None:
+    """What a framing check leaves out: the zone, and where the source is transparent.
+
+    A model returns an opaque picture; what it paints where the source is see-through says
+    nothing about the framing.
+    """
+    if not source.hasAlphaChannel():
+        return zone
+    clear = _inverted(source.convertToFormat(_ARGB))
+    if zone is None:
+        return clear
+    painter = QPainter(clear)
+    painter.drawImage(0, 0, zone)
+    painter.end()
+    return clear
+
+
 def recompose_zone(source: QImage, answer: QImage, mask: QImage) -> tuple[QImage, str]:
     """Select and erase: the answer inside the zone, the source's own pixels outside it.
 
@@ -349,7 +407,7 @@ def recompose_zone(source: QImage, answer: QImage, mask: QImage) -> tuple[QImage
     if not _same_ratio(answer, width, height):
         return answer, MODEL_IMAGE
     fitted = _scaled(answer, width, height)
-    difference = mean_difference(source, fitted, mask)
+    difference = mean_difference(source, fitted, _not_compared(source, mask))
     if difference is not None and difference > FRAMING_LIMIT:
         return answer, MODEL_IMAGE
     out = source.convertToFormat(_ARGB)
@@ -389,7 +447,7 @@ def recompose_canvas(source: QImage, answer: QImage, geometry: Json) -> tuple[QI
         return answer, MODEL_IMAGE
     fitted = _scaled(answer, width, height)
     placed = _scaled(source, box_width, box_height)
-    difference = mean_difference(placed, fitted.copy(x, y, box_width, box_height))
+    difference = mean_difference(placed, fitted.copy(x, y, box_width, box_height), _not_compared(placed, None))
     if difference is not None and difference > FRAMING_LIMIT:
         return answer, MODEL_IMAGE
     sides = (x > 0, y > 0, x + box_width < width, y + box_height < height)
@@ -408,17 +466,60 @@ class ImageEdits:
         self.service = service
 
     # ownership ----------------------------------------------------------------------------
-    def result(self, session_id: str, identity: object) -> Json:
-        """Metadata of a picture that an answer of this chat produced (Kira's private copy)."""
+    def origin(self, session_id: str, identity: str) -> str:
+        """Where a picture comes from for this chat: GENERATED, PHOTO, DRAFT, or "" (not this chat's)."""
+        db = self.service.store.db
+        if db.execute(
+                "SELECT 1 FROM events e JOIN runs r ON r.id=e.run_id, json_each(e.payload,'$.attachments') j "
+                "WHERE r.session_id=? AND e.type='message.completed' "
+                "AND json_type(e.payload,'$.attachments')='array' AND json_extract(j.value,'$.id')=? LIMIT 1",
+                (session_id, identity)).fetchone():
+            return GENERATED
+        if db.execute("SELECT 1 FROM run_image_attachments a JOIN runs r ON r.id=a.run_id "
+                      "WHERE r.session_id=? AND a.attachment_id=? LIMIT 1", (session_id, identity)).fetchone():
+            return PHOTO
+        # A large photo goes to the model as its reduced copy: its edits name it as their source.
+        if db.execute("SELECT 1 FROM events e JOIN runs r ON r.id=e.run_id WHERE r.session_id=? "
+                      "AND e.type='message.user' AND json_extract(e.payload,'$.image_edit.source')=? LIMIT 1",
+                      (session_id, identity)).fetchone():
+            return PHOTO
+        return DRAFT if self._unsent(identity) else ""
+
+    def _unsent(self, identity: str) -> bool:
+        """A picture saved in the private cache that no chat holds yet: a photo of the composer.
+
+        Not sent with any message or queued one, not produced by any answer, not the evidence
+        of any tool (a browser screenshot): such a picture belongs to its chat only.
+        """
+        db = self.service.store.db
+        if db.execute("SELECT 1 FROM image_attachments WHERE id=?", (identity,)).fetchone() is None:
+            return False
+        for table in ("run_image_attachments", "queue_image_attachments"):
+            if db.execute(f"SELECT 1 FROM {table} WHERE attachment_id=? LIMIT 1", (identity,)).fetchone():
+                return False
+        # Events are read only where the identifier appears at all, then exactly.
+        return db.execute(
+            "SELECT 1 FROM events e WHERE e.type IN ('message.completed','message.user','artifact.created') "
+            "AND instr(e.payload,?)>0 AND (json_extract(e.payload,'$.attachment_id')=? "
+            "OR json_extract(e.payload,'$.image_edit.source')=? "
+            "OR (json_type(e.payload,'$.attachments')='array' AND EXISTS (SELECT 1 FROM "
+            "json_each(e.payload,'$.attachments') j WHERE json_extract(j.value,'$.id')=?))) LIMIT 1",
+            (identity, identity, identity, identity)).fetchone() is None
+
+    def source(self, session_id: str, identity: object) -> Json:
+        """Metadata of the original of an edit in this chat (Kira's private copy).
+
+        A picture an answer of this chat produced, a photo the user sent in it, or a photo
+        still in the composer. Never a picture the editor prepared, never another chat's.
+        """
         identity = _identity(identity, "source")
-        owned = self.service.store.db.execute(
-            "SELECT 1 FROM events e JOIN runs r ON r.id=e.run_id, json_each(e.payload,'$.attachments') j "
-            "WHERE r.session_id=? AND e.type='message.completed' "
-            "AND json_type(e.payload,'$.attachments')='array' AND json_extract(j.value,'$.id')=? LIMIT 1",
-            (session_id, identity)).fetchone()
-        if owned is None:
+        if not self.origin(session_id, identity):
             raise KiraError("INVALID_ATTACHMENT", "The picture to edit is not a picture of this chat")
-        return self.service.image_inputs.metadata([identity])[0]
+        metadata = self.service.image_inputs.metadata([identity])[0]
+        made = metadata.get("edit")
+        if isinstance(made, dict) and made.get("kind") in PREPARED_KINDS:
+            raise KiraError("INVALID_ATTACHMENT", "A picture the editor prepared is not an original to edit")
+        return metadata
 
     def prepared(self, identity: object, kind: str, session_id: str, source: str) -> Json:
         """Metadata of a picture the editor prepared for this source of this chat."""
@@ -431,7 +532,12 @@ class ImageEdits:
 
     # preparing ----------------------------------------------------------------------------
     async def prepare(self, params: Json) -> Json:
-        """``image_edit.prepare``: the mask and highlighted copy, or the canvas, of one edit."""
+        """``image_edit.prepare``: the pictures of one edit, in the order the model receives them.
+
+        Select and erase: the mask and the highlighted copy; format: the canvas. A large photo
+        also gets a reduced copy, sent in place of the source (describe and style prepare only
+        that, and only for a large photo).
+        """
         unknown = set(params) - {"session_id", "source", "tool", "strokes", "ratio"}
         if unknown:
             raise _invalid(f"Unknown parameter: {sorted(unknown)[0]}")
@@ -440,57 +546,98 @@ class ImageEdits:
             raise _invalid("session_id must be a chat identifier")
         session = self.service.store.one("sessions", session_id)
         tool = params.get("tool")
-        if tool not in RECOMPOSED_TOOLS:
-            raise _invalid("Only select, erase and format prepare pictures")
-        source = self.result(session["id"], params.get("source"))
+        if tool not in TOOLS:
+            raise _invalid("image_edit.prepare names an unknown tool")
+        source = self.source(session["id"], params.get("source"))
+        large = model_scale(source["width"], source["height"]) < 1.0
+        if tool not in RECOMPOSED_TOOLS and not large:
+            raise _invalid("This picture goes to the model as it is: describe and style prepare nothing")
         drawn: list[_Stroke] = []
         ratio = ""
         if tool in MASK_TOOLS:
             if "ratio" in params:
                 raise _invalid("A selection has no format")
             drawn = strokes(params.get("strokes"), source["width"], source["height"])
-        else:
+        elif tool == "format":
             if "strokes" in params:
                 raise _invalid("A format has no selection")
             chosen = params.get("ratio")
             ratio = chosen if isinstance(chosen, str) else ""
             if ratio not in ASPECT_RATIOS:
                 raise _invalid("Choose one of the formats Kira Cloud accepts")
+        elif set(params) & {"strokes", "ratio"}:
+            raise _invalid("Describe and style have no selection and no format")
         made = await asyncio.to_thread(self._draw, source, str(tool), drawn, ratio)
         origin = {"session_id": session["id"], "source": source["id"]}
+        edit: Json = {"tool": tool, "source": source["id"]}
+        pictures: list[Json] = []
+        if "reduced" in made:
+            copy = self.service.image_inputs.save({**made["reduced"], "edit": {"kind": "reduced", **origin}})
+            edit["reduced"] = copy["id"]
+            pictures.append(copy)
         if tool in MASK_TOOLS:
-            mask, picture = made
-            mask = self.service.image_inputs.save({**mask, "edit": {"kind": "mask", **origin}})
+            mask = self.service.image_inputs.save({**made["mask"], "edit": {"kind": "mask", **origin}})
             picture = self.service.image_inputs.save(
-                {**picture, "edit": {"kind": "highlight", **origin, "mask": mask["id"]}})
-            edit = {"tool": tool, "source": source["id"], "mask": mask["id"], "highlight": picture["id"]}
-        else:
-            geometry, picture = made
+                {**made["highlight"], "edit": {"kind": "highlight", **origin, "mask": mask["id"],
+                                               **({"reduced": edit["reduced"]} if "reduced" in edit else {})}})
+            edit.update(mask=mask["id"], highlight=picture["id"])
+            pictures.append(picture)
+        elif tool == "format":
             picture = self.service.image_inputs.save(
-                {**picture, "edit": {"kind": "canvas", **origin, "ratio": ratio, **geometry}})
-            edit = {"tool": tool, "source": source["id"], "canvas": picture["id"], "ratio": ratio}
-        return {"attachments": [picture], "image_edit": edit}
+                {**made["canvas"], "edit": {"kind": "canvas", **origin, "ratio": ratio, **made["geometry"]}})
+            edit.update(canvas=picture["id"], ratio=ratio)
+            pictures.append(picture)
+        return {"attachments": pictures, "image_edit": edit}
 
-    def _draw(self, source: Json, tool: str, drawn: list[_Stroke], ratio: str) -> tuple[Json, Json]:
+    def _draw(self, source: Json, tool: str, drawn: list[_Stroke], ratio: str) -> Json:
+        """The pictures of an edit, encoded and saved; the first size that fits is kept.
+
+        A picture larger than MODEL_SIDE goes to the model reduced. A very detailed one is
+        reduced further until the edit's pictures fit within 8 MiB each and EDIT_BYTES together.
+        """
         images = self.service.image_inputs.images
         picture = _decode(images.read_png(source))
         stem = Path(str(source.get("name") or "image.png")).stem[:80] or "image"
-        if tool in MASK_TOOLS:
-            mask = render_mask(picture.width(), picture.height(), drawn)
-            if not covered(mask):
-                raise _invalid("Select a zone with the brush before sending")
-            return (images.store_image(mask_png(mask), f"{stem}-mask.png"),
-                    images.store_image(highlight(picture, mask), f"{stem}-zone.png"))
-        geometry = canvas_geometry(picture.width(), picture.height(), ratio)
-        return geometry, images.store_image(format_canvas(picture, geometry),
-                                            f"{stem}-{ratio.replace(':', 'x')}.png")
+        width, height = picture.width(), picture.height()
+        longest = max(width, height)
+        if tool == "format":
+            # The canvas holds the source reduced inside it: it is never larger than MODEL_SIDE.
+            for side in MODEL_SIDES:
+                geometry = canvas_geometry(width, height, ratio, side)
+                canvas = _png(format_canvas(picture, geometry))
+                if len(canvas[0]) <= MAX_IMAGE_BYTES:
+                    return {"geometry": geometry,
+                            "canvas": images.store_image(canvas, f"{stem}-{ratio.replace(':', 'x')}.png")}
+            raise _invalid("The picture is too detailed to be sent; choose a smaller one", "INVALID_ATTACHMENT")
+        sides = ([0] if longest <= MODEL_SIDE else []) + [side for side in MODEL_SIDES if side < longest]
+        for side in sides:
+            sent = model_copy(picture, side) if side else picture
+            encoded: dict[str, tuple[bytes, int, int]] = {}
+            weight = int(source["bytes"])
+            if side:
+                encoded["reduced"] = _png(sent)
+                weight = len(encoded["reduced"][0])
+            if tool in MASK_TOOLS:
+                # The selection is drawn at the size the model receives; recomposing brings it
+                # back to the source's size.
+                mask = render_mask(sent.width(), sent.height(), scaled_strokes(drawn, sent.width() / width))
+                if not covered(mask):
+                    raise _invalid("Select a zone with the brush before sending")
+                encoded["mask"] = _png(mask_png(mask))
+                encoded["highlight"] = _png(highlight(sent, mask))
+                weight += len(encoded["highlight"][0])
+            if weight <= EDIT_BYTES and all(len(data) <= MAX_IMAGE_BYTES for data, _, _ in encoded.values()):
+                names = {"reduced": f"{stem}-{sent.width()}px.png", "mask": f"{stem}-mask.png",
+                         "highlight": f"{stem}-zone.png"}
+                return {kind: images.store_image(data, names[kind]) for kind, data in encoded.items()}
+        raise _invalid("The picture is too detailed to be sent; choose a smaller one", "INVALID_ATTACHMENT")
 
     # a turn's edit ------------------------------------------------------------------------
     def descriptor(self, value: object) -> Json | None:
         """The edit carried by ``run.start``, normalized; None for an ordinary message."""
         if value is None:
             return None
-        allowed = {"tool", "source", "mask", "highlight", "canvas", "ratio", "note"}
+        allowed = {"tool", "source", "mask", "highlight", "canvas", "ratio", "reduced", "note"}
         if not isinstance(value, dict) or set(value) - allowed:
             raise _invalid("image_edit has unknown fields")
         tool = value.get("tool")
@@ -500,8 +647,10 @@ class ImageEdits:
                   "format": {"canvas", "ratio"}}.get(str(tool), set())
         if set(value) & {"mask", "highlight", "canvas", "ratio"} != wanted:
             raise _invalid("image_edit does not carry the pictures of its tool")
+        if tool == "format" and "reduced" in value:
+            raise _invalid("A format canvas is already reduced")
         edit: Json = {"tool": tool, "source": _identity(value.get("source"), "source")}
-        for key in sorted(wanted - {"ratio"}):
+        for key in sorted((wanted - {"ratio"}) | ({"reduced"} & set(value))):
             edit[key] = _identity(value.get(key), key)
         if "ratio" in wanted:
             if value.get("ratio") not in ASPECT_RATIOS:
@@ -519,21 +668,31 @@ class ImageEdits:
         """An edit's pictures: this chat's own, prepared for this source, in the editor's order."""
         if session["backend"] != "kira_cloud":
             raise KiraError("UNSUPPORTED_IMAGES", "Picture edits run in a Kira Cloud chat")
-        source = self.result(session["id"], edit["source"])["id"]
+        original = self.source(session["id"], edit["source"])
+        source = original["id"]
         tool = edit["tool"]
+        # What stands for the source in front of the model: the source, or its reduced copy.
+        sent = source
+        if "reduced" in edit:
+            self.prepared(edit["reduced"], "reduced", session["id"], source)
+            sent = edit["reduced"]
+        elif tool != "format" and model_scale(original["width"], original["height"]) < 1.0:
+            raise KiraError("INVALID_ATTACHMENT", "A large photo goes to the model reduced: prepare the edit again")
         if tool in MASK_TOOLS:
             self.prepared(edit["mask"], "mask", session["id"], source)
             picture = self.prepared(edit["highlight"], "highlight", session["id"], source)
             if picture["edit"].get("mask") != edit["mask"]:
                 raise KiraError("INVALID_ATTACHMENT", "The highlighted copy was made from another selection")
-            expected = [source, edit["highlight"]]
+            if picture["edit"].get("reduced", "") != edit.get("reduced", ""):
+                raise KiraError("INVALID_ATTACHMENT", "The highlighted copy was made from another copy of the source")
+            expected = [sent, edit["highlight"]]
         elif tool == "format":
             canvas = self.prepared(edit["canvas"], "canvas", session["id"], source)
             if canvas["edit"].get("ratio") != edit["ratio"]:
                 raise KiraError("INVALID_ATTACHMENT", "The canvas was made for another format")
             expected = [edit["canvas"]]
         else:
-            expected = [source]
+            expected = [sent]
         if attachments[:len(expected)] != expected:
             raise KiraError("INVALID_ATTACHMENT", "An edit sends its own pictures first, in the editor's order")
         for metadata in self.service.image_inputs.metadata(attachments[len(expected):]):
@@ -602,24 +761,50 @@ class ImageEdits:
         image_id = _identity(params.get("image_id"), "image_id")
         db = self.service.store.db
         nodes: dict[str, Json] = {}
-        for run_id, created_at, payload in db.execute(
-                "SELECT r.id, r.created_at, e.payload FROM events e JOIN runs r ON r.id=e.run_id "
+        # Every picture of the chat in the order it appeared: the photos of a message (and the
+        # source of an edit) before its answer. A picture an edit sends again keeps its first place.
+        found: list[tuple[str, int, int, int, str, str, str]] = []
+        for created_at, rowid, run_id, payload in db.execute(
+                "SELECT r.created_at, r.rowid, r.id, e.payload FROM events e JOIN runs r ON r.id=e.run_id "
                 "WHERE r.session_id=? AND e.type='message.completed' "
                 "AND json_type(e.payload,'$.attachments')='array' "
                 "ORDER BY r.created_at, r.rowid, e.seq", (session["id"],)):
-            for item in json.loads(payload).get("attachments", []):
+            for position, item in enumerate(json.loads(payload).get("attachments", [])):
                 identity = item.get("id") if isinstance(item, dict) else None
-                if not isinstance(identity, str) or identity in nodes:
-                    continue
-                nodes[identity] = {"id": identity, "run_id": run_id, "created_at": created_at,
-                                   "path": str(item.get("path") or "")}
+                if isinstance(identity, str):
+                    found.append((created_at, rowid, 1, position, identity, run_id, str(item.get("path") or "")))
+        for created_at, rowid, run_id, identity, position in db.execute(
+                "SELECT r.created_at, r.rowid, r.id, a.attachment_id, a.position FROM run_image_attachments a "
+                "JOIN runs r ON r.id=a.run_id WHERE r.session_id=?", (session["id"],)):
+            found.append((created_at, rowid, 0, position, identity, run_id, ""))
+        for created_at, rowid, run_id, identity in db.execute(
+                "SELECT r.created_at, r.rowid, r.id, json_extract(e.payload,'$.image_edit.source') "
+                "FROM events e JOIN runs r ON r.id=e.run_id WHERE r.session_id=? AND e.type='message.user' "
+                "AND json_type(e.payload,'$.image_edit.source')='text'", (session["id"],)):
+            # The source of an edit, even when only its reduced copy went with the message.
+            found.append((created_at, rowid, 0, -1, identity, run_id, ""))
+        origins: dict[str, str] = {}
+        for created_at, _rowid, answer, _position, identity, run_id, path in sorted(found, key=lambda row: row[:4]):
+            if identity not in nodes:
+                nodes[identity] = {"id": identity, "run_id": run_id, "created_at": created_at, "path": path}
+                origins[identity] = GENERATED if answer else PHOTO
         if image_id not in nodes:
-            raise KiraError("NOT_FOUND", "This picture is not a picture of this chat")
+            if not self._unsent(image_id):
+                raise KiraError("NOT_FOUND", "This picture is not a picture of this chat")
+            # A photo of the composer: one version, the original.
+            nodes[image_id] = {"id": image_id, "run_id": "", "created_at": "", "path": ""}
+            origins[image_id] = DRAFT
         metadata: dict[str, Json] = {}
         for identity in nodes:
             row = db.execute("SELECT metadata FROM image_attachments WHERE id=?", (identity,)).fetchone()
             if row is not None:
                 metadata[identity] = json.loads(row[0])
+        prepared = {identity for identity, saved in metadata.items()
+                    if isinstance(saved.get("edit"), dict) and saved["edit"].get("kind") in PREPARED_KINDS}
+        if image_id in prepared:
+            raise KiraError("NOT_FOUND", "This picture is not a picture of this chat")
+        # What the editor prepared (masks, highlighted and reduced copies, canvases) is never a version.
+        nodes = {identity: node for identity, node in nodes.items() if identity not in prepared}
         parents: dict[str, str] = {}
         for identity in nodes:
             origin = metadata.get(identity, {}).get("edit")
@@ -635,7 +820,7 @@ class ImageEdits:
             if identity != root and parents.get(identity) in family:
                 family.append(identity)
         family = family[:MAX_VERSIONS]
-        runs = {nodes[identity]["run_id"] for identity in family}
+        runs = {nodes[identity]["run_id"] for identity in family if nodes[identity]["run_id"]}
         costs: dict[str, Json] = {}
         models: dict[str, str] = {}
         notes: dict[str, Json] = {}
@@ -669,7 +854,9 @@ class ImageEdits:
                 "outcome": str(made.get("outcome") or "") if identity != root else "",
                 "note": str(started.get("note") or "") if identity != root else "",
                 "ratio": str(started.get("ratio") or "") if identity != root else "",
-                "model": models.get(node["run_id"], ""),
+                # A photo was made by no model: the editor proposes one that edits.
+                "model": models.get(node["run_id"], "") if origins[identity] == GENERATED else "",
+                "origin": origins[identity],
                 "cost": costs.get(node["run_id"], {"eur": None, "usd": None}) if identity != root
                 else {"eur": None, "usd": None},
             })

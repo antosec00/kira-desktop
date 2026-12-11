@@ -1195,12 +1195,15 @@ send it again.
 ### The picture editor
 
 Under every image created by Kira Cloud, next to **Open**, there is **Edit**.
-It opens the editor in place of the chat (the sidebar stays, reduced to its
-icons); **Back to chat** or **Esc** closes it. If you painted an area you have
-not sent yet, Kira asks before leaving it.
+In a Kira Cloud chat it is also on your photos: on the one attached in the
+composer, before sending (next to **Remove**), and on those of messages
+already sent. It opens the editor in place of the chat (the sidebar stays,
+reduced to its icons); **Back to chat** or **Esc** closes it. If you painted an
+area you have not sent yet, Kira asks before leaving it.
 
 - **At the top**: the model that will make the edit, with the data retention
-  label the catalog gives for that model; **Before** and **After** to compare
+  label the catalog gives for that model (in a very narrow window the shield
+  stays, and the words show on hover); **Before** and **After** to compare
   the chosen version with the one it started from; **Save a copy…** to save it
   as PNG wherever you choose.
 - **On the left, the tools**:
@@ -1223,8 +1226,18 @@ not sent yet, Kira asks before leaving it.
 The tools a model does not have stay visible but off, with the reason: **Not
 yet tested with this model**, **This model does not accept images** or **This
 model accepts only one image**. Kira proposes the model that created the
-picture when it can edit it, otherwise Nano Banana 3. The model chosen in the
-editor becomes the chat's model.
+picture when it can edit it, otherwise Nano Banana 3 (also for your photos).
+The model chosen in the editor becomes the chat's model.
+
+With a photo of the composer, the first edit sends it with its message and
+takes it out of the composer, so it does not leave twice; among the versions
+the original is **Original · your photo**. A photo larger than 2048 pixels on
+its long side reaches the model reduced, together with the painted area, and a
+line says so: with **Describe**, **Style** and **Format** the new picture has
+the model's resolution, which is lower; with **Select** and **Erase** the rest
+of the photo keeps its full resolution and only the changed area has the
+model's. A very detailed photo is reduced further until the edit's images fit
+the limits. Where the photo is transparent, the transparency stays.
 
 Every edit is an ordinary message of the same chat: its text is the tool's name
 and its fixed sentence with your words, in the interface language, and its
@@ -1233,8 +1246,9 @@ and **Style** send the chosen version; **Select** and **Erase** also send a copy
 of it with the area highlighted in magenta, which only the model sees;
 **Format** sends the version placed on a canvas of the new format, and the
 format travels as an explicit choice, never read from the text. Selections,
-highlighted copies and canvases are prepared on the computer, among Kira's
-private copies in `image-attachments/`. When the answer arrives, Kira puts the
+highlighted copies, reduced copies and canvases are prepared on the computer,
+among Kira's private copies in `image-attachments/`, and cannot be edited in
+turn. When the answer arrives, Kira puts the
 original pixels back outside the area (or in the canvas frame): only what you
 marked changes. If the model also redrew the rest, Kira keeps its picture and
 says so: "The model also changed the rest: I kept its picture". The original

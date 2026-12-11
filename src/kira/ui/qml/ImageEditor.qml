@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The picture editor: a page over the chat to change a picture Kira Cloud made. It only shows
+// The picture editor: a page over the chat to change a picture of a Kira Cloud chat. It only shows
 // imageEditor's state and forwards what the user does; every edit is a turn of the same chat.
 FocusScope {
     id: page
@@ -83,7 +83,21 @@ FocusScope {
             implicitHeight: Math.max(52, appearance.uiFont.pixelSize + 38)
             color: page.colors.background
             Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: page.colors.border }
+            // What must stay whole: the way back, the model's name with its retention, Before and
+            // After, Save a copy and the versions. The title goes first when they do not fit; the
+            // retention keeps only its shield (words in the tooltip) when even that is not enough.
+            readonly property real controlsWidth: barRow.anchors.leftMargin + barRow.anchors.rightMargin
+                + backButton.implicitWidth + compareBox.implicitWidth + saveButton.implicitWidth
+                + versionsToggle.implicitWidth + 4 * barRow.spacing
+            readonly property real modelWidth: Math.ceil(modelName.implicitWidth) + modelContent.spacing
+                + retentionChip.implicitWidth + modelPicker.chrome
+            readonly property bool retentionWhole: !modelPicker.visible
+                || controlsWidth + barRow.spacing + modelWidth <= width
+            readonly property bool titleShown: retentionWhole
+                && controlsWidth + 2 * barRow.spacing + modelWidth + titleWords.advanceWidth <= width
+            TextMetrics { id: titleWords; font.family: appearance.uiFont.family; font.pixelSize: appearance.uiFont.pixelSize + 3; font.weight: Font.Bold; text: qsTr("Modifica immagine") }
             RowLayout {
+                id: barRow
                 anchors.fill: parent
                 anchors.leftMargin: 10
                 anchors.rightMargin: 12
@@ -95,7 +109,9 @@ FocusScope {
                     iconName: "back"
                     subtle: true
                     leftAligned: true
-                    implicitWidth: backWords.advanceWidth + 52
+                    // The words, the arrow's 39 px and 10 px after them, plus the style's own padding.
+                    implicitWidth: Math.ceil(backWords.advanceWidth) + 53 + leftPadding + rightPadding
+                    Layout.minimumWidth: implicitWidth
                     implicitHeight: page.controlHeight + 4
                     TextMetrics { id: backWords; font: backButton.font; text: backButton.text }
                     Accessible.name: qsTr("Torna alla chat")
@@ -103,8 +119,8 @@ FocusScope {
                 }
                 Text {
                     objectName: "imageEditorTitle"
-                    // A small window keeps its room for the model and its retention.
-                    visible: !page.narrow
+                    // Shown only with room to spare: the model and its retention come first.
+                    visible: topBar.titleShown
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: qsTr("Modifica immagine")
@@ -117,14 +133,17 @@ FocusScope {
                     Accessible.role: Accessible.Heading
                     Accessible.name: text
                 }
-                Item { visible: page.narrow; Layout.fillWidth: true }
+                Item { visible: !topBar.titleShown; Layout.fillWidth: true }
                 KComboBox {
                     id: modelPicker
                     objectName: "imageEditorModel"
                     visible: imageEditor.models.length > 0
-                    Layout.preferredWidth: modelContent.implicitWidth + 46
-                    Layout.maximumWidth: Math.max(160, page.width * 0.5)
-                    Layout.minimumWidth: 130
+                    // Around the name and the retention: their margin, the arrow and the style's padding.
+                    readonly property real chrome: 16 + leftPadding + rightPadding
+                    Layout.preferredWidth: Math.ceil(modelContent.implicitWidth) + chrome
+                    Layout.maximumWidth: Math.max(160, topBar.width - topBar.controlsWidth - barRow.spacing)
+                    Layout.minimumWidth: Math.min(Math.ceil(modelContent.implicitWidth) + chrome,
+                        Math.max(130, topBar.width - topBar.controlsWidth - barRow.spacing))
                     implicitHeight: page.controlHeight + 6
                     model: imageEditor.models
                     textRole: "name"
@@ -145,6 +164,8 @@ FocusScope {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 8
                             Text {
+                                id: modelName
+                                objectName: "imageEditorModelName"
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 40
                                 text: imageEditor.modelName
@@ -158,7 +179,33 @@ FocusScope {
                                 id: retentionChip
                                 objectName: "imageEditorRetention"
                                 retention: imageEditor.retention
+                                visible: words.length > 0 && topBar.retentionWhole
                                 Layout.maximumWidth: Math.max(60, modelPicker.width - 130)
+                            }
+                            // A really narrow window: the shield alone, its words in the tooltip.
+                            Rectangle {
+                                id: retentionShield
+                                objectName: "imageEditorRetentionShield"
+                                visible: retentionChip.words.length > 0 && !topBar.retentionWhole
+                                implicitWidth: retentionChip.implicitHeight
+                                implicitHeight: retentionChip.implicitHeight
+                                radius: height / 2
+                                color: Qt.rgba(retentionChip.ink.r, retentionChip.ink.g, retentionChip.ink.b, 0.10)
+                                border.width: 1
+                                border.color: retentionChip.ink
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: retentionChip.words
+                                KIcon {
+                                    anchors.centerIn: parent
+                                    name: retentionChip.iconName
+                                    ink: retentionChip.ink
+                                    strokeWidth: 2
+                                    width: retentionChip.textSize + 3; height: width
+                                }
+                                HoverHandler { id: shieldHover }
+                                ToolTip.visible: shieldHover.hovered
+                                ToolTip.text: retentionChip.words
+                                ToolTip.delay: 300
                             }
                         }
                     }
@@ -166,8 +213,10 @@ FocusScope {
                 // Kept only for its words in the model list.
                 RetentionLabel { id: retentionWords; visible: false; Layout.preferredWidth: 0 }
                 Rectangle {
+                    id: compareBox
                     objectName: "imageEditorCompare"
                     implicitWidth: compareRow.implicitWidth + 4
+                    Layout.minimumWidth: implicitWidth
                     implicitHeight: page.controlHeight + 6
                     radius: 10
                     color: "transparent"
@@ -199,17 +248,21 @@ FocusScope {
                     }
                 }
                 KButton {
+                    id: saveButton
                     objectName: "imageEditorSave"
                     text: qsTr("Salva una copia…")
                     implicitHeight: page.controlHeight + 6
+                    Layout.minimumWidth: implicitWidth
                     enabled: imageEditor.source.previewUrl !== undefined && imageEditor.source.previewUrl.length > 0
                     onClicked: saveDialog.open()
                 }
                 KButton {
+                    id: versionsToggle
                     objectName: "imageEditorVersionsToggle"
                     iconName: "panel-right"
                     implicitHeight: page.controlHeight + 6
                     implicitWidth: implicitHeight
+                    Layout.minimumWidth: implicitWidth
                     subtle: true; quietSelection: true
                     checked: imageEditor.versionsVisible
                     toolTipText: imageEditor.versionsVisible ? qsTr("Nascondi le versioni") : qsTr("Mostra le versioni")
@@ -977,6 +1030,18 @@ FocusScope {
                             visible: text.length > 0
                             Layout.fillWidth: true
                             text: imageEditor.waitingFor
+                            textFormat: Text.PlainText
+                            wrapMode: Text.WordWrap
+                            color: page.colors.textSecondary
+                            font.family: appearance.uiFont.family
+                            font.pixelSize: page.smallFont
+                        }
+                        Text {
+                            // A large photo: what the model's answer does to its resolution.
+                            objectName: "imageEditorSizeNotice"
+                            visible: text.length > 0
+                            Layout.fillWidth: true
+                            text: imageEditor.sizeNotice
                             textFormat: Text.PlainText
                             wrapMode: Text.WordWrap
                             color: page.colors.textSecondary

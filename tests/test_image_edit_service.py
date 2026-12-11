@@ -368,3 +368,245 @@ async def test_each_version_has_its_parent_its_tool_and_its_real_cost(app):
     for row in versions:
         data = private(service, row["id"]).read_bytes()
         assert hashlib.sha256(data).hexdigest() == row["sha256"]
+
+
+# ------------------------------------------------------------------------- the user's photos
+def photo_file(directory: Path, image: QImage, name: str = "foto.png", *, fmt: bytes = b"png",
+               rotate: bool = False) -> Path:
+    """A photo on disk, as the user picks it; a JPEG may carry the phone's EXIF orientation."""
+    from PySide6.QtGui import QImageIOHandler, QImageWriter
+    path = directory / name
+    writer = QImageWriter(str(path), fmt)
+    if rotate:
+        writer.setTransformation(QImageIOHandler.Transformation.TransformationRotate90)
+    if fmt == b"jpeg":
+        writer.setQuality(95)
+    assert writer.write(image), writer.errorString()
+    return path
+
+
+async def attach(service, path: Path) -> dict:
+    """The photo saved in the private cache, as the composer's «+» does: sent nowhere yet."""
+    return (await service.dispatch("attachment.import", {"path": str(path)}))["attachment"]
+
+
+async def test_a_photo_of_the_composer_is_edited_and_becomes_the_root_of_its_versions(app, tmp_path):
+    service, backend, project, _ = app
+    session = await chat(service, project)
+    other = await chat(service, project)
+    photo = await attach(service, photo_file(tmp_path, scene()))
+
+    # Not sent yet: one version, the original, made by no model.
+    versions = await service.dispatch("image_edit.versions", {"session_id": session["id"], "image_id": photo["id"]})
+    assert versions["root"] == photo["id"]
+    (only,) = versions["versions"]
+    assert only["origin"] == "draft" and only["parent"] == "" and only["run_id"] == "" and only["model"] == ""
+
+    prepared = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": photo["id"], "tool": "select", "strokes": STROKES})
+    assert "reduced" not in prepared["image_edit"]  # a small photo goes to the model as it is
+    (highlight,) = prepared["attachments"]
+    backend.queued = [png(answer_like(scene(), 360, 270, recolor=QRect(130, 90, 60, 60)))]
+    run = await turn(service, session, "Seleziona — tazza blu", "photo-1",
+                     attachments=[photo["id"], highlight["id"]], image_edit=prepared["image_edit"])
+    result = answer_of(service, run)
+    assert result["edit"] == {"kind": "result", "tool": "select", "source": photo["id"], "outcome": "recomposed"}
+    kept = decoded(private(service, result["id"]).read_bytes())
+    assert color(kept, 10, 10) == color(scene(), 10, 10) and color(kept, 160, 120)[2] > 200
+
+    # Sent with its first edit, the photo is a photo of this chat: the root of the versions.
+    versions = await service.dispatch("image_edit.versions", {"session_id": session["id"], "image_id": result["id"]})
+    assert versions["root"] == photo["id"]
+    assert [(row["id"], row["origin"], row["parent"]) for row in versions["versions"]] == [
+        (photo["id"], "photo", ""), (result["id"], "generated", photo["id"])]
+    assert versions["versions"][0]["model"] == "" and versions["versions"][1]["model"] == "nano-banana-3"
+    # The highlighted copy went with the same message, but it is never a version.
+    assert highlight["id"] not in json.dumps(versions)
+    again = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": photo["id"], "tool": "erase", "strokes": STROKES})
+    assert again["image_edit"]["source"] == photo["id"]
+
+    # Another chat never edits it, nor lists it.
+    with pytest.raises(KiraError) as raised:
+        await service.dispatch("image_edit.prepare", {"session_id": other["id"], "source": photo["id"],
+                                                      "tool": "select", "strokes": STROKES})
+    assert raised.value.code == "INVALID_ATTACHMENT"
+    with pytest.raises(KiraError) as raised:
+        await service.dispatch("image_edit.versions", {"session_id": other["id"], "image_id": photo["id"]})
+    assert raised.value.code == "NOT_FOUND"
+    with pytest.raises(KiraError) as raised:
+        await service.dispatch("run.start", {"session_id": other["id"], "prompt": "Descrivi — più luce",
+                                             "request_id": "photo-other", "attachments": [photo["id"]],
+                                             "image_edit": {"tool": "describe", "source": photo["id"]}})
+    assert raised.value.code == "INVALID_ATTACHMENT"
+
+
+async def test_a_photo_sent_with_a_message_is_an_original_but_a_prepared_picture_never_is(app, tmp_path):
+    service, backend, project, _ = app
+    session = await chat(service, project)
+    other = await chat(service, project)
+    photo = await attach(service, photo_file(tmp_path, scene(), "sent.png"))
+    await turn(service, session, "Guarda questa foto", "message-1", attachments=[photo["id"]])
+
+    backend.queued = [png(scene(400, 300))]
+    run = await turn(service, session, "Descrivi — Modifica l'immagine allegata: più luce", "photo-describe",
+                     attachments=[photo["id"]], image_edit={"tool": "describe", "source": photo["id"]})
+    assert answer_of(service, run)["edit"]["source"] == photo["id"]
+    versions = await service.dispatch("image_edit.versions", {"session_id": session["id"], "image_id": photo["id"]})
+    assert [row["origin"] for row in versions["versions"]] == ["photo", "generated"]
+
+    # A photo of another chat's message is not this chat's.
+    foreign = await attach(service, photo_file(tmp_path, scene(), "foreign.png"))
+    await turn(service, other, "Un'altra foto", "message-other", attachments=[foreign["id"]])
+    with pytest.raises(KiraError) as raised:
+        await service.dispatch("image_edit.prepare", {"session_id": session["id"], "source": foreign["id"],
+                                                      "tool": "select", "strokes": STROKES})
+    assert raised.value.code == "INVALID_ATTACHMENT"
+
+    # The mask, the highlighted copy and the canvas are this chat's too, but never an original.
+    selection = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": photo["id"], "tool": "select", "strokes": STROKES})
+    canvas = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": photo["id"], "tool": "format", "ratio": "16:9"})
+    await turn(service, session, "Seleziona — vaso", "photo-select",
+               attachments=[photo["id"], selection["image_edit"]["highlight"]], image_edit=selection["image_edit"])
+    for prepared in (selection["image_edit"]["mask"], selection["image_edit"]["highlight"],
+                     canvas["image_edit"]["canvas"]):
+        with pytest.raises(KiraError) as raised:
+            await service.dispatch("image_edit.prepare", {"session_id": session["id"], "source": prepared,
+                                                          "tool": "select", "strokes": STROKES})
+        assert raised.value.code == "INVALID_ATTACHMENT"
+        with pytest.raises(KiraError) as raised:
+            await service.dispatch("run.start", {"session_id": session["id"], "prompt": "Descrivi — più luce",
+                                                 "request_id": "prepared-" + prepared, "attachments": [prepared],
+                                                 "image_edit": {"tool": "describe", "source": prepared}})
+        assert raised.value.code == "INVALID_ATTACHMENT"
+        with pytest.raises(KiraError) as raised:
+            await service.dispatch("image_edit.versions", {"session_id": session["id"], "image_id": prepared})
+        assert raised.value.code == "NOT_FOUND"
+
+
+async def test_a_large_photo_goes_to_the_model_reduced_and_is_recomposed_at_full_resolution(app, tmp_path):
+    service, backend, project, root = app
+    session = await chat(service, project)
+    # A phone photo taken upright: the pixels lie on their side, the EXIF orientation turns them.
+    lying = scene(4000, 3000)
+    painter = QPainter(lying)
+    painter.fillRect(QRect(0, 0, 400, 300), QColor(250, 250, 250))  # top left, before turning
+    painter.end()
+    photo = await attach(service, photo_file(tmp_path, lying, "IMG_0001.jpg", fmt=b"jpeg", rotate=True))
+    assert (photo["width"], photo["height"]) == (3000, 4000)
+    source = decoded(private(service, photo["id"]).read_bytes())
+    assert color(source, 2900, 100)[0] > 240  # the white corner is now at the top right
+
+    zone = [{"mode": "paint", "size": 400, "points": [[1500, 2000]]}]
+    prepared = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": photo["id"], "tool": "select", "strokes": zone})
+    edit = prepared["image_edit"]
+    reduced, highlight = prepared["attachments"]
+    assert edit["reduced"] == reduced["id"] and edit["highlight"] == highlight["id"]
+    assert (reduced["width"], reduced["height"]) == (1536, 2048) == (highlight["width"], highlight["height"])
+    mask = decoded(private(service, edit["mask"]).read_bytes())
+    assert (mask.width(), mask.height()) == (1536, 2048) and color(mask, 768, 1024) == (255, 255, 255)
+    assert service.image_inputs.metadata([reduced["id"]])[0]["edit"] == {
+        "kind": "reduced", "session_id": session["id"], "source": photo["id"]}
+
+    # The full photo never goes with the edit: only the reduced copy and its highlighted twin.
+    with pytest.raises(KiraError) as raised:
+        await service.dispatch("run.start", {"session_id": session["id"], "prompt": "Seleziona — un vaso",
+                                             "request_id": "large-full", "attachments": [photo["id"], highlight["id"]],
+                                             "image_edit": edit})
+    assert raised.value.code == "INVALID_ATTACHMENT"
+    without = {key: value for key, value in edit.items() if key != "reduced"}
+    with pytest.raises(KiraError) as raised:
+        await service.dispatch("run.start", {"session_id": session["id"], "prompt": "Seleziona — un vaso",
+                                             "request_id": "large-unreduced",
+                                             "attachments": [photo["id"], highlight["id"]], "image_edit": without})
+    assert raised.value.code == "INVALID_ATTACHMENT"
+
+    # The model answers at its own resolution (864 × 1152), the zone blue.
+    answer = answer_like(decoded(private(service, reduced["id"]).read_bytes()), 864, 1152,
+                         recolor=QRect(668, 924, 200, 200))
+    backend.queued = [png(answer)]
+    run = await turn(service, session, "Seleziona — un vaso blu", "large-select",
+                     attachments=[reduced["id"], highlight["id"]], image_edit=edit)
+    sent = backend.received[-1]
+    assert [(image.width(), image.height()) for image in sent] == [(1536, 2048), (1536, 2048)]
+    result = answer_of(service, run)
+    assert result["edit"]["outcome"] == "recomposed"
+    # The kept file has the photo's full resolution and its own pixels outside the zone.
+    full = decoded(Path(result["path"]).read_bytes())
+    assert Path(result["path"]).parent == root / FOLDER
+    assert (full.width(), full.height()) == (3000, 4000)
+    for x, y in ((2900, 100), (100, 3900), (2900, 3900), (1500, 600)):
+        assert color(full, x, y) == color(source, x, y), (x, y)
+    assert color(full, 1500, 2000)[2] > 200
+    # Kira's private copy, shown in the chat and edited next, is bounded like every preview.
+    assert max(result["width"], result["height"]) <= 2048
+
+    # Describe on the large photo: the reduced copy alone.
+    described = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": photo["id"], "tool": "describe"})
+    (copy,) = described["attachments"]
+    assert described["image_edit"] == {"tool": "describe", "source": photo["id"], "reduced": copy["id"]}
+    backend.queued = [png(scene(864, 1152))]
+    await turn(service, session, "Descrivi — più luce", "large-describe", attachments=[copy["id"]],
+               image_edit=described["image_edit"])
+    assert [(image.width(), image.height()) for image in backend.received[-1]] == [(1536, 2048)]
+
+
+async def test_transparent_noisy_and_narrow_photos(app, tmp_path):
+    service, backend, project, _ = app
+    session = await chat(service, project)
+
+    # Transparency outside the zone stays transparent; the zone is the model's.
+    clear = QImage(320, 240, QImage.Format.Format_ARGB32)
+    clear.fill(QColor(0, 0, 0, 0))
+    painter = QPainter(clear)
+    painter.fillRect(QRect(100, 60, 120, 120), QColor(200, 90, 40))
+    painter.end()
+    photo = await attach(service, photo_file(tmp_path, clear, "logo.png"))
+    prepared = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": photo["id"], "tool": "select", "strokes": STROKES})
+    backend.queued = [png(answer_like(clear, 320, 240, recolor=QRect(150, 110, 20, 20)))]
+    run = await turn(service, session, "Seleziona — blu", "clear-select",
+                     attachments=[photo["id"], prepared["attachments"][0]["id"]], image_edit=prepared["image_edit"])
+    kept = decoded(private(service, answer_of(service, run)["id"]).read_bytes())
+    assert kept.pixelColor(10, 10).alpha() == 0 and kept.pixelColor(160, 120).alpha() == 255
+
+    # A photo full of noise, close to the 8 MiB of an attachment: the edit's pictures are
+    # reduced until they fit, the recomposed answer keeps the photo's size.
+    noise = QImage(1500, 1380, QImage.Format.Format_RGB32)
+    noise.fill(QColor(0, 0, 0))
+    bits = memoryview(noise.bits())
+    bits[:] = os.urandom(len(bits))
+    noisy = noise.convertToFormat(QImage.Format.Format_RGB32)
+    big = await attach(service, photo_file(tmp_path, noisy, "rumore.png"))
+    assert 6 * 1024 * 1024 < big["bytes"] <= 8 * 1024 * 1024
+    zone = [{"mode": "paint", "size": 200, "points": [[750, 690]]}]
+    prepared = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": big["id"], "tool": "erase", "strokes": zone})
+    sent = prepared["attachments"]
+    assert [picture["id"] for picture in sent] == [prepared["image_edit"]["reduced"], prepared["image_edit"]["highlight"]]
+    assert sum(picture["bytes"] for picture in sent) <= 12 * 1024 * 1024
+    reduced = decoded(private(service, sent[0]["id"]).read_bytes())
+    backend.queued = [png(answer_like(reduced, reduced.width(), reduced.height(), recolor=QRect(0, 0, 10, 10)))]
+    run = await turn(service, session, "Cancella", "noisy-erase", attachments=[picture["id"] for picture in sent],
+                     image_edit=prepared["image_edit"])
+    result = answer_of(service, run)
+    full = decoded(Path(result["path"]).read_bytes())
+    assert (full.width(), full.height()) == (1500, 1380)
+    # Noise everywhere: outside the zone the model's soft copy differs, so Kira keeps its picture
+    # or the recomposed one; either way the answer is saved and nothing is lost.
+    assert result["edit"]["outcome"] in {"recomposed", "model_image"}
+
+    # A very narrow photo: the canvas of a new format stays within the model's size.
+    narrow = await attach(service, photo_file(tmp_path, scene(4000, 200), "striscia.png"))
+    prepared = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": narrow["id"], "tool": "format", "ratio": "16:9"})
+    (canvas,) = prepared["attachments"]
+    assert max(canvas["width"], canvas["height"]) <= 2048 and abs(canvas["width"] / canvas["height"] - 16 / 9) < 0.01
+    selected = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": narrow["id"], "tool": "select",
+        "strokes": [{"mode": "paint", "size": 60, "points": [[2000, 100]]}]})
+    assert [(picture["width"], picture["height"]) for picture in selected["attachments"]] == [(2048, 102), (2048, 102)]

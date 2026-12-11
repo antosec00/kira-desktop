@@ -1,4 +1,7 @@
-"""Kira's picture editor: a page over the chat to change a picture Kira Cloud made.
+"""Kira's picture editor: a page over the chat to change a picture of a Kira Cloud chat.
+
+The picture is one Kira Cloud made, or a photo the user attached: in the composer, before
+sending, or to a message already sent.
 
 Every edit is an ordinary turn of the same chat. Its message is the real instruction, written
 in the interface language; its pictures are explicit attachments; its cost, errors and
@@ -29,7 +32,16 @@ from kira.domain.image_edit import (
     ratio_value,
     reference_limit,
 )
-from kira.service.image_edit import MAX_POINTS, MAX_STROKES, RATIO_TOLERANCE, dilate, render_mask, tinted
+from kira.service.image_edit import (
+    MAX_POINTS,
+    MAX_STROKES,
+    PREPARED_KINDS,
+    RATIO_TOLERANCE,
+    dilate,
+    model_scale,
+    render_mask,
+    tinted,
+)
 from kira.service.image_edit import strokes as checked_strokes
 from kira.ui.browser_frames import BrowserFrameStore
 from kira.ui.metrics import money_text
@@ -129,8 +141,14 @@ def retention_of(value: Any) -> Json:
 
 
 def amount_text(value: float, currency: str) -> str:
-    """Prices of pictures as the model cards write them: three decimals below 0.10."""
-    return money_text(value, currency, 3 if value < 0.1 else 2)
+    """Prices of pictures as the site and the model cards write them: three decimals below 0.10
+    («0,055 €»), two from 0.10 up («0,18 €»). An amount that rounds up to 0.10 has two."""
+    return money_text(value, currency, 3 if round(value, 3) < 0.1 else 2)
+
+
+def _large(row: Json) -> bool:
+    """A photo larger than what the model receives: it goes reduced, the answer at the model's size."""
+    return model_scale(int(row.get("width") or 0), int(row.get("height") or 0)) < 1.0
 
 
 def _ratio_of(width: int, height: int) -> float:
@@ -249,8 +267,28 @@ class ImageEditor(QObject):
     # ------------------------------------------------------------------ opening and closing
     @Slot("QVariantMap", result=bool)
     def canEdit(self, row: Json) -> bool:
-        """A picture of an answer whose private copy Kira still holds can be edited."""
-        return bool(isinstance(row, dict) and row.get("id") and self.workspace.imagePreview(row))
+        """A picture whose private copy Kira still holds can be edited, unless the editor made it.
+
+        The mask, the highlighted copy, the canvas and the reduced copy of an edit show in its
+        message only to say what the model received.
+        """
+        if not isinstance(row, dict) or not row.get("id"):
+            return False
+        made = row.get("edit")
+        if isinstance(made, dict) and made.get("kind") in PREPARED_KINDS:
+            return False
+        return bool(self.workspace.imagePreview(row))
+
+    @qt_property(bool, notify=changed)
+    def chatEditable(self) -> bool:
+        """Photos are edited where the editor works: in a chat of Kira Cloud, never by switching provider."""
+        return str(self.workspace._session.get("backend") or "") == BACKEND
+
+    @Slot("QVariantMap")
+    def openPhoto(self, row: Json) -> None:
+        """A photo of the user: in the composer, not sent yet, or in a message of this chat."""
+        if isinstance(row, dict):
+            self.openImage({**row, "origin": "photo"})
 
     @Slot("QVariantMap")
     def openImage(self, row: Json) -> None:
@@ -261,7 +299,9 @@ class ImageEditor(QObject):
         self._open = True
         self._project_id = str(self.workspace.project.get("id", ""))
         self._session_id = self.workspace.sessionId
-        first = self._version_row({**row, "parent": "", "tool": "", "cost": {}})
+        draft = str(row.get("id") or "") in self.workspace.draft_image_ids()
+        first = self._version_row({**row, "parent": "", "tool": "", "cost": {}, "model": "",
+                                    "origin": "draft" if draft else str(row.get("origin") or "generated")})
         self._versions = [first]
         self._root = self._selected = first["id"]
         self._versions_error = ""
@@ -355,7 +395,8 @@ class ImageEditor(QObject):
                 "tool": str(row.get("tool") or ""), "note": str(row.get("note") or ""),
                 "ratio": str(row.get("ratio") or ""), "outcome": str(row.get("outcome") or ""),
                 "model": str(row.get("model") or ""), "run_id": str(row.get("run_id") or ""),
-                "cost": dict(cost or {})}
+                # Before photos, every version came from an answer of the chat.
+                "origin": str(row.get("origin") or "generated"), "cost": dict(cost or {})}
 
     def _version(self, identity: str) -> Json:
         return next((row for row in self._versions if row["id"] == identity), {})
@@ -369,7 +410,8 @@ class ImageEditor(QObject):
             original = row["id"] == self._root
             parts: list[str]
             if original:
-                parts = [tr("Originale · creata in chat")]
+                parts = [{"generated": tr("Originale · creata in chat"), "photo": tr("Originale · la tua foto"),
+                          "draft": tr("Originale · la tua foto")}.get(row["origin"], tr("Originale"))]
             else:
                 number += 1
                 parts = [str(number), tool_label(row["tool"]) if row["tool"] else tr("Modifica")]
@@ -863,6 +905,19 @@ class ImageEditor(QObject):
             return tr("Se non scrivi niente, Kira chiede di togliere ciò che hai segnato e di ricostruire lo sfondo.")
         return tr("Se non scrivi niente, il modello continua la scena in modo naturale.")
 
+    @qt_property(str, notify=changed)
+    def sizeNotice(self) -> str:
+        """One line when the photo is much larger than what the model returns (about 1K)."""
+        source = self._version(self._selected)
+        if not _large(source):
+            return ""
+        size = {"width": int(source["width"]), "height": int(source["height"])}
+        if self._tool in MASK_TOOLS:
+            return tr("Foto grande ({width} × {height}): il resto resta a piena risoluzione, solo la zona "
+                      "cambiata avrà la risoluzione del modello.", **size)
+        return tr("Foto grande ({width} × {height}): l'immagine nuova avrà la risoluzione del modello, "
+                  "più bassa.", **size)
+
     # ---------------------------------------------------------------------------- price
     def _currency(self) -> str:
         pricing = self._row().get("pricing")
@@ -939,7 +994,10 @@ class ImageEditor(QObject):
             return tr("Scegli il formato nuovo.")
         if self._importing:
             return tr("Aspetta che le immagini di riferimento siano pronte.")
-        size = (int(self._version(self._selected).get("bytes") or 0) * (2 if self._tool in MASK_TOOLS else 1)
+        source = self._version(self._selected)
+        # A large photo goes reduced: about its share of pixels at the model's size.
+        share = model_scale(int(source.get("width") or 0), int(source.get("height") or 0)) ** 2
+        size = (int(int(source.get("bytes") or 0) * share) * (2 if self._tool in MASK_TOOLS else 1)
                 + sum(int(row.get("bytes") or 0) for row in self._references))
         if size > MAX_MESSAGE_BYTES:
             return tr("Le immagini di questa modifica superano 16 MiB: togli qualche riferimento.")
@@ -1018,7 +1076,7 @@ class ImageEditor(QObject):
         self._notice = ""
         generation = self._generation
         model: Json = {"id": self._current(), "name": self.modelName, "price": self.priceText}
-        if self._tool not in RECOMPOSED_TOOLS:
+        if self._tool not in RECOMPOSED_TOOLS and not _large(source):
             self._send(prompt, [source["id"], *extras], {"tool": self._tool, "source": source["id"]}, model,
                        generation)
             return
@@ -1029,7 +1087,7 @@ class ImageEditor(QObject):
         params: Json = {"session_id": self._session_id, "source": source["id"], "tool": self._tool}
         if self._tool in MASK_TOOLS:
             params["strokes"] = [dict(stroke) for stroke in self._strokes]
-        else:
+        elif self._tool == "format":
             params["ratio"] = self._ratio
         self._phase = "preparing"
         self.selectionChanged.emit()
@@ -1056,8 +1114,11 @@ class ImageEditor(QObject):
 
     def _send_prepared(self, prompt: str, prepared: Json, extras: list[str], model: Json, generation: int) -> None:
         descriptor = dict(prepared["image_edit"])
+        # The service lists what it prepared in the order the model receives it; the source
+        # goes first unless a reduced copy or a canvas stands for it.
         made = [str(row["id"]) for row in prepared.get("attachments", []) if isinstance(row, dict)]
-        attachments = [str(descriptor["source"]), *made] if descriptor.get("tool") in MASK_TOOLS else made
+        stands_in = "reduced" in descriptor or descriptor.get("tool") == "format"
+        attachments = made if stands_in else [str(descriptor["source"]), *made]
         self._send(prompt, [*attachments, *extras], descriptor, model, generation)
 
     def _send(self, prompt: str, attachments: list[str], descriptor: Json, model: Json, generation: int) -> None:
@@ -1069,6 +1130,7 @@ class ImageEditor(QObject):
 
     def _start(self, generation: int) -> None:
         last = self._last
+        chat = (self._project_id, self._session_id)
 
         def go() -> None:
             if generation != self._generation:
@@ -1083,6 +1145,11 @@ class ImageEditor(QObject):
                 self._fail({"code": "blocked", "message": reason})
 
         def started(run: Json) -> None:
+            source = str(last["image_edit"].get("source") or "")
+            if any(row.get("id") == source for row in self.workspace._draft_images.get(chat, [])):
+                # The photo of the composer went with its first edit: it does not leave twice,
+                # even when the editor was closed meanwhile.
+                self.workspace.acknowledge_images(chat[0], chat[1], [source])
             if generation != self._generation:
                 return
             self._phase = "running"

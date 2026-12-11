@@ -1084,7 +1084,8 @@ active plan. The panel shows plan, remaining AI credit and limits. Models
 marked **Creates and edits images** generate images from the chat: describe
 the image, or attach one to edit; the result appears in the answer and, when
 the project allows writing, is saved in `generated_images/`. **Edit**, under
-a created image, opens the picture editor: describe the change, change the
+a created image or under one of your photos (in the composer or in a sent
+message), opens the picture editor: describe the change, change the
 style, change or erase an area painted with the brush, extend the format;
 every edit is a message of the chat and becomes a new version. Details in
 [Providers](PROVIDERS.md#kira-cloud) and

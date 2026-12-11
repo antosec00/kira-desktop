@@ -531,24 +531,30 @@ Formati: PNG, JPEG, WebP e GIF statica; i file animati sono rifiutati.
 
 ### Modifica delle immagini
 
-L'editor delle immagini lavora sulle immagini create da Kira Cloud in una chat.
+L'editor delle immagini lavora sulle immagini di una chat di Kira Cloud:
+quelle create da una risposta, le foto allegate a un messaggio della chat e,
+prima dell'invio, una foto del campo di testo già salvata tra le copie private
+e non ancora legata a nessuna chat. Un'immagine preparata dall'editor
+(`edit.kind` ∈ `mask|highlight|canvas|reduced`) non è mai un originale.
 Nessuno di questi metodi contatta un provider.
 
 | Metodo | Parametri → risultato | Regole |
 | --- | --- | --- |
-| `image_edit.prepare` | `{session_id, source, tool, strokes?\|ratio?}` → `{image_edit, attachments:[scheda]}` | `source` è un'immagine creata in quella chat. `select` ed `erase` vogliono `strokes` (`[{mode:paint\|erase, size, points:[[x,y]]}]` nei pixel della sorgente, al massimo 400 tratti e 20.000 punti): il servizio disegna la maschera e la copia evidenziata (magenta al 40% e contorno di 4 px). `format` vuole `ratio` tra i formati di Kira Cloud: il servizio posa la sorgente su una tela di quel formato. Le immagini preparate stanno tra le copie private (`image-attachments/`) e appartengono a quella modifica. |
-| `image_edit.versions` | `{session_id, image_id}` → `{root, versions:[{id, parent, name, width, height, bytes, sha256, path, run_id, created_at, tool, outcome, note, ratio, model, cost:{eur, usd}}]}` | L'originale (`root`) e le sue modifiche in quella chat, in ordine di creazione; `cost` è l'addebito comunicato dal servizio per il turno. |
+| `image_edit.prepare` | `{session_id, source, tool, strokes?\|ratio?}` → `{image_edit, attachments:[scheda]}` | `source` è un originale di quella chat (vedi sopra). Una sorgente più grande di 2048 px sul lato lungo riceve una copia ridotta (`image_edit.reduced`), che va al modello al suo posto, con la selezione disegnata alla stessa misura; una molto dettagliata si riduce ancora (1536, 1024, 768 px) finché le immagini della modifica stanno entro 8 MiB l'una e 12 MiB insieme. `describe` e `style` preparano solo la copia ridotta, e solo per una sorgente grande. `attachments` elenca le immagini preparate nell'ordine in cui le riceve il modello. `select` ed `erase` vogliono `strokes` (`[{mode:paint\|erase, size, points:[[x,y]]}]` nei pixel della sorgente, al massimo 400 tratti e 20.000 punti): il servizio disegna la maschera e la copia evidenziata (magenta al 40% e contorno di 4 px). `format` vuole `ratio` tra i formati di Kira Cloud: il servizio posa la sorgente su una tela di quel formato. Le immagini preparate stanno tra le copie private (`image-attachments/`) e appartengono a quella modifica. |
+| `image_edit.versions` | `{session_id, image_id}` → `{root, versions:[{id, parent, name, width, height, bytes, sha256, path, run_id, created_at, tool, outcome, note, ratio, model, origin, cost:{eur, usd}}]}` | L'originale (`root`) e le sue modifiche in quella chat, in ordine di creazione; `origin` ∈ `generated\|photo\|draft` dice da dove viene (una foto del campo di testo non inviata ha una sola versione); `model` è vuoto per le foto; `cost` è l'addebito comunicato dal servizio per il turno. |
 
 In `run.start`, `image_edit` è `{tool, source, mask?, highlight?, canvas?,
-ratio?, note?}`, con `tool` ∈ `describe|style|select|erase|format`. Gli
-allegati iniziano con le immagini della modifica, nell'ordine: la sorgente
+ratio?, reduced?, note?}`, con `tool` ∈ `describe|style|select|erase|format`.
+Gli allegati iniziano con le immagini della modifica, nell'ordine: la sorgente
 (`describe`, `style`), la sorgente e la copia evidenziata (`select`, `erase`),
-la tela (`format`); seguono le eventuali immagini di riferimento, mai immagini
+la tela (`format`); con `reduced` la copia ridotta prende il posto della
+sorgente, ed è obbligatoria per una sorgente più grande di 2048 px; seguono le eventuali immagini di riferimento, mai immagini
 preparate per un'altra modifica. Il formato di `format` arriva al modello come
 scelta esplicita, mai letto dal testo; `note` è la breve descrizione mostrata
 tra le versioni. Quando arriva la risposta, per `select`, `erase` e `format` il
 servizio rimette i pixel della sorgente fuori dalla zona o nel riquadro della
-tela; se il modello ha cambiato l'inquadratura tiene la sua immagine. La scheda
+tela, alla piena risoluzione della sorgente (le zone trasparenti non contano
+nel confronto); se il modello ha cambiato l'inquadratura tiene la sua immagine. La scheda
 dell'immagine nel messaggio porta `edit:{kind:"result", tool, source,
 outcome?}` con `outcome` ∈ `recomposed|model_image`.
 

@@ -528,24 +528,30 @@ rejected.
 
 ### Picture edits
 
-The picture editor works on the images Kira Cloud created in a chat. None of
-these methods contacts a provider.
+The picture editor works on the images of a Kira Cloud chat: those an answer
+created, the photos attached to a message of the chat and, before sending, a
+photo of the composer already saved among the private copies and not yet
+bound to any chat. An image the editor prepared (`edit.kind` ∈
+`mask|highlight|canvas|reduced`) is never an original. None of these methods
+contacts a provider.
 
 | Method | Parameters → result | Rules |
 | --- | --- | --- |
-| `image_edit.prepare` | `{session_id, source, tool, strokes?\|ratio?}` → `{image_edit, attachments:[card]}` | `source` is an image created in that chat. `select` and `erase` take `strokes` (`[{mode:paint\|erase, size, points:[[x,y]]}]` in the source's pixels, at most 400 strokes and 20,000 points): the service draws the mask and the highlighted copy (magenta at 40% and a 4 px contour). `format` takes `ratio` among Kira Cloud's formats: the service places the source on a canvas of that format. Prepared images live among the private copies (`image-attachments/`) and belong to that edit. |
-| `image_edit.versions` | `{session_id, image_id}` → `{root, versions:[{id, parent, name, width, height, bytes, sha256, path, run_id, created_at, tool, outcome, note, ratio, model, cost:{eur, usd}}]}` | The original (`root`) and its edits in that chat, in creation order; `cost` is the charge the service reported for the turn. |
+| `image_edit.prepare` | `{session_id, source, tool, strokes?\|ratio?}` → `{image_edit, attachments:[card]}` | `source` is an original of that chat (see above). A source larger than 2048 px on its long side gets a reduced copy (`image_edit.reduced`), sent to the model in its place, with the selection drawn at the same size; a very detailed one is reduced further (1536, 1024, 768 px) until the edit's images fit within 8 MiB each and 12 MiB together. `describe` and `style` prepare only the reduced copy, and only for a large source. `attachments` lists the prepared images in the order the model receives them. `select` and `erase` take `strokes` (`[{mode:paint\|erase, size, points:[[x,y]]}]` in the source's pixels, at most 400 strokes and 20,000 points): the service draws the mask and the highlighted copy (magenta at 40% and a 4 px contour). `format` takes `ratio` among Kira Cloud's formats: the service places the source on a canvas of that format. Prepared images live among the private copies (`image-attachments/`) and belong to that edit. |
+| `image_edit.versions` | `{session_id, image_id}` → `{root, versions:[{id, parent, name, width, height, bytes, sha256, path, run_id, created_at, tool, outcome, note, ratio, model, origin, cost:{eur, usd}}]}` | The original (`root`) and its edits in that chat, in creation order; `origin` ∈ `generated\|photo\|draft` says where it comes from (an unsent photo of the composer has a single version); `model` is empty for photos; `cost` is the charge the service reported for the turn. |
 
 In `run.start`, `image_edit` is `{tool, source, mask?, highlight?, canvas?,
-ratio?, note?}`, with `tool` ∈ `describe|style|select|erase|format`. The
-attachments start with the edit's images, in order: the source (`describe`,
-`style`), the source and the highlighted copy (`select`, `erase`), the canvas
-(`format`); any reference images follow, never images prepared for another
+ratio?, reduced?, note?}`, with `tool` ∈ `describe|style|select|erase|format`.
+The attachments start with the edit's images, in order: the source
+(`describe`, `style`), the source and the highlighted copy (`select`, `erase`),
+the canvas (`format`); with `reduced` the reduced copy takes the source's
+place, and it is required for a source larger than 2048 px; any reference images follow, never images prepared for another
 edit. The format of `format` reaches the model as an explicit choice, never
 read from the text; `note` is the short description shown among the versions.
 When the answer arrives, for `select`, `erase` and `format` the service puts
-the source's pixels back outside the area or in the canvas frame; if the model
-changed the framing it keeps the model's picture. The image card in the
+the source's pixels back outside the area or in the canvas frame, at the
+source's full resolution (transparent areas do not count in the comparison);
+if the model changed the framing it keeps the model's picture. The image card in the
 message carries `edit:{kind:"result", tool, source, outcome?}` with `outcome`
 ∈ `recomposed|model_image`.
 

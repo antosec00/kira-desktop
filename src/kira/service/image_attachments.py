@@ -256,9 +256,12 @@ class ImageAttachments:
         except OSError as exc:
             raise _error("The image cannot be saved as a private regular file") from exc
 
-    def store_image(self, image: QImage, name: str) -> Json:
-        """Save a picture Kira drew here (a selection, a highlighted copy, a canvas) as a private PNG."""
-        data, width, height = _png(image)
+    def store_image(self, image: QImage | tuple[bytes, int, int], name: str) -> Json:
+        """Save a picture Kira drew here (a selection, a highlighted copy, a canvas) as a private PNG.
+
+        ``image`` may also be the picture already encoded by ``_png``, to measure it first.
+        """
+        data, width, height = image if isinstance(image, tuple) else _png(image)
         if len(data) > MAX_IMAGE_BYTES:
             raise _error("The prepared PNG exceeds 8 MiB; choose a smaller image")
         try:

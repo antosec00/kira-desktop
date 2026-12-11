@@ -2014,7 +2014,7 @@ ApplicationWindow {
                                                     maximumBodyHeight: Math.max(80, Math.min(260, conversation.height * 0.4))
                                                     Layout.fillWidth: true
                                                 }
-                                                ImageAttachments { objectName: "messageImages_" + entry.index; images: entry.attachments; generated: entry.kind === "assistant"; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight }
+                                                ImageAttachments { objectName: "messageImages_" + entry.index; images: entry.attachments; generated: entry.kind === "assistant"; editPhotos: entry.kind === "user"; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight }
                                                 AudioClip {
                                                     objectName: "messageAudio_" + entry.index
                                                     audio: entry.kind === "assistant" && entry.audio ? entry.audio : ({})
@@ -2248,7 +2248,7 @@ ApplicationWindow {
                                         Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 3
                                         color: appearance.colors.muted; font: appearance.uiFont; textFormat: Text.PlainText
                                     }
-                                    ImageAttachments { objectName: "draftImageAttachments"; images: workspace.draftImages; editable: true; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight }
+                                    ImageAttachments { objectName: "draftImageAttachments"; images: workspace.draftImages; editable: true; editPhotos: true; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight }
                                     Text {
                                         visible: workspace.draftImages.length > 0 && !workspace.imageInputsEnabled; Layout.fillWidth: true
                                         text: qsTr("Il modello selezionato non supporta immagini. Cambia modello o rimuovi le immagini prima di inviare.")

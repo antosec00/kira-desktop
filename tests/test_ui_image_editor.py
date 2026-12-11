@@ -15,6 +15,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject, QPoint, QPointF, Q
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtQml import QQmlComponent, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickWindow
+from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 
 from kira.domain.paths import Paths
@@ -25,6 +26,9 @@ from kira.ui.appearance import Appearance
 from kira.ui.controller import Workspace
 from kira.ui.i18n import Localization
 from kira.ui.image_editor import edit_message
+
+# The style of the real app (kira.ui.app.main): its controls have their own paddings.
+QQuickStyle.setStyle("Basic")
 
 QML = Path(__file__).parents[1] / "src/kira/ui/qml"
 RETAINED = {"mode": "retained", "days": 30, "label": "Senza conservazione zero (fino a 30 giorni)",
@@ -772,3 +776,282 @@ def test_a_start_lost_with_the_service_is_sent_again_with_the_same_identity(app,
     received({"run": {"id": "edit", "project_id": "project", "session_id": "chat", "state": "queued",
                       "created_at": "2026-12-10T10:02:00Z"}})
     assert ui.editor.property("running")
+
+
+# ---------------------------------------------------------------------------- the user's photos
+def test_a_photo_in_the_composer_opens_the_editor_and_leaves_the_composer_with_its_first_edit(app, qtbot):
+    ui = app()
+    photo = picture_copy(ui.view, 400, 300, color="#6a8fb0")
+    assert ui.view.addDraftImage({**photo, "preview_url": ui.view.imagePreview(photo)}, ("project", "chat"))
+    qtbot.waitUntil(lambda: (found := ui.find("editPhoto_" + photo["id"])) is not None and found.isVisible())
+    qtbot.wait(120)  # the composer grows to show the photo
+    button = ui.find("editPhoto_" + photo["id"])
+    # The same button as on a picture Kira Cloud made, next to Rimuovi.
+    assert button.property("text") == "Modifica" and button.property("iconName") == "pen"
+    assert evaluate(button, "Accessible.name") == f"Modifica l'immagine {photo['name']}"
+    remove = ui.find("removeImage_" + photo["id"])
+    assert remove.isVisible()
+    card_right = remove.mapToScene(remove.boundingRect().topRight()).x()
+    assert button.mapToScene(button.boundingRect().topRight()).x() < card_right
+
+    click(ui.window, button)
+    page = ui.find("imageEditorPage")
+    qtbot.waitUntil(page.isVisible)
+    method, params, received, _ = ui.last("image_edit.versions")
+    assert params == {"session_id": "chat", "image_id": photo["id"]}
+    # Before the service answers, and after: the original is the user's photo.
+    assert [row["title"] for row in ui.editor.property("versions")] == ["Originale · la tua foto"]
+    received({"root": photo["id"], "versions": [{**photo, "parent": "", "tool": "", "cost": {}, "model": "",
+                                                 "run_id": "", "origin": "draft"}]})
+    assert [row["title"] for row in ui.editor.property("versions")] == ["Originale · la tua foto"]
+    # A photo is made by no model: the editor proposes Nano Banana 3. A small photo needs no notice.
+    assert ui.editor.property("model") == "nano-banana-3"
+    assert not ui.find("imageEditorSizeNotice").isVisible()
+
+    ui.editor.setText("metti un cappello al gatto")
+    click(ui.window, ui.find("imageEditorSubmit"))
+    method, params, started, failed = ui.calls[-1]
+    assert method == "run.start" and params["attachments"] == [photo["id"]]
+    assert params["image_edit"] == {"tool": "describe", "source": photo["id"], "note": "metti un cappello al gatto"}
+    # Refused: the photo stays in the composer.
+    failed({"code": "INVALID_ARGUMENT", "message": "No"})
+    assert [row["id"] for row in ui.view.draftImages] == [photo["id"]]
+    ui.editor.dismissError()
+    ui.editor.setText("metti un cappello al gatto")
+    click(ui.window, ui.find("imageEditorSubmit"))
+    method, params, started, _ = ui.calls[-1]
+    assert method == "run.start"
+    started({"run": {"id": "photo-edit", "project_id": "project", "session_id": "chat", "state": "queued",
+                     "created_at": "2026-12-10T10:02:00Z"}})
+    # It went with its first edit: it does not leave a second time with the next message.
+    assert ui.view.draftImages == []
+    assert ui.view.draft_image_ids() == []
+
+
+def test_a_photo_leaves_the_composer_even_when_the_editor_was_closed_before_the_start(app, qtbot):
+    ui = app()
+    photo = picture_copy(ui.view, 400, 300)
+    assert ui.view.addDraftImage({**photo, "preview_url": ui.view.imagePreview(photo)}, ("project", "chat"))
+    ui.editor.openPhoto(photo)
+    qtbot.waitUntil(ui.find("imageEditorPage").isVisible)
+    ui.editor.setText("più luce")
+    ui.editor.submit()
+    method, _, started, _ = ui.calls[-1]
+    assert method == "run.start"
+    ui.editor.close()
+    started({"run": {"id": "late", "project_id": "project", "session_id": "chat", "state": "queued",
+                     "created_at": "2026-12-10T10:02:00Z"}})
+    assert ui.view.draftImages == []
+
+
+def test_a_photo_of_a_sent_message_is_editable_but_never_what_the_editor_prepared(app, qtbot):
+    ui = app()
+    photo = picture_copy(ui.view, 360, 270, color="#8a6f50")
+    highlight = {**picture_copy(ui.view, 360, 270, color="#ff00c8"),
+                 "edit": {"kind": "highlight", "session_id": "chat", "source": photo["id"]}}
+    reduced = {**picture_copy(ui.view, 180, 135), "edit": {"kind": "reduced", "session_id": "chat",
+                                                           "source": photo["id"]}}
+    ui.view._runs["sent"] = {"id": "sent", "project_id": "project", "session_id": "chat",
+                             "created_at": "2026-12-10T10:05:00Z", "state": "completed"}
+    ui.emit("sent", "message.user", {"content": "Seleziona — un vaso", "attachments": [photo, highlight, reduced]})
+    qtbot.waitUntil(lambda: (found := ui.find("editPhoto_" + photo["id"])) is not None and found.isVisible())
+    for prepared in (highlight, reduced):
+        shown = ui.find("editPhoto_" + prepared["id"])
+        assert shown is None or not shown.isVisible()
+        assert not ui.editor.canEdit(prepared)
+    # A sent photo is never removed from its message.
+    removed = ui.find("removeImage_" + photo["id"])
+    assert removed is None or not removed.isVisible()
+    click(ui.window, ui.find("editPhoto_" + photo["id"]))
+    qtbot.waitUntil(ui.find("imageEditorPage").isVisible)
+    assert ui.last("image_edit.versions")[1] == {"session_id": "chat", "image_id": photo["id"]}
+    ui.editor.close()
+
+    # In a chat with another provider the button is not there: Kira does not switch provider.
+    ui.view._session = {**ui.view._session, "backend": "ollama", "model": "llama"}
+    ui.view.changed.emit()
+    qtbot.waitUntil(lambda: not ui.find("editPhoto_" + photo["id"]).isVisible())
+    assert not ui.editor.property("chatEditable")
+
+
+def test_a_large_photo_goes_reduced_and_the_editor_says_what_happens_to_its_resolution(app, qtbot):
+    ui = app()
+    photo = picture_copy(ui.view, 4000, 3000, color="#5d7a52")
+    ui.editor.openImage(photo)
+    page = ui.find("imageEditorPage")
+    qtbot.waitUntil(page.isVisible)
+    notice = ui.find("imageEditorSizeNotice")
+    assert notice.isVisible()
+    assert notice.property("text") == ("Foto grande (4000 × 3000): l'immagine nuova avrà la risoluzione del modello, "
+                                       "più bassa.")
+    ui.editor.selectTool("select")
+    assert notice.property("text") == ("Foto grande (4000 × 3000): il resto resta a piena risoluzione, solo la zona "
+                                       "cambiata avrà la risoluzione del modello.")
+    ui.editor.selectTool("format")
+    assert notice.property("text").endswith("più bassa.")
+
+    # Describe on a large photo: the service prepares the reduced copy, which goes alone.
+    ui.editor.selectTool("describe")
+    ui.editor.setText("più luce")
+    click(ui.window, ui.find("imageEditorSubmit"))
+    method, params, received, _ = ui.calls[-1]
+    assert method == "image_edit.prepare" and params == {"session_id": "chat", "source": photo["id"], "tool": "describe"}
+    copy = str(uuid.uuid4())
+    received({"image_edit": {"tool": "describe", "source": photo["id"], "reduced": copy},
+              "attachments": [{"id": copy, "name": "foto-2048px.png"}]})
+    method, params, _, failed = ui.calls[-1]
+    assert method == "run.start" and params["attachments"] == [copy]
+    assert params["image_edit"] == {"tool": "describe", "source": photo["id"], "reduced": copy, "note": "più luce"}
+    failed({"code": "INVALID_ARGUMENT", "message": "No"})
+    ui.editor.dismissError()
+
+    # Select: the reduced copy and its highlighted twin, never the full photo.
+    ui.editor.selectTool("select")
+    area = ui.find("imageEditorBrushArea")
+    qtbot.waitUntil(lambda: area.isVisible() and area.width() > 100)
+    point = at(area, area.width() * 0.5, area.height() * 0.5)
+    QTest.mousePress(ui.window, Qt.MouseButton.LeftButton, pos=point)
+    QTest.mouseRelease(ui.window, Qt.MouseButton.LeftButton, pos=point)
+    ui.editor.setText("un vaso")
+    click(ui.window, ui.find("imageEditorSubmit"))
+    method, params, received, _ = ui.calls[-1]
+    assert method == "image_edit.prepare" and params["tool"] == "select"
+    zone = str(uuid.uuid4())
+    received({"image_edit": {"tool": "select", "source": photo["id"], "reduced": copy, "mask": str(uuid.uuid4()),
+                             "highlight": zone},
+              "attachments": [{"id": copy, "name": "foto-2048px.png"}, {"id": zone, "name": "foto-zone.png"}]})
+    method, params, _, _ = ui.calls[-1]
+    assert method == "run.start" and params["attachments"] == [copy, zone]
+
+
+# ------------------------------------------------------------------------------------- prices
+def test_prices_have_three_decimals_below_ten_cents_and_two_from_ten_cents_up(app, qtbot):
+    from kira.ui.image_editor import amount_text
+
+    assert amount_text(0.0551, "EUR") == "0,055 €" and amount_text(0.06, "EUR") == "0,060 €"
+    assert amount_text(0.18, "EUR") == "0,18 €" and amount_text(0.1, "EUR") == "0,10 €"
+    # An amount that rounds up to ten cents is written as one: «0,10 €», never «0,100 €».
+    assert amount_text(0.09996, "EUR") == "0,10 €" and amount_text(0.0994, "EUR") == "0,099 €"
+    assert amount_text(0.055, "USD") == "$0,055" and amount_text(0.134, "USD") == "$0,13"
+
+    ui = app()
+    ui.view._catalogs["kira_cloud"]["models"].insert(1, {
+        "id": "nano-banana-pro", "name": "Nano Banana Pro", "max_reference_images": 14,
+        "image_edit_tools": ALL_TOOLS, "data_retention": RETAINED,
+        "pricing": {"currency": "EUR", "per_image": 0.1245, "per_reference_image": 0.0022},
+        "capabilities": {"tools": False, "images": True, "image_generation": True}})
+    open_editor(ui, qtbot)
+    original = dict(ui.picture)
+    # Below ten cents: three decimals, on the button and on Retry.
+    assert ui.editor.property("submitText") == "Modifica · circa 0,053 €"
+    ui.editor.setModel("nano-banana-pro")
+    # From ten cents up: two decimals everywhere the editor shows a price.
+    assert ui.editor.property("submitText") == "Modifica · circa 0,13 €"
+    ui.editor.selectTool("select")
+    assert ui.editor.property("priceText") == "circa 0,13 €"
+    ui.editor.selectTool("describe")
+    ui.editor.setText("più luce")
+    click(ui.window, ui.find("imageEditorSubmit"))
+    method, params, received, _ = ui.calls[-1]
+    assert method == "session.configure"
+    received({"session": {**ui.view._session, "model": "nano-banana-pro"}})
+    qtbot.waitUntil(lambda: "run.start" in ui.methods())
+    ui.last("run.start")[2]({"run": {"id": "pro", "project_id": "project", "session_id": "chat",
+                                     "state": "queued", "created_at": "2026-12-10T10:02:00Z"}})
+    ui.emit("pro", "tool.completed", {"tool_id": "t", "name": "kira_cloud.image_generation", "result": {
+        "ok": False, "error": {"code": "image_failed", "message": "no"}}})
+    ui.emit("pro", "run.state", {"state": "failed"})
+    assert ui.find("imageEditorRetry").property("text") == "Riprova · circa 0,13 €"
+
+    # The real cost of each version, with the same rule.
+    ui.editor.dismissError()
+    edited, cheap = picture_copy(ui.view, color="#20304a"), picture_copy(ui.view, color="#30404a")
+    ui.last("image_edit.versions")[2]({"root": original["id"], "versions": [
+        {**original, "parent": "", "tool": "", "cost": {}, "model": "nano-banana-3", "run_id": "first"},
+        {**edited, "parent": original["id"], "tool": "describe", "cost": {"eur": 0.1312, "usd": None},
+         "model": "nano-banana-pro", "run_id": "pro", "origin": "generated"},
+        {**cheap, "parent": original["id"], "tool": "select", "cost": {"eur": 0.0601, "usd": None},
+         "model": "nano-banana-3", "run_id": "cheap", "origin": "generated"}]})
+    assert [row["title"] for row in ui.editor.property("versions")] == [
+        "Originale · creata in chat", "1 · Descrivi · 0,13 €", "2 · Seleziona · 0,060 €"]
+
+
+# ------------------------------------------------------------------------------- the top bar
+def bar_state(ui):
+    """What the top bar shows, and which of its words are cut."""
+    page = ui.find("imageEditorPage")
+    right = page.mapToScene(page.boundingRect().topRight()).x()
+    cut = [child.property("text") for child in walk(ui.find("imageEditorTopBar"))
+           if child.isVisible() and child.metaObject().className() == "QQuickText" and child.property("truncated")]
+    outside = [name for name in ("imageEditorBack", "imageEditorModel", "imageEditorSave", "imageEditorVersionsToggle",
+                                 "imageEditorAfter")
+               if ui.find(name).mapToScene(ui.find(name).boundingRect().topRight()).x() > right + 1]
+    return {"cut": cut, "outside": outside, "title": ui.find("imageEditorTitle").isVisible(),
+            "chip": ui.find("imageEditorRetention").isVisible(),
+            "shield": ui.find("imageEditorRetentionShield").isVisible()}
+
+
+@pytest.mark.parametrize("family,size", [("", 13), ("DejaVu Sans", 15), ("DejaVu Sans", 16)])
+def test_the_top_bar_keeps_the_way_back_the_model_and_its_retention_whole(app, qtbot, family, size):
+    ui = app()
+    appearance = ui.engine.rootContext().contextProperty("appearance")
+    if family:
+        appearance.setStyle("ui_family", family)
+    appearance.setOption("ui_size", size)
+    qtbot.waitUntil(lambda: appearance.property("uiFont").pixelSize() == size)
+    open_editor(ui, qtbot)
+    # The longest words of the catalog: «Senza conservazione zero (fino a 30 giorni)».
+    assert ui.editor.property("retention")["label"] == "Senza conservazione zero (fino a 30 giorni)"
+    for language in ("it", "en"):
+        ui.localization.setLanguage(language)
+        ui.window.resize(1380, 900)
+        qtbot.wait(80)
+        state = bar_state(ui)
+        # The size of the owner's window: everything whole, the retention with its words.
+        assert state["cut"] == [] and state["outside"] == [], (language, state)
+        assert state["chip"] and not state["shield"], (language, state)
+        ui.window.resize(1093, 614)
+        qtbot.wait(80)
+        state = bar_state(ui)
+        assert state["cut"] == [] and state["outside"] == [], (language, state)
+    ui.localization.setLanguage("it")
+
+
+def test_a_really_narrow_window_keeps_the_shield_and_its_words_in_the_tooltip(app, qtbot):
+    ui = app()
+    open_editor(ui, qtbot)
+    ui.window.resize(1380, 900)
+    qtbot.wait(80)
+    assert bar_state(ui)["title"]  # with room to spare, the title too
+    ui.window.resize(900, 600)
+    qtbot.wait(80)
+    state = bar_state(ui)
+    assert not state["title"] and not state["chip"] and state["shield"], state
+    assert state["cut"] == [] and state["outside"] == [], state
+    shield = ui.find("imageEditorRetentionShield")
+    assert evaluate(shield, "ToolTip.text") == "Senza conservazione zero (fino a 30 giorni)"
+    assert evaluate(shield, "Accessible.name") == "Senza conservazione zero (fino a 30 giorni)"
+    assert "Senza conservazione zero (fino a 30 giorni)" in evaluate(ui.find("imageEditorModel"), "Accessible.name")
+
+
+@pytest.mark.parametrize("size", [13, 16])
+def test_every_edit_button_keeps_its_word_whole(app, qtbot, size):
+    ui = app()
+    appearance = ui.engine.rootContext().contextProperty("appearance")
+    appearance.setOption("ui_size", size)
+    qtbot.waitUntil(lambda: appearance.property("uiFont").pixelSize() == size)
+    photo = picture_copy(ui.view, 400, 300, color="#6a8fb0")
+    ui.view.addDraftImage({**photo, "preview_url": ui.view.imagePreview(photo)}, ("project", "chat"))
+    saved = Path(ui.view._project["root"]) / "generated_images" / ui.picture["name"]
+    ui.emit("first", "message.completed", {"content": "", "item_id": "answer",
+                                           "attachments": [{**ui.picture, "path": str(saved)}]})
+    names = ("editImage_" + ui.picture["id"], "editPhoto_" + photo["id"])
+    qtbot.waitUntil(lambda: all((found := ui.find(name)) is not None and found.isVisible() for name in names))
+    for language, word in (("it", "Modifica"), ("en", "Edit")):
+        ui.localization.setLanguage(language)
+        qtbot.wait(60)
+        for name in names:
+            labels = [child for child in walk(ui.find(name)) if child.metaObject().className() == "QQuickText"
+                      and child.property("text") == word]
+            assert labels and not any(label.property("truncated") for label in labels), (name, language)
+    ui.localization.setLanguage("it")

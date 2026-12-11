@@ -1250,12 +1250,17 @@ se inviarla di nuovo.
 ### L'editor delle immagini
 
 Sotto ogni immagine creata da Kira Cloud, accanto ad **Apri**, c'è
-**Modifica**. Apre l'editor al posto della chat (la barra laterale resta,
-ridotta alle icone); **Torna alla chat** o **Esc** lo chiudono. Se hai colorato
-una zona che non hai ancora inviato, Kira chiede prima di lasciarla.
+**Modifica**. In una chat di Kira Cloud c'è anche sulle tue foto: su quella
+allegata nel campo di testo, prima di inviare (accanto a **Rimuovi**), e su
+quelle dei messaggi già inviati. Apre l'editor al posto della chat (la barra
+laterale resta, ridotta alle icone); **Torna alla chat** o **Esc** lo chiudono.
+Se hai colorato una zona che non hai ancora inviato, Kira chiede prima di
+lasciarla.
 
 - **In alto**: il modello che farà la modifica, con l'etichetta della
-  conservazione dei dati che il catalogo indica per quel modello; **Prima** e
+  conservazione dei dati che il catalogo indica per quel modello (in una
+  finestra molto stretta resta lo scudo, e le parole compaiono al passaggio del
+  mouse); **Prima** e
   **Dopo** per confrontare la versione scelta con quella da cui è partita;
   **Salva una copia…** per salvarla in PNG dove scegli tu.
 - **A sinistra, gli strumenti**:
@@ -1280,8 +1285,19 @@ una zona che non hai ancora inviato, Kira chiede prima di lasciarla.
 Gli strumenti che un modello non ha restano visibili ma spenti, con il motivo:
 **Non ancora provato con questo modello**, **Questo modello non accetta
 immagini** o **Questo modello accetta una sola immagine**. Kira propone il
-modello che ha creato l'immagine se sa modificarla, altrimenti Nano Banana 3.
-Il modello scelto nell'editor diventa il modello della chat.
+modello che ha creato l'immagine se sa modificarla, altrimenti Nano Banana 3
+(anche per le tue foto). Il modello scelto nell'editor diventa il modello della
+chat.
+
+Con una foto del campo di testo, la prima modifica la manda con il suo messaggio
+e la toglie dal campo di testo, così non parte due volte; nelle versioni
+l'originale è **Originale · la tua foto**. Una foto più grande di 2048 pixel
+sul lato lungo arriva al modello ridotta, insieme alla zona colorata, e una
+riga lo dice: con **Descrivi**, **Stile** e **Formato** l'immagine nuova ha la
+risoluzione del modello, più bassa; con **Seleziona** e **Cancella** il resto
+della foto resta a piena risoluzione e solo la zona cambiata ha quella del
+modello. Una foto molto dettagliata si riduce ancora finché le immagini della
+modifica stanno nei limiti. Dove la foto è trasparente, la trasparenza resta.
 
 Ogni modifica è un messaggio normale della stessa chat: il testo è il nome
 dello strumento e la sua frase fissa con le tue parole, nella lingua
@@ -1290,8 +1306,9 @@ dell'interfaccia, e le immagini sono allegati espliciti (al massimo quattro e
 **Seleziona** e **Cancella** anche una sua copia con la zona evidenziata in
 magenta, che vede solo il modello; **Formato** invia la versione posata su una
 tela del formato nuovo, e il formato viaggia come scelta esplicita, mai letto
-dal testo. Selezioni, copie evidenziate e tele sono preparate sul computer,
-tra le copie private di Kira in `image-attachments/`. Quando la risposta
+dal testo. Selezioni, copie evidenziate, copie ridotte e tele sono preparate
+sul computer, tra le copie private di Kira in `image-attachments/`, e non si
+possono modificare a loro volta. Quando la risposta
 arriva, Kira rimette i pixel originali fuori dalla zona (o nel riquadro della
 tela): cambia solo ciò che hai indicato. Se il modello ha ridisegnato anche il
 resto, Kira tiene la sua immagine e lo scrive: «Il modello ha cambiato anche il
