@@ -7,12 +7,11 @@ resort. The probe only runs ``nvidia-smi`` and looks for the Vulkan loader.
 
 from __future__ import annotations
 
-import ctypes.util
 from dataclasses import dataclass
+import glob
 import os
 from pathlib import Path
 import platform
-import shutil
 import subprocess
 import sys
 
@@ -40,20 +39,62 @@ def _x64() -> bool:
 
 
 def _nvidia_smi() -> str | None:
-    found = shutil.which("nvidia-smi")
-    if found:
-        return found
+    """The absolute path of nvidia-smi, never one in the current folder.
+
+    ``shutil.which`` on Windows looks in the current folder first, and a relative PATH
+    entry means the current folder anywhere: a program planted there would run. Windows
+    drivers install nvidia-smi in System32, which is looked at first.
+    """
     if sys.platform == "win32":
-        candidate = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "nvidia-smi.exe"
+        root = os.environ.get("SystemRoot", r"C:\Windows")
+        candidate = Path(root if Path(root).is_absolute() else r"C:\Windows") / "System32" / "nvidia-smi.exe"
         if candidate.is_file():
             return str(candidate)
+    name = "nvidia-smi.exe" if sys.platform == "win32" else "nvidia-smi"
+    try:
+        current = Path.cwd().resolve()
+    except OSError:
+        current = None
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        folder = Path(entry)
+        if not entry or not folder.is_absolute():
+            continue
+        try:
+            if current is not None and folder.resolve() == current:
+                continue
+            candidate = folder / name
+            if candidate.is_file() and (sys.platform == "win32" or os.access(candidate, os.X_OK)):
+                return str(candidate)
+        except OSError:
+            continue
     return None
+
+
+#: Where Linux distributions install shared libraries; LD_LIBRARY_PATH adds its absolute folders.
+_LIBRARY_GLOBS = ("/usr/lib/*/libvulkan.so.1", "/lib/*/libvulkan.so.1", "/usr/lib64/libvulkan.so.1",
+                  "/usr/lib/libvulkan.so.1", "/usr/local/lib/libvulkan.so.1")
+
+
+def _vulkan_library() -> bool:
+    """Whether the Vulkan loader is installed, by its file alone.
+
+    ``ctypes.util.find_library`` falls back to running ``gcc`` or ``ld`` from PATH, and a
+    relative PATH entry would make that a program in the current folder: nothing runs here.
+    """
+    folders = [Path(entry) for entry in os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep)
+               if entry and Path(entry).is_absolute()]
+    try:
+        if any((folder / "libvulkan.so.1").is_file() for folder in folders):
+            return True
+        return any(Path(match).is_file() for pattern in _LIBRARY_GLOBS for match in glob.glob(pattern))
+    except OSError:
+        return False
 
 
 def _vulkan_loader() -> bool:
     if sys.platform == "win32":
         return (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "vulkan-1.dll").is_file()
-    if not ctypes.util.find_library("vulkan"):
+    if not _vulkan_library():
         return False
     # A render node means a GPU driver is loaded; without one only a software device exists.
     return any(Path("/dev/dri").glob("renderD*"))
