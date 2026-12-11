@@ -1181,6 +1181,15 @@ modelli in parallelo in chat diverse, entro il limite di richieste
 contemporanee del piano. `kira-auto` e `kira-eco` sono due scelte rapide: un
 modello equilibrato per il lavoro di tutti i giorni e uno più economico.
 
+Per ogni modello il catalogo dice anche se chi lo esegue può conservare i dati
+dopo la risposta: **Conservazione zero** (Kira Cloud manda le richieste solo a
+server che non conservano testi, immagini e audio dopo la risposta), **Senza
+conservazione zero**, con il periodo tra parentesi quando è dichiarato, oppure
+**Non dichiarato**. Kira mostra le parole del catalogo nell'elenco dei modelli,
+sulle schede e nella riga sotto il campo di scrittura; il filtro
+**Conservazione zero** lascia solo i modelli che non conservano i dati. Se il
+catalogo non lo dice, Kira non mostra niente.
+
 ### Strumenti, contesto e ragionamento
 
 Gli strumenti sono eseguiti da Kira con i permessi, la modalità e le

@@ -342,6 +342,9 @@ per trovarne uno, gli stessi della pagina **Modelli**:
 - **Tutti · Testo · Immagini · Audio**: mostra solo i modelli che scrivono,
   quelli che creano immagini oppure quelli che leggono il testo ad alta voce.
   Compaiono solo i tipi che il provider offre.
+- **Conservazione zero**: con Kira Cloud mostra solo i modelli che non
+  conservano i dati dopo la risposta; il numero conta quelli del tipo scelto.
+  Compare quando nell'elenco ci sono modelli di entrambi i tipi.
 - **Ordina**: **Consigliati** segue l'ordine proposto dal provider; **Più
   economici** e **Più costosi** ordinano per prezzo (per il testo il costo di
   tre parti lette e una scritta, per le immagini il costo di un'immagine, per
@@ -352,9 +355,14 @@ per trovarne uno, gli stessi della pagina **Modelli**:
   modelli; **Scelte rapide** raccoglie le scelte pronte del provider.
 - **Mostra tutti** toglie i filtri.
 
-Nell'elenco ogni modello riporta la casa e il prezzo accanto al nome. Il
-modello in uso resta sempre in elenco, anche quando i filtri lo
-nasconderebbero. Nella pagina **Modelli** le schede sono raggruppate per casa
+Nell'elenco ogni modello riporta la casa e il prezzo accanto al nome; con Kira
+Cloud anche per quanto tempo chi lo esegue può conservare i dati, con le parole
+del catalogo («Conservazione zero», «Senza conservazione zero (fino a 30
+giorni)», «Non dichiarato»). Le stesse parole sono sulle schede della pagina
+**Modelli**, con la loro spiegazione sotto i filtri, e nella riga sotto il
+campo di scrittura per il modello in uso: passandoci sopra con il mouse
+compare la spiegazione. Il modello in uso resta sempre in elenco, anche quando
+i filtri lo nasconderebbero. Nella pagina **Modelli** le schede sono raggruppate per casa
 produttrice, oppure in un'unica classifica quando scegli un ordine per prezzo
 o capacità. Gli aiuti non compaiono per gli elenchi corti.
 

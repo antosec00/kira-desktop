@@ -10,6 +10,16 @@ ComboBox {
     property var detailFor: null
     // Optional: a function giving the name of a small icon drawn before a row (for example "wave").
     property var iconFor: null
+    // Optional: a function giving a value for the end of a row, drawn by the `trailing` component
+    // in a column of fixed width (`trailingWidth`) so that it lines up from row to row. The
+    // component's parent offers `value`, `emphasized` and `highlightedInk`; a row without a
+    // value leaves the column empty.
+    property var trailingFor: null
+    property Component trailing: null
+    property real trailingWidth: 0
+    // Optional: an item whose left edge and width the open list takes, to make room for long rows.
+    property Item listSpan: null
+    property real listSpanOffset: 0
     palette.dark: appearance.colors.muted
     hoverEnabled: true
     HoverHandler { cursorShape: appearance.pointerCursors && control.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -28,7 +38,9 @@ ComboBox {
         id: list
         objectName: "comboPopup"
         y: control.height + 4
-        width: Math.max(control.width, 120)
+        x: control.listSpan ? control.listSpanOffset : 0
+        width: control.listSpan ? Math.max(control.listSpan.width, control.width) : Math.max(control.width, 120)
+        onAboutToShow: control.listSpanOffset = control.listSpan ? control.listSpan.mapToItem(control, 0, 0).x : 0
         implicitHeight: Math.min(view.contentHeight + topPadding + bottomPadding, 360)
         padding: 6
         modal: true; dim: false
@@ -61,9 +73,12 @@ ComboBox {
         width: ListView.view.width
         height: Math.max(34, appearance.uiFont.pixelSize + 20)
         readonly property string rowIcon: control.iconFor ? String(control.iconFor(entry.model) || "") : ""
-        leftPadding: rowIcon.length > 0 ? 34 : 12; rightPadding: rowDetail.visible ? rowDetail.width + 24 : 12
+        readonly property bool hasTrailing: control.trailing !== null && control.trailingWidth > 0
+        readonly property real trailingSpace: hasTrailing ? control.trailingWidth + 14 : 0
+        leftPadding: rowIcon.length > 0 ? 34 : 12; rightPadding: (rowDetail.visible ? rowDetail.width + 24 : 12) + trailingSpace
         text: model[control.textRole]
-        Accessible.name: text
+        Accessible.name: rowTrailing.item && String(rowTrailing.item.Accessible.name || "").length > 0
+            ? text + ", " + rowTrailing.item.Accessible.name : text
         palette.base: control.palette.base
         palette.text: control.palette.text
         palette.highlight: control.palette.highlight
@@ -81,13 +96,25 @@ ComboBox {
             anchors.left: parent.left; anchors.leftMargin: 11
             anchors.verticalCenter: parent.verticalCenter
         }
+        Loader {
+            id: rowTrailing
+            objectName: "comboRowTrailing"
+            readonly property var value: entry.hasTrailing && control.trailingFor ? control.trailingFor(entry.model) : null
+            readonly property bool emphasized: entry.emphasized
+            readonly property color highlightedInk: entry.palette.highlightedText
+            active: entry.hasTrailing && !!value
+            sourceComponent: control.trailing
+            width: control.trailingWidth
+            anchors.right: parent.right; anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+        }
         Text {
             id: rowDetail
             objectName: "comboRowDetail"
             visible: text.length > 0
-            anchors.right: parent.right; anchors.rightMargin: 12
+            anchors.right: parent.right; anchors.rightMargin: 12 + entry.trailingSpace
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, Math.max(0, parent.width * 0.6))
+            width: Math.min(implicitWidth, Math.max(0, (parent.width - entry.trailingSpace) * 0.6))
             text: control.detailFor ? String(control.detailFor(entry.model) || "") : ""
             textFormat: Text.PlainText
             elide: Text.ElideLeft

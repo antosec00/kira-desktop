@@ -15,6 +15,7 @@ ColumnLayout {
     readonly property int chipHeight: (compact ? 26 : 30) + Math.max(0, appearance.uiFont.pixelSize - 13)
     readonly property int chipFont: Math.max(10, appearance.uiFont.pixelSize - 1)
     readonly property bool filtered: view.kind !== "all" || String(view.group || "").length > 0 || String(view.query || "").length > 0
+        || view.zero_only === true
     // Enter in the search field: the host may open its list of results.
     signal searchAccepted()
     visible: view.useful === true
@@ -64,6 +65,50 @@ ColumnLayout {
                 checked: bar.view.kind === modelData.id
                 onClicked: workspace.setModelKind(modelData.id)
                 Accessible.name: text
+            }
+        }
+        // Only the models that keep nothing after the answer: offered when the list has both kinds.
+        KButton {
+            id: zeroChip
+            objectName: bar.prefix + "ModelZeroRetention"
+            readonly property color ink: appearance.colors.success
+            visible: (bar.view.zero_count || 0) > 0
+            implicitHeight: bar.chipHeight; cornerRadius: height / 2; font.pixelSize: bar.chipFont
+            implicitWidth: zeroRow.implicitWidth + 24
+            text: qsTr("Conservazione zero · %1").arg(bar.view.zero_count || 0)
+            checked: bar.view.zero_only === true
+            onClicked: workspace.setModelZeroRetention(!(bar.view.zero_only === true))
+            Accessible.name: text
+            Accessible.checkable: true
+            Accessible.checked: checked
+            contentItem: Item {
+                Row {
+                    id: zeroRow
+                    anchors.centerIn: parent
+                    spacing: 6
+                    KIcon {
+                        name: "shield-check"
+                        ink: zeroChip.checked ? appearance.colors.background : zeroChip.ink
+                        strokeWidth: 2
+                        width: Math.max(12, bar.chipFont + 1); height: width
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Text {
+                        objectName: bar.prefix + "ModelZeroRetentionText"
+                        text: zeroChip.text
+                        textFormat: Text.PlainText
+                        font: zeroChip.font
+                        color: zeroChip.checked ? appearance.colors.background : zeroChip.ink
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                }
+            }
+            background: Rectangle {
+                radius: zeroChip.cornerRadius
+                color: zeroChip.checked ? (zeroChip.down ? Qt.darker(zeroChip.ink, 1.12) : zeroChip.ink)
+                     : zeroChip.down ? appearance.colors.pressed : zeroChip.hovered ? appearance.colors.hover : appearance.colors.surfaceAlt
+                border.width: zeroChip.visualFocus ? 2 : 1
+                border.color: zeroChip.visualFocus ? appearance.colors.accent : zeroChip.ink
             }
         }
         Text {

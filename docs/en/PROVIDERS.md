@@ -1131,6 +1131,15 @@ in different chats, within the plan's simultaneous request limit. `kira-auto`
 and `kira-eco` are two quick choices: a balanced model for everyday work and a
 cheaper one.
 
+For each model the catalog also says whether whoever runs it may keep the data
+after the answer: **Zero data retention** (Kira Cloud sends requests only to
+servers that do not keep text, images or audio after the answer), **No zero
+data retention**, with the period in brackets when declared, or **Not
+declared**. Kira shows the catalog's words in the model list, on the cards
+and on the line under the composer; the **Zero data retention** filter keeps
+only the models that do not keep data. When the catalog does not say, Kira
+shows nothing.
+
 ### Tools, context and reasoning
 
 Tools are executed by Kira under the project's permissions, mode and

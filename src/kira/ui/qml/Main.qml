@@ -2868,6 +2868,22 @@ ApplicationWindow {
                                                 // Who makes each model and what it costs, beside its name.
                                                 iconFor: function(row) { const item = row && row.modelData !== undefined ? row.modelData : row; return item && item.capabilities && item.capabilities.audio_generation === true ? "wave" : item && item.capabilities && item.capabilities.image_generation === true ? "image" : "" }
                                                 detailFor: function(row) { return kformat.modelDetail(row && row.modelData !== undefined ? row.modelData : row) }
+                                                // How long each model's data may be kept, in one column so the words line up;
+                                                // the list then takes the whole panel, to keep the names whole.
+                                                trailingFor: function(row) { const item = row && row.modelData !== undefined ? row.modelData : row; return item && item.data_retention ? item.data_retention : null }
+                                                trailing: Component { RetentionLabel { pill: false; retention: parent ? parent.value : null; emphasized: !!parent && parent.emphasized; emphasizedInk: parent ? parent.highlightedInk : appearance.colors.text } }
+                                                trailingWidth: {
+                                                    const rows = workspace.organizedModels
+                                                    let widest = 0
+                                                    for (let i = 0; i < rows.length; i++) {
+                                                        const words = modelRetentionWords.wordsFor(rows[i].data_retention)
+                                                        if (words.length > 0) widest = Math.max(widest, modelRetentionMetrics.advanceWidth(words))
+                                                    }
+                                                    return widest > 0 ? Math.ceil(widest) + modelRetentionWords.textSize + 9 : 0
+                                                }
+                                                listSpan: trailingWidth > 0 ? controlsColumn : null
+                                                RetentionLabel { id: modelRetentionWords; visible: false }
+                                                FontMetrics { id: modelRetentionMetrics; font.family: appearance.uiFont.family; font.pixelSize: modelRetentionWords.textSize }
                                                 // Read from the list being shown, so a new order never points at another model.
                                                 currentIndex: { const rows = workspace.organizedModels; for (let i = 0; i < rows.length; i++) if (rows[i].id === workspace.selectedModel) return i; return -1 }
                                                 displayText: currentIndex < 0 ? (workspace.selectedModel || qsTr("Scegli un modello…")) : currentText
@@ -2949,12 +2965,42 @@ ApplicationWindow {
                                             font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 3)
                                             color: chatPermissionRow.hostAccess || chatPermissionRow.codexCommands ? appearance.colors.warning : muted
                                             Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                            // Beside a retention label this text gives way first: it wraps before the label shortens.
+                                            Layout.preferredWidth: chatRetention.visible ? Math.min(implicitWidth, 140) : -1
+                                            Layout.minimumWidth: chatRetention.visible ? Math.min(implicitWidth, 140) : 0
                                             Accessible.description: chatPermissionRow.codexCommands ? codexNotice : ""
                                             HoverHandler { id: permissionSummaryHover; enabled: chatPermissionRow.codexCommands }
                                             KToolTip { objectName: "codexPermissionNotice"; visible: chatPermissionRow.codexCommands && permissionSummaryHover.hovered; text: parent.codexNotice }
                                         }
+                                        // How long the data sent to the model in use may be kept, from its catalog
+                                        // row; a provider that does not say leaves the line as it was. When room is
+                                        // short the permission text wraps first, then these words shorten.
+                                        RetentionLabel {
+                                            id: chatRetention
+                                            objectName: "chatRetention"
+                                            pill: false; explains: true
+                                            retention: workspace.selectedModelRetention
+                                            textSize: Math.max(9, appearance.uiFont.pixelSize - 3)
+                                            hint: qsTr("Nella pagina Modelli il filtro «Conservazione zero» mostra solo i modelli che non conservano i dati.")
+                                            Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                                            // Filling up to its own width: only so can the layout shorten it.
+                                            Layout.fillWidth: true
+                                            Layout.preferredWidth: implicitWidth
+                                            Layout.maximumWidth: implicitWidth
+                                            Layout.minimumWidth: Math.min(implicitWidth, textSize * 6)
+                                        }
+                                        Text {
+                                            objectName: "chatRetentionSeparator"
+                                            visible: chatRetention.visible && chatCostSummary.visible
+                                            text: "·"
+                                            textFormat: Text.PlainText
+                                            font.family: appearance.uiFont.family; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 3)
+                                            color: muted
+                                            Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                                        }
                                         // What this chat has cost so far, in the provider's currency (euro for Kira Cloud).
                                         Text {
+                                            id: chatCostSummary
                                             objectName: "chatCostSummary"
                                             readonly property var gauge: contextWindowGauge.gaugeData
                                             visible: workspace.sessionId.length > 0 && (gauge.cost_badge || "").length > 0 && gauge.billing_mode === "api"
@@ -3190,6 +3236,31 @@ ApplicationWindow {
                         OpenRouterPane { objectName: "openrouterPane"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "openrouter"; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
                         ReadText { objectName: "claudeCodePersonalNotice"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "claude_code"; text: qsTr("Claude Code usa l'accesso già fatto nel tuo Claude Code locale: Kira non legge né conserva le credenziali. Solo per uso personale: non distribuire Kira con questo provider. I permessi del progetto decidono gli strumenti di Claude Code; Kira blocca i percorsi fuori dal progetto e registra le azioni osservate."); Layout.fillWidth: true; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin; color: muted; wrapMode: Text.Wrap }
                         ModelFilterBar { objectName: "pageModelFilters"; view: modelsPage.shownView; prefix: "page"; visible: modelsPage.shownProviderEnabled && modelsPage.shownView.useful === true; Layout.fillWidth: true; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
+                        // What the labels on the cards mean, in the words of the legend published on the site.
+                        RowLayout {
+                            id: retentionLegend
+                            objectName: "modelsRetentionLegend"
+                            readonly property var zeroRow: modelsPage.shownRows.find(function(row) { return !!row.data_retention && row.data_retention.mode === "zero" }) || null
+                            visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "kira_cloud" && modelsPage.shownSections.length > 0
+                                && modelsPage.shownRows.some(function(row) { return !!row.data_retention })
+                            Layout.fillWidth: true; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin
+                            spacing: 8
+                            RetentionLabel {
+                                objectName: "modelsRetentionLegendLabel"
+                                pill: false
+                                retention: retentionLegend.zeroRow ? retentionLegend.zeroRow.data_retention : null
+                                textSize: Math.max(9, appearance.uiFont.pixelSize - 1)
+                                Layout.alignment: Qt.AlignTop
+                            }
+                            Text {
+                                objectName: "modelsRetentionLegendText"
+                                text: qsTr("Kira Cloud manda le richieste solo a server che non conservano testi, immagini e audio dopo la risposta. Con gli altri modelli chi li esegue può conservarli per un periodo limitato (tra parentesi, se lo dichiara), per esempio per i controlli contro gli abusi.")
+                                textFormat: Text.PlainText; wrapMode: Text.Wrap
+                                color: appearance.colors.textSecondary
+                                font.family: appearance.uiFont.family; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 1)
+                                Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                            }
+                        }
                         RowLayout {
                             objectName: "modelsNoMatch"
                             visible: modelsPage.shownProviderEnabled && modelsPage.shownRows.length > 0 && modelsPage.shownSections.length === 0
@@ -3238,6 +3309,13 @@ ApplicationWindow {
                                             Layout.fillWidth: true; spacing: 10
                                             Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: modelCard.modelData.name || modelCard.modelData.id; color: appearance.colors.text; font.pixelSize: appearance.uiFont.pixelSize + 4; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
                                             Text { font.family: appearance.codeFont.family; textFormat: Text.PlainText; text: modelCard.modelData.id; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); elide: Text.ElideMiddle; Layout.maximumWidth: 200 }
+                                        }
+                                        // How long the data may be kept, as Kira Cloud's catalog states it.
+                                        RetentionLabel {
+                                            objectName: "modelRetention_" + modelCard.modelData.id
+                                            retention: modelsPage.shownBackend === "kira_cloud" ? modelCard.modelData.data_retention || null : null
+                                            explains: true
+                                            Layout.maximumWidth: modelColumn.width
                                         }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelMaker_" + modelCard.modelData.id; text: modelsPage.shownView.sort !== "recommended" && modelCard.modelData.group !== "__quick__" ? kformat.modelGroupLabel(modelCard.modelData.group) : ""; visible: text.length > 0; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); Layout.fillWidth: true; elide: Text.ElideRight }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelDescription_" + modelCard.modelData.id; text: String(modelCard.modelData.description || ""); visible: text.length > 0; color: appearance.colors.text; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }

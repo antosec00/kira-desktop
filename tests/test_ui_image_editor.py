@@ -278,20 +278,20 @@ def test_retention_label_shows_the_gateway_words_with_a_shield_for_each_state(qa
         label.setProperty("retention", ZERO)
         assert state() == ("Conservazione zero", "shield-check", QColor(colors["success"]), "Conservazione zero",
                            True)
-        label.setProperty("retention", {"mode": "undeclared", "days": None, "label": "", "labels": {}})
-        assert state()[:2] == ("Non dichiarato", "shield-question") and state()[2] == QColor(colors["muted"])
-        # Kira's words for the state when the gateway sent none.
+        label.setProperty("retention", {"mode": "undeclared", "days": None, "label": "Non dichiarato",
+                                        "labels": {"it": "Non dichiarato", "en": "Not declared"}})
+        assert state()[:2] == ("Non dichiarato", "shield-question") and state()[2] == QColor(colors["textSecondary"])
+        # Kira never makes up words of its own: without the gateway's, nothing is shown.
         label.setProperty("retention", {"mode": "retained", "days": 7, "label": "", "labels": {}})
-        assert state()[0] == "Senza conservazione zero (fino a 7 giorni)"
-        label.setProperty("retention", {"mode": "retained", "days": None, "label": "", "labels": {}})
-        assert state()[0] == "Senza conservazione zero"
+        assert state()[0] == "" and not label.isVisible()
 
         localization.setLanguage("en")
         label.setProperty("retention", dict(RETAINED))
         assert state()[0] == "No zero data retention (up to 30 days)"
         label.setProperty("retention", {"mode": "zero", "days": None, "label": "Conservazione zero", "labels": {}})
-        assert state()[0] == "Conservazione zero"  # the gateway's words win over Kira's own
-        label.setProperty("retention", {"mode": "undeclared", "days": None, "label": "", "labels": {}})
+        assert state()[0] == "Conservazione zero"  # the label the gateway gave, when none is in this language
+        label.setProperty("retention", {"mode": "undeclared", "days": None, "label": "Non dichiarato",
+                                        "labels": {"it": "Non dichiarato", "en": "Not declared"}})
         assert state()[0] == "Not declared"
 
         # Nothing known: nothing shown, and it takes no room.

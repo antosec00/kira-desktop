@@ -676,6 +676,7 @@ class Workspace(QObject):
         # How the model list is being read: kind, maker and words are for this sitting,
         # the preferred order is remembered with the other interface preferences.
         self._model_kind, self._model_group, self._model_query = "all", "", ""
+        self._model_zero_only = False
         self.changed.connect(self.modelViewChanged)
         self.preferencesChanged.connect(self.modelViewChanged)
         self.preferencesChanged.connect(self.providersChanged)
@@ -1892,6 +1893,14 @@ class Workspace(QObject):
         name = row.get("name") if row else None
         return " ".join(name.split()) if isinstance(name, str) and name.strip() else self._model
 
+    @qt_property("QVariantMap", notify=changed)
+    def selectedModelRetention(self) -> Json:
+        """How long the operator of the chat's model may keep the data, as its catalog row says; {} if unknown."""
+        rows = (self.provider_catalog() or {}).get("models", [])
+        row = next((item for item in rows if isinstance(item, dict) and item.get("id") == self._model),
+                   None) if isinstance(rows, list) else None
+        return model_catalog.retention(row) if row else {}
+
     @qt_property(str, notify=changed)
     def selectedEffort(self) -> str:
         return self._effort
@@ -1972,7 +1981,8 @@ class Workspace(QObject):
     # ------------------------------------------------------------------ choosing a model
     def _model_state(self) -> Json:
         return {"kind_filter": self._model_kind, "group_filter": self._model_group,
-                "sort": str(self._preferences.get("model_sort") or "recommended"), "query": self._model_query}
+                "sort": str(self._preferences.get("model_sort") or "recommended"), "query": self._model_query,
+                "zero_only": self._model_zero_only}
 
     @qt_property("QVariantMap", notify=modelViewChanged)
     def modelView(self) -> Json:
@@ -2000,6 +2010,13 @@ class Workspace(QObject):
             self._model_kind, self._model_group = kind, ""
             self.modelViewChanged.emit()
 
+    @Slot(bool)
+    def setModelZeroRetention(self, on: bool) -> None:
+        """Only the models that keep nothing after the answer; it combines with the other filters."""
+        if bool(on) != self._model_zero_only:
+            self._model_zero_only = bool(on)
+            self.modelViewChanged.emit()
+
     @Slot(str)
     def setModelGroup(self, group: str) -> None:
         group = group[:60]
@@ -2021,8 +2038,9 @@ class Workspace(QObject):
 
     @Slot()
     def resetModelView(self) -> None:
-        if (self._model_kind, self._model_group, self._model_query) != ("all", "", ""):
+        if (self._model_kind, self._model_group, self._model_query, self._model_zero_only) != ("all", "", "", False):
             self._model_kind, self._model_group, self._model_query = "all", "", ""
+            self._model_zero_only = False
             self.modelViewChanged.emit()
 
     def direct_account_id(self) -> str:

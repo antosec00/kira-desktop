@@ -80,6 +80,17 @@ def score(row: Json) -> float:
     return _number(scores.get({"image": "image", "audio": "audio"}.get(kind(row), "intelligence")))
 
 
+def retention(row: Json) -> Json:
+    """The model's data retention as the catalog row carries it ({mode, days, label, labels}); {} if unknown."""
+    value = row.get("data_retention") if isinstance(row, dict) else None
+    return dict(value) if isinstance(value, dict) and value.get("mode") in {"zero", "retained", "undeclared"} else {}
+
+
+def zero_retention(row: Json) -> bool:
+    """The catalog states that nothing sent to this model is kept after the answer."""
+    return retention(row).get("mode") == "zero"
+
+
 def _matches(row: Json, words: list[str]) -> bool:
     label = group(row)
     haystack = " ".join(str(part) for part in (row.get("name"), row.get("id"), "" if label == QUICK else label)
@@ -88,20 +99,24 @@ def _matches(row: Json, words: list[str]) -> bool:
 
 
 def view(rows: Any, *, kind_filter: str = "all", group_filter: str = "", sort: str = "recommended",
-         query: str = "") -> Json:
+         query: str = "", zero_only: bool = False) -> Json:
     """The choices that make sense for these rows, with the requested ones made valid.
 
-    A filter kept from another provider (a maker it does not have, pictures it cannot make)
-    is dropped instead of emptying the list.
+    A filter kept from another provider (a maker it does not have, pictures it cannot make,
+    retention it does not state) is dropped instead of emptying the list.
     """
     models = [row for row in rows if isinstance(row, dict) and row.get("id")] if isinstance(rows, list) else []
     kinds = {name: sum(1 for row in models if kind(row) == name) for name in ("text", "image", "audio")}
     kind_filter = kind_filter if kind_filter in KINDS and kinds.get(kind_filter, 1) else "all"
     of_kind = [row for row in models if kind_filter == "all" or kind(row) == kind_filter]
+    # Zero retention is a choice only when the rows of the chosen kind have both kinds of model.
+    zero = sum(1 for row in of_kind if zero_retention(row))
+    zero_offered = 0 < zero < len(of_kind)
+    zero_only = zero_only is True and zero_offered
     groups: dict[str, int] = {}
     for row in of_kind:
         label = group(row)
-        if label:
+        if label and (not zero_only or zero_retention(row)):
             groups[label] = groups.get(label, 0) + 1
     group_filter = group_filter if group_filter in groups else ""
     sorts = ["recommended"]
@@ -114,6 +129,8 @@ def view(rows: Any, *, kind_filter: str = "all", group_filter: str = "", sort: s
     return {
         "total": len(models),
         "kind": kind_filter, "group": group_filter, "sort": sort,
+        "zero_only": zero_only,
+        "zero_count": zero if zero_offered else 0,
         "query": " ".join(str(query).split())[:MAX_QUERY] if isinstance(query, str) else "",
         "kinds": ([{"id": "all", "count": len(models)}, {"id": "text", "count": kinds["text"]},
                    *([{"id": "image", "count": kinds["image"]}] if kinds["image"] else []),
@@ -126,14 +143,16 @@ def view(rows: Any, *, kind_filter: str = "all", group_filter: str = "", sort: s
 
 
 def organize(rows: Any, *, kind_filter: str = "all", group_filter: str = "", sort: str = "recommended",
-             query: str = "", keep: str = "") -> list[Json]:
+             query: str = "", zero_only: bool = False, keep: str = "") -> list[Json]:
     """The rows to show, in order. ``keep`` (the model in use) stays listed even when filtered out."""
-    state = view(rows, kind_filter=kind_filter, group_filter=group_filter, sort=sort, query=query)
+    state = view(rows, kind_filter=kind_filter, group_filter=group_filter, sort=sort, query=query,
+                 zero_only=zero_only)
     models = [row for row in rows if isinstance(row, dict) and row.get("id")] if isinstance(rows, list) else []
     words = state["query"].casefold().split()
     shown = [{**row, "kind": kind(row), "group": group(row)} for row in models
              if (state["kind"] == "all" or kind(row) == state["kind"])
              and (not state["group"] or group(row) == state["group"])
+             and (not state["zero_only"] or zero_retention(row))
              and (not words or _matches(row, words))]
     if state["sort"] in {"price_low", "price_high"}:
         cheapest_first = state["sort"] == "price_low"

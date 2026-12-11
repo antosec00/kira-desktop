@@ -1,0 +1,10 @@
+{
+  "Chi esegue questo modello non dichiara pubblicamente se e per quanto conserva testi, immagini e audio.": "Whoever runs this model does not publicly declare whether or for how long it keeps text, images or audio.",
+  "Chi esegue questo modello può conservare testi, immagini e audio fino a %1 giorni, per esempio per i controlli contro gli abusi.": "Whoever runs this model may keep text, images and audio for up to %1 days, for example for abuse checks.",
+  "Chi esegue questo modello può conservare testi, immagini e audio fino a 1 giorno, per esempio per i controlli contro gli abusi.": "Whoever runs this model may keep text, images and audio for up to 1 day, for example for abuse checks.",
+  "Chi esegue questo modello può conservare testi, immagini e audio per un periodo limitato, per esempio per i controlli contro gli abusi.": "Whoever runs this model may keep text, images and audio for a limited time, for example for abuse checks.",
+  "Conservazione zero · %1": "Zero data retention · %1",
+  "Kira Cloud manda le richieste di questo modello solo a server che non conservano testi, immagini e audio dopo la risposta.": "Kira Cloud sends requests for this model only to servers that do not keep text, images or audio after the answer.",
+  "Kira Cloud manda le richieste solo a server che non conservano testi, immagini e audio dopo la risposta. Con gli altri modelli chi li esegue può conservarli per un periodo limitato (tra parentesi, se lo dichiara), per esempio per i controlli contro gli abusi.": "Kira Cloud sends requests only to servers that do not keep text, images or audio after the answer. With the other models, whoever runs them may keep them for a limited time (in brackets, when declared), for example for abuse checks.",
+  "Nella pagina Modelli il filtro «Conservazione zero» mostra solo i modelli che non conservano i dati.": "On the Models page, the “Zero data retention” filter shows only the models that do not keep data."
+}

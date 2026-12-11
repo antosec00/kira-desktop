@@ -54,8 +54,9 @@ async def test_catalog_rows_carry_the_editor_tools_retention_and_reference_price
             "labels": {"it": "Senza conservazione zero (fino a 30 giorni)", "en": "No zero data retention (up to 30 days)"}}
         assert banana["pricing"]["per_image"] == 0.0501 and banana["pricing"]["per_reference_image"] == 0.002526
         assert rows["seedream"]["image_edit_tools"] == ["describe", "style"]
-        # Days only go with a declared retention; an unknown mode is not shown at all.
-        assert rows["seedream"]["data_retention"] == {"mode": "zero", "days": None, "label": "", "labels": {}}
+        # Days only go with a declared retention, and Kira shows only the gateway's words: a field
+        # that breaks either rule, or has an unknown mode, is not shown at all.
+        assert "data_retention" not in rows["seedream"]
         assert rows["seedream"]["pricing"]["per_reference_image"] is None
         assert rows["recraft"]["image_edit_tools"] == [] and "data_retention" not in rows["recraft"]
         # Every model carries the retention the catalog states, with the gateway's words in one line;

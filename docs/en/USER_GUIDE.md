@@ -332,6 +332,9 @@ selectors, the same as on the **Models** page:
 - **All · Text · Images · Audio**: show only the models that write, those that
   create images or those that read text aloud. Only the kinds the provider
   offers appear.
+- **Zero data retention**: with Kira Cloud, show only the models that keep no
+  data after the answer; the number counts those of the chosen kind. It
+  appears when the list has models of both kinds.
 - **Sort**: **Recommended** follows the order proposed by the provider;
   **Cheapest** and **Most expensive** order by price (for text, the cost of
   three parts read and one written; for images, the cost of one image; for
@@ -342,8 +345,13 @@ selectors, the same as on the **Models** page:
   choices** gathers the provider's ready-made choices.
 - **Show all** clears the filters.
 
-In the list every model shows its maker and price beside its name. The model
-in use always stays listed, even when the filters would hide it. On the
+In the list every model shows its maker and price beside its name; with Kira
+Cloud also how long whoever runs it may keep the data, in the catalog's words
+("Zero data retention", "No zero data retention (up to 30 days)", "Not
+declared"). The same words are on the cards of the **Models** page, with
+their explanation under the filters, and on the line under the composer for
+the model in use: hovering over it shows the explanation. The model in use
+always stays listed, even when the filters would hide it. On the
 **Models** page the cards are grouped by maker, or shown as a single ranking
 when you choose an order by price or capability. The aids do not appear for
 short lists.

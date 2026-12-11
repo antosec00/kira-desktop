@@ -583,21 +583,48 @@ def _optional_price(prices: Json, key: str) -> float | None:
     return float(value)
 
 
+RETENTION_LABEL_MAX = 80
+
+
+def _retention_words(value: Any) -> str | None:
+    """One of the gateway's retention labels on one line; "" when not given, None when malformed."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        return None
+    words = " ".join(value.split())
+    return words if len(words) <= RETENTION_LABEL_MAX else None
+
+
 def _data_retention(value: Any) -> Json | None:
     """How long the model's operator may keep the data, as the catalog states it.
 
-    ``mode`` (zero, retained or undeclared), ``days`` (only when retained) and the gateway's own
-    words to show: ``label`` in the account's language, ``labels`` by interface language.
+    ``mode`` (zero, retained or undeclared), ``days`` (only when retained, 1 to 3650 or None) and
+    the gateway's own words to show: ``label`` in the account's language, ``labels`` by interface
+    language. Kira never makes up its own words: a field that breaks any of these rules, or that
+    gives no words at all, counts as missing and nothing is shown.
     """
     if not isinstance(value, dict) or value.get("mode") not in {"zero", "retained", "undeclared"}:
         return None
-    days, label, labels = value.get("days"), value.get("label"), value.get("labels")
-    return {"mode": value["mode"],
-            "days": days if type(days) is int and 0 < days <= 3650 and value["mode"] == "retained" else None,
-            "label": " ".join(label.split())[:80] if isinstance(label, str) else "",
-            "labels": {key: " ".join(text.split())[:80] for key, text in labels.items()
-                       if key in LANGUAGES and isinstance(text, str) and text.strip()}
-            if isinstance(labels, dict) else {}}
+    mode, days = value["mode"], value.get("days")
+    if days is not None and (mode != "retained" or type(days) is not int or not 1 <= days <= 3650):
+        return None
+    label = _retention_words(value.get("label"))
+    raw_labels = value.get("labels")
+    if label is None or (raw_labels is not None and not isinstance(raw_labels, dict)):
+        return None
+    labels: dict[str, str] = {}
+    for key, text in (raw_labels or {}).items():
+        if key not in LANGUAGES:
+            continue  # Languages Kira does not offer are left alone, whatever they hold.
+        words = _retention_words(text) if isinstance(text, str) else None
+        if words is None:
+            return None
+        if words:
+            labels[key] = words
+    if not label and not labels:
+        return None
+    return {"mode": mode, "days": days, "label": label, "labels": labels}
 
 
 LEGACY_REASONING_EFFORTS: tuple[str, ...] = ("off", "low", "medium", "high", "xhigh")
