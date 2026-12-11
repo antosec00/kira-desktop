@@ -195,7 +195,13 @@ class KiraCloudAccountController(QObject):
 
     @Slot()
     def startBrowserLogin(self) -> None:
-        """Sign in on the Kira site: the password is typed only in the browser."""
+        """Sign in on the Kira site: the password is typed only in the browser.
+
+        Signing in is the wish to use Kira Cloud: when it is off, it is turned on first.
+        """
+        self.workspace.turn_on_then(BACKEND, self._start_browser_login)
+
+    def _start_browser_login(self) -> None:
         def started(result: Json) -> None:
             self._clear_login()
             code = str(result.get("code") or "")
@@ -248,8 +254,11 @@ class KiraCloudAccountController(QObject):
 
     @Slot(str)
     def connectWithToken(self, token: str) -> None:
+        """Connect with a token from the Console; like signing in, it turns Kira Cloud on first."""
         self.cancelBrowserLogin()
-        self._run("connect_token", {"token": token.strip()}, refresh_models=True)
+        value = token.strip()
+        self.workspace.turn_on_then(
+            BACKEND, lambda: self._run("connect_token", {"token": value}, refresh_models=True))
 
     @Slot()
     def logout(self) -> None:

@@ -106,6 +106,37 @@ disappears by itself when Kira is ready, and in any case a few seconds after the
 service answers; if the wait gets longer, **Continue without waiting** lets you
 in while the rest finishes loading. With **Reduce motion** the screen stays still.
 
+### Choosing providers at the first start
+
+In a new installation every provider is off and Kira contacts none of them. At
+the first start **Welcome to Kira** opens:
+
+- **What Kira found**: graphics card (name and memory), RAM and Ollama
+  (installed and how many models it has on disk, or "not found"). The check is
+  local and read-only: it reads Ollama's model files without starting it, uses
+  `nvidia-smi` as Kira Local does and looks whether the Codex and Claude Code
+  programs exist without running them. This information does not leave the PC.
+  When something cannot be read, the row says "Not detected".
+- **Recommended for you**: up to three providers that suit that computer, each
+  with **Turn on** (it becomes **On ✓**; another click turns it off). Kira Local
+  is recommended when its own check would pick the graphics-card engine and
+  Ollama has at least one model on disk; the card states the size of the engine
+  it downloads on first use (turning it on downloads nothing). Ollama is
+  recommended when it is installed; otherwise, on a PC that suits local models,
+  **Download Ollama** appears and opens only `https://ollama.com/download`. Kira
+  Cloud is always recommended; the places left go to Codex or Claude Code when
+  their programs are on the PC, otherwise to OpenAI · ChatGPT.
+- **All other providers**: the rest, each with a switch and what it needs
+  (account, key, a server of yours…).
+- **Start** (available with at least one provider on): when a provider that is
+  on asks for a sign-in, a key or an address, **Models** opens on it to complete
+  it; otherwise you go to the chat. **Skip for now** (or Esc) leaves everything
+  off: the window opens again at the next start until you turn a provider on.
+
+Open it again at any time from **Help → Choose providers…** or from the **Choose
+providers** button the composer shows when no provider is on. Upgrading from an
+earlier version does not show this window.
+
 ### Getting started
 
 On first launch the start screen offers **How Kira works**, which opens the
@@ -155,15 +186,16 @@ project.
 
 Open **Models** in the sidebar. The providers are a row of buttons: **Kira
 Cloud**, **Ollama**, **Codex**, **OpenAI · ChatGPT**, **DeepSeek API**,
-**DeepSeek Web**, **Claude Code**, **Google Cloud · Vertex AI** and
+**DeepSeek Web**, **Claude Code**, **Google Cloud · Vertex AI**, **Kira Local
+(preview)**, **OpenAI-compatible endpoint**, **Claude API** and
 **OpenRouter**. The buttons use short names: in the rest of the app and in this
 guide the same providers are called **Direct OpenAI · ChatGPT**, **DeepSeek
 Account**, **DeepSeek Web · experimental** and **Claude Code · personal use**.
 Below, a line reports the provider status with a
 colored dot (green connected, amber to be connected or without models, red
 unavailable, gray disabled), the **Disable provider** / **Enable provider**
-button (to hide or show the provider in quick chat and Team selectors while
-preserving saved credentials) and the action to take, if any, for example **Sign
+button (a provider that is off is neither contacted nor used; saved sign-ins and
+keys stay) and the action to take, if any, for example **Sign
 in to your Kira account**, **Sign in with Codex**, **Continue with ChatGPT** or
 **Configure OpenRouter**. Press
 **Refresh** to re-read the catalog, then choose a model with **Use model** and,

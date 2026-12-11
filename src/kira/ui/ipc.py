@@ -60,6 +60,9 @@ class LocalClient(QObject):
         )
         # The secret read with the loopback endpoint; empty on a Unix socket.
         self._token = ""
+        # Requests that must not leave the interface (a provider that is off): the
+        # check returns the refusal to give the caller, or None to send the request.
+        self.guard: Callable[[str, Json], Json | None] | None = None
         self.socket.setReadBufferSize(MAX_FRAME_BYTES + 1)
         self.socket.connected.connect(self._authenticate)
         self.socket.readyRead.connect(self._read)
@@ -162,6 +165,12 @@ class LocalClient(QObject):
                 failed(error)
             else:
                 self.problem.emit(error["message"])
+            return False
+        refusal = self.guard(method, params) if self.guard is not None and not handshake else None
+        if refusal is not None:
+            # Quietly: whoever asked shows it where it belongs, nobody gets a popup.
+            if failed:
+                failed(refusal)
             return False
         request_id = str(uuid.uuid4())
         payload = json.dumps(

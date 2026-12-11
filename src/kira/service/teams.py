@@ -214,6 +214,7 @@ class Teams:
                 return {"team": self.snapshot(previous["id"])}
             config, project, roster = self._config(params)
             origin, origin_signature = self._origin_session(params, project)
+            self.service.providers.require(config["backend"])
             if config["backend"] == "openai_chatgpt":
                 config["settings"] = await self.service.direct_accounts.prepare(config["settings"])
             elif config["backend"] == "deepseek_account":
@@ -326,6 +327,7 @@ class Teams:
                                           "concurrency", "round_limit")}
             config["request_id"] = request
             config.update(round_override)
+            self.service.providers.require(config["backend"])
             if config["backend"] == "openai_chatgpt":
                 config["settings"] = await self.service.direct_accounts.prepare(config["settings"])
             elif config["backend"] == "deepseek_account":

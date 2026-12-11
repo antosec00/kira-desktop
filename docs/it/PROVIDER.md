@@ -45,16 +45,35 @@ pulsanti; ogni modello è una scheda con identificativo, strumenti dichiarati,
 dimensione o finestra di contesto quando nota e livelli di ragionamento
 disponibili. **Usa modello** lo seleziona per la chat corrente.
 
-**Abilitare o disattivare i singoli provider.** Nella barra di stato di ciascun
+**Nelle installazioni nuove tutti i provider partono spenti.** Al primo avvio
+Kira apre **Benvenuto in Kira**: un controllo solo locale del computer (scheda
+video, memoria, modelli di Ollama sul disco), tre provider consigliati da
+accendere con un clic e tutti gli altri con un interruttore (vedi la [Guida
+utente](GUIDA_UTENTE.md#scegliere-i-provider-al-primo-avvio)). Finché non ne
+accendi uno, Kira non contatta nessun provider. Chi aggiorna da una versione
+precedente non vede questa finestra e trova accesi gli stessi provider di prima.
+La finestra si riapre in ogni momento da **Aiuto → Scegli i provider…**.
+
+**Accendere o spegnere i singoli provider.** Nella barra di stato di ciascun
 provider in **Modelli** è presente il pulsante **Disattiva provider** / **Attiva
-provider**. Quando disattivi un provider che non usi:
-- il suo pulsante in **Modelli** mostra l'indicatore `· Off` in semitrasparenza e
-  nasconde i pannelli di configurazione e le schede dei modelli fino alla
-  riattivazione;
-- il provider viene rimosso automaticamente dai menu rapidi del compositore chat
-  e dell'editor Team, mantenendo l'interfaccia snella;
-- la preferenza viene salvata in `ui.json` (`disabled_backends`) e almeno un
-  provider resta sempre attivo.
+provider**: è il posto dove accendere o spegnere qualunque provider, anche dopo
+il primo avvio. Per l'endpoint compatibile OpenAI, Claude API e Kira Local lo
+stesso interruttore è anche in **Impostazioni → Connessioni**. Quando spegni un
+provider:
+- Kira non lo contatta più: niente catalogo, stato, account, saldo, server
+  locali o programmi (Codex, Claude Code, llama-server), né all'avvio né in
+  sottofondo;
+- il servizio rifiuta di usarlo (`PROVIDER_DISABLED`) da chat, Team, Attività,
+  pianificazioni, cambio di provider in una chat, MCP e riga di comando;
+- il suo pulsante in **Modelli** mostra `· Off` in semitrasparenza e nasconde i
+  pannelli di configurazione e le schede dei modelli;
+- scompare dai selettori del compositore e dell'editor Team;
+- accessi e chiavi salvati restano dove sono: riaccendendolo ritrovi tutto.
+
+Puoi spegnere anche l'ultimo provider acceso: il campo di scrittura allora non
+invia e mostra **Scegli i provider**. Un provider con un lavoro in corso si
+spegne quando quel lavoro finisce. La scelta è un'impostazione del servizio
+(`<provider>_enabled`), non dell'interfaccia.
 
 **Lo stato del provider è un punto colorato** sotto la fila dei pulsanti:
 

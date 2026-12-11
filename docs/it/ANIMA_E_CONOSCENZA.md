@@ -353,10 +353,8 @@ sul progetto finché non è risolto.
 Oltre agli strumenti creati nel singolo progetto, puoi collegare server **Model
 Context Protocol (MCP)** di terze parti o locali (per esempio GitHub, Postgres,
 Notion, Sentry, Linear) da **Impostazioni → Connessioni → Server MCP esterni**.
-Gli strumenti rilevati diventano disponibili con tutti e nove i provider
-(**Ollama**, **Codex**, **OpenAI diretto · ChatGPT**, **Google Cloud · Vertex
-AI**, **Kira Cloud**, **OpenRouter**, **DeepSeek Account**, **DeepSeek Web** e
-**Claude Code**) senza gonfiare il prompt iniziale della conversazione, nelle
+Gli strumenti rilevati diventano disponibili con tutti i provider accesi
+senza gonfiare il prompt iniziale della conversazione, nelle
 chat con gli strumenti di Kira attivi che non appartengono a un membro di un
 Team. Codex e Claude Code li ricevono attraverso Kira, come gli altri
 strumenti `kira`: i server MCP configurati direttamente in Claude Code non

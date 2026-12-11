@@ -46,15 +46,35 @@ Hub*, also reachable from the model chip below the composer, which opens
 a card with its identifier, declared tools, size or context window when known
 and available reasoning levels. **Use model** selects it for the current chat.
 
-**Enabling or disabling individual providers.** Each provider's status card in
-**Models** includes the **Disable provider** / **Enable provider** button. When
-you disable a provider you do not use:
-- its pill in **Models** displays the `· Off` indicator at reduced opacity and
-  hides the provider's configuration panel and model cards until re-enabled;
-- the provider is automatically removed from the quick selectors in the chat
-  composer and the Team editor, keeping the UI focused on the services you use;
-- the preference is persisted in `ui.json` (`disabled_backends`) and at least one
-  provider always remains enabled.
+**In new installations every provider starts off.** At the first start Kira
+opens **Welcome to Kira**: a local-only check of the computer (graphics card,
+memory, Ollama models on disk), three recommended providers to turn on with one
+click and every other provider with a switch (see the [User
+guide](USER_GUIDE.md#choosing-providers-at-the-first-start)). Until you turn one
+on, Kira contacts no provider. Upgrading from an earlier version shows no such
+window and keeps the same providers on as before. The window opens again at any
+time from **Help → Choose providers…**.
+
+**Turning individual providers on or off.** Each provider's status card in
+**Models** includes the **Disable provider** / **Enable provider** button: that
+is where any provider is turned on or off, also after the first start. For the
+OpenAI-compatible endpoint, Claude API and Kira Local the same switch is also in
+**Settings → Connections**. When you turn a provider off:
+- Kira no longer contacts it: no catalog, status, account, balance, local
+  servers or programs (Codex, Claude Code, llama-server), neither at startup nor
+  in the background;
+- the service refuses to use it (`PROVIDER_DISABLED`) from chats, Teams,
+  Activities, schedules, a provider switch in a chat, MCP and the command line;
+- its pill in **Models** displays `· Off` at reduced opacity and hides the
+  configuration panel and model cards;
+- it leaves the selectors of the composer and of the Team editor;
+- saved sign-ins and keys stay where they are: turn it back on and everything
+  is still there.
+
+You can also turn off the last provider that is on: the composer then does not
+send and shows **Choose providers**. A provider with work in progress turns off
+once that work ends. The choice is a service setting (`<provider>_enabled`),
+not an interface preference.
 
 **The provider status is a colored dot** below the row of buttons:
 

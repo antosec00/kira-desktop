@@ -61,6 +61,7 @@ def test_stages_follow_service_projects_and_the_selected_models(workspace):
     instance.beginStartupScreen()
     assert instance.startupStage == "service"
     instance._connected()
+    answer(requests, "settings.get", {"settings": dict(instance._settings)})
     assert instance.startupStage == "projects" and instance._startup_timer.isActive()
     answer(requests, "backend.discover", {"available": True, "models": []}, backend="codex")
     answer(requests, "project.list", {"projects": []})
@@ -74,6 +75,7 @@ def test_models_that_arrive_first_do_not_hold_the_screen(workspace):
     instance._backend = "ollama"
     instance.beginStartupScreen()
     instance._connected()
+    answer(requests, "settings.get", {"settings": dict(instance._settings)})
     answer(requests, "backend.discover", {"available": False, "models": [], "error": "x"}, backend="ollama")
     answer(requests, "project.list", {"projects": []})
     assert instance.startupStage == "ready"
@@ -84,6 +86,7 @@ def test_a_provider_not_queried_at_startup_is_not_awaited(workspace):
     instance._backend = "deepseek_web"
     instance.beginStartupScreen()
     instance._connected()
+    answer(requests, "settings.get", {"settings": dict(instance._settings)})
     answer(requests, "project.list", {"projects": []})
     assert instance.startupStage == "ready"
 
@@ -94,6 +97,7 @@ def test_the_screen_has_a_time_limit_and_can_be_skipped(workspace, qtbot, monkey
     instance._startup_timer.setInterval(50)
     instance.beginStartupScreen()
     instance._connected()
+    answer(requests, "settings.get", {"settings": dict(instance._settings)})
     answer(requests, "project.list", {"projects": []})
     assert instance.startupStage == "models"
     qtbot.waitUntil(lambda: instance.startupStage == "ready", timeout=2000)
@@ -126,6 +130,7 @@ def test_the_screen_covers_the_window_and_fades_when_ready(workspace, qtbot, qtl
         QTest.keyClick(window, Qt.Key.Key_N, Qt.KeyboardModifier.ControlModifier)
         assert not window.findChild(QObject, "newProjectDialog").property("visible")
         instance._connected()
+        answer(requests, "settings.get", {"settings": dict(instance._settings)})
         assert visual(window.contentItem(), "loadingStatus").property("text") == "Carico progetti e chat…"
         screen.setProperty("slow", True)
         qtbot.waitUntil(lambda: visual(window.contentItem(), "loadingContinue") is not None)

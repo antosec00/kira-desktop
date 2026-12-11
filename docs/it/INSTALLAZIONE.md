@@ -334,6 +334,17 @@ systemd nell'installazione da pacchetto oppure come processo in background dal
 sorgente, su Windows nativo o quando usi un profilo separato con `KIRA_HOME`. Il servizio continua a lavorare anche quando chiudi la finestra,
 finché la tua sessione utente resta aperta.
 
+In un profilo nuovo tutti i provider sono spenti: al primo avvio Kira apre
+**Benvenuto in Kira** per sceglierli (vedi la [Guida
+utente](GUIDA_UTENTE.md#scegliere-i-provider-al-primo-avvio)). Un profilo è
+nuovo solo se non contiene niente di una Kira precedente: né preferenze scelte,
+né database, chat, impostazioni o chiavi. L'installatore di Windows scrive solo
+la scelta della pagina sulla privacy, che non conta. Ogni altro file, o un file
+illeggibile, fa trattare il profilo come aggiornato: i provider restano come
+erano e la finestra non compare. La decisione si prende una volta sola e resta
+scritta nelle impostazioni del servizio (`provider_setup`). Vale anche per un
+profilo separato con `KIRA_HOME`.
+
 La cartella da cui lanci il comando non ha alcun effetto: non seleziona né crea un
 progetto. Scegli progetto e chat dall'interfaccia. Dopo un riavvio del sistema o
 di WSL, avvia di nuovo l'app: il servizio riparte e il lavoro interrotto viene
@@ -348,7 +359,7 @@ Questi comandi funzionano da qualsiasi cartella. `kira` è il nome breve di
 | `kira-desktop` | Apre l'interfaccia e, se serve, avvia il servizio |
 | `kira-desktop --version` | Mostra la versione installata |
 | `kira-desktop diagnostics` | Stampa un rapporto locale sullo stato dell'installazione, con i dati privati filtrati; `--export` lo salva come file JSON in `diagnostics/` dentro la cartella dati |
-| `kira-desktop doctor` | Interroga il servizio e riporta lo stato reale delle risorse (compreso il confinamento dei comandi disponibile, in `resources.sandbox`) e di tutti e nove i provider (Ollama, Codex, OpenAI diretto, DeepSeek Account, DeepSeek Web, Claude Code, Google Cloud, OpenRouter, Kira Cloud); un provider non disponibile non nasconde gli altri |
+| `kira-desktop doctor` | Interroga il servizio e riporta lo stato reale delle risorse (compreso il confinamento dei comandi disponibile, in `resources.sandbox`) e di tutti i provider; uno spento risponde `PROVIDER_DISABLED` senza essere contattato e uno non disponibile non nasconde gli altri |
 | `kira-desktop service` | Esegue il servizio in primo piano nel terminale, utile per vedere i log mentre provi qualcosa |
 | `kira-desktop stop-service` | Arresta il servizio in esecuzione, ma solo se è inattivo, anche se appartiene a un'altra versione di Kira; se nessun servizio è attivo non ne avvia uno e lo segnala |
 | `kira-desktop browser-install` | Scarica il motore Chromium del browser isolato per il profilo selezionato |
@@ -620,7 +631,10 @@ apre un database più nuovo**. Per questo il backup va fatto prima di aggiornare
 non dopo.
 
 Aggiornare il codice non cambia account, modelli, permessi dei progetti né il
-consenso del browser: quelli restano nel profilo.
+consenso del browser: quelli restano nel profilo. Dalla versione in cui i
+provider partono spenti, chi aggiorna trova accesi gli stessi provider di prima
+(quelli spenti in **Modelli** restano spenti) e non vede la scelta del primo
+avvio.
 
 ### Aggiornare da Kira
 

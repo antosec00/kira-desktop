@@ -141,6 +141,7 @@ class PromptQueue:
                 return {"item": item, **self.listing(project_id)}
             if self.store.db.execute("SELECT 1 FROM runs WHERE request_id=?", (request_id,)).fetchone():
                 raise KiraError("CONFLICT", "request_id already belongs to a run")
+            self.service.providers.require(session["backend"])
             if session["backend"] == "openai_chatgpt":
                 await self.service.direct_accounts.prepare(session["settings"])
             if self.store.one("sessions", session["id"]) != session:

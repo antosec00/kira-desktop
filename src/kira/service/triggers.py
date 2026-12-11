@@ -510,6 +510,16 @@ class TriggerService:
                 )
                 continue
 
+            # A provider that is off is never started, not even by a trigger.
+            if not self.service.providers.enabled(str(session["backend"])):
+                self._pending_events.pop(tid, None)
+                self.store.db.execute(
+                    "UPDATE automation_triggers SET enabled=0, status='paused', "
+                    "last_event_summary=?, updated_at=? WHERE id=?",
+                    ("Pausa automatica: il provider della chat è spento", now(), tid),
+                )
+                continue
+
             # 5. Launch the triggered run!
             event_summary = str(pending["summary"])
             self._pending_events.pop(tid, None)

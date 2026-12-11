@@ -645,8 +645,6 @@
   "Scegli un modello OpenRouter dal catalogo per il team.": "Choose an OpenRouter model from the catalog for the team.",
   "Utilizzo chiave: ${amount}": "Key usage: ${amount}",
   "{count} modelli OpenRouter disponibili": "{count} OpenRouter models available",
-  "Almeno un provider deve rimanere attivo.": "At least one provider must remain enabled.",
-  "Il provider {provider} è disattivato. Riattivalo nel pannello Modelli.": "Provider {provider} is disabled. Re-enable it in the Models panel.",
   "Non puoi disattivare il provider mentre un'esecuzione è in corso.": "You cannot disable the provider while a run is in progress.",
   "Provider {provider} attivato.": "Provider {provider} enabled.",
   "Provider {provider} disattivato.": "Provider {provider} disabled.",
@@ -675,8 +673,6 @@
   "Endpoint salvato: {url}, {key}. Aggiorna il catalogo dei modelli.": "Endpoint saved: {url}, {key}. Refresh the model catalog.",
   "Indirizzo: {url}, {key}.": "Address: {url}, {key}.",
   "Nessun server risponde a {address}. Avvia il server (llama-server, LM Studio, Jan, vLLM) o cambia indirizzo in Impostazioni → Connessioni.": "No server answers at {address}. Start the server (llama-server, LM Studio, Jan, vLLM) or change the address in Settings → Connections.",
-  "Questo provider è spento: accendilo in Impostazioni → Connessioni.": "This provider is off: turn it on in Settings → Connections.",
-  "{provider} è spento: accendilo in Impostazioni → Connessioni o con «Attiva provider» nell’Hub.": "{provider} is off: turn it on in Settings → Connections or with “Enable provider” in the Hub.",
   "Categoria: {category}.": "Category: {category}.",
   "Chiave API non valida o accesso scaduto: controlla la chiave in Impostazioni → Connessioni o ripeti ant auth login.": "Invalid API key or expired sign-in: check the key in Settings → Connections or run ant auth login again.",
   "Claude API non configurato: salva una chiave in Impostazioni → Connessioni o accedi con ant auth login.": "Claude API not configured: save a key in Settings → Connections or sign in with ant auth login.",
@@ -707,4 +703,3 @@
   "{count} modelli Claude API · {credential}": "{count} Claude API models · {credential}",
   "{count} modelli trovati.": "{count} models found."
 }
-

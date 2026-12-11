@@ -9,6 +9,7 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from kira.domain.providers import PROVIDERS
 from kira.ui.language_catalog import supported_language
 
 STYLE_DEFAULTS: dict[str, str] = {
@@ -71,20 +72,9 @@ def valid_appearance(value: object) -> bool:
             return False
     return True
 
-KNOWN_BACKENDS: tuple[str, ...] = (
-    "ollama",
-    "codex",
-    "openai_chatgpt",
-    "deepseek_account",
-    "deepseek_web",
-    "claude_code",
-    "google_cloud",
-    "openrouter",
-    "kira_cloud",
-    "openai_compatible",
-    "kira_local",
-    "claude_api",
-)
+#: Every provider, in the interface's order. Which ones are on is a service setting
+#: (``<provider>_enabled``), never an interface preference.
+KNOWN_BACKENDS: tuple[str, ...] = PROVIDERS
 
 DEFAULTS = {
     "language": "it",
@@ -107,6 +97,8 @@ DEFAULTS = {
     "anonymous_telemetry": True,
     "skipped_update_version": "",
     "selected_sessions": {},
+    # Kira 0.41 and earlier kept the Hub's off providers here. The service reads it once,
+    # when it upgrades a profile; the interface keeps the value but no longer uses it.
     "disabled_backends": [],
     "appearance": deepcopy(APPEARANCE_DEFAULTS),
     # Set once the bounded reading column became the default (see read_preferences).
@@ -132,7 +124,7 @@ def valid_preference(key: str, value: object) -> bool:
     if key == "disabled_backends":
         return (
             isinstance(value, list)
-            and len(value) < len(KNOWN_BACKENDS)
+            and len(value) <= len(KNOWN_BACKENDS)
             and len(set(value)) == len(value)
             and all(isinstance(item, str) and item in KNOWN_BACKENDS for item in value)
         )

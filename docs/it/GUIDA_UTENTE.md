@@ -107,6 +107,38 @@ secondi dal collegamento al servizio; se l'attesa si allunga, **Continua senza
 attendere** ti fa entrare mentre il resto finisce di caricare. Con **Riduci le
 animazioni** la schermata resta ferma.
 
+### Scegliere i provider al primo avvio
+
+In un'installazione nuova tutti i provider sono spenti e Kira non ne contatta
+nessuno. Al primo avvio si apre **Benvenuto in Kira**:
+
+- **Cosa ha trovato Kira**: scheda video (nome e memoria), RAM e Ollama
+  (installato e quanti modelli ha sul disco, oppure «non trovato»). Il
+  controllo è solo locale e in sola lettura: legge i file dei modelli di Ollama
+  senza avviarlo, usa `nvidia-smi` come fa Kira Local e guarda se i programmi di
+  Codex e Claude Code esistono senza eseguirli. Questi dati non escono dal PC.
+  Se un dato non si ricava, la riga dice «Non rilevata».
+- **Consigliati per te**: fino a tre provider adatti a quel computer, ciascuno
+  con **Accendi** (diventa **Acceso ✓**; un altro clic lo spegne). Kira Local è
+  consigliato quando il suo controllo sceglierebbe il motore per la scheda video
+  e Ollama ha almeno un modello sul disco; la scheda indica quanto pesa il motore
+  che scarica al primo uso (accenderlo non scarica niente). Ollama è consigliato
+  quando è installato; altrimenti, su un PC adatto ai modelli locali, compare
+  **Scarica Ollama**, che apre solo `https://ollama.com/download`. Kira Cloud è
+  sempre tra i consigliati; i posti rimasti vanno a Codex o Claude Code se i
+  loro programmi sono sul PC, altrimenti a OpenAI · ChatGPT.
+- **Tutti gli altri provider**: gli altri, ciascuno con un interruttore e quello
+  che serve per usarlo (account, chiave, un server tuo…).
+- **Inizia** (attivo con almeno un provider acceso): se un provider acceso
+  chiede accesso, chiave o indirizzo, si apre **Modelli** su quel provider per
+  completarlo; altrimenti si va alla chat. **Salta per ora** (o Esc) lascia
+  tutto spento: la finestra si riapre al prossimo avvio finché non accendi un
+  provider.
+
+Puoi riaprirla quando vuoi da **Aiuto → Scegli i provider…** o dal pulsante
+**Scegli i provider** che il campo di scrittura mostra quando nessun provider è
+acceso. Chi aggiorna da una versione precedente non vede questa finestra.
+
 ### La guida iniziale
 
 Al primo avvio la schermata iniziale offre **Come funziona Kira**, che apre la
@@ -158,15 +190,16 @@ esecuzioni, Team o browser manuali attivi.
 
 Apri **Modelli** nella barra laterale. I provider sono una fila di pulsanti:
 **Kira Cloud**, **Ollama**, **Codex**, **OpenAI · ChatGPT**, **DeepSeek API**,
-**DeepSeek Web**, **Claude Code**, **Google Cloud · Vertex AI** e
+**DeepSeek Web**, **Claude Code**, **Google Cloud · Vertex AI**, **Kira Local
+(anteprima)**, **Endpoint compatibile OpenAI**, **Claude API** e
 **OpenRouter**. I pulsanti usano nomi brevi: nel resto dell'app e in questa
 guida gli stessi provider si chiamano **OpenAI diretto · ChatGPT**, **DeepSeek
 Account**, **DeepSeek Web · sperimentale** e **Claude Code · uso personale**.
 Sotto, una riga riporta lo stato del provider con un
 punto colorato (verde collegato, ambra da collegare o senza modelli, rosso non
 disponibile, grigio disattivato), il pulsante **Disattiva provider** / **Attiva
-provider** (per nascondere o mostrare il provider nei selettori rapidi della
-chat e del Team conservando le credenziali salvate) e l'eventuale azione da
+provider** (un provider spento non viene contattato né usato; accessi e chiavi
+salvati restano) e l'eventuale azione da
 compiere, per esempio **Accedi a Kira Account**, **Accedi con Codex**,
 **Continua con ChatGPT** o **Configura OpenRouter**. Premi **Aggiorna** per
 rileggere il catalogo, poi

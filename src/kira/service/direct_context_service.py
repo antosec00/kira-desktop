@@ -287,6 +287,7 @@ class DirectContexts:
         project, session = self._admit(project_id, session_id,
                                        require_direct=method == "session.context.compact")
         if method == "session.context.compact":
+            self.service.providers.require(session["backend"])
             if session["backend"] == "openai_chatgpt":
                 await self.service.direct_accounts.prepare(session["settings"])
             elif session["backend"] == "deepseek_account":

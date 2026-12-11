@@ -583,6 +583,7 @@ ApplicationWindow {
         }
         return [
             { id: "menuHelpGuide", label: qsTr("Guida iniziale"), shortcut: "", icon: "help", enabled: true, action: function() { onboardingDialog.open() } },
+            { id: "menuHelpProviders", label: qsTr("Scegli i provider…"), shortcut: "", icon: "models", enabled: true, action: function() { window.openProviderChoice() } },
             { id: "menuHelpResume", label: qsTr("Riprendi lavoro"), shortcut: "Ctrl+Shift+R", icon: "resume", enabled: hasProject, action: function() { resumeDialog.open() } },
             { id: "menuHelpUsage", label: qsTr("Uso e risorse misurati"), shortcut: "", icon: "usage", enabled: true, action: function() { metricsDialog.open() } },
             { id: "menuHelpDiagnostics", label: qsTr("Diagnostica di sistema"), shortcut: "", icon: "details", enabled: true, action: function() { diagnosticsDialog.open() } },
@@ -2173,6 +2174,39 @@ ApplicationWindow {
                                 }
                             }
                             Rectangle {
+                                id: noProviderNotice
+                                objectName: "noProviderNotice"
+                                // Nothing can be sent while the provider of this chat (or of a new one) is off.
+                                visible: workspace.providersKnown && !workspace.providerReady
+                                readonly property bool chatProviderOff: workspace.sessionId.length > 0 && (workspace.enabledBackends || []).length > 0
+                                Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 6
+                                Layout.maximumWidth: appearance.fullWidth ? Infinity : window.readingColumnWidth
+                                Layout.alignment: Qt.AlignHCenter
+                                implicitHeight: noProviderRow.implicitHeight + 20
+                                radius: 12; color: appearance.colors.warningBackground; border.color: appearance.colors.warning
+                                Accessible.role: Accessible.AlertMessage
+                                Accessible.name: noProviderText.text
+                                RowLayout {
+                                    id: noProviderRow
+                                    anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                    anchors.leftMargin: 14; anchors.rightMargin: 10; spacing: 12
+                                    Text {
+                                        id: noProviderText; objectName: "noProviderText"
+                                        Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                                        color: appearance.colors.text
+                                        text: noProviderNotice.chatProviderOff
+                                            ? qsTr("Il provider di questa chat (%1) è spento: accendilo per continuare, oppure apri una nuova chat con un provider acceso.").arg(kformat.providerLabel(workspace.backend))
+                                            : qsTr("Nessun provider è acceso: Kira non può ancora rispondere. Scegli da dove far lavorare i modelli.")
+                                    }
+                                    KButton {
+                                        objectName: "chooseProvidersButton"
+                                        text: qsTr("Scegli i provider"); primary: true
+                                        Accessible.name: text
+                                        onClicked: window.openProviderChoice()
+                                    }
+                                }
+                            }
+                            Rectangle {
                                 id: composerCard
                                 objectName: "composerCard"
                                 Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 5
@@ -2601,8 +2635,13 @@ ApplicationWindow {
                                                     readonly property bool effortShown: kformat.offersEffort(workspace.backend)
                                                     readonly property string modelName: workspace.selectedModelName || qsTr("Scegli un modello")
                                                     readonly property string modelIdNote: workspace.selectedModel.length > 0 && workspace.selectedModel !== workspace.selectedModelName ? " (" + workspace.selectedModel + ")" : ""
-                                                    readonly property string selectionSummary: workspace.backendShortLabel + " · " + modelName + (effortShown && workspace.selectedEffort ? " · " + workspace.selectedEffort : "")
-                                                    readonly property string fullSummary: workspace.backendLabel + " · " + modelName + modelIdNote + (effortShown ? " · " + (workspace.selectedEffort || qsTr("Predefinito del provider")) : "")
+                                                    // A new chat never shows a provider that is off as its choice.
+                                                    readonly property bool noProvider: workspace.providersKnown && workspace.sessionId.length === 0
+                                                        && (workspace.enabledBackends || []).indexOf(workspace.backend) < 0
+                                                    readonly property string selectionSummary: noProvider ? qsTr("Nessun provider acceso")
+                                                        : workspace.backendShortLabel + " · " + modelName + (effortShown && workspace.selectedEffort ? " · " + workspace.selectedEffort : "")
+                                                    readonly property string fullSummary: noProvider ? qsTr("Nessun provider acceso")
+                                                        : workspace.backendLabel + " · " + modelName + modelIdNote + (effortShown ? " · " + (workspace.selectedEffort || qsTr("Predefinito del provider")) : "")
                                                     anchors.fill: parent; leftPadding: 32; rightPadding: 26
                                                     text: selectionSummary; textFormat: Text.PlainText; elide: Text.ElideRight
                                                     font: modelChip.font; color: modelChip.foreground; verticalAlignment: Text.AlignVCenter
@@ -2738,7 +2777,7 @@ ApplicationWindow {
                                             subtle: true; cornerRadius: composerChips.controlHeight / 2; implicitHeight: composerChips.controlHeight
                                             visible: workspace.busy || teams.busy || assistant.active || workbench.guidanceRetryAvailable
                                             toolTipText: qsTr("Accoda una richiesta separata; non cambia il turno attivo")
-                                            enabled: workbench.composerReady && workbench.modeAvailable && !workbench.sessionArchived && !prompt.attachmentBusy && (prompt.text.trim().length > 0 || workspace.draftImages.length > 0 || mentions.hasActiveChips) && (workspace.draftImages.length === 0 || workspace.imageInputsEnabled) && workspace.selectedModel.length > 0
+                                            enabled: workbench.composerReady && workbench.modeAvailable && !workbench.sessionArchived && !prompt.attachmentBusy && (prompt.text.trim().length > 0 || workspace.draftImages.length > 0 || mentions.hasActiveChips) && (workspace.draftImages.length === 0 || workspace.imageInputsEnabled) && workspace.selectedModel.length > 0 && workspace.providerReady
                                             onClicked: workbench.enqueue(prompt.text)
                                         }
                                         KButton {
@@ -2752,7 +2791,7 @@ ApplicationWindow {
                                             TextMetrics { id: sendMetrics; text: sendButton.text; font: sendButton.font }
                                             toolTipText: workbench.guidanceRetryAvailable ? qsTr("Verifica la stessa richiesta con la sua identità originale") : workbench.guidanceMode ? qsTr("Invia indicazioni senza interrompere lo strumento in corso · Ctrl+Invio") : qsTr("Invia · Ctrl+Invio")
                                             Accessible.name: workbench.guidanceRetryAvailable ? qsTr("Verifica invio") : workbench.guidanceMode ? qsTr("Invia indicazioni") : qsTr("Invia")
-                                            enabled: (workbench.canSubmit || workbench.goalCommandReady(prompt.text)) && !prompt.attachmentBusy && (prompt.text.trim().length > 0 || workspace.draftImages.length > 0 || mentions.hasActiveChips) && (workspace.draftImages.length === 0 || workspace.imageInputsEnabled) && workspace.selectedModel.length > 0
+                                            enabled: (workbench.canSubmit || workbench.goalCommandReady(prompt.text)) && !prompt.attachmentBusy && (prompt.text.trim().length > 0 || workspace.draftImages.length > 0 || mentions.hasActiveChips) && (workspace.draftImages.length === 0 || workspace.imageInputsEnabled) && workspace.selectedModel.length > 0 && workspace.providerReady
                                             onClicked: window.submitComposer()
                                         }
                                         }
@@ -2803,11 +2842,10 @@ ApplicationWindow {
                                                 readonly property var availableBackendIds: {
                                                     workspace.disabledBackends
                                                     const enabled = workspace.enabledBackends || []
-                                                    // Kira Local (preview) is offered only once it is turned on in Settings → Connections.
-                                                    const all = ["kira_cloud", "ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter", "openai_compatible", "claude_api"]
-                                                        .concat(workspace.settings.kira_local_enabled === true ? ["kira_local"] : [])
-                                                    const list = enabled.length > 0 ? all.filter(function(b) { return enabled.indexOf(b) >= 0 }) : all
-                                                    if (workspace.backend && list.indexOf(workspace.backend) < 0) list.push(workspace.backend)
+                                                    // Only providers that are on; an open chat's own provider stays named even when off.
+                                                    const all = ["kira_cloud", "ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter", "openai_compatible", "claude_api", "kira_local"]
+                                                    const list = all.filter(function(b) { return enabled.indexOf(b) >= 0 })
+                                                    if (workspace.sessionId.length > 0 && workspace.backend && list.indexOf(workspace.backend) < 0) list.push(workspace.backend)
                                                     return list
                                                 }
                                                 Layout.preferredWidth: ["openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter", "openai_compatible", "claude_api", "kira_local"].indexOf(workspace.backend) >= 0 ? (chatColumn.width < 650 ? 160 : 255) : 110; implicitHeight: 35
@@ -3099,7 +3137,7 @@ ApplicationWindow {
                             KButton { objectName: "deepseekWebBackendButton"; text: qsTr("DeepSeek Web") + (modelsPage.providerEnabled("deepseek_web") ? "" : " · Off"); opacity: modelsPage.providerEnabled("deepseek_web") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "deepseek_web"; onClicked: modelsPage.show("deepseek_web") }
                             KButton { objectName: "claudeCodeBackendButton"; text: qsTr("Claude Code") + (modelsPage.providerEnabled("claude_code") ? "" : " · Off"); opacity: modelsPage.providerEnabled("claude_code") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "claude_code"; onClicked: modelsPage.show("claude_code") }
                             KButton { objectName: "googleCloudBackendButton"; text: qsTr("Google Cloud · Vertex AI") + (modelsPage.providerEnabled("google_cloud") ? "" : " · Off"); opacity: modelsPage.providerEnabled("google_cloud") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "google_cloud"; onClicked: modelsPage.show("google_cloud") }
-                            KButton { objectName: "kiraLocalBackendButton"; visible: workspace.settings.kira_local_enabled === true; text: qsTr("Kira Local (anteprima)") + (modelsPage.providerEnabled("kira_local") ? "" : " · Off"); opacity: modelsPage.providerEnabled("kira_local") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "kira_local"; onClicked: modelsPage.show("kira_local") }
+                            KButton { objectName: "kiraLocalBackendButton"; text: qsTr("Kira Local (anteprima)") + (modelsPage.providerEnabled("kira_local") ? "" : " · Off"); opacity: modelsPage.providerEnabled("kira_local") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "kira_local"; onClicked: modelsPage.show("kira_local") }
                             KButton { objectName: "endpointBackendButton"; text: qsTr("Endpoint compatibile OpenAI") + (modelsPage.providerEnabled("openai_compatible") ? "" : " · Off"); opacity: modelsPage.providerEnabled("openai_compatible") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "openai_compatible"; onClicked: modelsPage.show("openai_compatible") }
                             KButton { objectName: "claudeApiBackendButton"; text: "Claude API" + (modelsPage.providerEnabled("claude_api") ? "" : " · Off"); opacity: modelsPage.providerEnabled("claude_api") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "claude_api"; onClicked: modelsPage.show("claude_api") }
                             KButton { objectName: "openrouterBackendButton"; text: qsTr("OpenRouter") + (modelsPage.providerEnabled("openrouter") ? "" : " · Off"); opacity: modelsPage.providerEnabled("openrouter") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "openrouter"; onClicked: modelsPage.show("openrouter") }
@@ -3122,21 +3160,17 @@ ApplicationWindow {
                                     iconName: modelsPage.shownProviderEnabled ? "close" : "check"
                                     primary: !modelsPage.shownProviderEnabled
                                     subtle: modelsPage.shownProviderEnabled
-                                    enabled: !workspace.busy && !assistant.active && (!modelsPage.shownProviderEnabled || (workspace.enabledBackends || []).length > 1)
-                                    toolTipText: modelsPage.shownProviderEnabled
-                                        ? ((workspace.enabledBackends || []).length > 1 ? qsTr("Disattiva %1 e nascondilo dai selettori rapidi di chat e team").arg(kformat.providerLabel(modelsPage.shownBackend)) : qsTr("Almeno un provider deve rimanere attivo"))
-                                        : qsTr("Riattiva %1 per utilizzarlo nelle chat e nei team").arg(kformat.providerLabel(modelsPage.shownBackend))
+                                    enabled: workspace.providersKnown && !(modelsPage.shownProviderEnabled && workspace.busy && workspace.backend === modelsPage.shownBackend)
+                                    toolTipText: !workspace.providersKnown ? qsTr("Avvio del servizio…")
+                                        : modelsPage.shownProviderEnabled
+                                        ? qsTr("Spegni %1: Kira non lo contatta più e non lo usa in chat, team e attività").arg(kformat.providerLabel(modelsPage.shownBackend))
+                                        : qsTr("Accendi %1 per usarlo nelle chat e nei team").arg(kformat.providerLabel(modelsPage.shownBackend))
                                     Accessible.name: text
                                     onClicked: {
                                         const target = modelsPage.shownBackend
-                                        const willEnable = !modelsPage.shownProviderEnabled
-                                        if (workspace.setProviderEnabled(target, willEnable)) {
-                                            if (willEnable) {
-                                                modelsPage.show(target)
-                                            } else {
-                                                modelsPage.viewedBackend = target
-                                            }
-                                        }
+                                        // The service answers; the page then shows the provider as it is.
+                                        if (workspace.setProviderEnabled(target, !modelsPage.shownProviderEnabled))
+                                            modelsPage.viewedBackend = target
                                     }
                                 }
                             }
@@ -3818,6 +3852,34 @@ ApplicationWindow {
     }
     // The guide only navigates: provider, model and account stay the user's choice.
     OnboardingDialog { id: onboardingDialog; parent: Overlay.overlay; onCreateRequested: newProject.open(); onModelsRequested: window.page = 1 }
+    ProviderChoiceDialog {
+        id: providerChoiceDialog; parent: Overlay.overlay
+        onSetupRequested: function(backend) { window.page = 1; modelsPage.show(backend) }
+        onChatRequested: window.startWithProviders()
+    }
+    // The first start of a new profile opens the provider choice once the loading screen is gone,
+    // at every start until a provider is turned on (Help → Choose providers… opens it any time).
+    property bool providerChoiceOffered: false
+    function offerProviderChoice() {
+        if (!providerChoiceOffered && workspace.firstStartPending && workspace.startupStage === "ready") {
+            providerChoiceOffered = true
+            providerChoiceDialog.open()
+        }
+    }
+    function openProviderChoice() { providerChoiceDialog.open() }
+    function startWithProviders() {
+        const on = workspace.enabledBackends || []
+        const order = ["kira_local", "ollama", "kira_cloud", "codex", "claude_code", "openai_chatgpt"]
+        const first = order.filter(function(b) { return on.indexOf(b) >= 0 }).concat(on)[0]
+        if (first && workspace.sessionId.length === 0 && first !== workspace.backend) workspace.setBackend(first)
+        window.page = 0
+        if (hasProject) window.performAction("new_chat")
+    }
+    Connections {
+        target: workspace
+        function onChanged() { window.offerProviderChoice() }
+        function onStartupChanged() { window.offerProviderChoice() }
+    }
 
     KiraFileDialog {
         id: folderDialog; objectName: "projectFolderDialog"; mode: "folder"; purpose: "project"

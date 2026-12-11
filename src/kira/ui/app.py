@@ -223,6 +223,7 @@ def create_engine(workspace: Workspace) -> QQmlApplicationEngine:
         engine.rootContext().setContextProperty("endpointAccount", workspace.endpointAccount)
         engine.rootContext().setContextProperty("claudeApiAccount", workspace.claudeApiAccount)
         engine.rootContext().setContextProperty("kiraLocal", workspace.kiraLocal)
+        engine.rootContext().setContextProperty("providerChoice", workspace.providerChoice)
         engine.rootContext().setContextProperty("mcpServers", workspace.mcpServers)
         engine.rootContext().setContextProperty("canvas", workspace.canvas)
         engine.rootContext().setContextProperty("accountUsage", workspace.accountUsage)

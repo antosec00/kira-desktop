@@ -116,7 +116,7 @@ def error_summary(code: Any) -> str | None:
         "PERMISSION_DENIED": tr("Operazione non consentita dai permessi del progetto o della chat."),
         "UNSAFE_PATH": tr("Percorso non consentito: usa un file contenuto nel progetto."),
         "LIMIT_REACHED": tr("È stato raggiunto un limite del servizio."),
-        "PROVIDER_DISABLED": tr("Questo provider è spento: accendilo in Impostazioni → Connessioni."),
+        "PROVIDER_DISABLED": tr("Questo provider è spento: accendilo in Modelli con «Attiva provider»."),
     }.get(code)
 
 

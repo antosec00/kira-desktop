@@ -11,6 +11,7 @@ from PySide6.QtTest import QTest
 from kira.domain.paths import Paths
 from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
+from kira.ui.preferences import KNOWN_BACKENDS
 
 
 def walk(root):
@@ -132,12 +133,12 @@ def test_model_cards_flow_in_two_columns_only_when_wide(models_ui, qtbot):
     assert first.mapToScene(QPoint(0, 0)).x() + first.width() <= window.width()
 
 
-def test_provider_enable_disable_toggle_button_persists_and_filters_selectors(models_ui, qtbot):
+def test_provider_enable_disable_toggle_button_saves_in_the_service_and_filters_selectors(models_ui, qtbot):
     from PySide6.QtCore import QObject
 
-    from kira.ui.preferences import KNOWN_BACKENDS, read_preferences
+    from kira.ui.preferences import read_preferences
 
-    workspace, window, _ = models_ui
+    workspace, window, calls = models_ui
     toggle = named(window, "providerEnableToggleButton")
     status_text = named(window, "providerStatusText")
     ollama_pill = named(window, "ollamaBackendButton")
@@ -149,14 +150,22 @@ def test_provider_enable_disable_toggle_button_persists_and_filters_selectors(mo
     assert ollama_pill.property("text") == "Ollama"
     assert "Ollama" in list(backend_box.property("model"))
 
+    def answer_switch(expected):
+        """The service owns the switch: the interface asks, the answer changes it."""
+        call = next(call for call in reversed(calls) if call[0] == "settings.update")
+        assert call[1] == expected
+        calls.clear()
+        call[2]({"settings": {**workspace._settings, **expected}})
+        qtbot.wait(40)
+
     click(window, toggle)
-    qtbot.wait(40)
+    answer_switch({"ollama_enabled": False})
 
     assert not workspace.isProviderEnabled("ollama")
-    # The OpenAI-compatible endpoint and the Claude API stay off until their settings turn them on.
-    assert workspace.disabledBackends == ["ollama", "openai_compatible", "claude_api"]
-    assert read_preferences(workspace.paths.config)["disabled_backends"] == ["ollama"]
-    assert workspace.backend == "codex"
+    # The OpenAI-compatible endpoint, the Claude API and Kira Local stay off until turned on.
+    assert workspace.disabledBackends == ["ollama", "openai_compatible", "kira_local", "claude_api"]
+    # The interface preference is no longer where the choice lives.
+    assert read_preferences(workspace.paths.config)["disabled_backends"] == []
     assert toggle.property("text") == "Attiva provider"
 
     assert ollama_pill.property("text") == "Ollama · Off"
@@ -164,24 +173,23 @@ def test_provider_enable_disable_toggle_button_persists_and_filters_selectors(mo
     assert not any(obj.objectName() == "modelCard_qwen" for obj in walk(window.contentItem()))
     assert "Ollama" not in list(backend_box.property("model"))
 
-
     click(window, toggle)
-    qtbot.wait(40)
+    answer_switch({"ollama_enabled": True})
 
     assert workspace.isProviderEnabled("ollama")
-    assert workspace.disabledBackends == ["openai_compatible", "claude_api"]
-    assert read_preferences(workspace.paths.config)["disabled_backends"] == []
+    assert workspace.disabledBackends == ["openai_compatible", "kira_local", "claude_api"]
     assert toggle.property("text") == "Disattiva provider"
     assert ollama_pill.property("text") == "Ollama"
-    assert named(window, "modelCard_qwen").isVisible()
     assert "Ollama" in list(backend_box.property("model"))
+    # Turning a provider on asks only that provider for its catalog.
+    assert ("backend.discover", {"backend": "ollama"}) in [call[:2] for call in calls]
 
-
-    for other in KNOWN_BACKENDS:
-        if other != "ollama":
-            workspace.setProviderEnabled(other, False)
+    # The last provider that is on can be turned off too: the composer shows the way back.
+    workspace._settings = {**workspace._settings,
+                           **{f"{name}_enabled": name == "ollama" for name in KNOWN_BACKENDS}}
+    workspace.changed.emit()
     qtbot.wait(30)
     assert workspace.enabledBackends == ["ollama"]
-    assert not toggle.isEnabled()
+    assert toggle.isEnabled()
 
 

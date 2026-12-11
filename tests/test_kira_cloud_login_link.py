@@ -10,6 +10,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 
 from kira.domain.paths import Paths
+from kira.domain.providers import PROVIDER_SWITCHES
 from kira.ui import kira_cloud_account
 from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
@@ -35,6 +36,8 @@ def account(qapp, tmp_path, monkeypatch):
         return True
 
     monkeypatch.setattr(workspace.client, "request", request)
+    # The service has said that Kira Cloud is on: signing in goes straight to the sign-in.
+    workspace._settings = {**{flag: False for flag in PROVIDER_SWITCHES.values()}, "kira_cloud_enabled": True}
     opened = []
     browser = {"opens": False}
 

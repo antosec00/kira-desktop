@@ -328,9 +328,11 @@ def test_the_openai_compatible_endpoint_is_off_by_default_and_explains_a_silent_
     requests[-1][2]({"settings": {"openai_compatible_enabled": True}})
     qtbot.wait(20)
     assert switch.property("checked") is True and view.isProviderEnabled("openai_compatible")
-    assert requests[-1][:2] == ("backend.discover", {"backend": "openai_compatible"})
+    # Turning it on asks that provider, and only it, for its status and its catalog.
+    discover = next(call for call in reversed(requests) if call[0] == "backend.discover")
+    assert discover[:2] == ("backend.discover", {"backend": "openai_compatible"})
     # A server that does not answer: a translated explanation, never the exception text.
-    requests[-1][2]({"available": False, "models": [], "error_code": "ENDPOINT_UNREACHABLE",
+    discover[2]({"available": False, "models": [], "error_code": "ENDPOINT_UNREACHABLE",
                      "endpoint": "http://127.0.0.1:8080/v1",
                      "error": "No server answers at http://127.0.0.1:8080/v1. Start the server."})
     view._backend = "openai_compatible"
@@ -423,9 +425,10 @@ def test_the_claude_api_is_off_by_default_and_its_panel_never_shows_the_key(sett
     requests[-1][2]({"settings": {"claude_api_enabled": True}})
     qtbot.wait(20)
     assert view.isProviderEnabled("claude_api")
-    assert requests[-2][:2] == ("backend.account", {"backend": "claude_api", "action": "status"})
-    assert requests[-1][:2] == ("backend.discover", {"backend": "claude_api"})
-    requests[-1][2]({"available": False, "models": [], "error_code": "CLAUDE_API_CREDIT_EXHAUSTED",
+    assert ("backend.account", {"backend": "claude_api", "action": "status"}) in [call[:2] for call in requests[-2:]]
+    discover = next(call for call in reversed(requests) if call[0] == "backend.discover")
+    assert discover[:2] == ("backend.discover", {"backend": "claude_api"})
+    discover[2]({"available": False, "models": [], "error_code": "CLAUDE_API_CREDIT_EXHAUSTED",
                      "error": "The Claude API credit balance is exhausted."})
     view._backend = "claude_api"
     assert view.providerText == "Credito API esaurito: si rinnova con il piano o si ricarica nella Console."

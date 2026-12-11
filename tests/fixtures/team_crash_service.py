@@ -7,7 +7,11 @@ from pathlib import Path
 import signal
 import sys
 
+from kira.domain import provider_choice
 from kira.service.server import Service
+
+# Like the test suite: the fixture's empty profile starts as an upgraded one (providers on).
+provider_choice.profile_is_new = lambda paths: False
 
 
 class TeamCrashBackend:

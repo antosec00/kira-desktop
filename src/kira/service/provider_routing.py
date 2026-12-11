@@ -294,6 +294,8 @@ class ProviderRouting:
         source = self._admit(project_id, session_id)
         generation = self.current_generation(session_id)
         config = self._configuration(source, backend, effort, account_id)
+        # A chat moves only to a provider that is on.
+        self.service.providers.require(backend)
         if backend == DIRECT_BACKEND:
             config = await self.service.direct_accounts.prepare(config)
         elif backend == DEEPSEEK_BACKEND:

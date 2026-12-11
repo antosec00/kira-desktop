@@ -110,10 +110,8 @@ Dialog {
                     readonly property var availableTeamBackends: {
                         workspace.disabledBackends
                         const enabled = workspace.enabledBackends || []
-                        const filtered = enabled.length > 0 ? allTeamBackends.filter(function(b) { return enabled.indexOf(b) >= 0 }) : allTeamBackends
-                        const list = filtered.length > 0 ? filtered : allTeamBackends
-                        if (teams.draft.backend && list.indexOf(teams.draft.backend) < 0) list.push(teams.draft.backend)
-                        return list
+                        // Only providers that are on: one that is off is never offered or shown as chosen.
+                        return allTeamBackends.filter(function(b) { return enabled.indexOf(b) >= 0 })
                     }
                     function labelFor(backend) {
                         if (backend === "codex") return "Codex"
@@ -126,10 +124,18 @@ Dialog {
                     }
                     Layout.fillWidth: true
                     model: availableTeamBackends.map(function(b) { return teamBackendBox.labelFor(b) })
-                    currentIndex: Math.max(0, availableTeamBackends.indexOf(teams.draft.backend))
+                    currentIndex: availableTeamBackends.indexOf(teams.draft.backend)
+                    displayText: currentIndex < 0 ? (availableTeamBackends.length > 0 ? qsTr("Scegli un provider…") : qsTr("Nessun provider acceso")) : currentText
                     onActivated: teams.setBackend(availableTeamBackends[currentIndex])
-                    enabled: !workspace.busy && !teams.busy
+                    enabled: !workspace.busy && !teams.busy && availableTeamBackends.length > 0
                     Accessible.name: qsTr("Provider condiviso dal team")
+                }
+                Text {
+                    objectName: "teamNoProviderHint"
+                    visible: teamBackendBox.availableTeamBackends.length === 0
+                    text: qsTr("Nessun provider adatto ai team è acceso. Accendine uno in Modelli (Codex, Ollama, OpenAI · ChatGPT, DeepSeek API, Google Cloud o OpenRouter).")
+                    textFormat: Text.PlainText; wrapMode: Text.Wrap; Layout.fillWidth: true
+                    color: appearance.colors.warning; font: appearance.uiFont
                 }
                 KComboBox {
                     palette.dark: appearance.colors.muted

@@ -34,7 +34,11 @@ from kira.domain.contracts import (
 )
 from kira.domain.paths import Paths
 from kira.domain import studio as studio_domain
-from kira.domain.providers import IN_PROCESS_BACKENDS, LOCAL_MODEL_BACKENDS
+from kira.domain import provider_choice
+from kira.domain.provider_choice import SETUP_KEY
+from kira.domain.providers import IN_PROCESS_BACKENDS, LOCAL_MODEL_BACKENDS, PROVIDER_SWITCHES
+from kira.service.provider_switches import (LOCAL_WHILE_OFF, OFF_MESSAGE as PROVIDER_OFF_MESSAGE,
+                                             ProviderSwitches)
 from kira.backends.local_progress import (MAX_MAX_OUTPUT_TOKENS, MAX_SILENCE_MINUTES, MIN_MAX_OUTPUT_TOKENS,
                                           local_answer_settings)
 from kira.domain.request_layout import SuppliedContext
@@ -104,10 +108,11 @@ from kira.tools.sandbox import probe_sandbox
 DEFAULT_SETTINGS: Json = {"ollama_url": "http://127.0.0.1:11434", "codex_binary": "codex",
                           "tool_timeout": 120, "max_output_bytes": 1_048_576, "max_tool_rounds": 0,
                           "ollama_keep_alive_minutes": 10, "ollama_compact_percent": 75,
-                          # Kira Local (preview): off until turned on; llama-server stops after idle minutes.
-                          "kira_local_enabled": False, "kira_local_idle_minutes": 10,
-                          # Optional providers stay off until the user turns them on.
-                          "openai_compatible_enabled": False, "claude_api_enabled": False,
+                          # Every provider is off until the user turns it on (provider_switches);
+                          # an upgraded profile records the providers it had on at its first start.
+                          **{flag: False for flag in PROVIDER_SWITCHES.values()},
+                          # Kira Local (preview): llama-server stops after idle minutes.
+                          "kira_local_idle_minutes": 10,
                           # Local models: minutes without data before a request is closed (0 = no
                           # limit) and the most tokens of one answer, reasoning included.
                           "local_silence_minutes": 30, "local_max_output_tokens": 32_768}
@@ -241,6 +246,7 @@ class Service:
         self.endpoint_accounts = EndpointAccounts(self)
         self.claude_api_accounts = ClaudeApiAccounts(self)
         self.kira_local = KiraLocal(self.paths, self.settings)
+        self.providers = ProviderSwitches(self)
 
     async def start(self) -> None:
         self.paths.ensure()
@@ -302,8 +308,11 @@ class Service:
                         await existing.wait_closed()
                         raise KiraError("ALREADY_RUNNING", "Another Kira service owns this runtime socket")
                 self.paths.socket.unlink()
+            # Decided before the database exists: the service creating it is not a trace.
+            fresh = await asyncio.to_thread(provider_choice.profile_is_new, self.paths)
             self.store = Store(self.paths.db)
             self.store.recover()
+            self.providers.initialize(fresh)
             self.summaries = ReasoningSummaries(self)
             self.provider_routing = ProviderRouting(self)
             self.account_usage = AccountUsage(self)
@@ -573,6 +582,8 @@ class Service:
         return result
 
     def _backend(self, backend: str) -> Backend:
+        # Every provider object goes through here: one that is off is never built.
+        self.providers.require(backend)
         config = self.settings()
         if self.backend_factory:
             return self.backend_factory(backend, config)
@@ -1167,6 +1178,7 @@ class Service:
             account_id = string(params, "account_id", maximum=128) if "account_id" in params else None
             if account_id and name != DIRECT_BACKEND:
                 raise KiraError("INVALID_ARGUMENT", "Account selection requires OpenAI direct")
+            self.providers.require(name)
             return await self.account_usage.read(name, account_id)
         if method in {"backend.discover", "backend.login", "backend.account"}:
             allowed = {"backend"}
@@ -1187,6 +1199,18 @@ class Service:
             name = string(params, "backend", maximum=32)
             if name not in PROVIDER_SETTINGS:
                 raise KiraError("INVALID_ARGUMENT", "Unsupported backend operation")
+            if not self.providers.enabled(name) and not (
+                    method == "backend.account" and params.get("action") in LOCAL_WHILE_OFF.get(name, ())):
+                # Off: nothing of this provider is asked, started or changed (its saved
+                # sign-ins and keys stay as they are). Turning it on is a settings change.
+                if method == "backend.discover":
+                    if name == ENDPOINT_BACKEND:
+                        return endpoint_disabled_catalog()
+                    if name == CLAUDE_API_BACKEND:
+                        return claude_api_disabled_catalog()
+                    return {"available": False, "disabled": True, "models": [],
+                            "error_code": "PROVIDER_DISABLED", "error": PROVIDER_OFF_MESSAGE}
+                self.providers.require(name)
             if name == GOOGLE_CLOUD_BACKEND:
                 if method == "backend.discover":
                     provider = self._control_backends.get(name)
@@ -1341,8 +1365,18 @@ class Service:
         if method == "settings.update":
             fields(params, set(DEFAULT_SETTINGS))
             self._validate_settings(params)
-            if self.tasks or self.teams.tasks or self.chat_lanes.admissions or self.goals.admissions or self.store.all("SELECT owner_id FROM project_reservations") or self.store.all("SELECT request_id FROM direct_context_reservations") or self.store.all("SELECT request_id FROM session_forks WHERE status='pending' OR cleanup_blocked=1") or self.store.all("SELECT run_id FROM control_processes WHERE state!='stopped'"):
+            switches = {backend: params[flag] for backend, flag in PROVIDER_SWITCHES.items() if flag in params}
+            if params and len(switches) == len(params):
+                # Only providers turned on or off: other work goes on, but a provider is
+                # turned off only once its own work has ended.
+                if self._settings_changing:
+                    raise KiraError("BUSY", "Settings are changing; try again")
+                for backend, enabled in switches.items():
+                    if enabled is False and self.providers.enabled(backend) and self.providers.busy_with(backend):
+                        raise KiraError("BUSY", "Stop this provider's work before turning it off")
+            elif self.tasks or self.teams.tasks or self.chat_lanes.admissions or self.goals.admissions or self.store.all("SELECT owner_id FROM project_reservations") or self.store.all("SELECT request_id FROM direct_context_reservations") or self.store.all("SELECT request_id FROM session_forks WHERE status='pending' OR cleanup_blocked=1") or self.store.all("SELECT run_id FROM control_processes WHERE state!='stopped'"):
                 raise KiraError("BUSY", "Settings changes apply after active runs finish")
+            setup = self.providers.setup_after(params)
             self._settings_changing = True
             try:
                 for name, key in (("codex", "codex_binary"), ("ollama", "ollama_url")):
@@ -1352,7 +1386,7 @@ class Service:
                             await provider.close()
                 self.store.db.execute("BEGIN IMMEDIATE")
                 try:
-                    for key, value in params.items():
+                    for key, value in {**params, **({SETUP_KEY: setup} if setup else {})}.items():
                         self.store.db.execute("INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                                               (key, encode(value)))
                     self.store.db.execute("COMMIT")
@@ -1363,9 +1397,13 @@ class Service:
                     # Turned off: llama-server stops now and the provider leaves the selector.
                     with contextlib.suppress(LocalEngineError):
                         await self.kira_local.stop()
-                    provider = self._control_backends.pop(KIRA_LOCAL_BACKEND, None)
-                    if provider:
-                        await provider.close()
+                for backend, enabled in switches.items():
+                    if enabled is False:
+                        # Nothing of a provider that is off stays open (for example Codex's app server).
+                        provider = self._control_backends.pop(backend, None)
+                        if provider:
+                            with contextlib.suppress(Exception):
+                                await provider.close()
             finally:
                 self._settings_changing = False
             return {"settings": self.settings()}
@@ -1464,6 +1502,7 @@ class Service:
         their admission afterwards. OpenAI direct returns the settings bound to
         its account; other providers return the settings unchanged.
         """
+        self.providers.require(backend)
         if backend == DIRECT_BACKEND:
             return await self.direct_accounts.prepare(settings, bind_active=bind_active)
         if backend == "deepseek_account":
@@ -1601,7 +1640,7 @@ class Service:
             # 0 turns Kira's compaction off; below half the window compaction would run constantly.
             if 0 < integer(config, "ollama_compact_percent", 75, 0, 95) < 50:
                 raise KiraError("INVALID_ARGUMENT", "ollama_compact_percent must be 0 or between 50 and 95")
-        for flag in ("kira_local_enabled", "openai_compatible_enabled", "claude_api_enabled"):
+        for flag in PROVIDER_SWITCHES.values():
             if flag in config and type(config[flag]) is not bool:
                 raise KiraError("INVALID_ARGUMENT", f"{flag} must be true or false")
         if "kira_local_idle_minutes" in config:
@@ -2442,9 +2481,10 @@ class Service:
             except (OSError, ValueError):
                 pass
         gpus: list[Json] = []
-        import shutil
         import subprocess
-        binary = shutil.which("nvidia-smi")
+        from kira.local_engine.hardware import _nvidia_smi
+        # By absolute path only: never a program of that name in the current folder.
+        binary = _nvidia_smi()
         if binary:
             try:
                 command = subprocess.run([binary, "--query-gpu=name,memory.total,memory.used,utilization.gpu",

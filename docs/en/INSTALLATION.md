@@ -338,6 +338,17 @@ source, on native Windows or when you use a separate profile with
 `KIRA_HOME`. The service keeps working even when you close the window, as long
 as your user session stays open.
 
+In a new profile every provider is off: at the first start Kira opens
+**Welcome to Kira** to choose them (see the [User
+guide](USER_GUIDE.md#choosing-providers-at-the-first-start)). A profile is new
+only when it holds nothing of an earlier Kira: no chosen preferences, database,
+chats, settings or keys. The Windows installer writes only the privacy page's
+choice, which does not count. Any other file, or a file that cannot be read,
+makes Kira treat the profile as upgraded: providers stay as they were and the
+window does not appear. The decision is taken once and recorded in the service
+settings (`provider_setup`). The same holds for a separate profile with
+`KIRA_HOME`.
+
 The folder from which you launch the command has no effect: it neither selects
 nor creates a project. Choose the project and the chat from the interface. After
 a restart of the system or of WSL, start the app again: the service restarts
@@ -352,7 +363,7 @@ These commands work from any folder. `kira` is the short name of
 | `kira-desktop` | Opens the interface and, if needed, starts the service |
 | `kira-desktop --version` | Shows the installed version |
 | `kira-desktop diagnostics` | Prints a local report on the state of the installation, with private data filtered out; `--export` saves it as a JSON file in `diagnostics/` inside the data folder |
-| `kira-desktop doctor` | Queries the service and reports the real state of the resources (including the command confinement available, in `resources.sandbox`) and of all nine providers (Ollama, Codex, Direct OpenAI, DeepSeek Account, DeepSeek Web, Claude Code, Google Cloud, OpenRouter, Kira Cloud); an unavailable provider does not hide the others |
+| `kira-desktop doctor` | Queries the service and reports the real state of the resources (including the command confinement available, in `resources.sandbox`) and of every provider; one that is off answers `PROVIDER_DISABLED` without being contacted, and an unavailable one does not hide the others |
 | `kira-desktop service` | Runs the service in the foreground in the terminal, useful to see the logs while you try something |
 | `kira-desktop stop-service` | Stops the running service, but only if it is idle, even when it belongs to another version of Kira; if no service is running it starts none and says so |
 | `kira-desktop browser-install` | Downloads the Chromium engine of the isolated browser for the selected profile |
@@ -620,7 +631,9 @@ open a newer database**. This is why the backup must be made before upgrading,
 not after.
 
 Updating the code does not change accounts, models, project permissions or the
-browser consent: those stay in the profile.
+browser consent: those stay in the profile. From the version where providers
+start off, an upgrade keeps the same providers on as before (those turned off in
+**Models** stay off) and shows no first-start choice.
 
 ### Updating from Kira
 

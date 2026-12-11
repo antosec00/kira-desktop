@@ -95,3 +95,61 @@ def _restore_application_font():
     yield
     if saved is not None and isinstance(QGuiApplication.instance(), QGuiApplication):
         QGuiApplication.setFont(saved)
+
+
+def pytest_configure(config):
+    config.addinivalue_line("markers", "fresh_profile: decide new profiles as Kira does "
+                            "(every provider off and the first-start choice)")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _profiles_start_as_upgrades():
+    """A test's empty profile keeps the providers of Kira 0.41 on, as an upgraded profile does.
+
+    Most tests use a provider right away and were written when providers started on.
+    Tests of the first start, of providers that are off and of the profile check itself
+    use ``@pytest.mark.fresh_profile`` and see what a new installation sees. Session
+    scoped, so services started by module fixtures see it too.
+    """
+    import kira.domain.provider_choice as choice
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(choice, "kira_real_profile_is_new", choice.profile_is_new, raising=False)
+        patch.setattr(choice, "profile_is_new", lambda paths: False)
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _fresh_profiles(request, monkeypatch):
+    if request.node.get_closest_marker("fresh_profile") is not None:
+        import kira.domain.provider_choice as choice
+
+        monkeypatch.setattr(choice, "profile_is_new", choice.kira_real_profile_is_new)
+
+
+#: The providers Kira 0.41 had on in a profile without choices: every regular one.
+PROVIDERS_OF_041 = {f"{name}_enabled": name not in {"openai_compatible", "claude_api", "kira_local"}
+                    for name in ("ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
+                                 "claude_code", "google_cloud", "openrouter", "kira_cloud",
+                                 "openai_compatible", "kira_local", "claude_api")}
+
+
+@pytest.fixture(autouse=True)
+def _workspaces_know_the_providers_of_041(request, monkeypatch):
+    """An interface without a service knows which providers are on only from settings.get.
+
+    Interface tests that never answer it see the providers an upgraded profile has on,
+    as they did when the interface kept that choice itself. Tests marked
+    ``fresh_profile`` start with nothing known, as a real start does.
+    """
+    if request.node.get_closest_marker("fresh_profile") is not None:
+        return
+    from kira.ui import controller
+
+    original = controller.Workspace.__init__
+
+    def init(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self._settings = {**PROVIDERS_OF_041, **self._settings}
+
+    monkeypatch.setattr(controller.Workspace, "__init__", init)

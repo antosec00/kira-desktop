@@ -352,6 +352,9 @@ class AutonomousGoals:
             self._state(row, "paused", "The explicit cycle budget is exhausted")
             return
         project, session = self._check_binding(row)
+        if not self.service.providers.enabled(session["backend"]):
+            self._state(row, "paused", "The chat's provider is off")
+            return
         self.admissions.add(session["id"])
         try:
             if session["backend"] == "openai_chatgpt":

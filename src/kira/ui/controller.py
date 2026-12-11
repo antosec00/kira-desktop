@@ -25,7 +25,9 @@ from kira.client import ensure_service
 from kira.domain.contracts import RUN_STATES, TERMINAL_STATES
 from kira.domain.paths import Paths
 from kira.domain.pricing import register_catalog_pricing
-from kira.domain.providers import LOCAL_MODEL_BACKENDS, OPT_IN_PROVIDERS, WEB_BACKENDS
+from kira.domain.provider_choice import SETUP_KEY, SETUP_NEW, setup_state
+from kira.domain.providers import (LOCAL_MODEL_BACKENDS, PROVIDER_SWITCHES, WEB_BACKENDS,
+                                   provider_request_allowed)
 from kira.ui.i18n import current_language
 from kira.ui.presentation import join_ui, refresh_ui, tr
 from kira.ui.input_controller import InputController
@@ -52,6 +54,7 @@ from kira.ui.reasoning_controller import ReasoningController, SUMMARY_EVENTS
 from kira.ui.native_labels import native_text
 from kira.ui.preferences import KNOWN_BACKENDS, read_preferences, valid_preference, write_preferences
 from kira.ui.qt_properties import qt_property
+from kira.ui.provider_choice import ProviderChoice
 from kira.ui.run_errors import run_error_presentation
 from kira.ui.service_errors import (UNCERTAIN_ERRORS, claude_api_error_summary, local_engine_error_summary,
                                    service_error_text)
@@ -598,6 +601,8 @@ class Workspace(QObject):
         super().__init__(parent)
         self.paths = paths or Paths.from_env()
         self.client = LocalClient(str(self.paths.socket), self)
+        # A provider that is off is never asked anything, whichever panel or timer asks.
+        self.client.guard = self._provider_guard
         self.browser = BrowserLauncher(self)
         self.client.ready.connect(self._connected)
         self.client.disconnected.connect(self._disconnected)
@@ -691,9 +696,9 @@ class Workspace(QObject):
         self._direct_catalogs: dict[str, Json] = {}
         self._catalog_pending: set[tuple[str, str]] = set()
         self._catalog_generation = 0
-        raw_disabled = self._preferences.get("disabled_backends")
-        disabled_set = set(raw_disabled) if isinstance(raw_disabled, list) else set()
-        self._backend = next((b for b in KNOWN_BACKENDS if b not in disabled_set), "ollama")
+        # Which providers are on is known once the service answers (settings.get); until then
+        # none is ready and this name is only a placeholder that nothing is sent to.
+        self._backend = KNOWN_BACKENDS[0]
         self._model = ""
         self._effort = ""
         self._tools = False
@@ -757,6 +762,8 @@ class Workspace(QObject):
         # Its status line also reports the models found: it follows the catalogs.
         self.changed.connect(self.claudeApiAccount.changed.emit)
         self.kiraLocal = KiraLocalController(self)
+        # The first start's choice of providers (and Help → Choose providers).
+        self.providerChoice = ProviderChoice(self)
         self._kira_cloud_was_connected = False
         self.kiraCloudAccount.changed.connect(self._kira_cloud_account_changed)
         self.providerSwitch = ProviderSwitchController(self)
@@ -1713,111 +1720,144 @@ class Workspace(QObject):
                 "claude_api": "Claude API",
                 "kira_local": tr("Kira Local")}.get(self._backend, self._backend)
 
-    def _preference_disabled(self) -> list[str]:
-        """The providers the user turned off in the Hub (the interface preference)."""
-        raw = self._preferences.get("disabled_backends", [])
-        if not isinstance(raw, list):
-            return []
-        return [str(item) for item in raw if isinstance(item, str) and item in KNOWN_BACKENDS]
+    def _switch_on(self, backend: str) -> bool:
+        """A provider is on only once the service's own setting says so."""
+        flag = PROVIDER_SWITCHES.get(backend)
+        return flag is not None and self._settings.get(flag) is True
 
-    def _opt_in_enabled(self, backend: str) -> bool:
-        """An optional provider counts as on only once its service setting says so."""
-        flag = OPT_IN_PROVIDERS.get(backend)
-        return flag is None or self._settings.get(flag) is True
+    def _provider_guard(self, method: str, params: Json) -> Json | None:
+        enabled = {backend for backend in KNOWN_BACKENDS if self._switch_on(backend)}
+        if provider_request_allowed(method, params, enabled):
+            return None
+        return {"code": "PROVIDER_DISABLED", "message": service_error_text(
+            {"code": "PROVIDER_DISABLED"}, tr("Questo provider è spento."))}
 
     @qt_property("QVariantList", notify=providersChanged)
     def disabledBackends(self) -> list[str]:
-        disabled = set(self._preference_disabled())
-        return [b for b in KNOWN_BACKENDS if b in disabled or not self._opt_in_enabled(b)]
+        return [b for b in KNOWN_BACKENDS if not self._switch_on(b)]
 
     @qt_property("QVariantList", notify=providersChanged)
     def enabledBackends(self) -> list[str]:
-        disabled = set(self.disabledBackends)
-        return [b for b in KNOWN_BACKENDS if b not in disabled]
+        return [b for b in KNOWN_BACKENDS if self._switch_on(b)]
 
     @Slot(str, result=bool)
     def isProviderEnabled(self, backend: str) -> bool:
-        return backend in KNOWN_BACKENDS and backend not in set(self.disabledBackends)
+        return backend in KNOWN_BACKENDS and self._switch_on(backend)
+
+    @qt_property(bool, notify=changed)
+    def providersKnown(self) -> bool:
+        """False until the service has said which providers are on (switches wait meanwhile)."""
+        return self.connected and all(flag in self._settings for flag in PROVIDER_SWITCHES.values())
+
+    @qt_property(bool, notify=changed)
+    def providerReady(self) -> bool:
+        """The chat's provider (or the one chosen for a new chat) is on and can be used."""
+        return self._switch_on(self._backend)
+
+    @qt_property(bool, notify=changed)
+    def firstStartPending(self) -> bool:
+        """A new profile where nothing was turned on yet: the provider choice opens at start."""
+        return (self.providersKnown and setup_state(self._settings.get(SETUP_KEY)) == SETUP_NEW
+                and not self.enabledBackends)
 
     @Slot(str, bool, result=bool)
     def setProviderEnabled(self, backend: str, enabled: bool) -> bool:
+        """Ask the service to turn a provider on or off; True when the request was sent.
+
+        Every place (first start, Hub, Settings) uses this, and so does Kira Local's own
+        switch: one setting per provider, kept by the service.
+        """
         if backend not in KNOWN_BACKENDS or type(enabled) is not bool:
             return False
-        disabled = self._preference_disabled()
-        if enabled:
-            updated = [b for b in disabled if b != backend]
-        else:
-            if self.busy and self._backend == backend:
-                self._problem(tr("Non puoi disattivare il provider mentre un'esecuzione è in corso."))
-                return False
-            updated = [b for b in KNOWN_BACKENDS if b in disabled or b == backend]
-            if len([b for b in KNOWN_BACKENDS if b in updated or not self._opt_in_enabled(b)]) >= len(KNOWN_BACKENDS):
-                self._problem(tr("Almeno un provider deve rimanere attivo."))
-                return False
-        flag = OPT_IN_PROVIDERS.get(backend)
-        if flag is not None:
-            # Optional providers keep their on/off choice in the service settings, so the
-            # service neither contacts nor admits them while they are off.
-            if not self.connected:
-                return False
-            if self._settings.get(flag) is not enabled:
-                self._save_provider_flag(backend, flag, enabled)
-            if enabled and backend in disabled:
-                self.setUiPreference("disabled_backends", updated)
+        if not self.providersKnown:
+            self._problem(tr("Avvio del servizio…"))
+            return False
+        if not enabled and self.busy and self._backend == backend:
+            self._problem(tr("Non puoi disattivare il provider mentre un'esecuzione è in corso."))
+            return False
+        if self._switch_on(backend) is enabled:
             return True
-        if updated != disabled:
-            self.setUiPreference("disabled_backends", updated)
-            if self._preference_disabled() != updated:
-                return False
-        label = self._backend_label_for(backend)
-        if not enabled:
-            if self._backend == backend and not self._session:
-                fallback = next((b for b in KNOWN_BACKENDS if b not in updated), "ollama")
-                self._backend, self._model, self._effort = fallback, "", ""
-                self._tools = fallback in {
-                    "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
-                    "claude_code", "google_cloud", "openrouter", "kira_cloud", "claude_api",
-                }
-                self._tools_chosen = False
-                if self.connected:
-                    self.discover(fallback)
-            if hasattr(self, "teams") and self.teams._draft.get("backend") == backend:
-                team_choices = ("kira_cloud", "codex", "ollama", "openai_chatgpt", "deepseek_account", "google_cloud", "openrouter")
-                self.teams._draft["backend"] = next((b for b in team_choices if b not in updated), "codex")
-                self.teams.changed.emit()
-            self._notice = tr("Provider {provider} disattivato.", provider=label)
-        else:
-            self._notice = tr("Provider {provider} attivato.", provider=label)
-            if self.connected:
-                self.discover(backend)
-        self.changed.emit()
+        self._save_provider_flag(backend, PROVIDER_SWITCHES[backend], enabled)
         return True
 
-    def _save_provider_flag(self, backend: str, flag: str, enabled: bool) -> None:
-        """Turn an optional provider on or off in the service, then refresh what depends on it."""
+    def _refresh_provider(self, backend: str) -> None:
+        """Ask a provider that was just turned on (and only it) for its models and account."""
+        if not self._switch_on(backend):
+            return
+        refresh: Any = {"openai_chatgpt": self.directAccount, "deepseek_account": self.deepseekAccount,
+                   "kira_cloud": self.kiraCloudAccount, "openrouter": self.openrouterAccount,
+                   "google_cloud": self.googleAccount, "openai_compatible": self.endpointAccount,
+                   "claude_api": self.claudeApiAccount, "kira_local": self.kiraLocal}.get(backend)
+        if refresh is not None:
+            refresh.refresh()
+        if backend != "openrouter":  # Its account refresh reads the catalog too.
+            self.discover(backend)
+
+    def _settle_backend(self) -> None:
+        """Without an open chat, a provider that is off is never the one chosen for a new chat."""
+        if self._session or self._switch_on(self._backend):
+            return
+        chosen = next((b for b in KNOWN_BACKENDS if self._switch_on(b)), None)
+        if chosen is None:
+            return  # Nothing is on: providerReady is false and nothing can be sent.
+        self._backend, self._model, self._effort = chosen, "", ""
+        self._tools = chosen in {
+            "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
+            "claude_code", "google_cloud", "openrouter", "kira_cloud", "claude_api",
+        }
+        self._tools_chosen = False
+        if self.connected:
+            self.discover(chosen)
+
+    def turn_on_then(self, backend: str, then: Callable[[], None]) -> bool:
+        """Turn a provider on because the user asked to use it, then go on; False when refused.
+
+        Signing in to Kira is the wish to use Kira Cloud: the service turns it on first, the
+        usual notice says so, and ``then`` runs once the service has answered. Nothing reaches
+        the provider before that.
+        """
+        if backend not in KNOWN_BACKENDS:
+            return False
+        if self._switch_on(backend):
+            then()
+            return True
+        if not self.providersKnown:
+            self._problem(tr("Avvio del servizio…"))
+            return False
+        self._save_provider_flag(backend, PROVIDER_SWITCHES[backend], True, then=then)
+        return True
+
+    def _save_provider_flag(self, backend: str, flag: str, enabled: bool,
+                            then: Callable[[], None] | None = None) -> None:
+        """Turn a provider on or off in the service, then refresh what depends on it.
+
+        ``then`` runs after a successful change, after the refresh it starts: an action that
+        follows (a sign-in) is the newest request of its panel, never a stale one.
+        """
         def saved(result: Json) -> None:
             self._receive_settings(result)
             self._catalogs.pop(backend, None)
             label = self._backend_label_for(backend)
             if enabled:
                 self._notice = tr("Provider {provider} attivato.", provider=label)
-                if backend == "claude_api":
-                    # Opening the settings asks nothing while it is off: read the credential now.
-                    self.claudeApiAccount.refresh()
-                if self.connected:
-                    self.discover(backend)
+                self._refresh_provider(backend)
             else:
                 self._notice = tr("Provider {provider} disattivato.", provider=label)
-                if self._backend == backend and not self._session:
-                    fallback = next((b for b in self.enabledBackends), "ollama")
-                    self._backend, self._model, self._effort = fallback, "", ""
-                    self._tools_chosen = False
-                    if self.connected:
-                        self.discover(fallback)
+                if hasattr(self, "teams") and self.teams._draft.get("backend") == backend:
+                    team_choices = ("kira_cloud", "codex", "ollama", "openai_chatgpt", "deepseek_account",
+                                    "google_cloud", "openrouter")
+                    self.teams._draft["backend"] = next(
+                        (b for b in team_choices if self._switch_on(b)), self.teams._draft["backend"])
+                    self.teams.changed.emit()
+            if backend == "kira_local":
+                self.kiraLocal.changed.emit()
             self.changed.emit()
+            if then is not None and self._switch_on(backend) is enabled:
+                then()
 
         def failed(error: Json) -> None:
             self._problem(service_error_text(error, tr("Errore")))
+            self.providersChanged.emit()  # Switches go back to the service's state.
 
         self.client.request("settings.update", {flag: bool(enabled)}, saved, failed)
 
@@ -2704,27 +2744,34 @@ class Workspace(QObject):
         self._notice = ""
         self._subscribe_pending.clear()
         self.changed.emit()
-        self.refreshProjects()
-        self.client.request("settings.get", {}, self._receive_settings)
-        self.discover("ollama")
-        self.discover("codex")
-        self.discover("openai_chatgpt")
-        self.directAccount.refresh()
-        self.discover("deepseek_account")
-        self.deepseekAccount.refresh()
-        self.kiraCloudAccount.refresh()
-        # Only the saved address and window: the server is asked when the provider is chosen.
-        self.endpointAccount.refresh()
-        self.openrouterAccount.refresh()
+        # Which providers are on comes first: only those are asked anything at startup.
+        self.client.request("settings.get", {}, self._receive_startup_settings,
+                            lambda _error: self.refreshProjects())
         self.refreshResources()
         if self._startup_stage == "service":
-            # Wait for models only when the selected provider is queried at startup.
-            self._startup_backend = self._backend if any(
-                backend == self._backend for backend, _ in self._catalog_pending) else ""
             self._set_startup_stage("projects")
             self._startup_timer.start()
         if self._project:
             self.openProject(self._project["id"])
+
+    def _receive_startup_settings(self, result: Json) -> None:
+        self._receive_settings(result)
+        for backend in ("ollama", "codex", "openai_chatgpt", "deepseek_account"):
+            if self._switch_on(backend):
+                self.discover(backend)
+        for backend, account in (("openai_chatgpt", self.directAccount),
+                                 ("deepseek_account", self.deepseekAccount),
+                                 ("kira_cloud", self.kiraCloudAccount),
+                                 # Only the saved address and window: the server is asked when chosen.
+                                 ("openai_compatible", self.endpointAccount),
+                                 ("openrouter", self.openrouterAccount)):
+            if self._switch_on(backend):
+                account.refresh()
+        if self._startup_stage == "projects":
+            # Wait for models only when the selected provider is queried at startup.
+            self._startup_backend = self._backend if any(
+                backend == self._backend for backend, _ in self._catalog_pending) else ""
+        self.refreshProjects()
 
     @Slot()
     def _disconnected(self) -> None:
@@ -3610,11 +3657,8 @@ class Workspace(QObject):
                            "claude_code", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api",
                            "kira_local"}:
             return
-        if backend == "kira_local" and self._settings.get("kira_local_enabled") is not True:
-            self._problem(tr("Kira Local (anteprima) è spento: accendilo in Impostazioni → Connessioni."))
-            return
         if not self.isProviderEnabled(backend):
-            self._problem(tr("Il provider {provider} è disattivato. Riattivalo nel pannello Modelli.",
+            self._problem(tr("Il provider {provider} è spento: accendilo in Modelli.",
                              provider=self._backend_label_for(backend)))
             return
         if backend == self._backend and (backend != "openai_chatgpt" or not self._session):
@@ -3781,7 +3825,7 @@ class Workspace(QObject):
             return catalog
         text: str | None
         if code == "PROVIDER_DISABLED":
-            text = tr("{provider} è spento: accendilo in Impostazioni → Connessioni o con «Attiva provider» nell’Hub.",
+            text = tr("{provider} è spento: accendilo in Modelli con «Attiva provider».",
                       provider=self._backend_label_for(backend))
         elif code.startswith("CLAUDE_API_"):
             text = claude_api_error_summary(code, catalog)
@@ -4710,8 +4754,9 @@ class Workspace(QObject):
         if "mcp_servers" in result:
             self.mcpServers._apply_servers({"servers": result["mcp_servers"]})
             self.mcpServers.changed.emit()
+        self._settle_backend()
         self.changed.emit()
-        # Optional providers are on or off according to these settings.
+        # Every provider is on or off according to these settings.
         self.providersChanged.emit()
 
     @Slot(str, str, int, int, int, int, int, int, int)

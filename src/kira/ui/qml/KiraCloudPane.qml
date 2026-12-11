@@ -149,6 +149,15 @@ Rectangle {
                 color: appearance.colors.warning
             }
 
+            // Signing in turns Kira Cloud on: said before the click, not discovered after it.
+            ReadText {
+                objectName: "kiraCloudOffHint"
+                Layout.fillWidth: true
+                visible: workspace.providersKnown && (workspace.enabledBackends || []).indexOf("kira_cloud") < 0
+                text: qsTr("Kira Cloud è spento: quando accedi, Kira lo accende.")
+                color: appearance.colors.text
+            }
+
             ReadText {
                 Layout.fillWidth: true
                 text: kiraCloudAccount.browserOpenFailed

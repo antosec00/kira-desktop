@@ -268,3 +268,40 @@ def test_ui_triggers_in_workbench_goal_section_and_toolbar_badge(ui, qtbot):
     assert create_req[1]["kind"] == "file_watch"
     assert create_req[1]["schedule"] == "src/**/*.py"
     assert create_req[1]["prompt"] == "Run pytest on save"
+
+
+@pytest.mark.asyncio
+async def test_a_trigger_on_a_provider_that_is_off_pauses_and_starts_nothing(tmp_path: Path):
+    workspace_dir = tmp_path / "workspace"
+    workspace_dir.mkdir()
+    paths = Paths(config=tmp_path / "config", data=tmp_path / "data", state=tmp_path / "state",
+                  runtime=tmp_path / "runtime")
+    built = []
+
+    def factory(*args):
+        built.append(args)
+        return _SyntheticBackend()
+
+    service = Service(paths=paths, backend_factory=factory)
+    await service.start()
+    try:
+        project_id = (await service.dispatch(
+            "project.create", {"name": "Demo", "root": str(workspace_dir)}))["project"]["id"]
+        session_id = (await service.dispatch(
+            "session.create", {"project_id": project_id, "backend": "ollama", "model": "qwen"}))["session"]["id"]
+        created = (await service.dispatch("trigger.create", {
+            "project_id": project_id, "session_id": session_id, "kind": "webhook", "schedule": "",
+            "prompt": "Analizza"}))["trigger"]
+        await service.dispatch("settings.update", {"ollama_enabled": False})
+        built.clear()
+        await service.dispatch("trigger.fire", {"project_id": project_id, "trigger_id": created["id"],
+                                                "secret": created["webhook_secret"], "payload": "CI"})
+        await service.triggers.evaluate_tick(now_mono=3_000_000_000.0)
+        row = next(r for r in (await service.dispatch(
+            "trigger.list", {"project_id": project_id, "session_id": session_id}))["triggers"]
+            if r["id"] == created["id"])
+        assert row["status"] == "paused" and row["enabled"] is False
+        assert built == []
+        assert not service.tasks
+    finally:
+        await service.close()
