@@ -27,6 +27,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 
 from kira.client import Client, ensure_service  # noqa: E402
 from kira.domain.paths import Paths  # noqa: E402
+from kira.domain.providers import OPT_IN_PROVIDERS, PROVIDER_SWITCHES  # noqa: E402
 from kira.ui.app import create_engine  # noqa: E402
 from kira.ui.controller import Workspace  # noqa: E402
 from kira.ui.qml_cache import qml_disk_cache  # noqa: E402
@@ -92,6 +93,10 @@ async def prepare():
     assert not Path("pyproject.toml").exists(), "Run outside the checkout"
     await ensure_service()
     async with Client() as client:
+        # A new profile starts with every provider off. The check turns on those Kira 0.41 had on,
+        # as a user does at first start; none of them has an account or a server here.
+        await client.request("settings.update", {flag: True for name, flag in PROVIDER_SWITCHES.items()
+                                                if name not in OPT_IN_PROVIDERS})
         projects = (await client.request("project.list"))["projects"]
         project = next((p for p in projects if p["name"] == "Installation check"), None)
         if not project:
