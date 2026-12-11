@@ -1183,6 +1183,69 @@ failed because it was overloaded; in every other case it **does not repeat
 the request**, to avoid the risk of a double charge: you decide whether to
 send it again.
 
+### The picture editor
+
+Under every image created by Kira Cloud, next to **Open**, there is **Edit**.
+It opens the editor in place of the chat (the sidebar stays, reduced to its
+icons); **Back to chat** or **Esc** closes it. If you painted an area you have
+not sent yet, Kira asks before leaving it.
+
+- **At the top**: the model that will make the edit, with the data retention
+  label the catalog gives for that model; **Before** and **After** to compare
+  the chosen version with the one it started from; **Save a copy…** to save it
+  as PNG wherever you choose.
+- **On the left, the tools**:
+  - **Describe**: write what to change; the model redoes the picture starting
+    from this one.
+  - **Style**: choose a style (Watercolor, Comic, Oil painting, Pencil, Neon,
+    Pixel art, 3D clay, Photorealistic) or write your own; **Keep the
+    composition** asks not to move the elements.
+  - **Select**: paint the area to change with the brush and write what goes
+    there. **Eraser** removes parts of the selection, **Undo stroke** the last
+    stroke, **Clear selection** the whole area.
+  - **Erase**: brush over what you want to remove; the text is optional.
+  - **Format**: choose the new format; the preview shows the areas the model
+    fills.
+- **At the bottom**: **+** adds reference images, then the text field and
+  **Edit · about X €** with the indicative cost.
+- **On the right, Versions**: the original and every edit, with its tool and
+  the amount charged. The chosen version is where the next edit starts from.
+
+The tools a model does not have stay visible but off, with the reason: **Not
+yet tested with this model**, **This model does not accept images** or **This
+model accepts only one image**. Kira proposes the model that created the
+picture when it can edit it, otherwise Nano Banana 3. The model chosen in the
+editor becomes the chat's model.
+
+Every edit is an ordinary message of the same chat: its text is the tool's name
+and its fixed sentence with your words, in the interface language, and its
+images are explicit attachments (at most four and 16 MiB in all). **Describe**
+and **Style** send the chosen version; **Select** and **Erase** also send a copy
+of it with the area highlighted in magenta, which only the model sees;
+**Format** sends the version placed on a canvas of the new format, and the
+format travels as an explicit choice, never read from the text. Selections,
+highlighted copies and canvases are prepared on the computer, among Kira's
+private copies in `image-attachments/`. When the answer arrives, Kira puts the
+original pixels back outside the area (or in the canvas frame): only what you
+marked changes. If the model also redrew the rest, Kira keeps its picture and
+says so: "The model also changed the rest: I kept its picture". The original
+is never changed.
+
+The indicative cost is the price of the picture plus that of every image sent;
+the real one is the charge the service reports, and it appears in the
+versions. If the model refuses the request under its content rules, the credit
+is not enough or the model is not available, the editor says so in words. If
+the model does not deliver the picture nothing is charged and Kira does not
+retry on its own: **Try again** is a new request and is paid again.
+
+With Kira Cloud off the editor still opens, but nothing is sent: the line
+**Kira Cloud is off** offers **Turn on Kira Cloud**.
+
+With the keyboard, **Tab** moves between controls, **Enter** and **Space**
+press them and **Esc** goes back to the chat. **Describe**, **Style** and
+**Format** work entirely from the keyboard; the brush of **Select** and
+**Erase** works with a mouse, a pen or touch.
+
 ### Voice: text read aloud
 
 Some catalog models are **voice models**: they read aloud the text you write

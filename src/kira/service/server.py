@@ -54,6 +54,7 @@ from kira.service.attachment_inputs import AttachmentInputs
 from kira.domain.voice import validate_options as validate_voice_options
 from kira.service.generated_audio import GeneratedAudio
 from kira.service.generated_images import GeneratedImages
+from kira.service.image_edit import ImageEdits
 from kira.service.portable_history import portable_history
 
 from kira.service.project_context import ProjectChats, normalized_title
@@ -318,6 +319,7 @@ class Service:
             self.account_usage = AccountUsage(self)
             self.image_inputs = AttachmentInputs(self.store, ImageAttachments(self.paths.data / "image-attachments"))
             self.generated_images = GeneratedImages(self)
+            self.image_edits = ImageEdits(self)
             self.generated_audio = GeneratedAudio(self)
             self.contexts = DirectContexts(self)
             self.contexts.recover()
@@ -643,7 +645,7 @@ class Service:
                 "session.compact", "session.switch", "session.configure", "assistant.resume", "settings.update", "backend.discover", "backend.login", "backend.account", "backend.usage"}:
             raise KiraError("BUSY", "Provider settings are being updated; try again after they finish")
         if (self._closing or self.stopping.is_set()) and (method in {"run.start", "team.start", "team.resume",
-                "backend.discover", "backend.login", "backend.account", "backend.usage", "settings.update", "project.delete", "session.create", "session.rename", "session.switch", "attachment.import", "session.configure", "assistant.resume",
+                "backend.discover", "backend.login", "backend.account", "backend.usage", "settings.update", "project.delete", "session.create", "session.rename", "session.switch", "attachment.import", "image_edit.prepare", "session.configure", "assistant.resume",
                 "desktop.launch", "workspace.launch"}
                 or method in SOUL_METHODS | GOAL_METHODS | TRIGGER_METHODS | QUEUE_METHODS | CONTROL_METHODS | WORKBENCH_METHODS | CHECKPOINT_METHODS | CODE_INDEX_METHODS | CANVAS_METHODS | CONTEXT_METHODS | WEB_METHODS | RESEARCH_METHODS | KNOWLEDGE_METHODS | PROJECT_TOOL_METHODS | MCP_METHODS | STUDIO_METHODS):
             raise KiraError("SHUTTING_DOWN", "Service is draining; new work is not accepted")
@@ -678,6 +680,10 @@ class Service:
             import_path = string(params, "path", maximum=4096)
             imported_image = await asyncio.to_thread(self.image_inputs.images.import_file, import_path)
             return {"attachment": self.image_inputs.save(imported_image)}
+        if method == "image_edit.prepare":
+            return await self.image_edits.prepare(params)
+        if method == "image_edit.versions":
+            return self.image_edits.versions(params)
         if method in QUEUE_METHODS:
             result = await self.prompt_queue.dispatch(method, params)
             if method in {"queue.remove", "queue.resume"}:
@@ -1068,21 +1074,26 @@ class Service:
             fields(params, {"project_id"})
             return self._snapshot(string(params, "project_id", maximum=128))
         if method == "run.start":
-            fields(params, {"session_id", "prompt", "request_id", "mode", "attachments"})
+            fields(params, {"session_id", "prompt", "request_id", "mode", "attachments", "image_edit"})
             selected_mode = run_mode(params)
             session = self.store.one("sessions", string(params, "session_id", maximum=128))
             if self.store.db.execute("SELECT 1 FROM team_members WHERE session_id=?", (session["id"],)).fetchone():
                 raise KiraError("MANAGED_RUN", "Team member sessions are scheduled by their team")
             attachments = self.image_inputs.identifiers(params.get("attachments", []))
-            prompt = self.redactor.text(string(params, "prompt", empty=bool(attachments)))
+            image_edit = self.image_edits.descriptor(params.get("image_edit"))
+            prompt = self.redactor.text(string(params, "prompt", empty=bool(attachments) and image_edit is None))
             request_id = string(params, "request_id", maximum=128)
             previous = self.store.all("SELECT * FROM runs WHERE request_id=?", (request_id,))
             if previous:
                 run = previous[0]
-                if run["session_id"] != session["id"] or run["prompt"] != prompt or self._mode(run["id"]) != selected_mode or self.image_inputs.linked("run", run["id"]) != attachments:
+                if (run["session_id"] != session["id"] or run["prompt"] != prompt or self._mode(run["id"]) != selected_mode
+                        or self.image_inputs.linked("run", run["id"]) != attachments
+                        or self.image_edits.recorded(run["id"]) != image_edit):
                     raise KiraError("CONFLICT", "request_id was already used with different input")
                 return {"run": {**run, **self.store.run_metadata(run["id"])}}
             queued = self.store.all("SELECT * FROM prompt_queue WHERE request_id=?", (request_id,))
+            if queued and image_edit is not None:
+                raise KiraError("CONFLICT", "A picture edit is never queued")
             if queued and (self.image_inputs.linked("queue", queued[0]["id"]) != attachments or queued[0]["status"] != "starting" or
                     (queued[0]["session_id"], queued[0]["prompt"], queued[0]["mode"]) != (session["id"], prompt, selected_mode)):
                 raise KiraError("CONFLICT", "This request belongs to a different or paused queue operation")
@@ -1103,7 +1114,8 @@ class Service:
                 run = previous[0]
                 if (run["session_id"] != session["id"] or run["prompt"] != prompt
                         or self._mode(run["id"]) != selected_mode
-                        or self.image_inputs.linked("run", run["id"]) != attachments):
+                        or self.image_inputs.linked("run", run["id"]) != attachments
+                        or self.image_edits.recorded(run["id"]) != image_edit):
                     raise KiraError("CONFLICT", "request_id was already used with different input")
                 return {"run": {**run, **self.store.run_metadata(run["id"])}}
             queued = self.store.all("SELECT * FROM prompt_queue WHERE request_id=?", (request_id,))
@@ -1112,6 +1124,9 @@ class Service:
                     or (queued[0]["session_id"], queued[0]["prompt"], queued[0]["mode"]) != (session["id"], prompt, selected_mode)):
                 raise KiraError("CONFLICT", "This request belongs to a different or paused queue operation")
             attachment_metadata = self.image_inputs.validate(session, attachments)
+            if image_edit is not None:
+                # The pictures of an edit are this chat's own, prepared for it, in the editor's order.
+                self.image_edits.check(session, image_edit, attachments)
             project = self.store.one("projects", session["project_id"])
             conversation_team = self.store.conversation_team(project)
             if self.store.project_active(project["id"]) and conversation_team is None:
@@ -1127,7 +1142,8 @@ class Service:
                     self.store.db.execute("INSERT INTO run_lanes VALUES (?,?,?,?,?)",
                         (identifier, "team_conversation", conversation_team, "read_only", now()))
             run, initial_events = self.store.create_run(session["id"], request_id, prompt, reserve=True,
-                alongside_team=conversation_team, on_create=record_mode, attachments=attachment_metadata)
+                alongside_team=conversation_team, on_create=record_mode, attachments=attachment_metadata,
+                image_edit=image_edit)
             identifier = run["id"]
             for event in initial_events:
                 self._publish(identifier, event)

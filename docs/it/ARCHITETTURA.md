@@ -194,7 +194,7 @@ importate sono PNG privati e non conferiscono nuovi permessi di esecuzione.
 | `~/.local/share/kira/kira.sqlite3` | Progetti, chat, eventi, Team, coda, obiettivi e impostazioni (scrive solo il servizio) |
 | `~/.local/share/kira/artifacts/` | Output catturato, con limiti di dimensione (servizio) |
 | `~/.local/share/kira/attachments/` | Immagini importate dall'interfaccia |
-| `~/.local/share/kira/image-attachments/` | Immagini allegate alle richieste (servizio) |
+| `~/.local/share/kira/image-attachments/` | Immagini allegate alle richieste e immagini preparate dall'editor delle immagini (servizio) |
 | `~/.local/share/kira/captures/` | Screenshot nativi richiesti esplicitamente |
 | `~/.local/share/kira/diagnostics/` | Diagnostica richiesta dall'utente, con filtro dei campi |
 | `~/.local/share/kira/exports/` | Esportazioni private troppo grandi per una risposta IPC |

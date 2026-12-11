@@ -9,7 +9,12 @@ Item {
     // Pictures a model produced: shown large, with a way to open the saved file.
     property bool generated: false
     readonly property int previewHeight: 190
-    implicitHeight: images.length ? (generated ? previewHeight + 92 + Math.max(0, appearance.uiFont.pixelSize - 13) * 3 : 92) : 0
+    // An edit whose answer changed more than the selected zone says so under its picture.
+    readonly property bool framingNotes: generated && images.some(function(image) {
+        return image && image.edit && image.edit.outcome === "model_image" })
+    readonly property bool editorAvailable: typeof imageEditor !== "undefined" && imageEditor !== null
+    implicitHeight: images.length ? (generated ? previewHeight + 92 + Math.max(0, appearance.uiFont.pixelSize - 13) * 3
+                                                 + (framingNotes ? 18 + Math.max(0, appearance.uiFont.pixelSize - 13) : 0) : 92) : 0
     visible: images.length > 0
     Flickable {
         anchors.fill: parent
@@ -69,13 +74,38 @@ Item {
                                 onClicked: workspace.removeDraftImage(imageCard.modelData.id)
                                 Accessible.name: qsTr("Rimuovi l'immagine %1").arg(imageCard.modelData.name)
                             }
-                            KButton {
-                                objectName: "openImage_" + imageCard.modelData.id
+                            Text {
+                                objectName: "imageFraming_" + imageCard.modelData.id
+                                visible: root.generated && !!imageCard.modelData.edit && imageCard.modelData.edit.outcome === "model_image"
+                                text: qsTr("Il modello ha cambiato anche il resto: ho tenuto la sua immagine")
+                                Layout.fillWidth: true; elide: Text.ElideRight
+                                color: appearance.colors.warning; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2)
+                                font.family: appearance.uiFont.family; textFormat: Text.PlainText
+                            }
+                            RowLayout {
                                 visible: root.generated
-                                text: qsTr("Apri"); subtle: true
-                                implicitHeight: 24 + Math.max(0, appearance.uiFont.pixelSize - 13)
-                                onClicked: workspace.openGeneratedImage(imageCard.modelData)
-                                Accessible.name: qsTr("Apri l'immagine %1").arg(imageCard.modelData.name)
+                                spacing: 6
+                                KButton {
+                                    id: editButton
+                                    objectName: "editImage_" + imageCard.modelData.id
+                                    // A picture Kira Cloud made, while Kira still holds its private copy.
+                                    visible: root.editorAvailable && imageEditor.canEdit(imageCard.modelData)
+                                    text: qsTr("Modifica"); iconName: "pen"; iconSize: 14; primary: true
+                                    // The pen close to its word: the label starts after the icon.
+                                    leftAligned: true
+                                    implicitWidth: editWord.advanceWidth + 52
+                                    implicitHeight: 24 + Math.max(0, appearance.uiFont.pixelSize - 13)
+                                    TextMetrics { id: editWord; font: editButton.font; text: editButton.text }
+                                    onClicked: imageEditor.openImage(imageCard.modelData)
+                                    Accessible.name: qsTr("Modifica l'immagine %1").arg(imageCard.modelData.name)
+                                }
+                                KButton {
+                                    objectName: "openImage_" + imageCard.modelData.id
+                                    text: qsTr("Apri"); subtle: true
+                                    implicitHeight: 24 + Math.max(0, appearance.uiFont.pixelSize - 13)
+                                    onClicked: workspace.openGeneratedImage(imageCard.modelData)
+                                    Accessible.name: qsTr("Apri l'immagine %1").arg(imageCard.modelData.name)
+                                }
                             }
                         }
                     }

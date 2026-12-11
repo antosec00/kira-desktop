@@ -691,7 +691,7 @@ delimitatori Markdown, selezionalo e premi **Ctrl+C**; **Copia comando** nel
 blocco fa lo stesso. Le azioni di un messaggio sono icone che compaiono quando
 ci passi sopra col mouse o le raggiungi con **Tab**; sull'ultima risposta di
 Kira restano visibili. **Copia** copia l'intera risposta nel suo Markdown
-originale; **Testo** mostra la sorgente e **Formato** ripristina la vista
+originale; **Testo** mostra la sorgente e **Formattato** ripristina la vista
 formattata.
 
 I link si aprono solo al clic: pagine HTTP/HTTPS nel browser di sistema, oppure
@@ -1111,8 +1111,12 @@ kiradesktop.com con un piano attivo. Il pannello mostra piano, credito AI
 residuo e limiti. I modelli indicati come **Crea e modifica immagini**
 generano immagini dalla chat: descrivi l'immagine, oppure allegane una da
 modificare; il risultato compare nella risposta e, se il progetto consente la
-scrittura, viene salvato in `generated_images/`. Dettagli in
-[Provider](PROVIDER.md#kira-cloud).
+scrittura, viene salvato in `generated_images/`. **Modifica**, sotto
+un'immagine creata, apre l'editor delle immagini: descrivi la modifica, cambia
+lo stile, cambia o cancella una zona colorata con il pennello, allarga il
+formato; ogni modifica è un messaggio della chat e diventa una versione nuova.
+Dettagli in [Provider](PROVIDER.md#kira-cloud) e
+[L'editor delle immagini](PROVIDER.md#leditor-delle-immagini).
 
 **OpenRouter.** In **Modelli → OpenRouter**
 incolla la tua chiave API OpenRouter (`sk-or-v1-...`, oppure imposta

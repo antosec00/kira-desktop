@@ -729,6 +729,8 @@ class Workspace(QObject):
         # What a local model is doing while it sends no text (reasoning, a tool call, silence).
         self._local_progress: dict[str, Json] = {}
         self._pending_start: Json | None = None
+        # Who waits for the answer to a start, by request identity (the picture editor).
+        self._start_callbacks: dict[str, tuple[Callable[[Json], None], Callable[[Json], None]]] = {}
         self._pending_raw_prompt: str = ""
         self._creating_session = False
         self._configuring_session = False
@@ -3722,12 +3724,15 @@ class Workspace(QObject):
             self.changed.emit()
 
     def _configure_session(self, model: str, effort: str, *, num_ctx: int | None = None,
-                           think: bool | str | None = None, include_think: bool = False) -> None:
+                           think: bool | str | None = None, include_think: bool = False,
+                           then: Callable[[], None] | None = None,
+                           otherwise: Callable[[Json], None] | None = None) -> bool:
+        """Save the chat's model choices; ``then`` follows a saved change, ``otherwise`` a refusal."""
         # Configuration is durable service state; a failed request must not
         # change the selected chat, its transcript, draft or provider thread.
         if not self.connected or self._chat_failed or self._session.get("team_id"):
             self.changed.emit()
-            return
+            return False
         project_id, session_id = str(self._project.get("id", "")), self.sessionId
         self._configuration_generation += 1
         generation = self._configuration_generation
@@ -3743,10 +3748,16 @@ class Workspace(QObject):
         def failed(error: Json) -> None:
             if current():
                 self._configuring_session = False
+                if otherwise is not None:
+                    otherwise(error)
+                    self.changed.emit()
+                    return
                 self._problem(service_error_text(error, tr("Operazione non riuscita.")))
 
         def done(result: Json) -> None:
             if not current():
+                if otherwise is not None:
+                    otherwise({"code": "CONFLICT", "message": tr("La chat è cambiata mentre salvavo il modello.")})
                 return
             session = result.get("session", {})
             if (session.get("id") != session_id or session.get("project_id") != project_id
@@ -3759,6 +3770,8 @@ class Workspace(QObject):
             # Invalidate any listing started before the configuration committed.
             self.refreshSessions()
             self.changed.emit()
+            if then is not None:
+                then()
 
         params: Json = {"project_id": project_id, "session_id": session_id,
                         "model": model, "reasoning_effort": effort}
@@ -3767,6 +3780,7 @@ class Workspace(QObject):
         if include_think:
             params["think"] = think
         self.client.request("session.configure", params, done, failed)
+        return True
 
     @Slot(bool)
     def setTools(self, enabled: bool) -> None:
@@ -3991,6 +4005,35 @@ class Workspace(QObject):
 
         self.client.request("session.create", create, created, failed)
 
+    def start_image_edit(self, prompt: str, attachments: list[str], image_edit: Json,
+                         started: Callable[[Json], None], failed: Callable[[Json], None]) -> str:
+        """Start an edit from the picture editor as an ordinary turn of the selected chat.
+
+        Returns why nothing was sent, or "" once the request is on its way. ``started`` gets the
+        run, ``failed`` the service's refusal; the turn then shows in the chat like any other.
+        """
+        if not self._session or not self._project:
+            return tr("Apri la chat dell'immagine per modificarla.")
+        if self.busy:
+            return tr("Kira sta già lavorando in questa chat: aspetta che finisca.")
+        if self._chat_failed:
+            return tr("Riapri la chat per ricaricare la cronologia prima di inviare.")
+        if not self.connected:
+            return tr("Attendi la riconnessione prima di avviare un nuovo lavoro.")
+        if self._session.get("archived"):
+            return tr("Ripristina la chat archiviata prima di inviare.")
+        params: Json = {"session_id": self._session["id"], "prompt": prompt, "mode": "execute",
+                        "attachments": list(attachments), "image_edit": image_edit}
+        # Saved before sending, like every message: an unconfirmed reply cannot start it twice.
+        submitted = self.workbench._intent("run.start", params)
+        if submitted is None:
+            return tr("Impossibile salvare l’identità della richiesta. Nessuna nuova operazione è stata inviata.")
+        self._start_callbacks[str(submitted["request_id"])] = (started, failed)
+        self._pending_raw_prompt = prompt
+        self._pending_start = submitted
+        self._send_start()
+        return ""
+
     def new_chat_request(self) -> tuple[Json, str]:
         """session.create parameters shared by every path that saves a new chat.
 
@@ -4045,6 +4088,9 @@ class Workspace(QObject):
         raw_prompt = self._pending_raw_prompt or str(submitted.get("prompt", ""))
         submitted_project = str(self._project.get("id", ""))
 
+        edit = "image_edit" in submitted
+        waiting = self._start_callbacks.get(str(submitted["request_id"]))
+
         def started(result: Json) -> None:
             run = result["run"]
             self._runs[run["id"]] = run
@@ -4053,12 +4099,17 @@ class Workspace(QObject):
             self._pending_raw_prompt = ""
             self._voice.started()
             self.workbench._settle_intent(str(submitted["request_id"]))
+            self._start_callbacks.pop(str(submitted["request_id"]), None)
             # Acknowledgement must not erase text typed while the request was in flight.
-            if self.draftText in {submitted["prompt"], raw_prompt}:
+            # An edit's message is the editor's, never the composer's draft.
+            if not edit and self.draftText in {submitted["prompt"], raw_prompt}:
                 self.setDraftText("")
                 self.promptAccepted.emit()
-            self.acknowledge_images(submitted_project, submitted["session_id"], submitted.get("attachments", []))
-            self.rememberPrompt(raw_prompt, submitted_project, submitted["session_id"])
+            if not edit:
+                self.acknowledge_images(submitted_project, submitted["session_id"], submitted.get("attachments", []))
+                self.rememberPrompt(raw_prompt, submitted_project, submitted["session_id"])
+            if waiting is not None:
+                waiting[0](run)
             self.refreshSessions()
             self._subscribe(run["id"])
             if raw_prompt.startswith("/anima ") and hasattr(self, "souls"):
@@ -4076,6 +4127,12 @@ class Workspace(QObject):
                 # A definitive rejection started nothing; an uncertain reply keeps
                 # the saved identity so an identical resend cannot duplicate the run.
                 self.workbench._settle_intent(str(submitted["request_id"]), unknown=code in UNCERTAIN_ERRORS)
+                self._start_callbacks.pop(str(submitted["request_id"]), None)
+            if waiting is not None:
+                # The editor says it in its own page, next to what was not sent; the chat is free again.
+                waiting[1](error)
+                self.changed.emit()
+                return
             self._problem(service_error_text(error, tr("Avvio non riuscito")))
 
         self.client.request("run.start", self._pending_start, started, failed)

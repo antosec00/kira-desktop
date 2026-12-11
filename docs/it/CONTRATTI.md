@@ -269,7 +269,7 @@ Convenzione: `metodo {parametri} → {risultato}`; `?` indica un campo opzionale
 
 | Metodo | Parametri → risultato | Regole |
 | --- | --- | --- |
-| `run.start` | `{session_id, prompt, request_id, mode?, attachments?:[id]}` → `{run}` | `mode` ∈ `execute\|plan\|review\|recap` (predefinito `execute`) e fa parte dell'identità durevole. Il prompt può essere vuoto solo con allegati. Rifiutato per chat archiviate, sessioni di Team, progetto già attivo o handoff di Team in preparazione. |
+| `run.start` | `{session_id, prompt, request_id, mode?, attachments?:[id], image_edit?}` → `{run}` | `mode` ∈ `execute\|plan\|review\|recap` (predefinito `execute`) e fa parte dell'identità durevole. Il prompt può essere vuoto solo con allegati. Rifiutato per chat archiviate, sessioni di Team, progetto già attivo o handoff di Team in preparazione. `image_edit` (vedi «Modifica delle immagini») vale solo in una chat di Kira Cloud. |
 | `run.cancel` | `{run_id}` → `{run}` | Richiede l'annullamento; mette in pausa l'obiettivo autonomo della chat e sopprime le risposte automatiche sui risultati del Team in sospeso. Per i membri di un Team usa `team.cancel`. |
 | `run.subscribe` | `{run_id, after_seq?}` → `{events:[], last_seq, has_more}` | Replay limitato (250 eventi) **e** registrazione della consegna dal vivo, atomica rispetto all'emissione. Se `has_more` è vero occorre un altro `subscribe`. |
 | `run.events` | `{run_id, after_seq?, limit?}` → `{events:[], last_seq, has_more}` | Solo replay; `limit` 1–500 (250). |
@@ -529,6 +529,29 @@ contattare alcun provider. Gli ID ordinati vanno poi in `run.start.attachments`
 o `queue.add.attachments`; solo l'invio esplicito trasmette i byte al provider.
 Formati: PNG, JPEG, WebP e GIF statica; i file animati sono rifiutati.
 
+### Modifica delle immagini
+
+L'editor delle immagini lavora sulle immagini create da Kira Cloud in una chat.
+Nessuno di questi metodi contatta un provider.
+
+| Metodo | Parametri → risultato | Regole |
+| --- | --- | --- |
+| `image_edit.prepare` | `{session_id, source, tool, strokes?\|ratio?}` → `{image_edit, attachments:[scheda]}` | `source` è un'immagine creata in quella chat. `select` ed `erase` vogliono `strokes` (`[{mode:paint\|erase, size, points:[[x,y]]}]` nei pixel della sorgente, al massimo 400 tratti e 20.000 punti): il servizio disegna la maschera e la copia evidenziata (magenta al 40% e contorno di 4 px). `format` vuole `ratio` tra i formati di Kira Cloud: il servizio posa la sorgente su una tela di quel formato. Le immagini preparate stanno tra le copie private (`image-attachments/`) e appartengono a quella modifica. |
+| `image_edit.versions` | `{session_id, image_id}` → `{root, versions:[{id, parent, name, width, height, bytes, sha256, path, run_id, created_at, tool, outcome, note, ratio, model, cost:{eur, usd}}]}` | L'originale (`root`) e le sue modifiche in quella chat, in ordine di creazione; `cost` è l'addebito comunicato dal servizio per il turno. |
+
+In `run.start`, `image_edit` è `{tool, source, mask?, highlight?, canvas?,
+ratio?, note?}`, con `tool` ∈ `describe|style|select|erase|format`. Gli
+allegati iniziano con le immagini della modifica, nell'ordine: la sorgente
+(`describe`, `style`), la sorgente e la copia evidenziata (`select`, `erase`),
+la tela (`format`); seguono le eventuali immagini di riferimento, mai immagini
+preparate per un'altra modifica. Il formato di `format` arriva al modello come
+scelta esplicita, mai letto dal testo; `note` è la breve descrizione mostrata
+tra le versioni. Quando arriva la risposta, per `select`, `erase` e `format` il
+servizio rimette i pixel della sorgente fuori dalla zona o nel riquadro della
+tela; se il modello ha cambiato l'inquadratura tiene la sua immagine. La scheda
+dell'immagine nel messaggio porta `edit:{kind:"result", tool, source,
+outcome?}` con `outcome` ∈ `recomposed|model_image`.
+
 ### Workspace e azioni native
 
 | Metodo | Parametri → risultato | Regole |
@@ -685,6 +708,7 @@ strumenti di Kira da un server MCP interno al processo del servizio.
 | `tool_image(ref)` | callback | Recupera i pixel di uno screenshot posseduto dal servizio. |
 | `save_generated_image(bytes, tipo, tool_id)` | callback | Salva un'immagine prodotta dal modello: l'originale in `generated_images/` quando il turno può scrivere nel progetto, altrimenti nei dati privati di Kira; restituisce la sua scheda e la copia privata normalizzata. |
 | `generated_image_inputs()` | callback | Le immagini dell'ultima risposta di questa chat che ne ha prodotte, come parti immagine per una modifica successiva. |
+| `image_edit` | `Json \| None` | La modifica dell'editor delle immagini, `{tool, aspect_ratio?}`: Kira Cloud la accetta solo con uno strumento che il catalogo concede al modello e con le immagini allegate dall'editor; `aspect_ratio` è il formato scelto. |
 
 ### Risultato di `run`
 

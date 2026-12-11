@@ -39,6 +39,9 @@ ApplicationWindow {
     readonly property bool compact: workspace.density === "compact" || window.height < 720
     property int page: 0
     property bool projectsOverview: false
+    // The picture editor covers the chat area; the sidebar shrinks to its icons meanwhile.
+    readonly property bool imageEditorShown: typeof imageEditor !== "undefined" && imageEditor !== null
+        && imageEditor.open && window.page === 0
     property alias workspacePanels: panelHost
     function showChat() {
         projectsOverview = false
@@ -676,7 +679,7 @@ ApplicationWindow {
             objectName: "sidebar"
             readonly property color sidebarInk: appearance.colors.sidebar
             // Whole, icon rail or hidden: the same controls, less chrome.
-            readonly property bool rail: workspace.sidebarMode === "rail"
+            readonly property bool rail: workspace.sidebarMode === "rail" || window.imageEditorShown
             visible: workspace.sidebarMode !== "hidden"
             Layout.fillHeight: true
             Layout.preferredWidth: rail ? 62 + Math.max(0, appearance.uiFont.pixelSize - 13) * 2
@@ -1235,6 +1238,8 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
+            // Covered by the picture editor: out of reach of the keyboard and the pointer meanwhile.
+            enabled: !window.imageEditorShown
             Rectangle {
                 id: projectHeader
                 objectName: "projectHeader"
@@ -1994,7 +1999,7 @@ ApplicationWindow {
                                                         KButton { id: detailsButton; objectName: "messageDetails_" + entry.index; text: entry.kind === "state" ? qsTr("Dettagli") : qsTr("Dati"); subtle: true; implicitHeight: entry.hoverActions ? messageActions.iconButtonSize : 23 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: entry.kind === "state" ? 65 : 38; visible: entry.raw.length > 0; Accessible.name: entry.kind === "state" ? qsTr("Apri dettagli esecuzione") : entry.kind === "team" ? qsTr("Apri dati del team") : qsTr("Apri dati dello strumento"); onClicked: { window.eventDetails = entry.raw; window.eventDetailsIsRun = entry.kind === "state"; eventDialog.open() } }
                                                         KButton { id: commandCopyButton; objectName: "commandCopy_" + entry.index; text: qsTr("Copia comando"); subtle: true; implicitHeight: 23 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: Math.ceil(105 * appearance.uiFont.pixelSize / 13); visible: entry.kind === "tool" && entry.command.length > 0; onClicked: workspace.copy(entry.command) }
                                                         KButton { id: runDetailsButton; objectName: "messageRunDetails_" + entry.index; text: ""; iconName: "details"; iconSize: 16; cornerRadius: 8; toolTipText: qsTr("Dettagli"); subtle: true; implicitHeight: messageActions.iconButtonSize; implicitWidth: messageActions.iconButtonSize; visible: entry.kind === "assistant" && entry.runId.length > 0; onClicked: window.openRunDetails(entry.runId); Accessible.name: qsTr("Apri dettagli esecuzione") }
-                                                        KButton { id: sourceButton; objectName: "messageSource_" + entry.index; text: ""; iconName: entry.showSource ? "document" : "code"; iconSize: 16; cornerRadius: 8; toolTipText: entry.showSource ? qsTr("Formato") : qsTr("Testo"); subtle: true; implicitHeight: messageActions.iconButtonSize; implicitWidth: messageActions.iconButtonSize; visible: entry.kind === "assistant" && entry.body.length > 0; onClicked: entry.showSource = !entry.showSource; Accessible.name: entry.showSource ? qsTr("Mostra messaggio formattato") : qsTr("Mostra Markdown originale") }
+                                                        KButton { id: sourceButton; objectName: "messageSource_" + entry.index; text: ""; iconName: entry.showSource ? "document" : "code"; iconSize: 16; cornerRadius: 8; toolTipText: entry.showSource ? qsTr("Formattato") : qsTr("Testo"); subtle: true; implicitHeight: messageActions.iconButtonSize; implicitWidth: messageActions.iconButtonSize; visible: entry.kind === "assistant" && entry.body.length > 0; onClicked: entry.showSource = !entry.showSource; Accessible.name: entry.showSource ? qsTr("Mostra messaggio formattato") : qsTr("Mostra Markdown originale") }
                                                         KButton { id: openTeamButton; objectName: "messageOpenTeam_" + entry.index; text: qsTr("Apri Team"); subtle: true; visible: entry.kind === "team" && entry.command.length > 0; onClicked: assistant.openTeam(entry.command) }
                                                         KButton { id: copyButton; objectName: "messageCopy_" + entry.index; text: entry.hoverActions ? "" : qsTr("Copia"); iconName: entry.hoverActions ? "copy" : ""; iconSize: 16; cornerRadius: entry.hoverActions ? 8 : 10; toolTipText: entry.hoverActions ? qsTr("Copia") : ""; subtle: true; implicitHeight: entry.hoverActions ? messageActions.iconButtonSize : 23 + Math.max(0, appearance.uiFont.pixelSize - 13); implicitWidth: entry.hoverActions ? messageActions.iconButtonSize : Math.ceil(48 * appearance.uiFont.pixelSize / 13); visible: entry.body.length > 0; onClicked: workspace.copy(entry.body); Accessible.name: qsTr("Copia messaggio o risultato originale") }
                                                     }
@@ -3325,6 +3330,17 @@ ApplicationWindow {
             }
         }
         }
+    }
+
+    ImageEditor {
+        id: imageEditorPage
+        x: mainRow.x + workspaceColumn.x
+        y: mainRow.y + workspaceColumn.y
+        width: workspaceColumn.width
+        height: workspaceColumn.height
+        visible: window.imageEditorShown
+        focus: visible
+        onVisibleChanged: if (!visible && window.page === 0) prompt.forceActiveFocus()
     }
 
     Popup {

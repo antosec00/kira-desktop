@@ -294,13 +294,15 @@ class Store:
                    source: str = "user",
                    source_metadata: Json | None = None,
                    attachments: list[Json] | None = None,
+                   image_edit: Json | None = None,
                    on_create: Callable[[str], None] | None = None) -> tuple[Json, list[Json]]:
         identifier, timestamp = new_id(), now()
         initial: list[Json] = [
             {"schema_version": EVENT_SCHEMA_VERSION, "run_id": identifier, "seq": 1,
              "type": "run.state", "timestamp": timestamp, "payload": {"state": "queued"}},
             {"schema_version": EVENT_SCHEMA_VERSION, "run_id": identifier, "seq": 2,
-             "type": "message.user", "timestamp": timestamp, "payload": {"content": prompt, **({"attachments": attachments} if attachments else {})}},
+             "type": "message.user", "timestamp": timestamp, "payload": {"content": prompt, **({"attachments": attachments} if attachments else {}),
+                                                                        **({"image_edit": image_edit} if image_edit else {})}},
         ]
         if source in {"team_followup", "goal_continuation"}:
             initial[0]["payload"].update({"source": source, **(source_metadata or {})})

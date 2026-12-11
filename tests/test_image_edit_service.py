@@ -1,0 +1,370 @@
+"""Picture edits through the service: prepared pictures, checked turns, recomposed answers, versions."""
+
+import asyncio
+import hashlib
+import json
+import os
+import stat
+import tempfile
+import uuid
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+import pytest_asyncio
+from PySide6.QtCore import QBuffer, QIODevice, QRect
+from PySide6.QtGui import QColor, QImage, QPainter
+
+from kira.domain.contracts import KiraError
+from kira.domain.paths import Paths
+from kira.service.generated_images import FOLDER
+from kira.service.server import Service
+from test_image_edit import answer_like, color, scene
+
+#: A round dot over the "cup" of the synthetic scene: the zone is a circle of radius 15.
+STROKES = [{"mode": "paint", "size": 30, "points": [[160, 120]]}]
+
+
+def png(image: QImage) -> bytes:
+    output = QBuffer()
+    output.open(QIODevice.OpenModeFlag.WriteOnly)
+    assert image.save(output, "PNG")  # type: ignore[call-overload]
+    return bytes(output.data().data())
+
+
+def decoded(data: bytes) -> QImage:
+    image = QImage()
+    assert image.loadFromData(data)
+    return image
+
+
+class EditBackend:
+    """Stands in for Kira Cloud: keeps what each turn receives, answers with the queued picture."""
+
+    def __init__(self) -> None:
+        self.contexts: list = []
+        self.received: list[list[QImage]] = []
+        self.queued: list[bytes] = []
+        self.charge = 0.055
+
+    async def run(self, ctx):
+        self.contexts.append(ctx)
+        parts = ctx.image_inputs.get(ctx.run_id, [])
+        import base64
+        self.received.append([decoded(base64.b64decode(part["image_url"].split(",", 1)[1])) for part in parts])
+        previews = []
+        for data in self.queued:
+            record = await ctx.save_generated_image(data, "image/png", "tool-" + ctx.run_id)
+            preview = record.pop("preview", None)
+            if preview:
+                previews.append({**preview, "path": record["path"]})
+        self.queued = []
+        await ctx.emit("usage", {"source": "kira_cloud", "charged_eur": self.charge})
+        await ctx.emit("message.completed", {"content": "", "item_id": "item-" + ctx.run_id,
+                                             **({"attachments": previews} if previews else {})})
+        return {"state": "completed"}
+
+    async def close(self) -> None:
+        pass
+
+
+@pytest_asyncio.fixture
+async def app(monkeypatch, tmp_path):
+    with tempfile.TemporaryDirectory(prefix="kira-edits-") as directory:
+        monkeypatch.setenv("KIRA_HOME", directory)
+        backend = EditBackend()
+        service = Service(Paths.from_env(), backend_factory=lambda *args: backend)
+        await service.start()
+        root = tmp_path / "project"
+        root.mkdir()
+        project = (await service.dispatch("project.create", {"name": "Edits", "root": str(root)}))["project"]
+        await service.dispatch("project.update", {"project_id": project["id"], "permission": "project_write"})
+        yield service, backend, project, root
+        await service.close()
+
+
+async def chat(service, project, backend: str = "kira_cloud"):
+    return (await service.dispatch("session.create", {
+        "project_id": project["id"], "backend": backend, "model": "nano-banana-3", "settings": {}}))["session"]
+
+
+async def turn(service, session, prompt: str, request_id: str, **extra):
+    result = await service.dispatch("run.start", {"session_id": session["id"], "prompt": prompt,
+                                                  "request_id": request_id, "mode": "execute", **extra})
+    task = service.tasks.get(result["run"]["id"])
+    if task:
+        await asyncio.wait_for(asyncio.shield(task), 10)
+    finished = service.store.one("runs", result["run"]["id"])
+    assert finished["state"] == "completed", finished.get("error")
+    return result["run"]
+
+
+def answer_of(service, run) -> dict:
+    (row,) = service.store.all("SELECT payload FROM events WHERE run_id=? AND type='message.completed'", (run["id"],))
+    (picture,) = row["payload"]["attachments"]
+    return picture
+
+
+def private(service, identity: str) -> Path:
+    return service.paths.data / "image-attachments" / (identity + ".png")
+
+
+async def generated(service, backend, session, image: QImage | None = None) -> dict:
+    backend.queued = [png(image or scene())]
+    return answer_of(service, await turn(service, session, "Una scrivania", "make-" + str(uuid.uuid4())))
+
+
+async def test_select_prepares_private_pictures_and_keeps_the_recomposed_answer(app):
+    service, backend, project, root = app
+    session = await chat(service, project)
+    source = await generated(service, backend, session)
+    original = private(service, source["id"]).read_bytes()
+
+    prepared = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": source["id"], "tool": "select", "strokes": STROKES})
+    edit = prepared["image_edit"]
+    (highlight,) = prepared["attachments"]
+    assert edit == {"tool": "select", "source": source["id"], "mask": edit["mask"], "highlight": highlight["id"]}
+    # Prepared on this computer, in the private cache, owned and read-only, like every attachment.
+    for identity in (edit["mask"], highlight["id"]):
+        info = private(service, identity).stat()
+        assert stat.S_IMODE(info.st_mode) == 0o400 and info.st_uid == os.getuid()
+    copy = decoded(private(service, highlight["id"]).read_bytes())
+    assert (copy.width(), copy.height()) == (320, 240) and color(copy, 160, 104) == (255, 0, 200)
+    mask = decoded(private(service, edit["mask"]).read_bytes())
+    assert color(mask, 160, 120) == (255, 255, 255) and color(mask, 10, 10) == (0, 0, 0)
+    saved = service.image_inputs.metadata([highlight["id"], edit["mask"]])
+    assert saved[0]["edit"] == {"kind": "highlight", "session_id": session["id"], "source": source["id"],
+                                "mask": edit["mask"]}
+    assert saved[1]["edit"] == {"kind": "mask", "session_id": session["id"], "source": source["id"]}
+
+    prompt = "Seleziona — Nella prima immagine cambia solo la zona evidenziata nella seconda: tazza blu. Lascia tutto il resto com'è."
+    backend.queued = [png(answer_like(scene(), 360, 270, recolor=QRect(130, 90, 60, 60)))]
+    run = await turn(service, session, prompt, "edit-1", attachments=[source["id"], highlight["id"]],
+                     image_edit={**edit, "note": "tazza blu"})
+    ctx = backend.contexts[-1]
+    # The format is never set for a selection; the pictures are the turn's own, in order.
+    assert ctx.image_edit == {"tool": "select"}
+    sent = backend.received[-1]
+    assert [(image.width(), image.height()) for image in sent] == [(320, 240), (320, 240)]
+    assert color(sent[1], 160, 104) == (255, 0, 200) and color(sent[0], 160, 104) == color(scene(), 160, 104)
+    # The mask itself is never sent.
+    assert service.image_inputs.linked("run", run["id"]) == [source["id"], highlight["id"]]
+    (user,) = service.store.all("SELECT payload FROM events WHERE run_id=? AND type='message.user'", (run["id"],))
+    assert user["payload"]["image_edit"] == {**edit, "note": "tazza blu"}
+
+    result = answer_of(service, run)
+    assert result["edit"] == {"kind": "result", "tool": "select", "source": source["id"], "outcome": "recomposed"}
+    kept = decoded(private(service, result["id"]).read_bytes())
+    assert (kept.width(), kept.height()) == (320, 240)
+    assert color(kept, 10, 10) == color(scene(), 10, 10) and color(kept, 300, 200) == color(scene(), 300, 200)
+    blue = color(kept, 160, 120)
+    assert blue[2] > 200 and blue[0] < 60
+    # The project file is the recomposed picture too; the source is never touched.
+    on_disk = Path(result["path"])
+    assert on_disk.parent == root / FOLDER and decoded(on_disk.read_bytes()).width() == 320
+    assert private(service, source["id"]).read_bytes() == original
+
+    versions = await service.dispatch("image_edit.versions", {"session_id": session["id"], "image_id": result["id"]})
+    assert versions["root"] == source["id"]
+    first, second = versions["versions"]
+    assert first["id"] == source["id"] and first["parent"] == "" and first["tool"] == ""
+    assert first["cost"] == {"eur": None, "usd": None} and first["model"] == "nano-banana-3"
+    assert second["parent"] == source["id"] and second["tool"] == "select" and second["outcome"] == "recomposed"
+    assert second["cost"] == {"eur": 0.055, "usd": None} and second["note"] == "tazza blu"
+    assert second["path"] == result["path"] and second["width"] == 320
+    # Asking from the original lists the same family.
+    again = await service.dispatch("image_edit.versions", {"session_id": session["id"], "image_id": source["id"]})
+    assert [row["id"] for row in again["versions"]] == [source["id"], result["id"]]
+
+
+async def test_an_answer_with_another_framing_is_kept_and_said(app):
+    service, backend, project, _ = app
+    session = await chat(service, project)
+    source = await generated(service, backend, session)
+    prepared = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": source["id"], "tool": "erase", "strokes": STROKES})
+    moved = answer_like(scene(), 320, 240, shift=30)
+    backend.queued = [png(moved)]
+    run = await turn(service, session, "Cancella", "erase-1", attachments=[source["id"], prepared["attachments"][0]["id"]],
+                     image_edit=prepared["image_edit"])
+    result = answer_of(service, run)
+    assert result["edit"]["outcome"] == "model_image"
+    kept = decoded(private(service, result["id"]).read_bytes())
+    assert color(kept, 10, 10) == color(moved, 10, 10) != color(scene(), 10, 10)
+
+
+async def test_format_sends_only_the_canvas_with_the_chosen_ratio(app):
+    service, backend, project, _ = app
+    session = await chat(service, project)
+    source = await generated(service, backend, session)
+    prepared = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": source["id"], "tool": "format", "ratio": "16:9"})
+    (canvas,) = prepared["attachments"]
+    assert prepared["image_edit"] == {"tool": "format", "source": source["id"], "canvas": canvas["id"], "ratio": "16:9"}
+    assert (canvas["width"], canvas["height"]) == (427, 240)
+    metadata = service.image_inputs.metadata([canvas["id"]])[0]["edit"]
+    assert metadata["ratio"] == "16:9" and metadata["size"] == [427, 240] and metadata["box"] == [54, 0, 320, 240]
+
+    sides = decoded(private(service, canvas["id"]).read_bytes())
+    painter = QPainter(sides)
+    painter.fillRect(QRect(0, 0, 54, 240), QColor(240, 200, 120))
+    painter.fillRect(QRect(374, 0, 53, 240), QColor(240, 200, 120))
+    painter.end()
+    backend.queued = [png(sides.scaled(448, 252))]
+    # Numbers in the user's own words never decide the format.
+    run = await turn(service, session, "Allarga la scena al formato 16:9 riempiendo le zone vuote in modo coerente: un poster 4:3.",
+                     "format-1", attachments=[canvas["id"]], image_edit=prepared["image_edit"])
+    assert backend.contexts[-1].image_edit == {"tool": "format", "aspect_ratio": "16:9"}
+    assert [(image.width(), image.height()) for image in backend.received[-1]] == [(427, 240)]
+    result = answer_of(service, run)
+    kept = decoded(private(service, result["id"]).read_bytes())
+    assert result["edit"]["outcome"] == "recomposed" and (kept.width(), kept.height()) == (427, 240)
+    assert color(kept, 54 + 100, 120) == color(scene(), 100, 120)
+    with pytest.raises(KiraError, match="already has this format"):
+        await service.dispatch("image_edit.prepare", {
+            "session_id": session["id"], "source": source["id"], "tool": "format", "ratio": "4:3"})
+
+
+async def test_describe_sends_only_the_chosen_version_and_never_the_chats_other_pictures(app):
+    service, backend, project, _ = app
+    session = await chat(service, project)
+    first = await generated(service, backend, session)
+    backend.queued = [png(scene(160, 120))]
+    later = answer_of(service, await turn(service, session, "Un'altra", "make-later"))
+    backend.queued = [png(scene(400, 300))]
+    run = await turn(service, session, "Descrivi — Modifica l'immagine allegata: aggiungi un vaso", "describe-1",
+                     attachments=[first["id"]], image_edit={"tool": "describe", "source": first["id"]})
+    ctx = backend.contexts[-1]
+    assert ctx.image_edit == {"tool": "describe"}
+    # The chosen version only: the latest picture of the chat is not added.
+    assert [(image.width(), image.height()) for image in backend.received[-1]] == [(320, 240)]
+    assert later["id"] != first["id"]
+    result = answer_of(service, run)
+    assert result["edit"] == {"kind": "result", "tool": "describe", "source": first["id"]}
+    kept = decoded(private(service, result["id"]).read_bytes())
+    assert (kept.width(), kept.height()) == (400, 300)  # describe keeps the model's picture as it is
+
+
+async def test_foreign_pictures_wrong_order_and_limits_are_refused_before_anything_starts(app):
+    service, backend, project, _ = app
+    session = await chat(service, project)
+    other = await chat(service, project)
+    source = await generated(service, backend, session)
+    foreign = await generated(service, backend, other)
+    runs_before = len(service.store.all("SELECT id FROM runs"))
+
+    async def refused(code: str, **params):
+        with pytest.raises(KiraError) as raised:
+            await service.dispatch("run.start", {"session_id": session["id"], "prompt": "Modifica",
+                                                 "request_id": "refused-" + str(len(params)) + code, **params})
+        assert raised.value.code == code, raised.value
+
+    # Another chat's picture, or a user attachment, is not a picture of this chat.
+    with pytest.raises(KiraError) as raised:
+        await service.dispatch("image_edit.prepare", {"session_id": session["id"], "source": foreign["id"],
+                                                      "tool": "select", "strokes": STROKES})
+    assert raised.value.code == "INVALID_ATTACHMENT"
+    await refused("INVALID_ATTACHMENT", attachments=[foreign["id"]],
+                  image_edit={"tool": "describe", "source": foreign["id"]})
+    other_prepared = await service.dispatch("image_edit.prepare", {
+        "session_id": other["id"], "source": foreign["id"], "tool": "select", "strokes": STROKES})
+    prepared = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": source["id"], "tool": "select", "strokes": STROKES})
+    highlight = prepared["attachments"][0]["id"]
+    # A highlighted copy made for another chat, or for another selection, does not fit.
+    await refused("INVALID_ATTACHMENT", attachments=[source["id"], other_prepared["image_edit"]["highlight"]],
+                  image_edit={**prepared["image_edit"], "highlight": other_prepared["image_edit"]["highlight"]})
+    second = await service.dispatch("image_edit.prepare", {
+        "session_id": session["id"], "source": source["id"], "tool": "select", "strokes": STROKES})
+    await refused("INVALID_ATTACHMENT", attachments=[source["id"], highlight],
+                  image_edit={**prepared["image_edit"], "mask": second["image_edit"]["mask"]})
+    # The editor's pictures come first and in order; a mask is never sent.
+    await refused("INVALID_ATTACHMENT", attachments=[highlight, source["id"]], image_edit=prepared["image_edit"])
+    await refused("INVALID_ATTACHMENT", attachments=[source["id"]], image_edit=prepared["image_edit"])
+    await refused("INVALID_ATTACHMENT", attachments=[source["id"], highlight, prepared["image_edit"]["mask"]],
+                  image_edit=prepared["image_edit"])
+    # Unknown or incomplete edits, and more than four pictures, are refused with a reason.
+    await refused("INVALID_ARGUMENT", attachments=[source["id"]], image_edit={"tool": "paint", "source": source["id"]})
+    await refused("INVALID_ARGUMENT", attachments=[source["id"]], image_edit={"tool": "select", "source": source["id"]})
+    await refused("INVALID_ARGUMENT", attachments=[source["id"]],
+                  image_edit={"tool": "describe", "source": source["id"], "ratio": "16:9"})
+    await refused("INVALID_ATTACHMENT", attachments=[source["id"], highlight, *[foreign["id"]] * 3],
+                  image_edit=prepared["image_edit"])
+    # An edit has words: the picture alone is not a request.
+    with pytest.raises(KiraError):
+        await service.dispatch("run.start", {"session_id": session["id"], "prompt": "", "request_id": "empty",
+                                             "attachments": [source["id"]],
+                                             "image_edit": {"tool": "describe", "source": source["id"]}})
+    # Strokes outside the picture, an empty selection, or a format with strokes: nothing is prepared.
+    for params in ({"tool": "select", "strokes": [{"mode": "paint", "size": 10, "points": [[999, 1]]}]},
+                   {"tool": "erase", "strokes": [{"mode": "paint", "size": 10, "points": [[50, 50]]},
+                                                 {"mode": "erase", "size": 40, "points": [[50, 50]]}]},
+                   {"tool": "format", "ratio": "16:9", "strokes": STROKES},
+                   {"tool": "describe"}, {"tool": "format", "ratio": "5:7"}):
+        with pytest.raises(KiraError):
+            await service.dispatch("image_edit.prepare", {"session_id": session["id"], "source": source["id"], **params})
+    assert len(service.store.all("SELECT id FROM runs")) == runs_before
+
+
+async def test_edits_run_only_in_kira_cloud_chats_and_replays_must_match(app):
+    service, backend, project, _ = app
+    session = await chat(service, project)
+    source = await generated(service, backend, session)
+    describe = {"tool": "describe", "source": source["id"]}
+    backend.queued = [png(scene())]
+    run = await turn(service, session, "Modifica: più luce", "same-request", attachments=[source["id"]], image_edit=describe)
+    # The same request again is the same turn; with another edit it is a conflict.
+    again = await service.dispatch("run.start", {"session_id": session["id"], "prompt": "Modifica: più luce",
+                                                 "request_id": "same-request", "attachments": [source["id"]],
+                                                 "image_edit": describe, "mode": "execute"})
+    assert again["run"]["id"] == run["id"]
+    with pytest.raises(KiraError) as raised:
+        await service.dispatch("run.start", {"session_id": session["id"], "prompt": "Modifica: più luce",
+                                             "request_id": "same-request", "attachments": [source["id"]],
+                                             "image_edit": {"tool": "style", "source": source["id"]}, "mode": "execute"})
+    assert raised.value.code == "CONFLICT"
+    with pytest.raises(KiraError) as raised:
+        await service.dispatch("run.start", {"session_id": session["id"], "prompt": "Modifica: più luce",
+                                             "request_id": "same-request", "attachments": [source["id"]], "mode": "execute"})
+    assert raised.value.code == "CONFLICT"
+
+    # A chat of another provider never runs an edit.
+    other = await chat(service, project, backend="ollama")
+    with pytest.raises(KiraError):
+        await service.dispatch("run.start", {"session_id": other["id"], "prompt": "Modifica", "request_id": "ollama",
+                                             "attachments": [source["id"]], "image_edit": describe})
+    with pytest.raises(KiraError) as raised:
+        await service.dispatch("image_edit.versions", {"session_id": other["id"], "image_id": source["id"]})
+    assert raised.value.code == "NOT_FOUND"
+
+
+async def test_each_version_has_its_parent_its_tool_and_its_real_cost(app):
+    service, backend, project, _ = app
+    session = await chat(service, project)
+    source = await generated(service, backend, session)
+    backend.queued = [png(scene())]
+    backend.charge = 0.0512
+    first = answer_of(service, await turn(service, session, "Stile", "style-1", attachments=[source["id"]],
+                                          image_edit={"tool": "style", "source": source["id"], "note": "Acquerello"}))
+    backend.queued = [png(scene())]
+    backend.charge = 0.0526
+    second = answer_of(service, await turn(service, session, "Descrivi", "describe-2", attachments=[first["id"]],
+                                           image_edit={"tool": "describe", "source": first["id"]}))
+    backend.queued = [png(scene())]
+    sibling = answer_of(service, await turn(service, session, "Descrivi", "describe-3", attachments=[source["id"]],
+                                            image_edit={"tool": "describe", "source": source["id"]}))
+    unrelated = await generated(service, backend, session, scene(200, 100))
+    versions = (await service.dispatch("image_edit.versions",
+                                       {"session_id": session["id"], "image_id": second["id"]}))["versions"]
+    assert [row["id"] for row in versions] == [source["id"], first["id"], second["id"], sibling["id"]]
+    assert [row["parent"] for row in versions] == ["", source["id"], first["id"], source["id"]]
+    assert [row["tool"] for row in versions] == ["", "style", "describe", "describe"]
+    assert [row["cost"]["eur"] for row in versions] == [None, 0.0512, 0.0526, 0.0526]
+    assert versions[1]["note"] == "Acquerello"
+    assert unrelated["id"] not in json.dumps(versions)
+    # Every listed version can be shown: Kira's private copy is there and unchanged.
+    for row in versions:
+        data = private(service, row["id"]).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == row["sha256"]

@@ -27,6 +27,7 @@ from kira.ui.metrics import MetricsPresenter
 from kira.ui.qml_cache import qml_disk_cache
 from kira.ui.research_controller import ResearchController
 from kira.ui.feedback import Feedback
+from kira.ui.image_editor import ImageEditor
 from kira.ui.updates import Updates
 
 
@@ -201,6 +202,11 @@ def create_engine(workspace: Workspace) -> QQmlApplicationEngine:
         feedback = Feedback(workspace, engine)
         localization.changed.connect(feedback.changed)
         engine.rootContext().setContextProperty("feedback", feedback)
+        image_editor = ImageEditor(workspace, engine)
+        localization.changed.connect(image_editor.changed)
+        localization.changed.connect(image_editor.versionsChanged)
+        engine.addImageProvider("kira-image-editor", BrowserFrames(image_editor.frames))
+        engine.rootContext().setContextProperty("imageEditor", image_editor)
         if isinstance(app, QGuiApplication):
             app.installEventFilter(attachment_inputs)
         engine.rootContext().setContextProperty("markdownRenderer", MarkdownRenderer(engine, appearance))

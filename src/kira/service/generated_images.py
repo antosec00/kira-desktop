@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from kira.domain.contracts import Json, KiraError, WRITE_PERMISSIONS
+from kira.service.image_edit import RECOMPOSED
 
 if TYPE_CHECKING:
     from kira.service.server import Service
@@ -87,13 +88,32 @@ class GeneratedImages:
         options = dict(options)
         writable = mode == "execute" and project.get("permission") in WRITE_PERMISSIONS
         positions = itertools.count(1)
+        edits = self.service.image_edits
+        edit = edits.recorded(run_id)
+        # What recomposing the answer needs is read now, on the service's own thread.
+        recompose = edits.inputs(edit) if edit is not None else None
+        if edit is not None:
+            options["image_edit"] = {"tool": edit["tool"],
+                                     **({"aspect_ratio": edit["ratio"]} if edit.get("ratio") else {})}
 
         async def save(data: bytes, declared: str, tool_id: str) -> Json:
+            outcome = ""
+            if recompose is not None and isinstance(data, bytes) and 0 < len(data) <= MAX_ORIGINAL_BYTES:
+                # The kept picture is the recomposed one: outside the zone, the source's own pixels.
+                data, outcome = await asyncio.to_thread(edits.recompose, recompose, data)
+                if outcome == RECOMPOSED:
+                    declared = "image/png"
             record, preview = await asyncio.to_thread(
                 self._write, project, run_id, data, declared, writable, next(positions))
             if preview is not None:
+                if edit is not None:
+                    # Where this version comes from: the editor's tool and the picture it edited.
+                    preview["edit"] = {"kind": "result", "tool": edit["tool"], "source": edit["source"],
+                                       **({"outcome": outcome} if outcome else {})}
                 self.service.image_inputs.save(preview)
                 record["preview"] = preview
+            if outcome:
+                record["edit_outcome"] = outcome
             if record["in_project"]:
                 await self.service.emit(run_id, "artifact.created", {
                     "path": record["path"], "kind": "file", "sha256": record["sha256"],

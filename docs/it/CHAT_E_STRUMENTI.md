@@ -638,7 +638,7 @@ un comando senza i delimitatori del blocco.
 
 Per ogni risposta, con le icone che compaiono passando sopra col mouse o con
 **Tab** (sempre visibili sull'ultima risposta): **Copia** copia l'intero
-Markdown originale; **Testo** mostra la sorgente e **Formato** torna alla vista formattata (la scelta resiste
+Markdown originale; **Testo** mostra la sorgente e **Formattato** torna alla vista formattata (la scelta resiste
 durante lo streaming); **Dettagli** (anche con un clic sullo stato
 nell'intestazione) apre lo stato registrato dell'esecuzione a cui la risposta
 appartiene. I risultati degli strumenti, i messaggi dell'utente e le

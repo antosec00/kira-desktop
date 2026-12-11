@@ -69,6 +69,9 @@ class RunContext:
     tool_image: ToolImage | None = None
     save_generated_image: SaveGeneratedImage | None = None
     generated_image_inputs: GeneratedImageInputs | None = None
+    #: A picture edit from Kira's editor: ``{"tool", "aspect_ratio"?}``. Its pictures are the
+    #: turn's own attachments; the format, when there is one, is chosen, never read from text.
+    image_edit: Json | None = None
     save_generated_audio: SaveGeneratedAudio | None = None
     #: The end of ``supplied_context`` that changes on every request (service data, anchor,
     #: other chats); the rest is stable. Empty when the service did not split it.

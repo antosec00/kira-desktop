@@ -189,7 +189,7 @@ execution permissions.
 | `~/.local/share/kira/kira.sqlite3` | Projects, chats, events, Teams, queue, goals and settings (only the service writes) |
 | `~/.local/share/kira/artifacts/` | Captured output, with size limits (service) |
 | `~/.local/share/kira/attachments/` | Images imported from the interface |
-| `~/.local/share/kira/image-attachments/` | Images attached to requests (service) |
+| `~/.local/share/kira/image-attachments/` | Images attached to requests and images prepared by the picture editor (service) |
 | `~/.local/share/kira/captures/` | Explicitly requested native screenshots |
 | `~/.local/share/kira/diagnostics/` | Diagnostics requested by the user, with field filtering |
 | `~/.local/share/kira/exports/` | Private exports too large for an IPC response |

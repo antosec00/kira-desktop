@@ -1238,6 +1238,71 @@ che il servizio dichiara non riuscite per sovraccarico; in ogni altro caso
 **non ripete la richiesta**, per non rischiare un doppio addebito: decidi tu
 se inviarla di nuovo.
 
+### L'editor delle immagini
+
+Sotto ogni immagine creata da Kira Cloud, accanto ad **Apri**, c'è
+**Modifica**. Apre l'editor al posto della chat (la barra laterale resta,
+ridotta alle icone); **Torna alla chat** o **Esc** lo chiudono. Se hai colorato
+una zona che non hai ancora inviato, Kira chiede prima di lasciarla.
+
+- **In alto**: il modello che farà la modifica, con l'etichetta della
+  conservazione dei dati che il catalogo indica per quel modello; **Prima** e
+  **Dopo** per confrontare la versione scelta con quella da cui è partita;
+  **Salva una copia…** per salvarla in PNG dove scegli tu.
+- **A sinistra, gli strumenti**:
+  - **Descrivi**: scrivi che cosa cambiare; il modello rifà l'immagine partendo
+    da questa.
+  - **Stile**: scegli uno stile (Acquerello, Fumetto, Pittura a olio, Matita,
+    Neon, Pixel art, Argilla 3D, Foto realistica) o scrivine uno tuo;
+    **Mantieni la composizione** chiede di non spostare gli elementi.
+  - **Seleziona**: colora con il pennello la zona da cambiare e scrivi che cosa
+    metterci. **Gomma** toglie parti della selezione, **Annulla tratto**
+    l'ultimo tratto, **Annulla selezione** tutta la zona.
+  - **Cancella**: passa il pennello su ciò che vuoi togliere; il testo è
+    facoltativo.
+  - **Formato**: scegli il formato nuovo; l'anteprima mostra le zone che il
+    modello riempie.
+- **In basso**: **+** aggiunge immagini di riferimento, poi il campo di testo e
+  **Modifica · circa X €** con il costo indicativo.
+- **A destra, Versioni**: l'originale e ogni modifica, con lo strumento e il
+  costo addebitato. La versione scelta è il punto di partenza della modifica
+  successiva.
+
+Gli strumenti che un modello non ha restano visibili ma spenti, con il motivo:
+**Non ancora provato con questo modello**, **Questo modello non accetta
+immagini** o **Questo modello accetta una sola immagine**. Kira propone il
+modello che ha creato l'immagine se sa modificarla, altrimenti Nano Banana 3.
+Il modello scelto nell'editor diventa il modello della chat.
+
+Ogni modifica è un messaggio normale della stessa chat: il testo è il nome
+dello strumento e la sua frase fissa con le tue parole, nella lingua
+dell'interfaccia, e le immagini sono allegati espliciti (al massimo quattro e
+16 MiB in tutto). **Descrivi** e **Stile** inviano la versione scelta;
+**Seleziona** e **Cancella** anche una sua copia con la zona evidenziata in
+magenta, che vede solo il modello; **Formato** invia la versione posata su una
+tela del formato nuovo, e il formato viaggia come scelta esplicita, mai letto
+dal testo. Selezioni, copie evidenziate e tele sono preparate sul computer,
+tra le copie private di Kira in `image-attachments/`. Quando la risposta
+arriva, Kira rimette i pixel originali fuori dalla zona (o nel riquadro della
+tela): cambia solo ciò che hai indicato. Se il modello ha ridisegnato anche il
+resto, Kira tiene la sua immagine e lo scrive: «Il modello ha cambiato anche il
+resto: ho tenuto la sua immagine». L'originale non viene mai modificato.
+
+Il costo indicativo è il prezzo dell'immagine più quello di ogni immagine
+inviata; quello vero è l'addebito comunicato dal servizio e compare nelle
+versioni. Se il modello rifiuta la richiesta per le sue regole sui contenuti,
+se il credito non basta o se il modello non è disponibile, l'editor lo dice a
+parole. Se il modello non consegna l'immagine non viene addebitato nulla e Kira
+non riprova da sola: **Riprova** è una richiesta nuova e si paga di nuovo.
+
+Con Kira Cloud spento l'editor si apre lo stesso, ma non parte niente: la riga
+**Kira Cloud è spento** offre **Accendi Kira Cloud**.
+
+Con la tastiera, **Tab** passa da un controllo all'altro, **Invio** e
+**Spazio** li premono ed **Esc** torna alla chat. **Descrivi**, **Stile** e
+**Formato** si usano per intero da tastiera; il pennello di **Seleziona** e
+**Cancella** si usa con il mouse, la penna o il tocco.
+
 ### Voce: testo letto ad alta voce
 
 Alcuni modelli del catalogo sono **modelli vocali**: leggono ad alta voce il

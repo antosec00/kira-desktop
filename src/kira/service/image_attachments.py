@@ -256,6 +256,16 @@ class ImageAttachments:
         except OSError as exc:
             raise _error("The image cannot be saved as a private regular file") from exc
 
+    def store_image(self, image: QImage, name: str) -> Json:
+        """Save a picture Kira drew here (a selection, a highlighted copy, a canvas) as a private PNG."""
+        data, width, height = _png(image)
+        if len(data) > MAX_IMAGE_BYTES:
+            raise _error("The prepared PNG exceeds 8 MiB; choose a smaller image")
+        try:
+            return self._store(data, width, height, Path(name).name or "image.png")
+        except OSError as exc:
+            raise _error("The image cannot be saved as a private regular file") from exc
+
     def _store(self, data: bytes, width: int, height: int, display_name: str) -> Json:
         """Write the normalized PNG to the private cache and describe it."""
         identity = str(uuid4())
@@ -285,28 +295,29 @@ class ImageAttachments:
                 "sha256": hashlib.sha256(data).hexdigest(),
                 "preview_url": (self.root / name).as_uri()}
 
-    def read_parts(self, attachments: list[Json]) -> list[Json]:
-        """Resolve verified local snapshots immediately before a provider request."""
-        validate_metadata(attachments)
-        if not attachments:
-            return []
+    def read_png(self, item: Json) -> bytes:
+        """The verified bytes of one saved PNG: private, owned, and unchanged since it was saved."""
+        validate_metadata([item])
         try:
             cache_fd = self._cache()
             try:
-                result = []
-                for item in attachments:
-                    fd = os.open(item["id"] + ".png", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
-                                 | os.O_NONBLOCK, dir_fd=cache_fd)
-                    try:
-                        data = _bytes(fd, MAX_IMAGE_BYTES, private=True)
-                    finally:
-                        os.close(fd)
-                    if len(data) != item["bytes"] or hashlib.sha256(data).hexdigest() != item["sha256"]:
-                        raise _error("The saved preview changed or is incomplete; attach it again")
-                    result.append({"type": "input_image", "image_url": "data:image/png;base64,"
-                                   + base64.b64encode(data).decode("ascii"), "detail": "auto"})
-                return result
+                fd = os.open(item["id"] + ".png", os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+                             | os.O_NONBLOCK, dir_fd=cache_fd)
+                try:
+                    data = _bytes(fd, MAX_IMAGE_BYTES, private=True)
+                finally:
+                    os.close(fd)
             finally:
                 os.close(cache_fd)
         except OSError as exc:
             raise _error("A saved image is missing or no longer a private regular file") from exc
+        if len(data) != item["bytes"] or hashlib.sha256(data).hexdigest() != item["sha256"]:
+            raise _error("The saved preview changed or is incomplete; attach it again")
+        return data
+
+    def read_parts(self, attachments: list[Json]) -> list[Json]:
+        """Resolve verified local snapshots immediately before a provider request."""
+        validate_metadata(attachments)
+        return [{"type": "input_image", "image_url": "data:image/png;base64,"
+                 + base64.b64encode(self.read_png(item)).decode("ascii"), "detail": "auto"}
+                for item in attachments]

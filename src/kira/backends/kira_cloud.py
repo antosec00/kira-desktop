@@ -43,6 +43,7 @@ from kira.backends.reasoning_levels import OFF_VALUES, nearest_effort, ordered_e
 from kira.domain import voice
 from kira.domain.audio_files import MAX_AUDIO_BYTES, audio_type
 from kira.domain.contracts import Json, KiraError, RunContext
+from kira.domain.image_edit import TOOLS, available_tools
 from kira.domain.pricing import ModelPricing, register_dynamic_model_pricing
 from kira.domain.request_layout import (
     clock,
@@ -575,6 +576,30 @@ def _price(prices: Json, key: str, default: float = 0.0) -> float:
     return float(value)
 
 
+def _optional_price(prices: Json, key: str) -> float | None:
+    value = prices.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value < 1e6:
+        return None
+    return float(value)
+
+
+def _data_retention(value: Any) -> Json | None:
+    """How long the model's operator may keep the data, as the catalog states it.
+
+    ``mode`` (zero, retained or undeclared), ``days`` (only when retained) and the gateway's own
+    words to show: ``label`` in the account's language, ``labels`` by interface language.
+    """
+    if not isinstance(value, dict) or value.get("mode") not in {"zero", "retained", "undeclared"}:
+        return None
+    days, label, labels = value.get("days"), value.get("label"), value.get("labels")
+    return {"mode": value["mode"],
+            "days": days if type(days) is int and 0 < days <= 3650 and value["mode"] == "retained" else None,
+            "label": " ".join(label.split())[:80] if isinstance(label, str) else "",
+            "labels": {key: " ".join(text.split())[:80] for key, text in labels.items()
+                       if key in LANGUAGES and isinstance(text, str) and text.strip()}
+            if isinstance(labels, dict) else {}}
+
+
 LEGACY_REASONING_EFFORTS: tuple[str, ...] = ("off", "low", "medium", "high", "xhigh")
 
 
@@ -644,6 +669,10 @@ def _model_detail(row: Json) -> Json:
                       {"it": " ".join(notice.split())[:200], "en": " ".join(notice.split())[:200]}
                       if isinstance(notice, str) and notice.strip() else {})
     reference_limit = row.get("max_reference_images")
+    # The editor's tools the catalog turns on for this model; None when an older catalog does not say.
+    listed_tools = capabilities.get("image_edit_tools")
+    edit_tools = [tool for tool in TOOLS if tool in listed_tools] \
+        if image_output and isinstance(listed_tools, list) else None
     scores = {key: float(value) for key, value in _mapping(row.get("scores")).items()
               if isinstance(key, str) and len(key) <= 40 and type(value) in (int, float) and 0 < value < 1e6}
     return {
@@ -656,6 +685,8 @@ def _model_detail(row: Json) -> Json:
         "scores": scores,
         # How many reference pictures one request may carry; None when the catalog does not say.
         "max_reference_images": reference_limit if type(reference_limit) is int and reference_limit >= 0 else None,
+        "image_edit_tools": edit_tools,
+        "data_retention": _data_retention(row.get("data_retention")),
         "description": str(row.get("description") or "")[:240],
         "descriptions": descriptions,
         "audio": audio,
@@ -691,6 +722,9 @@ def _model_detail(row: Json) -> Json:
                 # Indicative price of one generated image, when the catalog states it.
                 "per_image_usd": _price(usd, "per_image"),
                 "per_image_eur": _price(eur, "per_image"),
+                # Indicative price of each reference picture sent; None when not known.
+                "per_reference_image_usd": _optional_price(usd, "per_reference_image"),
+                "per_reference_image_eur": _optional_price(eur, "per_reference_image"),
             },
         },
     }
@@ -1104,6 +1138,13 @@ class KiraCloudBackend(OllamaBackend):
                 "context_window": detail.get("context_window"),
                 "max_output_tokens": detail.get("max_output_tokens"),
                 "max_reference_images": detail.get("max_reference_images"),
+                # Only for picture models: the tools of the picture editor.
+                **({"image_edit_tools": list(detail["image_edit_tools"])}
+                   if "image_output" in caps and isinstance(detail.get("image_edit_tools"), list) else {}),
+                # How long the model's operator may keep the data, with the gateway's words to show.
+                **({"data_retention": {**detail["data_retention"],
+                                       "labels": dict(detail["data_retention"]["labels"])}}
+                   if isinstance(detail.get("data_retention"), dict) else {}),
                 "supported_reasoning_efforts": list(detail.get("supported_reasoning_efforts", [])),
                 **({"default_reasoning_effort": detail["reasoning"]["default_effort"]}
                    if isinstance(detail.get("reasoning"), dict) and detail["reasoning"].get("default_effort")
@@ -1117,6 +1158,8 @@ class KiraCloudBackend(OllamaBackend):
                     "output_per_1m_usd": prices.get("output_per_1m_usd", 0.0),
                     "cached_input_per_1m_usd": prices.get("cached_input_per_1m_usd", 0.0),
                     "per_image": prices.get(f"per_image_{suffix}", 0.0),
+                    **({"per_reference_image": prices.get(f"per_reference_image_{suffix}")}
+                       if "image_output" in caps else {}),
                     **({"per_kchar": audio_prices.get("per_kchar", 0.0),
                         "per_minute": audio_prices.get("per_minute_est", 0.0),
                         "per_second": audio_prices.get("per_second", 0.0)} if detail.get("audio") is not None else {}),
@@ -1158,6 +1201,17 @@ class KiraCloudBackend(OllamaBackend):
         limit = detail.get("max_reference_images")
         limit = (limit if type(limit) is int else MAX_REFERENCE_IMAGES) if vision else 0
         references = list(ctx.image_inputs.get(ctx.run_id) or [])
+        edit = ctx.image_edit if isinstance(ctx.image_edit, dict) else None
+        if edit is not None:
+            # An edit from Kira's editor: only with a tool the catalog turns on for this model,
+            # and only with the pictures the editor attached. Checked before anything is sent.
+            tool = edit.get("tool")
+            if tool not in available_tools(detail.get("image_edit_tools"), vision=vision,
+                                           limit=detail.get("max_reference_images")):
+                raise StreamError(f"Lo strumento dell'editor scelto non è disponibile con il modello {model_id}: "
+                                  "scegli un altro strumento o un altro modello.")
+            if not references:
+                raise StreamError("La modifica non ha le sue immagini: riaprila dall'editor e invia di nuovo.")
         # Checked here, before the service is called: nothing is generated or charged.
         if references and limit == 0:
             raise StreamError(f"Il modello Kira Cloud selezionato ({model_id}) non supporta allegati immagine")
@@ -1168,18 +1222,25 @@ class KiraCloudBackend(OllamaBackend):
         brief = _image_brief(body.get("messages", []), ctx.prompt)
         if not brief:
             raise StreamError("Scrivi che cosa creare o modificare: un modello per immagini ha bisogno di una descrizione.")
-        if not references and limit and ctx.generated_image_inputs is not None:
+        if not references and limit and ctx.generated_image_inputs is not None and edit is None:
             # No new attachment: the request continues from the last picture made in this chat.
             references = (await ctx.generated_image_inputs())[:limit]
         parts = [_attachment_image_part(part) for part in references]
         request = _ImageRequest(messages=[{"role": "user", "content": (
             [{"type": "text", "text": brief}, *parts] if parts else brief)}])
-        ratio = _requested_aspect_ratio(brief)
+        if edit is not None:
+            # An edit's format is the one chosen in the editor, never a ratio read in the text:
+            # the user's words may hold other numbers.
+            chosen = edit.get("aspect_ratio")
+            ratio = chosen if isinstance(chosen, str) and chosen in _ASPECT_RATIOS else ""
+        else:
+            ratio = _requested_aspect_ratio(brief)
         if ratio:
             request.config["aspect_ratio"] = ratio
         tool_id = f"{item_id or ctx.run_id}:image"
         await ctx.emit("tool.started", {"tool_id": tool_id, "name": IMAGE_TOOL, "source": BACKEND, "arguments": {
-            "model": model_id, "prompt": brief[:2000], "reference_images": len(references), **request.config}})
+            "model": model_id, "prompt": brief[:2000], "reference_images": len(references), **request.config,
+            **({"edit": edit.get("tool")} if edit is not None else {})}})
 
         async def completed(result: Json) -> None:
             await ctx.emit("tool.completed", {"tool_id": tool_id, "name": IMAGE_TOOL, "result": result})

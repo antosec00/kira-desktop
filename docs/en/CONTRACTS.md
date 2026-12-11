@@ -266,7 +266,7 @@ Convention: `method {parameters} → {result}`; `?` marks an optional field.
 
 | Method | Parameters → result | Rules |
 | --- | --- | --- |
-| `run.start` | `{session_id, prompt, request_id, mode?, attachments?:[id]}` → `{run}` | `mode` ∈ `execute\|plan\|review\|recap` (default `execute`) and is part of the durable identity. The prompt can be empty only with attachments. Rejected for archived chats, Team sessions, an already active project or a Team handoff being prepared. |
+| `run.start` | `{session_id, prompt, request_id, mode?, attachments?:[id], image_edit?}` → `{run}` | `mode` ∈ `execute\|plan\|review\|recap` (default `execute`) and is part of the durable identity. The prompt can be empty only with attachments. Rejected for archived chats, Team sessions, an already active project or a Team handoff being prepared. `image_edit` (see "Picture edits") applies only in a Kira Cloud chat. |
 | `run.cancel` | `{run_id}` → `{run}` | Requests cancellation; pauses the chat's autonomous goal and suppresses automatic replies on pending Team results. For Team members use `team.cancel`. |
 | `run.subscribe` | `{run_id, after_seq?}` → `{events:[], last_seq, has_more}` | Bounded replay (250 events) **and** registration for live delivery, atomic with respect to emission. If `has_more` is true another `subscribe` is needed. |
 | `run.events` | `{run_id, after_seq?, limit?}` → `{events:[], last_seq, has_more}` | Replay only; `limit` 1–500 (250). |
@@ -526,6 +526,29 @@ or `queue.add.attachments`; only the explicit send transmits the bytes to the
 provider. Formats: PNG, JPEG, WebP and static GIF; animated files are
 rejected.
 
+### Picture edits
+
+The picture editor works on the images Kira Cloud created in a chat. None of
+these methods contacts a provider.
+
+| Method | Parameters → result | Rules |
+| --- | --- | --- |
+| `image_edit.prepare` | `{session_id, source, tool, strokes?\|ratio?}` → `{image_edit, attachments:[card]}` | `source` is an image created in that chat. `select` and `erase` take `strokes` (`[{mode:paint\|erase, size, points:[[x,y]]}]` in the source's pixels, at most 400 strokes and 20,000 points): the service draws the mask and the highlighted copy (magenta at 40% and a 4 px contour). `format` takes `ratio` among Kira Cloud's formats: the service places the source on a canvas of that format. Prepared images live among the private copies (`image-attachments/`) and belong to that edit. |
+| `image_edit.versions` | `{session_id, image_id}` → `{root, versions:[{id, parent, name, width, height, bytes, sha256, path, run_id, created_at, tool, outcome, note, ratio, model, cost:{eur, usd}}]}` | The original (`root`) and its edits in that chat, in creation order; `cost` is the charge the service reported for the turn. |
+
+In `run.start`, `image_edit` is `{tool, source, mask?, highlight?, canvas?,
+ratio?, note?}`, with `tool` ∈ `describe|style|select|erase|format`. The
+attachments start with the edit's images, in order: the source (`describe`,
+`style`), the source and the highlighted copy (`select`, `erase`), the canvas
+(`format`); any reference images follow, never images prepared for another
+edit. The format of `format` reaches the model as an explicit choice, never
+read from the text; `note` is the short description shown among the versions.
+When the answer arrives, for `select`, `erase` and `format` the service puts
+the source's pixels back outside the area or in the canvas frame; if the model
+changed the framing it keeps the model's picture. The image card in the
+message carries `edit:{kind:"result", tool, source, outcome?}` with `outcome`
+∈ `recomposed|model_image`.
+
 ### Workspace and native actions
 
 | Method | Parameters → result | Rules |
@@ -681,6 +704,7 @@ tools from an MCP server inside the service process.
 | `tool_image(ref)` | callback | Retrieves the pixels of a screenshot owned by the service. |
 | `save_generated_image(bytes, type, tool_id)` | callback | Saves an image produced by the model: the original in `generated_images/` when the turn may write to the project, otherwise in Kira's private data; returns its record and the private normalized copy. |
 | `generated_image_inputs()` | callback | The images of the latest answer of this chat that produced any, as image parts for a follow-up edit. |
+| `image_edit` | `Json \| None` | The edit from the picture editor, `{tool, aspect_ratio?}`: Kira Cloud accepts it only with a tool the catalog grants the model and with the images the editor attached; `aspect_ratio` is the chosen format. |
 
 ### Result of `run`
 
