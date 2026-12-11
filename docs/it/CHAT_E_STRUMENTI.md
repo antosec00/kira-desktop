@@ -494,21 +494,34 @@ accodarle insieme al testo.
 | --- | --- |
 | Immagini per messaggio | 4 |
 | Formati accettati | PNG, JPEG, WebP, GIF statica |
-| File sorgente | 32 MiB e 32 milioni di pixel |
-| Ogni PNG normalizzato | 8 MiB |
+| File sorgente | 32 MiB; 32 milioni di pixel, 250 milioni per una foto JPEG |
+| Ogni PNG normalizzato | 8 MiB, ridotto quanto serve |
 | Totale normalizzato per messaggio | 16 MiB |
 
 GIF, WebP e APNG animati vengono rifiutati, non ridotti al primo fotogramma.
-Un file oltre un limite fallisce con un messaggio: Kira non ridimensiona né
-scarta silenziosamente.
+
+Una foto che in PNG supera il suo limite non viene rifiutata: Kira tiene la
+misura più grande che ci sta, prima quella originale, poi il lato lungo a 4096,
+3072, 2560, 2048, 1536, 1024, 768 o 512 pixel. Il limite è 8 MiB per la prima
+immagine del messaggio; ogni immagine lascia almeno 2 MiB a ciascuna di quelle
+che si possono ancora aggiungere, così quattro foto stanno sempre nei 16 MiB
+del messaggio. La scheda dice la misura salvata e quella originale («2560 ×
+1920 · ridotta da 4032 × 3024»). Una foto JPEG oltre 32 milioni di pixel (le
+modalità da 48 a 200 MP dei telefoni) viene letta già ridotta a metà o a un
+quarto, senza caricarla intera; oltre 250 milioni di pixel è rifiutata. PNG,
+WebP e GIF restano entro 32 milioni di pixel. Gli altri limiti fanno fallire
+l'importazione con un messaggio che dice cosa fare: formato non supportato
+(anche le foto HEIC dell'iPhone, da esportare in JPEG), animazione, file oltre
+32 MiB, troppi pixel, immagine danneggiata.
 
 ### Normalizzazione e conservazione
 
 La preparazione è locale e non contatta nessun servizio. Kira rispetta
 l'orientamento registrato, converte i colori in **sRGB** e copia i pixel in un
 nuovo PNG **senza EXIF, commenti, testo e profili colore**. Le dimensioni
-restano quelle originali (larghezza e altezza si scambiano solo se
-l'orientamento richiede una rotazione). Il file originale non viene toccato e
+restano quelle originali, salvo la riduzione descritta sopra (larghezza e
+altezza si scambiano solo se l'orientamento richiede una rotazione); una foto
+ridotta conserva nei suoi dati le misure originali. Il file originale non viene toccato e
 modificarlo dopo l'importazione non cambia l'anteprima né ciò che verrà inviato.
 I byte vengono trasmessi al provider solo con il messaggio.
 
@@ -529,7 +542,7 @@ strumenti e i permessi del progetto e non garantisce la comprensione visiva.
 
 Un'importazione di riferimenti accetta al massimo **64 file** e **16.384
 caratteri** di percorsi; la conversione di un'immagine dagli appunti per un
-riferimento ha gli stessi limiti di 32 MiB e 32 milioni di pixel. La
+riferimento ha i limiti di 32 MiB e 32 milioni di pixel. La
 preparazione avviene fuori dal thread grafico, mostra progresso ed errori e
 disabilita l'invio finché non è finita.
 

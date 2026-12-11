@@ -484,21 +484,33 @@ You can send an image-only message or queue images together with text.
 | --- | --- |
 | Images per message | 4 |
 | Accepted formats | PNG, JPEG, WebP, static GIF |
-| Source file | 32 MiB and 32 million pixels |
-| Each normalized PNG | 8 MiB |
+| Source file | 32 MiB; 32 million pixels, 250 million for a JPEG photo |
+| Each normalized PNG | 8 MiB, reduced as needed |
 | Normalized total per message | 16 MiB |
 
-Animated GIF, WebP and APNG are refused, not reduced to the first frame. A
-file over a limit fails with a message: Kira neither resizes nor discards
-silently.
+Animated GIF, WebP and APNG are refused, not reduced to the first frame.
+
+A photo whose PNG exceeds its limit is not refused: Kira keeps the largest
+size that fits, first the original one, then a long side of 4096, 3072, 2560,
+2048, 1536, 1024, 768 or 512 pixels. The limit is 8 MiB for the first image of
+the message; each image leaves at least 2 MiB to every image that can still be
+added, so four photos always fit the 16 MiB of a message. The card shows the
+saved size and the original one (“2560 × 1920 · reduced from 4032 × 3024”). A
+JPEG photo over 32 million pixels (the 48 to 200 MP modes of phones) is read
+already reduced to a half or a quarter, without loading it whole; over 250
+million pixels it is refused. PNG, WebP and GIF stay within 32 million pixels.
+The other limits make the import fail with a message that says what to do:
+unsupported format (including the iPhone's HEIC photos, to export as JPEG),
+animation, file over 32 MiB, too many pixels, damaged image.
 
 ### Normalization and retention
 
 Preparation is local and contacts no service. Kira honors the recorded
 orientation, converts colors to **sRGB** and copies the pixels into a new PNG
 **without EXIF, comments, text and color profiles**. Dimensions stay the
-original ones (width and height are swapped only if the orientation requires
-a rotation). The original file is not touched, and modifying it after import
+original ones, except for the reduction described above (width and height are
+swapped only if the orientation requires a rotation); a reduced photo keeps
+the original size in its data. The original file is not touched, and modifying it after import
 changes neither the preview nor what will be sent. The bytes are transmitted
 to the provider only with the message.
 
@@ -517,7 +529,7 @@ Reading a path requires the project's tools and permissions and does not
 guarantee visual understanding.
 
 A reference import accepts at most **64 files** and **16,384 characters** of
-paths; converting an image from the clipboard for a reference has the same
+paths; converting an image from the clipboard for a reference has the
 limits of 32 MiB and 32 million pixels. Preparation happens off the UI thread,
 shows progress and errors and disables sending until it is finished.
 

@@ -1547,7 +1547,9 @@ class Workspace(QObject):
         if any(item.get("id") == row.get("id") for item in previous):
             return True
         items = [*previous, {name: row.get(name) for name in
-                 ("id", "name", "mime", "width", "height", "bytes", "sha256", "preview_url")}]
+                 ("id", "name", "mime", "width", "height", "bytes", "sha256", "preview_url",
+                  # A photo Kira reduced to fit: the size of the original, for its card.
+                  "original_width", "original_height") if name in row}]
         if not DraftStore._images_valid(items) or not self.imagePreview(row):
             self._problem(tr("Puoi allegare fino a 4 immagini, per un totale di 16 MiB. Verifica l'immagine importata."))
             return False
@@ -3998,6 +4000,18 @@ class Workspace(QObject):
             self._pending_start = submitted
             self._send_start()
             return
+        self.create_chat(lambda: self.sendMode(prompt, mode))
+
+    def create_chat(self, then: Callable[[], None], otherwise: Callable[[Json], None] | None = None) -> bool:
+        """Save the new chat the composer stands for, once; ``then`` runs in the chat just created.
+
+        The first message and the first edit of a composer photo in the picture editor both
+        start here: the draft text, its photos and the Kira chosen for the new chat move to the
+        chat. ``otherwise`` gets a refusal instead of the usual problem line. False: a chat is
+        already open or being created, or there is no project or service: nothing was asked.
+        """
+        if self._session or self._creating_session or not self._project or not self.connected:
+            return False
         draft_project = str(self._project.get("id", ""))
         create, draft_soul = self.new_chat_request()
         self._creating_session = True
@@ -4015,13 +4029,18 @@ class Workspace(QObject):
             self._draft_dirty = True
             self.flushDrafts()
             self.chatChanged.emit()
-            self.sendMode(prompt, mode)
+            then()
 
         def failed(error: Json) -> None:
             self._creating_session = False
+            if otherwise is not None:
+                self.changed.emit()
+                otherwise(error)
+                return
             self._problem(service_error_text(error, tr("Sessione non creata")))
 
         self.client.request("session.create", create, created, failed)
+        return True
 
     def start_image_edit(self, prompt: str, attachments: list[str], image_edit: Json,
                          started: Callable[[Json], None], failed: Callable[[Json], None]) -> str:

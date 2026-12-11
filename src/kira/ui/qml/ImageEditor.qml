@@ -96,6 +96,14 @@ FocusScope {
             readonly property bool titleShown: retentionWhole
                 && controlsWidth + 2 * barRow.spacing + modelWidth + titleWords.advanceWidth <= width
             TextMetrics { id: titleWords; font.family: appearance.uiFont.family; font.pixelSize: appearance.uiFont.pixelSize + 3; font.weight: Font.Bold; text: qsTr("Modifica immagine") }
+            // Where the model list opens: from the picker to the end of the bar, so that names and
+            // retentions stay whole.
+            Item {
+                id: modelListSpan
+                x: barRow.x + modelPicker.x
+                width: Math.max(0, topBar.width - x - barRow.anchors.rightMargin)
+                height: 1
+            }
             RowLayout {
                 id: barRow
                 anchors.fill: parent
@@ -150,7 +158,21 @@ FocusScope {
                     valueRole: "id"
                     currentIndex: indexOfValue(imageEditor.model)
                     enabled: !imageEditor.busy
-                    detailFor: function(row) { return row.canEdit ? retentionWords.wordsFor(row.retention) : qsTr("Non modifica immagini") }
+                    detailFor: function(row) { return row.canEdit ? "" : qsTr("Non modifica immagini") }
+                    // How long each model's data may be kept, as in the chat's list: shield and words
+                    // in one column, so they line up; the list opens from the picker to the bar's end.
+                    trailingFor: function(row) { const item = row && row.modelData !== undefined ? row.modelData : row; return item && item.retention && item.retention.mode ? item.retention : null }
+                    trailing: Component { RetentionLabel { pill: false; retention: parent ? parent.value : null; emphasized: !!parent && parent.emphasized; emphasizedInk: parent ? parent.highlightedInk : appearance.colors.text } }
+                    trailingWidth: {
+                        const rows = imageEditor.models
+                        let widest = 0
+                        for (let i = 0; i < rows.length; i++) {
+                            const words = retentionWords.wordsFor(rows[i].retention)
+                            if (words.length > 0) widest = Math.max(widest, retentionMetrics.advanceWidth(words))
+                        }
+                        return widest > 0 ? Math.ceil(widest) + retentionWords.textSize + 9 : 0
+                    }
+                    listSpan: trailingWidth > 0 ? modelListSpan : null
                     onActivated: imageEditor.setModel(currentValue)
                     Accessible.name: qsTr("Modello per la modifica: %1").arg(imageEditor.modelName)
                         + (retentionChip.words.length > 0 ? ", " + retentionChip.words : "")
@@ -179,39 +201,26 @@ FocusScope {
                                 id: retentionChip
                                 objectName: "imageEditorRetention"
                                 retention: imageEditor.retention
+                                // As under the chat's text field: hovering explains the words.
+                                explains: true
                                 visible: words.length > 0 && topBar.retentionWhole
                                 Layout.maximumWidth: Math.max(60, modelPicker.width - 130)
                             }
-                            // A really narrow window: the shield alone, its words in the tooltip.
-                            Rectangle {
+                            // A really narrow window: the shield alone, with the same tooltip.
+                            RetentionLabel {
                                 id: retentionShield
                                 objectName: "imageEditorRetentionShield"
-                                visible: retentionChip.words.length > 0 && !topBar.retentionWhole
-                                implicitWidth: retentionChip.implicitHeight
-                                implicitHeight: retentionChip.implicitHeight
-                                radius: height / 2
-                                color: Qt.rgba(retentionChip.ink.r, retentionChip.ink.g, retentionChip.ink.b, 0.10)
-                                border.width: 1
-                                border.color: retentionChip.ink
-                                Accessible.role: Accessible.StaticText
-                                Accessible.name: retentionChip.words
-                                KIcon {
-                                    anchors.centerIn: parent
-                                    name: retentionChip.iconName
-                                    ink: retentionChip.ink
-                                    strokeWidth: 2
-                                    width: retentionChip.textSize + 3; height: width
-                                }
-                                HoverHandler { id: shieldHover }
-                                ToolTip.visible: shieldHover.hovered
-                                ToolTip.text: retentionChip.words
-                                ToolTip.delay: 300
+                                retention: imageEditor.retention
+                                shieldOnly: true
+                                explains: true
+                                visible: words.length > 0 && !topBar.retentionWhole
                             }
                         }
                     }
                 }
-                // Kept only for its words in the model list.
+                // Kept only to measure the words of the model list.
                 RetentionLabel { id: retentionWords; visible: false; Layout.preferredWidth: 0 }
+                FontMetrics { id: retentionMetrics; font.family: appearance.uiFont.family; font.pixelSize: retentionWords.textSize }
                 Rectangle {
                     id: compareBox
                     objectName: "imageEditorCompare"

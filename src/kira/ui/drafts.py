@@ -155,7 +155,10 @@ class DraftStore:
                                                  ("sha256", 64), ("preview_url", 16384)))
                         and all(type(row.get(k)) is int and 0 < row[k] <= limit
                                 for k, limit in (("width", 32_000_000), ("height", 32_000_000),
-                                                 ("bytes", 8 * 1024 * 1024))) for row in rows)
+                                                 ("bytes", 8 * 1024 * 1024)))
+                        # A photo Kira reduced to fit: the size of its original, absent on others.
+                        and all(k not in row or type(row[k]) is int and 0 < row[k] <= 250_000_000
+                                for k in ("original_width", "original_height")) for row in rows)
                 and sum(row["bytes"] for row in rows) <= 16 * 1024 * 1024
                 and len({row["id"] for row in rows}) == len(rows))
 

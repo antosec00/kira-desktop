@@ -1202,8 +1202,11 @@ reduced to its icons); **Back to chat** or **Esc** closes it. If you painted an
 area you have not sent yet, Kira asks before leaving it.
 
 - **At the top**: the model that will make the edit, with the data retention
-  label the catalog gives for that model (in a very narrow window the shield
-  stays, and the words show on hover); **Before** and **After** to compare
+  label the catalog gives for that model: on hover the explanation shows, as
+  under the text field, and in a very narrow window the shield stays, with the
+  words and the explanation on hover. In the model list every model has its
+  shield and words in a column, as in the chat's list; **Before** and **After**
+  to compare
   the chosen version with the one it started from; **Save a copy…** to save it
   as PNG wherever you choose.
 - **On the left, the tools**:
@@ -1230,14 +1233,22 @@ picture when it can edit it, otherwise Nano Banana 3 (also for your photos).
 The model chosen in the editor becomes the chat's model.
 
 With a photo of the composer, the first edit sends it with its message and
-takes it out of the composer, so it does not leave twice; among the versions
+takes it out of the composer, so it does not leave twice. In a new chat, not
+saved yet, the first edit also saves the chat, as the first message does,
+with the model chosen in the editor; if the chat is not saved the edit does
+not start and the photo stays in the composer. Among the versions
 the original is **Original · your photo**. A photo larger than 2048 pixels on
 its long side reaches the model reduced, together with the painted area, and a
 line says so: with **Describe**, **Style** and **Format** the new picture has
 the model's resolution, which is lower; with **Select** and **Erase** the rest
 of the photo keeps its full resolution and only the changed area has the
 model's. A very detailed photo is reduced further until the edit's images fit
-the limits. Where the photo is transparent, the transparency stays.
+the limits. Where the photo is transparent, the transparency stays. If Kira
+reduced the photo to attach it (the card says “reduced from …”), the original
+of the edits is the photo as Kira saved it: “full resolution” and **Save a
+copy…** have that size, not the size of the file on your computer, which never
+changes. Reference images added with **+** are reduced the same way, as much as
+needed to fit the edit's 16 MiB.
 
 Every edit is an ordinary message of the same chat: its text is the tool's name
 and its fixed sentence with your words, in the interface language, and its

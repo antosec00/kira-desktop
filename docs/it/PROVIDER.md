@@ -1258,9 +1258,11 @@ Se hai colorato una zona che non hai ancora inviato, Kira chiede prima di
 lasciarla.
 
 - **In alto**: il modello che farà la modifica, con l'etichetta della
-  conservazione dei dati che il catalogo indica per quel modello (in una
-  finestra molto stretta resta lo scudo, e le parole compaiono al passaggio del
-  mouse); **Prima** e
+  conservazione dei dati che il catalogo indica per quel modello: al passaggio
+  del mouse compare la spiegazione, come sotto il campo di testo, e in una
+  finestra molto stretta resta lo scudo, con le parole e la spiegazione al
+  passaggio del mouse. Nella tendina dei modelli ogni modello ha lo scudo e le
+  parole in colonna, come nella tendina della chat; **Prima** e
   **Dopo** per confrontare la versione scelta con quella da cui è partita;
   **Salva una copia…** per salvarla in PNG dove scegli tu.
 - **A sinistra, gli strumenti**:
@@ -1290,7 +1292,10 @@ modello che ha creato l'immagine se sa modificarla, altrimenti Nano Banana 3
 chat.
 
 Con una foto del campo di testo, la prima modifica la manda con il suo messaggio
-e la toglie dal campo di testo, così non parte due volte; nelle versioni
+e la toglie dal campo di testo, così non parte due volte. In una chat nuova,
+non ancora salvata, la prima modifica salva anche la chat, come il primo
+messaggio, con il modello scelto nell'editor; se la chat non si salva la
+modifica non parte e la foto resta nel campo di testo. Nelle versioni
 l'originale è **Originale · la tua foto**. Una foto più grande di 2048 pixel
 sul lato lungo arriva al modello ridotta, insieme alla zona colorata, e una
 riga lo dice: con **Descrivi**, **Stile** e **Formato** l'immagine nuova ha la
@@ -1298,6 +1303,12 @@ risoluzione del modello, più bassa; con **Seleziona** e **Cancella** il resto
 della foto resta a piena risoluzione e solo la zona cambiata ha quella del
 modello. Una foto molto dettagliata si riduce ancora finché le immagini della
 modifica stanno nei limiti. Dove la foto è trasparente, la trasparenza resta.
+Se Kira ha ridotto la foto per allegarla (la scheda dice «ridotta da …»),
+l'originale delle modifiche è la foto come Kira l'ha salvata: «piena
+risoluzione» e **Salva una copia…** hanno quella misura, non quella del file
+sul computer, che non cambia mai. Le immagini di riferimento aggiunte con **+**
+si riducono allo stesso modo, quanto serve per stare nei 16 MiB della
+modifica.
 
 Ogni modifica è un messaggio normale della stessa chat: il testo è il nome
 dello strumento e la sua frase fissa con le tue parole, nella lingua

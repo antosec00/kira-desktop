@@ -1,0 +1,17 @@
+{
+  "%1 × %2 · ridotta da %3 × %4": "%1 × %2 · reduced from %3 × %4",
+  "Il file dell'immagine è vuoto.": "The image file is empty.",
+  "Il file supera 32 MiB e Kira non lo apre. Salvane una copia più leggera, per esempio in JPEG, e allegala.": "The file is larger than 32 MiB and Kira does not open it. Save a lighter copy, for example as JPEG, and attach that.",
+  "Il file è cambiato mentre Kira lo leggeva: allegalo di nuovo.": "The file changed while Kira was reading it: attach it again.",
+  "Kira ha ridotto la foto quanto serviva per allegarla. Il file sul tuo computer non cambia.": "Kira reduced the photo as much as needed to attach it. The file on your computer does not change.",
+  "Kira non legge le foto HEIC, il formato di serie dell'iPhone. Esportala in JPEG (per esempio dall'app Foto) e allegala di nuovo. Sull'iPhone, con Impostazioni → Fotocamera → Formati → «Più compatibile», le foto nuove sono già in JPEG.": "Kira cannot read HEIC photos, the iPhone's default format. Export the photo as JPEG (for example from the Photos app) and attach it again. On the iPhone, with Settings → Camera → Formats → “Most Compatible”, new photos are already JPEG.",
+  "Kira non riesce a ridurre questa immagine abbastanza da allegarla. Prova con una copia più piccola.": "Kira cannot reduce this image enough to attach it. Try a smaller copy.",
+  "Kira non riesce ad aprire il file o a salvarne la copia: controlla che il file ci sia ancora e che il disco abbia spazio.": "Kira cannot open the file or save its copy: check that the file is still there and that the disk has room.",
+  "Kira non è riuscito ad allegare questa immagine. Prova con un'altra copia, in JPEG o PNG.": "Kira could not attach this image. Try another copy, as JPEG or PNG.",
+  "L'immagine è danneggiata o incompleta e Kira non riesce a leggerla. Salvala di nuovo, o scegline un'altra copia, e allegala ancora.": "The image is damaged or incomplete and Kira cannot read it. Save it again, or choose another copy, and attach it once more.",
+  "La foto ha più di 250 milioni di pixel e Kira non la apre. Salvane una copia più piccola e allegala.": "The photo has more than 250 million pixels and Kira does not open it. Save a smaller copy and attach that.",
+  "Le immagini animate non si possono allegare: scegli un'immagine ferma.": "Animated images cannot be attached: choose a still image.",
+  "Le immagini di questo messaggio occupano già quasi 16 MiB: rimuovine una per allegarne un'altra.": "The images of this message already take almost 16 MiB: remove one to attach another.",
+  "Questo file non è un'immagine che Kira sa allegare: usa una foto PNG, JPEG, WebP o GIF non animata.": "This file is not an image Kira can attach: use a PNG, JPEG, WebP or non-animated GIF photo.",
+  "Un'immagine PNG, WebP o GIF può avere al massimo 32 milioni di pixel. Salvala in JPEG, o più piccola, e allegala di nuovo.": "A PNG, WebP or GIF image can have at most 32 million pixels. Save it as JPEG, or smaller, and attach it again."
+}

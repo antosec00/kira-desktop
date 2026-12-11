@@ -521,11 +521,22 @@ account.
 
 ### Allegati
 
-`attachment.import {path}` → `{attachment:{id, name, mime, width, height,
-bytes, sha256, preview_url}}`. Il servizio normalizza l'immagine in un PNG
-privato sotto `image-attachments/<id>.png` (orientamento applicato, colori
-convertiti in sRGB, metadati rimossi), senza modificare la sorgente e senza
-contattare alcun provider. Gli ID ordinati vanno poi in `run.start.attachments`
+`attachment.import {path, max_bytes?}` → `{attachment:{id, name, mime, width,
+height, bytes, sha256, preview_url, original_width?, original_height?}}`. Il
+servizio normalizza l'immagine in un PNG privato sotto
+`image-attachments/<id>.png` (orientamento applicato, colori convertiti in
+sRGB, metadati rimossi), senza modificare la sorgente e senza contattare alcun
+provider. `max_bytes` (da 512 KiB a 8 MiB, predefinito 8 MiB) è il peso massimo
+del PNG: l'app lo abbassa per lasciare spazio alle altre immagini del
+messaggio. Un PNG che non ci sta viene ridotto alla misura più grande che ci
+sta (lato lungo 4096, 3072, 2560, 2048, 1536, 1024, 768 o 512 px), e solo
+allora il risultato porta `original_width` e `original_height`, la misura della
+sorgente con l'orientamento applicato; le immagini salvate prima non li hanno.
+Un JPEG oltre 32 milioni di pixel, fino a 250 milioni, viene decodificato già
+ridotto di 2, 4 o 8 volte. I rifiuti sono `INVALID_ATTACHMENT` con un messaggio
+stabile per caso (formato, HEIC/HEIF, animazione, file vuoto o oltre 32 MiB,
+pixel, immagine danneggiata, riduzione impossibile, file cambiato durante la
+lettura), che l'app spiega nella lingua dell'interfaccia. Gli ID ordinati vanno poi in `run.start.attachments`
 o `queue.add.attachments`; solo l'invio esplicito trasmette i byte al provider.
 Formati: PNG, JPEG, WebP e GIF statica; i file animati sono rifiutati.
 
@@ -917,7 +928,7 @@ prompt, configurazione ed eventi, verifica dell'UID del peer).
 | Conoscenza e cronologia | risultati `kira_history` 32.000 byte, letture 32.000 caratteri, pagina interna 8 MiB |
 | Strumenti client | 64 KiB per definizione/argomenti/risultato; 2.048 chiamate e 8 MiB di cache; 60 s (esclusi browser, Computer e strumenti di progetto) |
 | Browser | 2 worker, 4 schede per worker, 8 frame incorporati, 80 riferimenti a elementi; screenshot fino a 1600×1200, 2 MiB, 16 per run; 2 immagini recenti nel contesto; frame vista 10 fps / 500 KiB; 128 ricevute di input; 32 cicli Computer per run, drag 2–32 punti, attesa ≤ 1.500 ms; HTTP/HTTPS solo su 80/443 tramite proxy locale; 32 connessioni simultanee e 32 MiB per connessione; 3.000 richieste e 128 MiB per budget, che riparte a ogni navigazione richiesta e altrimenti ogni cinque minuti; connessioni chiuse dopo 60 s senza traffico |
-| Immagini | 4 per messaggio, 32 MiB e 32 milioni di pixel per sorgente, 8 MiB per PNG, 16 MiB per messaggio; richiesta diretta ≤ 32 MiB |
+| Immagini | 4 per messaggio, 32 MiB e 32 milioni di pixel per sorgente (250 milioni per un JPEG, decodificato ridotto), 8 MiB per PNG (ridotto quanto serve), 16 MiB per messaggio; richiesta diretta ≤ 32 MiB |
 | Riferimenti a file | 64 file e 16.384 caratteri di percorso per importazione |
 | Bozze GUI (`composer.json`) | 2 MiB, 100 bozze, 262.144 byte per voce, 200 messaggi inviati in cronologia; `ui.json` 16 KiB, 32 progetti con ultima chat |
 | Contesto tra chat | 5 chat, 400 caratteri di richiesta e 800 di risposta per fonte, 6.000 totali |

@@ -18,13 +18,16 @@ Rectangle {
     property color emphasizedInk: appearance.colors.text
     // Hovering shows the words and the explanation, then this sentence if any.
     property bool explains: false
+    // The shield alone in a round pill, for a really narrow place: the words stay in the
+    // accessible name and, with `explains`, in the tooltip.
+    property bool shieldOnly: false
     property string hint: ""
     readonly property string mode: retention && ["zero", "retained", "undeclared"].indexOf(retention.mode) >= 0
         ? retention.mode : ""
     readonly property string words: wordsFor(retention)
     readonly property string explanation: words.length > 0 ? explanationFor(retention) : ""
     // Narrower than its words: they end in an ellipsis, the shield and the explanation stay.
-    readonly property bool shortened: caption.truncated
+    readonly property bool shortened: !shieldOnly && caption.truncated
     readonly property string iconName: mode === "zero" ? "shield-check" : mode === "retained" ? "shield-alert"
         : "shield-question"
     // Not declared is a quiet grey: the secondary text grey, which stays readable on every
@@ -66,7 +69,8 @@ Rectangle {
 
     visible: words.length > 0
     // Whole pixels: a layout that rounds the width down would otherwise cut the last letter.
-    implicitWidth: words.length > 0 ? Math.ceil(shield.width + caption.implicitWidth + 4 + sidePadding + (pill ? 7 : 0)) : 0
+    implicitWidth: words.length === 0 ? 0 : shieldOnly ? implicitHeight
+        : Math.ceil(shield.width + caption.implicitWidth + 4 + sidePadding + (pill ? 7 : 0))
     implicitHeight: pill ? Math.max(20, caption.implicitHeight + 6) : Math.max(shield.height, caption.implicitHeight)
     radius: height / 2
     color: pill ? Qt.rgba(stateInk.r, stateInk.g, stateInk.b, 0.10) : "transparent"
@@ -83,12 +87,13 @@ Rectangle {
         ink: label.ink
         strokeWidth: 2
         width: label.textSize + 3; height: width
-        anchors.left: parent.left; anchors.leftMargin: label.sidePadding
+        anchors.left: parent.left; anchors.leftMargin: label.shieldOnly ? (label.width - width) / 2 : label.sidePadding
         anchors.verticalCenter: parent.verticalCenter
     }
     Text {
         id: caption
         objectName: "retentionWords"
+        visible: !label.shieldOnly
         anchors.left: shield.right; anchors.leftMargin: 4
         anchors.right: parent.right; anchors.rightMargin: label.pill ? 7 : 0
         anchors.verticalCenter: parent.verticalCenter

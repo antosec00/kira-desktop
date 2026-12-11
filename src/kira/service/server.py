@@ -49,7 +49,7 @@ from kira.service.research import METHODS as RESEARCH_METHODS, Research
 from kira.service.provider_routing import (
     CHAT_SETTINGS, PROVIDER_SETTINGS, ProviderRouting, METHODS as PROVIDER_METHODS,
 )
-from kira.service.image_attachments import ImageAttachments
+from kira.service.image_attachments import MAX_IMAGE_BYTES, MIN_IMAGE_BYTES, ImageAttachments
 from kira.service.attachment_inputs import AttachmentInputs
 from kira.domain.voice import validate_options as validate_voice_options
 from kira.service.generated_audio import GeneratedAudio
@@ -676,9 +676,12 @@ class Service:
         if method in PROVIDER_METHODS:
             return await self.provider_routing.dispatch(method, params)
         if method == "attachment.import":
-            fields(params, {"path"})
+            fields(params, {"path", "max_bytes"})
             import_path = string(params, "path", maximum=4096)
-            imported_image = await asyncio.to_thread(self.image_inputs.images.import_file, import_path)
+            # What this image may weigh: less than 8 MiB leaves room for the message's others.
+            import_bytes = integer(params, "max_bytes", MAX_IMAGE_BYTES, MIN_IMAGE_BYTES, MAX_IMAGE_BYTES)
+            imported_image = await asyncio.to_thread(self.image_inputs.images.import_file, import_path,
+                                                     import_bytes)
             return {"attachment": self.image_inputs.save(imported_image)}
         if method == "image_edit.prepare":
             return await self.image_edits.prepare(params)

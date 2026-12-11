@@ -627,8 +627,18 @@ Limiti per le immagini come contenuto visivo:
 | --- | --- |
 | Immagini per messaggio | 4 |
 | Formati accettati | PNG, JPEG, WebP, GIF statica (le animazioni sono rifiutate) |
-| File sorgente | al massimo 32 MiB e 32 milioni di pixel |
+| File sorgente | al massimo 32 MiB; 32 milioni di pixel, 250 milioni per una foto JPEG |
 | Dopo la conversione in PNG | 8 MiB per immagine, 16 MiB per messaggio |
+
+Una foto del telefono convertita in PNG supera spesso gli 8 MiB: Kira la riduce
+solo quanto serve per stare nel limite, e la sua scheda lo dice, per esempio
+«2560 × 1920 · ridotta da 4032 × 3024». Il file sul computer non cambia mai.
+Con più foto nello stesso messaggio la prima può arrivare a 8 MiB, e ognuna
+lascia almeno 2 MiB a ciascuna di quelle che si possono ancora aggiungere:
+così quattro foto stanno sempre nei 16 MiB del messaggio. Quando un'immagine
+non si può allegare, sotto il campo di testo Kira dice perché e cosa fare. Le
+foto HEIC dell'iPhone non si leggono: esportale in JPEG, oppure sull'iPhone
+scegli **Impostazioni → Fotocamera → Formati → Più compatibile**.
 
 Le immagini nella bozza vengono salvate per chat e ritrovate dopo un riavvio. Se
 passi a un modello senza visione tenendo immagini nella bozza, Kira lo segnala:
@@ -1124,6 +1134,9 @@ un'immagine creata o sotto una tua foto (nel campo di testo o in un messaggio
 inviato), apre l'editor delle immagini: descrivi la modifica, cambia
 lo stile, cambia o cancella una zona colorata con il pennello, allarga il
 formato; ogni modifica è un messaggio della chat e diventa una versione nuova.
+Se Kira ha ridotto la foto per allegarla, l'editor parte dalla foto ridotta:
+le modifiche, la «piena risoluzione» e **Salva una copia…** hanno quella
+misura, non quella del file sul computer.
 Dettagli in [Provider](PROVIDER.md#kira-cloud) e
 [L'editor delle immagini](PROVIDER.md#leditor-delle-immagini).
 

@@ -517,11 +517,22 @@ existing chats keep using their own account.
 
 ### Attachments
 
-`attachment.import {path}` → `{attachment:{id, name, mime, width, height,
-bytes, sha256, preview_url}}`. The service normalizes the image into a private
-PNG under `image-attachments/<id>.png` (orientation applied, colors converted
-to sRGB, metadata removed), without modifying the source and without
-contacting any provider. The ordered IDs then go into `run.start.attachments`
+`attachment.import {path, max_bytes?}` → `{attachment:{id, name, mime, width,
+height, bytes, sha256, preview_url, original_width?, original_height?}}`. The
+service normalizes the image into a private PNG under
+`image-attachments/<id>.png` (orientation applied, colors converted to sRGB,
+metadata removed), without modifying the source and without contacting any
+provider. `max_bytes` (512 KiB to 8 MiB, 8 MiB by default) is the most the PNG
+may weigh: the app lowers it to leave room for the message's other images. A
+PNG that does not fit is reduced to the largest size that does (long side
+4096, 3072, 2560, 2048, 1536, 1024, 768 or 512 px), and only then the result
+carries `original_width` and `original_height`, the source's size with the
+orientation applied; images saved before do not have them. A JPEG over 32
+million pixels, up to 250 million, is decoded already reduced by 2, 4 or 8.
+Refusals are `INVALID_ATTACHMENT` with a stable message per case (format,
+HEIC/HEIF, animation, empty file or over 32 MiB, pixels, damaged image,
+reduction impossible, file changed while read), which the app explains in the
+interface language. The ordered IDs then go into `run.start.attachments`
 or `queue.add.attachments`; only the explicit send transmits the bytes to the
 provider. Formats: PNG, JPEG, WebP and static GIF; animated files are
 rejected.
@@ -911,7 +922,7 @@ configuration and events, peer UID verification).
 | Knowledge and history | `kira_history` results 32,000 bytes, reads 32,000 characters, internal page 8 MiB |
 | Client tools | 64 KiB per definition/arguments/result; 2,048 calls and 8 MiB of cache; 60 s (except browser, Computer and project tools) |
 | Browser | 2 workers, 4 tabs per worker, 8 embedded frames, 80 element references; screenshots up to 1600×1200, 2 MiB, 16 per run; 2 recent images in context; view frames 10 fps / 500 KiB; 128 input receipts; 32 Computer cycles per run, drag 2–32 points, wait ≤ 1,500 ms; HTTP/HTTPS only on 80/443 through a local proxy; 32 simultaneous connections and 32 MiB per connection; 3,000 requests and 128 MiB per budget, which restarts with every requested navigation and otherwise every five minutes; connections closed after 60 s without traffic |
-| Images | 4 per message, 32 MiB and 32 million pixels per source, 8 MiB per PNG, 16 MiB per message; direct request ≤ 32 MiB |
+| Images | 4 per message, 32 MiB and 32 million pixels per source (250 million for a JPEG, decoded reduced), 8 MiB per PNG (reduced as needed), 16 MiB per message; direct request ≤ 32 MiB |
 | File references | 64 files and 16,384 path characters per import |
 | GUI drafts (`composer.json`) | 2 MiB, 100 drafts, 262,144 bytes per entry, 200 sent messages in history; `ui.json` 16 KiB, 32 projects with last chat |
 | Cross-chat context | 5 chats, 400 request and 800 response characters per source, 6,000 total |

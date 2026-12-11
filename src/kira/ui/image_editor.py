@@ -42,11 +42,14 @@ from kira.service.image_edit import (
     render_mask,
     tinted,
 )
+from kira.service.image_attachments import byte_target as image_byte_target
 from kira.service.image_edit import strokes as checked_strokes
+from kira.ui import model_catalog
 from kira.ui.browser_frames import BrowserFrameStore
 from kira.ui.metrics import money_text
 from kira.ui.presentation import tr
 from kira.ui.qt_properties import qt_property
+from kira.ui.service_errors import attachment_error_text
 
 if TYPE_CHECKING:
     from kira.ui.controller import Workspace
@@ -133,11 +136,6 @@ def edit_message(tool: str, text: str, *, style: str = "", keep: bool = True, ra
     else:
         return ""
     return f"{tool_label(tool)} — {body}"
-
-
-def retention_of(value: Any) -> Json:
-    """A model's data retention for RetentionLabel.qml, as the catalog row carries it; {} if unknown."""
-    return dict(value) if isinstance(value, dict) and value.get("mode") in {"zero", "retained", "undeclared"} else {}
 
 
 def amount_text(value: float, currency: str) -> str:
@@ -248,7 +246,7 @@ class ImageEditor(QObject):
         self._references: list[Json] = []
         self._importing = 0
         self._prepared: dict[str, Json] = {}
-        self._phase = ""          # "", "preparing", "configuring", "starting", "running"
+        self._phase = ""          # "", "creating", "preparing", "configuring", "starting", "running"
         self._run_id = ""
         self._run_result: list[str] = []
         self._run_code = ""
@@ -281,8 +279,12 @@ class ImageEditor(QObject):
 
     @qt_property(bool, notify=changed)
     def chatEditable(self) -> bool:
-        """Photos are edited where the editor works: in a chat of Kira Cloud, never by switching provider."""
-        return str(self.workspace._session.get("backend") or "") == BACKEND
+        """Photos are edited where the editor works: in a chat of Kira Cloud, never by switching provider.
+
+        A new chat is not saved yet: its composer's provider says where it will be.
+        """
+        session = self.workspace._session
+        return str(session.get("backend") if session else self.workspace._backend) == BACKEND
 
     @Slot("QVariantMap")
     def openPhoto(self, row: Json) -> None:
@@ -343,6 +345,9 @@ class ImageEditor(QObject):
         self.changed.emit()
 
     def _chat_changed(self) -> None:
+        if self._phase == "creating":
+            # The chat of the photo is being saved for its first edit: that is no reason to leave.
+            return
         if self._open and (self.workspace.sessionId != self._session_id
                            or str(self.workspace.project.get("id", "")) != self._project_id):
             self.close()
@@ -358,6 +363,9 @@ class ImageEditor(QObject):
 
     # -------------------------------------------------------------------------- versions
     def _load_versions(self, image_id: str, select: str = "") -> None:
+        if not self._session_id:
+            # A photo of a new chat, not saved yet: its original is its only version.
+            return
         generation = self._generation
 
         def received(result: Json) -> None:
@@ -530,7 +538,7 @@ class ImageEditor(QObject):
     @qt_property("QVariantList", notify=changed)
     def models(self) -> list[Json]:
         return [{"id": row["id"], "name": str(row.get("name") or row["id"]),
-                 "retention": retention_of(row.get("data_retention")),
+                 "retention": model_catalog.retention(row),
                  "canEdit": bool(self._tools_of(row))} for row in self._catalog_rows()]
 
     @qt_property(str, notify=changed)
@@ -545,7 +553,7 @@ class ImageEditor(QObject):
     @qt_property("QVariantMap", notify=changed)
     def retention(self) -> Json:
         """The chosen model's data retention, shown by RetentionLabel.qml in the top bar."""
-        return retention_of(self._row().get("data_retention"))
+        return model_catalog.retention(self._row())
 
     @Slot(str)
     def setModel(self, model: str) -> None:
@@ -794,6 +802,13 @@ class ImageEditor(QObject):
         return min(MAX_IMAGES, reference_limit(row.get("max_reference_images"),
                                                listed=isinstance(row.get("image_edit_tools"), list))) if row else 0
 
+    def _edit_sizes(self) -> list[int]:
+        """About what the edit's own pictures weigh: the source (a large photo goes reduced, about
+        its share of pixels at the model's size), and its highlighted copy for a selection."""
+        source = self._version(self._selected)
+        share = model_scale(int(source.get("width") or 0), int(source.get("height") or 0)) ** 2
+        return [int(int(source.get("bytes") or 0) * share)] * (2 if self._tool in MASK_TOOLS else 1)
+
     @qt_property(int, notify=changed)
     def referenceRoom(self) -> int:
         """Reference pictures the user may still add: the model's limit, within four per message."""
@@ -815,7 +830,15 @@ class ImageEditor(QObject):
                                "di riferimento."))
             paths = paths[:room]
         generation = self._generation
+        # Each reference is reduced only as much as the edit's 16 MiB require, leaving room
+        # for the others: the editor's own pictures first, then the references already there.
+        sizes = [*self._edit_sizes(), *(int(row.get("bytes") or 0) for row in self._references)]
         for path in paths:
+            target = image_byte_target(sizes)
+            if not target:
+                self._notice = tr("Le immagini di questa modifica superano 16 MiB: togli qualche riferimento.")
+                break
+            sizes.append(target)
             self._importing += 1
 
             def received(result: Json, generation: int = generation) -> None:
@@ -831,10 +854,11 @@ class ImageEditor(QObject):
             def failed(error: Json, generation: int = generation) -> None:
                 self._importing = max(0, self._importing - 1)
                 if generation == self._generation:
-                    self._notice = str(error.get("message") or tr("Impossibile importare l'immagine."))
+                    self._notice = attachment_error_text(error)
                 self.changed.emit()
 
-            self.workspace.client.request("attachment.import", {"path": path}, received, failed)
+            self.workspace.client.request("attachment.import", {"path": path, "max_bytes": target}, received,
+                                          failed)
         self.changed.emit()
 
     @Slot(str)
@@ -994,11 +1018,7 @@ class ImageEditor(QObject):
             return tr("Scegli il formato nuovo.")
         if self._importing:
             return tr("Aspetta che le immagini di riferimento siano pronte.")
-        source = self._version(self._selected)
-        # A large photo goes reduced: about its share of pixels at the model's size.
-        share = model_scale(int(source.get("width") or 0), int(source.get("height") or 0)) ** 2
-        size = (int(int(source.get("bytes") or 0) * share) * (2 if self._tool in MASK_TOOLS else 1)
-                + sum(int(row.get("bytes") or 0) for row in self._references))
+        size = sum(self._edit_sizes()) + sum(int(row.get("bytes") or 0) for row in self._references)
         if size > MAX_MESSAGE_BYTES:
             return tr("Le immagini di questa modifica superano 16 MiB: togli qualche riferimento.")
         return ""
@@ -1028,7 +1048,8 @@ class ImageEditor(QObject):
     @qt_property(str, notify=changed)
     def status(self) -> str:
         model = str(self._last.get("name") or self.modelName)
-        return {"preparing": tr("Preparo le immagini della modifica…"),
+        return {"creating": tr("Creo la chat della foto…"),
+                "preparing": tr("Preparo le immagini della modifica…"),
                 "configuring": tr("Scelgo {model} per questa chat…", model=model),
                 "starting": tr("Invio la modifica…"),
                 "running": tr("{model} sta modificando l'immagine…", model=model)}.get(self._phase, "")
@@ -1068,6 +1089,9 @@ class ImageEditor(QObject):
             if reason and not self._phase:
                 self._notice = reason
                 self.changed.emit()
+            return
+        if not self._session_id:
+            self._create_chat()
             return
         source = self._version(self._selected)
         prompt = str(edit_message(self._tool, self._text, style=self._style, keep=self._keep, ratio=self._ratio))
@@ -1111,6 +1135,49 @@ class ImageEditor(QObject):
             self._fail(error)
 
         self.workspace.client.request("image_edit.prepare", params, received, failed)
+
+    def _create_chat(self) -> None:
+        """The first edit of a photo in a new chat saves the chat, once, as a first message does.
+
+        The editor's model becomes the chat's; the edit then goes as usual. If the chat is not
+        saved nothing starts and the photo stays in the text field.
+        """
+        generation = self._generation
+        project = self._project_id
+        model = self._current()
+        if self.workspace.selectedModel != model:
+            self.workspace.setModel(model)
+
+        def created() -> None:
+            if generation != self._generation:
+                return
+            self._phase = ""
+            self._session_id = self.workspace.sessionId
+            self.submit()
+
+        def failed(error: Json) -> None:
+            if generation != self._generation:
+                return
+            self._phase = ""
+            self.selectionChanged.emit()
+            if self.workspace.sessionId or str(self.workspace.project.get("id", "")) != project:
+                self.close()  # another chat was opened meanwhile
+                return
+            detail = _words(str(error.get("message") or ""))
+            text = tr("La chat non è stata creata, quindi la modifica non è partita e non costa niente: "
+                      "la foto resta nel campo di testo. Riprova tra poco.")
+            self._fail({"code": "chat_not_created", "message": text + (" (" + detail + ")" if detail else "")})
+
+        self._error = {}
+        self._notice = ""
+        self._phase = "creating"
+        self.selectionChanged.emit()
+        self.changed.emit()
+        if not self.workspace.create_chat(created, failed):
+            self._phase = ""
+            self.selectionChanged.emit()
+            self._fail({"code": "chat_not_created", "message": tr(
+                "Kira non può creare la chat adesso: la modifica non è partita e la foto resta nel campo di testo.")})
 
     def _send_prepared(self, prompt: str, prepared: Json, extras: list[str], model: Json, generation: int) -> None:
         descriptor = dict(prepared["image_edit"])

@@ -1029,9 +1029,76 @@ def test_a_really_narrow_window_keeps_the_shield_and_its_words_in_the_tooltip(ap
     assert not state["title"] and not state["chip"] and state["shield"], state
     assert state["cut"] == [] and state["outside"] == [], state
     shield = ui.find("imageEditorRetentionShield")
-    assert evaluate(shield, "ToolTip.text") == "Senza conservazione zero (fino a 30 giorni)"
     assert evaluate(shield, "Accessible.name") == "Senza conservazione zero (fino a 30 giorni)"
     assert "Senza conservazione zero (fino a 30 giorni)" in evaluate(ui.find("imageEditorModel"), "Accessible.name")
+    # The shield alone is round, without its words, and hovering it says the same as the whole label.
+    assert shield.width() == shield.height() and not item(shield, "retentionWords").isVisible()
+    tip = hover_tip(ui, qtbot, shield)
+    assert tip.findChild(QObject, "retentionTipExplanation").property("text") == EXPLAINED
+
+
+EXPLAINED = ("Chi esegue questo modello può conservare testi, immagini e audio fino a 30 giorni, per esempio per "
+             "i controlli contro gli abusi.")
+
+
+def hover_tip(ui, qtbot, label):
+    """The tooltip of a retention label, shown by hovering it."""
+    QTest.mouseMove(ui.window, center(label))
+    tip = label.findChild(QObject, "retentionTip")
+    qtbot.waitUntil(lambda: tip.property("visible") is True, timeout=2000)
+    words = [child.property("text") for child in walk(tip.property("contentItem"))
+             if child.metaObject().className() == "QQuickText"]
+    assert words[0] == label.property("words")
+    QTest.mouseMove(ui.window, QPoint(5, 5))
+    qtbot.waitUntil(lambda: tip.property("visible") is False, timeout=2000)
+    return tip
+
+
+def test_the_retention_in_the_top_bar_explains_itself_like_the_one_under_the_text_field(app, qtbot):
+    ui = app()
+    open_editor(ui, qtbot)
+    qtbot.wait(80)
+    chip = ui.find("imageEditorRetention")
+    assert chip.isVisible() and chip.property("explains") is True
+    assert evaluate(chip, "Accessible.description") == EXPLAINED
+    tip = hover_tip(ui, qtbot, chip)
+    assert tip.findChild(QObject, "retentionTipExplanation").property("text") == EXPLAINED
+
+
+def test_the_model_list_of_the_editor_shows_each_retention_in_a_column_like_the_chat(app, qtbot):
+    ui = app()
+    open_editor(ui, qtbot)
+    qtbot.wait(80)
+    picker = ui.find("imageEditorModel")
+    assert picker.property("trailingWidth") > 0
+    click(ui.window, picker)
+    qtbot.waitUntil(lambda: evaluate(picker, "popup.opened") is True, timeout=2000)
+    qtbot.wait(80)
+    popup = evaluate(picker, "popup")
+    content = evaluate(picker, "popup.contentItem")
+    rows = {}
+    entries = [child for child in walk(content) if child.property("hasTrailing") is not None]
+    for entry in entries:
+        label = item(entry, "comboRowTrailing").property("item")
+        rows[entry.property("text")] = (label, item(entry, "comboRowDetail").property("text"))
+    assert set(rows) == {"Nano Banana 3", "Seedream", "Single", "Blind"}
+    # The gateway's words in a column, never in the detail; a model without them leaves it empty.
+    banana, seedream = rows["Nano Banana 3"][0], rows["Seedream"][0]
+    assert banana.property("words") == "Senza conservazione zero (fino a 30 giorni)" and not banana.property("pill")
+    assert seedream.property("words") == "Conservazione zero"
+    assert rows["Single"][0] is None and rows["Blind"] == (None, "Non modifica immagini")
+    assert rows["Nano Banana 3"][1] == "" and rows["Seedream"][1] == ""
+    left = lambda label: label.mapToScene(QPointF(0, 0)).x()  # noqa: E731
+    assert abs(left(banana) - left(seedream)) < 1
+    # The words are whole: the list opens from the picker to the end of the bar.
+    assert not item(banana, "retentionWords").property("truncated")
+    assert popup.property("width") > picker.width()
+    bar = ui.find("imageEditorTopBar")
+    assert left(banana) + banana.width() <= bar.mapToScene(QPointF(bar.width(), 0)).x()
+    # The row's accessible name carries the words too.
+    names = [evaluate(entry, "Accessible.name") for entry in entries]
+    assert "Nano Banana 3, Senza conservazione zero (fino a 30 giorni)" in names
+    QTest.keyClick(ui.window, Qt.Key.Key_Escape)
 
 
 @pytest.mark.parametrize("size", [13, 16])

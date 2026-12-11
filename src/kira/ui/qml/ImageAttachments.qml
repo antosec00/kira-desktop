@@ -53,7 +53,11 @@ Item {
                     readonly property int previewWidth: Math.max(150, Math.min(420, Math.round(root.previewHeight * ratio)))
                     readonly property bool photoEditable: !root.generated && root.editPhotos && root.editorAvailable
                         && imageEditor.chatEditable && imageEditor.canEdit(modelData)
-                    width: root.generated ? previewWidth + 12 : Math.max(190, 82 + photoActions.implicitWidth)
+                    // A photo Kira reduced to fit the limits: its card names the original's size too.
+                    readonly property bool reduced: !root.generated && modelData.original_width > 0
+                        && modelData.original_height > 0
+                    width: root.generated ? previewWidth + 12
+                        : Math.max(190, 82 + Math.max(photoActions.implicitWidth, reduced ? Math.ceil(sizeLine.implicitWidth) : 0))
                     height: root.generated ? root.implicitHeight - 10 : 82
                     radius: 8
                     color: appearance.colors.surface
@@ -81,10 +85,20 @@ Item {
                                 color: appearance.colors.text; font: appearance.uiFont; textFormat: Text.PlainText
                             }
                             Text {
-                                text: imageCard.modelData.width + " × " + imageCard.modelData.height
+                                id: sizeLine
+                                objectName: "imageSize_" + imageCard.modelData.id
+                                text: imageCard.reduced
+                                    ? qsTr("%1 × %2 · ridotta da %3 × %4").arg(imageCard.modelData.width).arg(imageCard.modelData.height)
+                                        .arg(imageCard.modelData.original_width).arg(imageCard.modelData.original_height)
+                                    : imageCard.modelData.width + " × " + imageCard.modelData.height
                                 Layout.fillWidth: true; elide: Text.ElideRight
                                 color: appearance.colors.muted; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2)
                                 font.family: appearance.uiFont.family; textFormat: Text.PlainText
+                                readonly property string why: qsTr("Kira ha ridotto la foto quanto serviva per allegarla. Il file sul tuo computer non cambia.")
+                                Accessible.name: text
+                                Accessible.description: imageCard.reduced ? why : ""
+                                HoverHandler { id: sizeHover; enabled: imageCard.reduced }
+                                KToolTip { visible: imageCard.reduced && sizeHover.hovered; text: sizeLine.why }
                             }
                             RowLayout {
                                 id: photoActions

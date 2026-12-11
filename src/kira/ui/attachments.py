@@ -24,7 +24,9 @@ from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtQml import QQmlEngine
 from shiboken6 import isValid
 
+from kira.service.image_attachments import byte_target as image_byte_target
 from kira.ui.presentation import refresh_ui, tr
+from kira.ui.service_errors import attachment_error_text
 
 if TYPE_CHECKING:
     from kira.ui.controller import Workspace
@@ -33,6 +35,8 @@ MAX_PATHS = 64
 MAX_PATH_CHARS = 16_384
 MAX_IMAGE_BYTES = 32 * 1024 * 1024
 MAX_IMAGE_PIXELS = 32_000_000
+#: Photos Kira cannot read (HEIC, AVIF) still go to the service, which explains why.
+IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".heic", ".heif", ".avif"})
 
 
 class WindowsClipboardUnavailable(ValueError):
@@ -243,7 +247,7 @@ def prepare_composer_attachment(snapshot: MimeSnapshot, data: Path, *, distro: s
         if path is not None:
             path = path.resolve(strict=True)
         if (path is not None and path.is_file()
-                and (path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+                and (path.suffix.lower() in IMAGE_SUFFIXES
                      or not QImageReader.imageFormat(str(path)).isEmpty())):
             images.append(str(path))
         else:
@@ -530,6 +534,12 @@ class AttachmentInputs(QObject):
                                              Qt.ConnectionType.DirectConnection, Q_ARG("QVariant", text))
                 return
             path = remaining.pop(0)
+            # Not ``target``: that is the text field receiving the attachment.
+            byte_target = image_byte_target([int(row.get("bytes") or 0) for row in workspace.draftImages])
+            if not byte_target:
+                finish(tr("Le immagini di questo messaggio occupano già quasi 16 MiB: rimuovine una per "
+                          "allegarne un'altra."))
+                return
 
             def received(reply: dict[str, Any]) -> None:
                 if not current() or context != (str(workspace.project.get("id", "")), workspace.sessionId):
@@ -541,8 +551,8 @@ class AttachmentInputs(QObject):
                     return
                 next_image()
 
-            workspace.client.request("attachment.import", {"path": path}, received,
-                lambda failure: finish(str(failure.get("message") or tr("Impossibile importare l'immagine."))))
+            workspace.client.request("attachment.import", {"path": path, "max_bytes": byte_target}, received,
+                                     lambda failure: finish(attachment_error_text(failure)))
 
         next_image()
 

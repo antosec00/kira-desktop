@@ -7,6 +7,7 @@ literal beside it, so no detail is lost and no service text is translated.
 
 from typing import Any
 
+from kira.service import image_attachments as limits
 from kira.ui.presentation import join_ui, tr
 
 #: Codes whose outcome cannot be known from the reply: the request may have
@@ -172,3 +173,40 @@ def service_error_text(error: Any, fallback: str) -> str:
     if not literal or literal == summary:
         return summary
     return tr("{summary}\nDettaglio del servizio: {message}", summary=summary, message=literal)
+
+
+def attachment_error_text(error: Any) -> str:
+    """Why an image could not be attached, in the interface language, with what to do.
+
+    The service refuses an import with INVALID_ATTACHMENT and one of its stable messages;
+    each becomes a plain sentence here, and an unknown one a general sentence, never the
+    service's English. Other codes keep the usual summary.
+    """
+    if not isinstance(error, dict) or error.get("code") != "INVALID_ATTACHMENT":
+        return service_error_text(error, tr("Impossibile importare l'immagine."))
+    damaged = tr("L'immagine è danneggiata o incompleta e Kira non riesce a leggerla. Salvala di nuovo, "
+                 "o scegline un'altra copia, e allegala ancora.")
+    known = {
+        limits.NOT_AN_IMAGE: tr("Questo file non è un'immagine che Kira sa allegare: usa una foto PNG, JPEG, "
+                                "WebP o GIF non animata."),
+        limits.HEIF_PHOTO: tr("Kira non legge le foto HEIC, il formato di serie dell'iPhone. Esportala in JPEG "
+                              "(per esempio dall'app Foto) e allegala di nuovo. Sull'iPhone, con Impostazioni → "
+                              "Fotocamera → Formati → «Più compatibile», le foto nuove sono già in JPEG."),
+        limits.ANIMATED: tr("Le immagini animate non si possono allegare: scegli un'immagine ferma."),
+        limits.EMPTY_FILE: tr("Il file dell'immagine è vuoto."),
+        limits.TOO_MANY_BYTES: tr("Il file supera 32 MiB e Kira non lo apre. Salvane una copia più leggera, per "
+                                  "esempio in JPEG, e allegala."),
+        limits.TOO_MANY_PIXELS: tr("La foto ha più di 250 milioni di pixel e Kira non la apre. Salvane una copia "
+                                   "più piccola e allegala."),
+        limits.WHOLE_PIXELS: tr("Un'immagine PNG, WebP o GIF può avere al massimo 32 milioni di pixel. Salvala "
+                                "in JPEG, o più piccola, e allegala di nuovo."),
+        limits.DAMAGED: damaged,
+        limits.UNDECODABLE: damaged,
+        limits.TOO_DETAILED: tr("Kira non riesce a ridurre questa immagine abbastanza da allegarla. Prova con una "
+                                "copia più piccola."),
+        limits.CHANGED: tr("Il file è cambiato mentre Kira lo leggeva: allegalo di nuovo."),
+        limits.UNREADABLE: tr("Kira non riesce ad aprire il file o a salvarne la copia: controlla che il file ci "
+                              "sia ancora e che il disco abbia spazio."),
+    }
+    return known.get(str(error.get("message") or ""),
+                     tr("Kira non è riuscito ad allegare questa immagine. Prova con un'altra copia, in JPEG o PNG."))

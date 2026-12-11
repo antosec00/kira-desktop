@@ -141,5 +141,8 @@
   "{model} non modifica immagini: scegli un altro modello.": "{model} does not edit pictures: choose another model.",
   "{model} non è disponibile in questo momento. Scegli un altro modello o riprova più tardi.": "{model} is not available right now. Choose another model or try again later.",
   "{model} sta modificando l'immagine…": "{model} is editing the picture…",
-  "È già il formato dell'immagine": "It is already the picture's format"
+  "È già il formato dell'immagine": "It is already the picture's format",
+  "Creo la chat della foto…": "Creating the photo's chat…",
+  "La chat non è stata creata, quindi la modifica non è partita e non costa niente: la foto resta nel campo di testo. Riprova tra poco.": "The chat was not created, so the edit did not start and costs nothing: the photo stays in the text field. Try again in a moment.",
+  "Kira non può creare la chat adesso: la modifica non è partita e la foto resta nel campo di testo.": "Kira cannot create the chat right now: the edit did not start and the photo stays in the text field."
 }
