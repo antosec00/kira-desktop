@@ -5,10 +5,34 @@ import re
 from typing import Any, NoReturn
 
 from kira.domain.contracts import Json, KiraError
+from kira.domain.providers import PROVIDERS
 
 MAX_INPUT_REQUESTS = 16
 MAX_INPUT_BYTES = 65_536
 MAX_ANSWER_BYTES = 16_384
+
+# How an adapter handed a retrieved answer to its provider (the "transport" of
+# input.delivered); never proof of model use. These names are saved in users'
+# databases: never rename one, only add.
+CODEX_ANSWER_TRANSPORT = "json-rpc-response"
+CODEX_STEER_TRANSPORT = "turn/steer"
+RESPONSES_ANSWER_TRANSPORT = "responses-http"
+CLAUDE_CODE_ANSWER_TRANSPORT = "claude-code-mcp"
+DEEPSEEK_WEB_ANSWER_TRANSPORT = "deepseek-web-messages"
+
+
+def chat_answer_transport(provider: str) -> str:
+    """The delivery name the shared chat engine (backends/ollama) records for a provider."""
+    return "ollama-chat" if provider == "ollama" else f"{provider}-messages"
+
+
+#: Every delivery name the service accepts: the adapters with their own answer path,
+#: and the shared chat engine's name for every provider Kira has. A provider added to
+#: PROVIDERS is accepted without another list to keep in step.
+ANSWER_TRANSPORTS = frozenset({
+    CODEX_ANSWER_TRANSPORT, CODEX_STEER_TRANSPORT, RESPONSES_ANSWER_TRANSPORT,
+    CLAUDE_CODE_ANSWER_TRANSPORT, DEEPSEEK_WEB_ANSWER_TRANSPORT,
+    *(chat_answer_transport(provider) for provider in PROVIDERS)})
 
 
 def _fail(message: str) -> NoReturn:

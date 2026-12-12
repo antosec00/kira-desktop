@@ -29,7 +29,7 @@ from kira.backends.client_tools import MAX_CLIENT_TOOL_BYTES, ClientToolBridge, 
 from kira.backends.ollama import StreamError, cancellable
 from kira.backends.reasoning_summary import PublicSummaries
 from kira.domain.contracts import Backend, Json, KiraError, RunContext
-from kira.domain.questions import question_tool_specs, validate_request
+from kira.domain.questions import DEEPSEEK_WEB_ANSWER_TRANSPORT, question_tool_specs, validate_request
 
 WEB = "https://chat.deepseek.com"
 POW_ALGORITHM = "DeepSeekHashV1"
@@ -953,7 +953,7 @@ class DeepSeekWebBackend(Backend):
                     return _cancelled()
                 for identity in tuple(pending_question_answers):
                     await ctx.emit("input.delivered", {"request_id": identity,
-                                                        "transport": "deepseek-web-messages"})
+                                                        "transport": DEEPSEEK_WEB_ANSWER_TRANSPORT})
                     pending_question_answers.discard(identity)
                 # Missing parent IDs do not discard the remote chat. If the
                 # provider omits one, the next Kira turn can seed that same

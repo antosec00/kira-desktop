@@ -8,7 +8,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 from kira.domain.contracts import TERMINAL_STATES, Json, KiraError
-from kira.domain.questions import MAX_INPUT_REQUESTS, validate_answers, validate_request
+from kira.domain.questions import ANSWER_TRANSPORTS, MAX_INPUT_REQUESTS, validate_answers, validate_request
 from kira.service.storage import encode, new_id
 
 if TYPE_CHECKING:
@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
 METHODS = {"input.list", "input.answer"}
 # How an adapter handed a retrieved answer to its provider; never proof of model use.
-DELIVERY_TRANSPORTS = frozenset({"json-rpc-response", "turn/steer", "responses-http",
-                                 "ollama-chat", "claude-code-mcp", "deepseek-web-messages"})
+# The adapters take their names from the same place (kira.domain.questions).
+DELIVERY_TRANSPORTS = ANSWER_TRANSPORTS
 EVENTS = {"input.requested", "input.answered", "input.received", "input.closed", "input.delivery_failed", "input.delivered"}
 
 

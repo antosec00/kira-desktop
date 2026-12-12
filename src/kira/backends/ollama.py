@@ -41,7 +41,7 @@ from kira.backends.local_progress import (
 from kira.domain import voice
 from kira.domain.contracts import HOST_PERMISSIONS, WRITE_PERMISSIONS, Json, KiraError, RunContext
 from kira.domain.providers import LOCAL_MODEL_BACKENDS
-from kira.domain.questions import question_tool_specs, validate_request
+from kira.domain.questions import chat_answer_transport, question_tool_specs, validate_request
 from kira.domain.request_layout import (
     PROJECT_CONTEXT_HEADER,
     estimate_request,
@@ -1082,8 +1082,7 @@ class OllamaBackend:
                     await ctx.emit("backend.notice", notice)
             for identity in tuple(pending_question_answers):
                 await ctx.emit("input.delivered", {"request_id": identity,
-                                                    "transport": "ollama-chat" if provider == "ollama"
-                                                    else f"{provider}-messages"})
+                                                    "transport": chat_answer_transport(provider)})
                 pending_question_answers.discard(identity)
             await guidance.accepted()
             usage = {"source": provider, "measurement": "provider", "round": request_index}

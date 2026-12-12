@@ -52,7 +52,7 @@ from kira.backends.openai_web import (
     with_citations,
 )
 from kira.domain.contracts import Json, KiraError, RunContext
-from kira.domain.questions import question_tool_specs, validate_request
+from kira.domain.questions import RESPONSES_ANSWER_TRANSPORT, question_tool_specs, validate_request
 
 if TYPE_CHECKING:
     from kira.backends.openai_auth import ChatGPTAuth
@@ -316,7 +316,7 @@ class OpenAIChatGPTBackend:
                 if kind in {"response.created", "response.completed"}:
                     for identity in tuple(pending_answers):
                         await ctx.emit("input.delivered", {"request_id": identity,
-                                                          "transport": "responses-http"})
+                                                          "transport": RESPONSES_ANSWER_TRANSPORT})
                         pending_answers.discard(identity)
                 if kind == "response.output_text.delta" or kind == "response.refusal.delta":
                     delta, index = event.get("delta"), event.get("output_index")

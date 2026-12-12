@@ -32,7 +32,7 @@ from kira.backends.openai_web import MAX_SCREENSHOT_IMAGE_BYTES, is_browser_imag
 from kira.backends.client_tools import ClientToolBridge, ClientToolError, encoded, validate_tools
 from kira.domain.contracts import HOST_PERMISSIONS, WRITE_PERMISSIONS, Json, KiraError, RunContext
 from kira.domain.project_paths import git_head_name, git_metadata_name
-from kira.domain.questions import question_tool_specs, validate_request
+from kira.domain.questions import CLAUDE_CODE_ANSWER_TRANSPORT, question_tool_specs, validate_request
 from kira.domain.text_match import split_supplied_context
 
 BACKEND = "claude_code"
@@ -47,7 +47,7 @@ HOST_TOOLS = ("Bash", "WebFetch", "WebSearch")
 PATH_FIELDS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path",
                "NotebookEdit": "notebook_path", "Glob": "path", "Grep": "path"}
 MCP_SERVER_NAME = "kira"
-ANSWER_TRANSPORT = "claude-code-mcp"
+ANSWER_TRANSPORT = CLAUDE_CODE_ANSWER_TRANSPORT
 TARGET_ENV = "KIRA_CLAUDE_CODE_TARGET"
 LAUNCHER_NAME = "claude-code-launcher"
 CONNECT_TIMEOUT = 60.0

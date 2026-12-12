@@ -30,7 +30,13 @@ from kira.backends.kira_mcp import MCP_SERVER_NAME, KiraMcpRelay, mcp_tool_name
 from kira.domain.account_usage import normalize_codex_usage, unavailable_codex_usage
 from kira.domain.computer import COMPUTER_TOOL_NAMES
 from kira.domain.contracts import HOST_PERMISSIONS, PERMISSIONS, Json, KiraError, ProviderStarted, RunContext
-from kira.domain.questions import MAX_INPUT_REQUESTS, validate_answers, validate_request
+from kira.domain.questions import (
+    CODEX_ANSWER_TRANSPORT,
+    CODEX_STEER_TRANSPORT,
+    MAX_INPUT_REQUESTS,
+    validate_answers,
+    validate_request,
+)
 from kira.domain.text_match import split_supplied_context
 from kira.domain.web import BROWSER_TOOL_NAMES
 
@@ -1135,7 +1141,7 @@ class CodexBackend:
             delivered = True
             if retrieved:
                 await ctx.emit("input.delivered", {"request_id": identity,
-                                                  "transport": "json-rpc-response"})
+                                                  "transport": CODEX_ANSWER_TRANSPORT})
             return response
         except (Exception, asyncio.CancelledError) as exc:
             if retrieved and not delivered:
@@ -1203,7 +1209,7 @@ class CodexBackend:
             if response.get("turnId") != turn_id:
                 raise ProtocolError("Codex did not confirm the expected turn for the answer")
             delivered = True
-            await ctx.emit("input.delivered", {"request_id": identity, "transport": "turn/steer"})
+            await ctx.emit("input.delivered", {"request_id": identity, "transport": CODEX_STEER_TRANSPORT})
             return {}
         except (Exception, asyncio.CancelledError) as exc:
             if retrieved and not delivered:
