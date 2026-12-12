@@ -1667,7 +1667,7 @@ not restart on its own. Check files and results before continuing.
 
 ### Starting Kira with the computer
 
-**Settings → Window and files → Start Kira with the computer, next to the
+**Settings → Window and files → Start Kira with the computer, by the
 clock** (off by default) starts Kira when you sign in to the computer, with
 the window closed: you only see the icon. On Windows Kira writes the **Kira
 Desktop** entry in your user's startup programs, without administrator rights,
