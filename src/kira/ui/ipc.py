@@ -73,6 +73,7 @@ class LocalClient(QObject):
         # Frames already buffered from a closed connection are never delivered.
         self._connection = 0
         self.compatible = False
+        self.hello: Json = {}
         self.incompatible = False
         self._retry = QTimer(self)
         self._retry.setInterval(1800)
@@ -137,6 +138,8 @@ class LocalClient(QObject):
                 self._refuse_incompatible()
                 return
             self.compatible = True
+            # The service's process (pid and start time) for the last resort on quitting.
+            self.hello = dict(result)
             self._retry.stop()
             self.ready.emit()
 

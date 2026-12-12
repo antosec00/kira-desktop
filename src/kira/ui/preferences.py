@@ -89,7 +89,12 @@ DEFAULTS = {
     "details_visible": False,
     "chat_font_size": 14,
     "reduce_motion": False,
-    "confirm_close": "active",
+    # What the X does where there is an icon next to the clock: hide the window
+    # ("tray") or quit Kira ("quit"). Asked once, the first time the window closes.
+    "close_action": "tray",
+    "close_question_seen": False,
+    # Notices while the window is closed: an answer is ready, Kira waits for you.
+    "tray_notifications": True,
     "file_opener": "system",
     "model_sort": "recommended",
     "default_permission": "read_only",
@@ -108,7 +113,7 @@ DEFAULTS = {
 
 def valid_preference(key: str, value: object) -> bool:
     """Accept typed presentation values; bool is never a numeric font size."""
-    if key in {"onboarding_complete", "chatgpt_plan_welcome_seen", "model_controls_visible", "resume_hint_visible", "details_visible", "reduce_motion", "show_reasoning_summaries", "tool_labels", "check_updates", "anonymous_telemetry", "reading_column"}:
+    if key in {"onboarding_complete", "chatgpt_plan_welcome_seen", "model_controls_visible", "resume_hint_visible", "details_visible", "reduce_motion", "show_reasoning_summaries", "tool_labels", "check_updates", "anonymous_telemetry", "reading_column", "close_question_seen", "tray_notifications"}:
         return type(value) is bool
     if key == "skipped_update_version":
         return isinstance(value, str) and (value == "" or re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", value) is not None)
@@ -133,7 +138,7 @@ def valid_preference(key: str, value: object) -> bool:
     enums = {
         "density": {"comfortable", "compact"},
         "sidebar_mode": {"full", "rail", "hidden"},
-        "confirm_close": {"active", "always", "never"},
+        "close_action": {"tray", "quit"},
         "file_opener": {"system", "vscode", "kira"},
         "model_sort": {"recommended", "price_low", "price_high", "capability"},
         "default_permission": {"read_only", "project_write", "trusted_host", "full_access"},

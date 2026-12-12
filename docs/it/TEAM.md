@@ -244,7 +244,9 @@ tu, come proprietario del progetto, vedi tutta la cronologia condivisa.
   **Rifiuta** o **Annulla richiesta**. Una richiesta troppo estesa per
   l'anteprima può essere rifiutata o annullata, ma non concessa.
 - **Chiudere la finestra** non ferma il Team: il lavoro è del servizio e
-  continua. Arrestare WSL o il sistema invece può interromperlo. Un Team
+  continua, con Kira vicino all'orologio. **Esci da Kira** chiede prima se
+  fermare il Team o aspettare che finisca. Arrestare WSL o il sistema invece può
+  interromperlo. Un Team
   interrotto resta visibile con il suo stato e aspetta una continuazione
   esplicita.
 - **Niente ripetizioni automatiche.** Dopo un'interruzione o una ripresa, gli

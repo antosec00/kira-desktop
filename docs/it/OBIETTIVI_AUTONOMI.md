@@ -123,7 +123,10 @@ controllo. Se nel frattempo hai cambiato modello, account, cartella o permesso
 del progetto, la nuova configurazione vale solo dopo questa ripresa; per cambiare
 identità a una chat con obiettivo attivo, mettilo prima in pausa.
 
-Chiudere la finestra non cancella l'obiettivo: appartiene al servizio. Dopo un
+Chiudere la finestra non cancella l'obiettivo: appartiene al servizio, che
+continua con Kira vicino all'orologio. **Esci quando ha finito** mette
+l'obiettivo in pausa, senza cancellarlo, e aspetta la fine del ciclo in corso;
+alla riapertura lo riprendi tu. Dopo un
 riavvio del servizio Kira conserva obiettivo, punto di controllo ed evidenze, ma
 non ripete un ciclo rimasto a metà o dall'esito sconosciuto: lo stato diventa
 **Obiettivo autonomo interrotto** con **Riprendi esplicitamente dopo il riavvio**.

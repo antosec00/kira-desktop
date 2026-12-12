@@ -1553,9 +1553,12 @@ during work. Details in [Appearance and language](APPEARANCE_AND_LANGUAGE.md).
   (**Whole**, **Icons only**, **Hidden**); **Labels next to the tool icons**;
   **Open the model options with the chat**; **Show reasoning summaries**;
   **Show the work panel**; **Show the “Next step” hint**.
-- **Window and files**: **Ask for confirmation before closing the window**
-  (**When work is running**, **Always**, **Never**); **Open files with**
-  (system application or Visual Studio Code).
+- **Window and files**: **When you close the window** (**Kira stays by the
+  clock** or **Kira quits completely**); **Notify me when the window is closed**; **Start Kira
+  with the computer, by the clock** (off by default); **Open files with**
+  (system application, Visual Studio Code or built-in editor). The first three
+  rows appear only where there is a notification area: see
+  [Kira by the clock](#kira-by-the-clock).
 - **New project permissions**: the preselection for future projects.
 
 ### Connections
@@ -1605,16 +1608,75 @@ their own text.
 
 ## Closing, restarting, data and backups
 
-### What happens when you close the window
+### Kira by the clock
 
-Closing the window does not interrupt the work: the service continues as long
-as your user session remains active, and the queue stays saved. To interrupt a
-turn use **Stop**. Shutting down WSL, turning off the computer or a service
-crash are different events: on reopening, activities without a certain outcome
-become **interrupted** and are not repeated; the queue pauses and a saved goal
-does not restart on its own. Check files and results before continuing. **Ask
-for confirmation before closing the window** in **Settings → Work** regulates
-the warning.
+When you close the window with the X, Kira stays on with its icon in the
+notification area, by the clock: it finishes the answers and carries on
+with the queue, the Teams and the goals. On Windows, if you do not see the
+icon, it is under the **^** arrow by the clock: you can drag it onto the
+taskbar.
+
+- **The first time** you close the window, Kira asks inside the window: **Keep it
+  by the clock** or **Quit Kira**. The question appears only once; after
+  that the choice is in **Settings → Window and files → When you close the
+  window**.
+- **A click on the icon** opens the window again. Opening Kira again from the
+  Start menu, the shortcut or with `kira-desktop` shows the same window: there
+  is one open Kira per profile.
+- **The icon's menu** (right click) says in a grey row what Kira is doing:
+  **Ready**, or for example **Working in 2 chats · 3 queued** or **Waiting for
+  you in 1 chat**. Then come **Open Kira**, **Turn off Kira Local** (only while
+  Kira Local, a preview, is on: it frees the graphics card) and **Quit Kira**.
+  The text over the icon says the same.
+- **The orange dot** on the icon means Kira is working: an answer, a queued
+  request, a Team or a goal.
+- **Notices.** With the window closed Kira tells you when an answer is ready
+  (**Answer ready**) and when it waits for your approval or your reply (**Kira
+  needs you**). The notice names the chat, never the text of the answer; a
+  click opens Kira on that chat. Turn them off with **Notify me when the window
+  is closed**. On Windows they do not appear while **Do not disturb** is on.
+- **Without a notification area** (some Linux desktops, WSLg included) the X
+  quits Kira completely, like **Quit Kira**, with the same confirmation if it
+  is working. In **Settings** the **When you close the window** row explains
+  this.
+
+### Quitting Kira
+
+**Quit Kira** is in the icon's menu and in the **File** menu (**Ctrl+Q**);
+**Close window** (**Ctrl+W**) does what the X does. Quit Kira closes
+everything: the window, the service, Kira Local (preview), Kira's browser and
+the connected tools.
+
+If Kira is working, it asks first:
+
+- **Quit when done** pauses the queue and the goals, accepts no new work,
+  waits for the answer to end and then closes everything. Meanwhile Kira stays
+  by the clock and the icon's menu says **Closes as soon as it is done**,
+  with **Cancel** to change your mind.
+- **Stop and quit** stops at once: the answer stops halfway. Queued requests
+  stay saved and you find them paused the next time you open Kira.
+- **Cancel** leaves everything as it is.
+
+Quitting never hangs: if the service does not close by itself within a few
+seconds, Kira closes it anyway.
+
+Shutting down WSL, turning off the computer or a service crash are different
+events: on reopening, activities without a certain outcome become
+**interrupted** and are not repeated; the queue pauses and a saved goal does
+not restart on its own. Check files and results before continuing.
+
+### Starting Kira with the computer
+
+**Settings → Window and files → Start Kira with the computer, next to the
+clock** (off by default) starts Kira when you sign in to the computer, with
+the window closed: you only see the icon. On Windows Kira writes the **Kira
+Desktop** entry in your user's startup programs, without administrator rights,
+and uninstalling removes it; on Linux it writes
+`~/.config/autostart/kira-desktop.desktop`. You can also turn it off from the
+system settings (on Windows **Settings → Apps → Startup**). The row appears
+only where there is a notification area and can be turned on when Kira is
+installed with the installer or the `.deb` package, not when it runs from
+source or with a `KIRA_HOME` profile.
 
 ### Where the data lives
 
@@ -1687,6 +1749,8 @@ beforehand. The complete procedure is in [Installation](INSTALLATION.md).
 | **Ctrl+Shift+Q** | Open the pending questions |
 | **Ctrl+Shift+C** | Copy the conversation |
 | **Ctrl+Shift+D** | Opens or closes the work panel |
+| **Ctrl+W** | Closes the window (Kira stays by the clock when there is a notification area) |
+| **Ctrl+Q** | Quit Kira |
 | **Ctrl+C** | Copy the selected text (in code blocks without the delimiters) |
 | **Ctrl+V** / **Shift+Ins** | Paste text, paths or images from the clipboard |
 | **Esc** | Closes the model window, the panel on the right or a box |

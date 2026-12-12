@@ -219,6 +219,13 @@ a scrittore singolo. Profili e backup: [Installazione](INSTALLAZIONE.md).
 - **Autorità del servizio.** Chiudere la finestra non cancella un'esecuzione; i
   protocolli dei provider vivono sotto l'interfaccia; il commit su SQLite precede
   sempre la notifica agli abbonati.
+- **Kira vicino all'orologio.** La GUI è una `QApplication` con un'icona
+  nell'area di notifica (`QSystemTrayIcon`): chiudere la finestra la nasconde, e
+  una sola finestra per profilo risponde ai nuovi avvii tramite un
+  `QLocalServer`. L'icona legge `service.activity` (ogni 3 secondi a finestra
+  nascosta, ogni 15 a finestra aperta) per lo stato, il pallino e gli avvisi.
+  **Esci da Kira** arresta il servizio con limiti di tempo da entrambi i lati,
+  così l'uscita non resta mai appesa (vedi [Contratti](CONTRATTI.md#finestra-unica-e-arresto)).
 - **Rendering prudente su WSLg.** Lo scene graph software è il default per
   evitare errori di avvio EGL/Zink osservati su WSLg; una scelta esplicita del
   renderer e i default del Linux nativo sono rispettati. L'uso della GPU per

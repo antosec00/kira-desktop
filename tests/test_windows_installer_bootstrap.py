@@ -400,3 +400,40 @@ def test_paths_stay_under_the_windows_limit(build_windows, tmp_path, nsi, monkey
     assert "${If} $0 > ${MAX_INSTDIR_LENGTH}\n    Abort" in verify
     assert '"$(ErrorLongPath)"' in nsi[nsi.index('Section "-Kira Desktop"'):]
     assert "objects-Debug" in build_windows.WHEEL_BUILD_LEFTOVERS
+
+
+def test_the_uninstaller_removes_the_start_with_the_computer_entry(nsi):
+    from kira.ui.autostart import RUN_KEY, RUN_VALUE
+
+    section = nsi[nsi.index('Section "Uninstall"'):]
+    assert f'DeleteRegValue HKCU "${{RUN_KEY}}" "{RUN_VALUE}"' in section
+    assert f'!define RUN_KEY "{RUN_KEY}"' in nsi
+
+
+def test_the_installer_helper_closes_the_window_next_to_the_clock_first(tmp_path, monkeypatch):
+    spec = importlib.util.spec_from_file_location("kira_setup_helper", HELPER)
+    assert spec and spec.loader
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    monkeypatch.setenv("KIRA_HOME", str(tmp_path / "profile"))
+    from kira.domain import ui_instance
+
+    asked = []
+    answers = iter(["ok", "ok", None])
+    monkeypatch.setattr(ui_instance, "request", lambda paths, command, timeout=3.0: (asked.append(command),
+                                                                                    next(answers))[1])
+    monkeypatch.setattr(helper.time, "sleep", lambda seconds: None)
+    assert helper.close_window() is True
+    assert asked == ["quit", "ping", "ping"]
+    # No window: nothing to wait for. A window that does not close in time: the service step decides.
+    monkeypatch.setattr(ui_instance, "request", lambda paths, command, timeout=3.0: None)
+    assert helper.close_window() is False
+    monkeypatch.setattr(ui_instance, "request", lambda paths, command, timeout=3.0: "ok")
+    assert helper.close_window(wait=0.0) is False
+    import kira.cli
+
+    order = []
+    monkeypatch.setattr(helper, "close_window", lambda: order.append("window"))
+    monkeypatch.setattr(kira.cli, "main", lambda argv: order.append(argv) or 0)
+    assert helper.stop_service(str(ROOT / "src")) == 0
+    assert order == ["window", ["stop-service"]]

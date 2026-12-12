@@ -28,7 +28,7 @@ def workspace(qapp, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("key,value", [
     ("details_visible", True), ("chat_font_size", 20), ("reduce_motion", True),
-    ("confirm_close", "always"), ("file_opener", "vscode"),
+    ("close_action", "quit"), ("tray_notifications", False), ("file_opener", "vscode"),
     ("default_permission", "trusted_host"), ("resume_hint_visible", False),
 ])
 def test_settings_persist_without_changing_project_or_provider(workspace, key, value):
@@ -56,7 +56,8 @@ def test_settings_persist_without_changing_project_or_provider(workspace, key, v
 @pytest.mark.parametrize("key,value", [
     ("chat_font_size", True), ("chat_font_size", 13.5), ("chat_font_size", 11),
     ("chat_font_size", 21), ("chat_font_size", "14"), ("details_visible", 1),
-    ("reduce_motion", "false"), ("file_opener", "shell"), ("confirm_close", []),
+    ("reduce_motion", "false"), ("file_opener", "shell"), ("close_action", "minimize"),
+    ("close_question_seen", "yes"), ("tray_notifications", 1),
     ("default_permission", "full"), ("api_key", "synthetic"),
     ("resume_hint_visible", 0), ("resume_hint_visible", 1), ("resume_hint_visible", "false"),
     ("resume_hint_visible", None),

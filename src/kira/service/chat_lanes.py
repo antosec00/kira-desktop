@@ -47,7 +47,7 @@ class ChatLanes:
         return queued is None
 
     async def schedule_followup(self, team_id: str) -> None:
-        if team_id in self.admissions or self.service._closing:
+        if team_id in self.admissions or self.service._closing or getattr(self.service, "draining", False):
             return
         task = asyncio.current_task()
         assert task is not None

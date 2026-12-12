@@ -124,7 +124,10 @@ the meantime you changed the model, account, folder or project permission, the
 new configuration applies only after this resume; to change the identity of a
 chat with an active goal, pause it first.
 
-Closing the window does not erase the goal: it belongs to the service. After a
+Closing the window does not erase the goal: it belongs to the service, which
+carries on with Kira by the clock. **Quit when done** pauses the goal,
+without cancelling it, and waits for the current cycle to end; you resume it
+yourself on reopening. After a
 service restart Kira keeps the goal, the checkpoint and the records, but does
 not repeat a cycle left half-way or with an unknown outcome: the status becomes
 **Autonomous goal interrupted** with **Resume explicitly after restart**. A

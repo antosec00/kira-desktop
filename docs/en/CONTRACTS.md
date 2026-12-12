@@ -34,6 +34,48 @@ The socket lives in `$XDG_RUNTIME_DIR/kira/service.sock` (with `KIRA_HOME`, in
 state folder): the folder has `0700` permissions, the socket `0600`, and a
 process lock guarantees a single service per data profile.
 
+### Single window and shutdown
+
+There is one window per profile. It listens with a `QLocalServer` at an
+address tied to the profile: on Linux `window.sock` in the service's same
+`runtime` folder (permissions `0700`); on Windows a named pipe
+`kira-desktop-window-<hash>` (the first 24 hexadecimal digits of a SHA-256 of
+the user and the configuration folder). A second start writes one line there
+and waits for `ok`, then ends: `show` shows the window, `spotlight` shows it
+with the Spotlight open, `quit` does what **Quit Kira** does (with the
+confirmation if Kira is working), `ping` does nothing and lets the installer
+know when the window is gone. An unknown command gets `unknown`; lines over 64
+bytes are discarded.
+
+Closing the window does not end it: the icon in the notification area stays.
+**Quit Kira** asks `service.shutdown`; with work in progress the `BUSY` reply
+opens the confirmation, which can ask `{stop_work:true}` or
+`{when_done:true}`. Then the GUI holds the automatic restart of the service,
+waits up to 5 seconds for the service to close the connection, closes its own
+and checks every 200 ms the process named by `pid` and `process_started`; if
+the process is still alive 35 seconds after the request, it ends it (on
+Windows with `TerminateProcess` after checking the start time on the same
+handle; on Linux with `systemctl --user stop` when the service runs in the
+systemd unit, otherwise `SIGTERM` and then `SIGKILL`). On the service side the
+shutdown is bounded: the remaining clients are aborted, waiting for the server
+to close lasts at most 3 seconds and, if the process has not exited 30 seconds
+after the shutdown began, an independent guard ends it with exit code 0 and
+logs the step it was stuck at.
+
+### Starting with the computer
+
+`kira-desktop --background` starts the GUI with the window hidden and only the
+icon, and waits up to 20 seconds for the notification area to appear; without
+a notification area it shows the window. The **Start Kira with the computer**
+setting writes on Windows the `Kira Desktop` value of
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with
+`"<folder>\runtime\Scripts\KiraDesktop.exe" -I "<folder>\launch_kira.pyw"
+--background`, and on Linux `$XDG_CONFIG_HOME/autostart/kira-desktop.desktop`
+(`~/.config` when the variable is unset) with `Exec=/usr/bin/kira-desktop
+--background`. The entry itself is the setting: Kira keeps no copy of it. Only
+an installation from the installer or the `.deb` package, on the default
+profile, offers it; uninstalling on Windows removes the value.
+
 On native Windows the service listens on `127.0.0.1` instead, on an ephemeral
 port assigned at start. A loopback port has no owner, so at every start the
 service generates a random secret of 64 hexadecimal digits and writes, with an
@@ -162,8 +204,12 @@ browser frame is discarded.
 
 ### Handshake
 
-`hello {}` → `{version, app_version, capabilities}`. The GUI sends it first and
-refuses to continue if `app_version` does not match its own. The
+`hello {}` → `{version, app_version, capabilities, pid, process_started}`. The
+GUI sends it first and refuses to continue if `app_version` does not match its
+own. `pid` and `process_started` (the process start time given by the system,
+in an opaque format to compare only for equality) identify the service
+process: with the pair, and never with the `pid` alone, the GUI recognizes
+that this service is still alive even after the number is reused. The
 `capabilities` are boolean flags (`durable_runs`, `replay`, `tools`, `memory`,
 `workspaces`, `desktop_actions`, `diagnostics`, `teams`, `input_questions`,
 `workbench`, `prompt_queue`, `run_modes`, `chat_goals`, `autonomous_goals`,
@@ -588,7 +634,9 @@ in a scope separate from the service and stay open when Kira closes.
 | Method | Parameters → result | Rules |
 | --- | --- | --- |
 | `database.backup` | `{}` → `{path}` | Consistent copy through the SQLite backup API. |
-| `service.shutdown` | `{}` → `{stopping:true, pending_cleanup_projects?, message?}` | Only with no active work (runs, Teams, automatic continuations, context maintenance, chat branches or compactions) and no browser under manual control; otherwise `BUSY`, naming it. Unconfirmed provider or browser cleanup does not block the stop: the reply lists the affected projects in `pending_cleanup_projects`, and the next start checks them again. |
+| `service.shutdown` | `{stop_work?, when_done?}` → `{stopping:true, pending_cleanup_projects?, message?}`; with `stop_work` → `{stopping:true, stopped_work}`; with `when_done` → `{stopping:false, when_done:true, active}` | Without parameters only with no active work (runs, Teams, automatic continuations, context maintenance, chat branches or compactions) and no browser under manual control; otherwise `BUSY`, naming it. Unconfirmed provider or browser cleanup does not block the stop: the reply lists the affected projects in `pending_cleanup_projects`, and the next start checks them again. `stop_work:true` skips the `BUSY` checks: the work in progress is stopped as in a service shutdown (running runs end interrupted or cancelled, the queue stays saved and is paused on reopening) and `stopped_work` says whether there was any. `when_done:true` pauses the queues with waiting requests and the active goals (paused, not cancelled), stops the triggers, refuses new work with `SHUTTING_DOWN` and stops the service by itself as soon as no active work is left; `active` says whether there was any. Both parameters together give `INVALID_ARGUMENT`. |
+| `service.shutdown_cancel` | `{}` → `{cancelled}` | Cancels a `when_done` that has not finished: the queues and goals it paused resume and the triggers start again. `cancelled:false` when there was nothing to cancel. |
+| `service.activity` | `{}` → `{working:[{run_id, session_id, project_id, project_name, title, waiting, waiting_for?}], finished:[{run_id, session_id, project_id, project_name, title, state}], queued, queued_chats:[{session_id, project_id, project_name, title, count}], teams, goals, kira_local:{running}, closing_when_done}` | What Kira is doing, for the icon by the clock. `working` are the chats with an answer in progress (at most 20; Team members' chats are left out); `waiting` is `true` when the answer waits for the user and `waiting_for` says whether for an `approval` or an `answer`. `finished` are the latest 20 answers that ended, most recent first: the GUI compares two readings for the notices. `title` is the chat's title or the start of its first request, never the text of an answer. `teams` and `goals` count the Teams at work and the active autonomous goals. |
 
 ## 4. Events
 

@@ -67,6 +67,7 @@ from kira.ui.updates import installation_id, submit_diagnostic_report
 from kira.ui.canvas_controller import CanvasController
 from kira.ui.mcp_controller import McpController
 from kira.ui.ambient_controller import AmbientController
+from kira.ui.desktop import DesktopShell
 from kira.ui.audio_playback import AudioPlayback
 from kira.ui.voice_controller import VoiceController
 from kira.ui.mentions_controller import MentionsController
@@ -778,6 +779,9 @@ class Workspace(QObject):
         self._soul_controller: Any = None
         self._reasoning = ReasoningController(self)
         self._ambient = AmbientController(self)
+        # The window, the icon next to the clock, closing and quitting.
+        self.desktop = DesktopShell(self)
+        self._ambient.windowNeeded.connect(self.desktop.showWindow)
         self._mentions = MentionsController(self)
         self._voice = VoiceController(self)
         self._audio = AudioPlayback(self)

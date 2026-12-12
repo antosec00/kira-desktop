@@ -409,7 +409,7 @@ def test_all_combo_popups_show_string_and_object_model_labels(workspace, qtbot):
             ("Non valutato", "Supportato dalle fonti", "Contraddetto dalle fonti", "Inconcludente", "Da riverificare"),
             ("Aperto", "Chiuso"), ("Collegato a", "Supporta", "Contraddice", "Sostituisce"),
             ("Comoda", "Compatta"),
-            ("Quando c’è lavoro in corso", "Sempre", "Mai"),
+            ("Kira resta vicino all'orologio", "Kira si chiude del tutto"),
             ("Applicazione predefinita del sistema", "Visual Studio Code", "Editor integrato di Kira"),
             ("Sola lettura", "Scrittura nel progetto", "Host fidato · comandi come il tuo utente", "Accesso completo"),
             ("Sola lettura", "Scrittura nel progetto", "Host fidato · nessuna sandbox per i comandi Kira", "Accesso completo"),

@@ -65,6 +65,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Toggle or open the Ambient Spotlight overlay over the active desktop window",
     )
+    parser.add_argument(
+        "--background",
+        action="store_true",
+        help="Start next to the clock with the window hidden (used when Kira starts with the computer)",
+    )
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("service", help="Run the authoritative service in the foreground")
     sub.add_parser("spotlight", help="Toggle or open the Ambient Spotlight overlay")
@@ -180,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
             return print_error(exc)
         return 0
     from kira.ui.app import main as ui_main
-    return ui_main() or 0
+    return ui_main(background=args.background) or 0
 
 
 if __name__ == "__main__":

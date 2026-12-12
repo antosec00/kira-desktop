@@ -337,7 +337,11 @@ database and talks to the providers): if it is not running, it starts it,
 through systemd in the package installation or as a background process from
 source, on native Windows or when you use a separate profile with
 `KIRA_HOME`. The service keeps working even when you close the window, as long
-as your user session stays open.
+as your user session stays open: Kira stays with its icon by the clock and
+closes completely with **Quit Kira** (see the [User
+guide](USER_GUIDE.md#kira-by-the-clock)). There is one window per profile:
+a second start shows the one already open. `kira-desktop --background` starts
+Kira with the window hidden, as starting with the computer does.
 
 In a new profile every provider is off: at the first start Kira opens
 **Welcome to Kira** to choose them (see the [User
@@ -487,15 +491,19 @@ the browser profiles, the provider sign-ins managed by Kira and of course the
 project folders remain. If you really want to delete everything, before
 uninstalling disconnect the connected accounts in the app, so that Kira also
 requests remote revocation where it exists (see [Providers](PROVIDERS.md)); then
-close the window and stop the service with `kira-desktop stop-service`, because
-the command no longer exists after the removal. Finally remove by hand the
-folders listed above. Codex and Claude Code, instead, keep their own sign-ins in
+use **Quit Kira** and, if the service still runs, stop it with `kira-desktop
+stop-service`, because the command no longer exists after the removal. If you
+had turned on starting with the computer, turn it off in Kira first or delete
+`~/.config/autostart/kira-desktop.desktop`. Finally remove by hand the folders
+listed above. Codex and Claude Code, instead, keep their own sign-ins in
 their own configuration, which Kira does not touch.
 
 On native Windows you uninstall Kira from **Settings → Apps → Installed apps →
 Kira Desktop → Uninstall** (or with `Uninstall Kira Desktop.exe` in the
-installation folder). Uninstalling stops the service, removes the program, the
-shortcuts and the Windows entry, and asks what to do with the data: **Keep my
+installation folder). Uninstalling closes Kira (also when it is only by
+the clock) and the service, removes the program, the shortcuts, the Windows
+entry and the start-with-the-computer entry, and asks what to do with the
+data: **Keep my
 data** (the default) leaves `%LOCALAPPDATA%\Kira` as it is, **Also delete my
 data** deletes it. If you had set `KIRA_HOME`, that folder is never touched. If
 you put files of your own into the installation folder, the folder stays with
@@ -917,8 +925,9 @@ private data (personal paths, identifiers, chat contents) is filtered out;
 data folder. The filter is cautious but not infallible: reread the report
 before sharing it with anyone.
 
-Finally, remember that closing the window is not quitting: the service keeps
-going and the queue keeps working, while idle browsers are closed. Shutting
+Finally, remember that closing the window is not quitting: Kira stays by
+the clock, the service keeps going and the queue keeps working, while idle
+browsers are closed. To quit use **Quit Kira**. Shutting
 down WSL, turning off the computer or a service crash instead leave the ongoing
 activities as interrupted, to be resumed after checking their outcome; the
 [User guide](USER_GUIDE.md) describes what happens when you reopen.

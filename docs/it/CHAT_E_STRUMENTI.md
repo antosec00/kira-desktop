@@ -228,8 +228,9 @@ la voce e mette la coda in pausa.
 - **Pausa coda** impedisce nuove partenze e lascia terminare il turno corrente.
 - **Ferma** chiede la cancellazione del turno in corso della chat selezionata e
   attende l'esito registrato dal servizio; non svuota la coda.
-- Chiudere la finestra non ferma il servizio e non cancella la coda; alla
-  riapertura ritrovi le richieste salvate.
+- Chiudere la finestra non ferma il servizio e non cancella la coda: Kira resta
+  vicino all'orologio e continua. **Esci da Kira** chiede prima cosa fare del
+  lavoro in corso (vedi [Guida utente](GUIDA_UTENTE.md#uscire-da-kira)).
 
 ### Come i provider ricevono le indicazioni
 
@@ -719,8 +720,10 @@ e non toccano permessi dei progetti, modelli o credenziali.
 | **Etichette accanto alle icone degli strumenti** | sì / no | Mostra il testo accanto alle icone del campo di scrittura (**+**, cerchio del contesto). Anche in **+ → Altro** e nel menu **Visualizza**. |
 | **Apri le opzioni del modello con la chat** | sì / no | Apre **Provider, modello e ragionamento** entrando in una chat. |
 | **Mostra il pannello di lavoro** | sì / no | Il pannello di lavoro accanto alla chat (**Sessione**, **File**, **Attività**) parte chiuso; lo aprono o chiudono anche l'ultima icona della barra in alto e **Ctrl+Shift+D**, e la scelta viene ricordata. **Esc** lo chiude. |
-| **Chiedi conferma prima di chiudere la finestra** | **Quando c'è lavoro in corso** / **Sempre** / **Mai** | Chiudere la finestra non ferma mai un turno. |
-| **Apri i file con** | **Applicazione predefinita del sistema** / **Visual Studio Code** | VS Code richiede il comando `code`; se manca, Kira lo segnala. |
+| **Quando chiudi la finestra** | **Kira resta vicino all'orologio** (predefinita) / **Kira si chiude del tutto** | Solo con l'area di notifica; senza, la X chiude Kira del tutto, con la conferma se sta lavorando. |
+| **Avvisami a finestra chiusa** | sì (predefinito) / no | **Risposta pronta** e **Kira aspetta te**, con il nome della chat e mai il testo. |
+| **Avvia Kira all'accensione, vicino all'orologio** | sì / no (predefinito) | Kira parte con la finestra chiusa; solo con l'area di notifica e con Kira installata. |
+| **Apri i file con** | **Applicazione predefinita del sistema** / **Visual Studio Code** / **Editor integrato di Kira** | VS Code richiede il comando `code`; se manca, Kira lo segnala. |
 | **Permessi dei nuovi progetti** | **Sola lettura** (predefinito) e gli altri | I progetti esistenti non cambiano; i permessi più ampi vanno scelti esplicitamente. |
 | **Mostra il suggerimento «Il prossimo passo»** | sì / no | **Nascondi** lo chiude; qui lo riattivi. Non cancella la nota salvata. |
 | **Mostra riepiloghi del ragionamento** | sì / no | Mostra o nasconde la riga **Ragionamento** nelle risposte di Kira (e il riepilogo in arrivo sopra il campo) senza interrompere il lavoro. |

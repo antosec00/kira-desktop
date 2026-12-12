@@ -207,17 +207,59 @@ Item {
                     }
                     Rule {}
                     Heading { text: qsTr("Finestra e file") }
-                    Label { text: qsTr("Chiedi conferma prima di chiudere la finestra") }
+                    Label { text: qsTr("Quando chiudi la finestra") }
                     KComboBox {
                             palette.dark: pane.muted
-                        objectName: "closePolicyChoice"
+                        objectName: "closeActionChoice"
                         Layout.fillWidth: true
-                        model: [qsTr("Quando c’è lavoro in corso"), qsTr("Sempre"), qsTr("Mai")]
-                        currentIndex: ["active", "always", "never"].indexOf(workspace.uiPreferences.confirm_close)
-                        onActivated: workspace.setUiPreference("confirm_close", ["active", "always", "never"][currentIndex])
-                        Accessible.name: qsTr("Conferma prima di chiudere la finestra")
+                        enabled: desktop.trayAvailable
+                        model: [qsTr("Kira resta vicino all'orologio"), qsTr("Kira si chiude del tutto")]
+                        currentIndex: desktop.closeAction === "quit" ? 1 : 0
+                        onActivated: {
+                            workspace.setUiPreference("close_action", currentIndex === 1 ? "quit" : "tray")
+                            // A choice made here is an answer: the first-time question is not asked.
+                            workspace.setUiPreference("close_question_seen", true)
+                        }
+                        Accessible.name: qsTr("Quando chiudi la finestra")
                     }
-                    Note { text: qsTr("Chiudere la finestra lascia il lavoro attivo nel servizio. Per interromperlo usa Ferma; arrestare il computer o WSL interrompe anche il servizio.") }
+                    Note {
+                        objectName: "closeActionDescription"
+                        text: !desktop.trayAvailable
+                            ? qsTr("Su questo desktop non c'è l'area di notifica: chiudere la finestra chiude Kira del tutto, con la stessa domanda se sta ancora lavorando. Su KDE, o su GNOME con l'estensione delle icone di stato, Kira può restare vicino all'orologio.")
+                            : desktop.closeAction === "quit"
+                            ? qsTr("Chiudere la finestra chiude Kira del tutto, come «Esci da Kira»: se sta ancora lavorando, prima te lo chiede.")
+                            : qsTr("La finestra si chiude e Kira continua: finisce le risposte e porta avanti la coda. Per chiuderla del tutto usa «Esci da Kira» dal menu dell'icona o da File (Ctrl+Q).")
+                    }
+                    Label { text: qsTr("Avvisami a finestra chiusa"); visible: desktop.trayAvailable }
+                    Toggle {
+                        objectName: "trayNotificationsChoice"
+                        visible: desktop.trayAvailable
+                        checked: workspace.uiPreferences.tray_notifications
+                        onToggled: workspace.setUiPreference("tray_notifications", checked)
+                        Accessible.name: qsTr("Avvisami a finestra chiusa")
+                    }
+                    Note {
+                        visible: desktop.trayAvailable
+                        text: desktop.platform === "windows"
+                            ? qsTr("Quando una risposta è pronta o quando Kira aspetta una tua risposta o approvazione. Su Windows gli avvisi non compaiono se è attivo «Non disturbare».")
+                            : qsTr("Quando una risposta è pronta o quando Kira aspetta una tua risposta o approvazione.")
+                    }
+                    Label { text: qsTr("Avvia Kira all'accensione, vicino all'orologio"); visible: desktop.trayAvailable }
+                    Toggle {
+                        objectName: "autostartChoice"
+                        visible: desktop.trayAvailable
+                        enabled: desktop.autostartAvailable
+                        checked: desktop.autostartEnabled
+                        onToggled: desktop.setAutostart(checked)
+                        Accessible.name: qsTr("Avvia Kira all'accensione, vicino all'orologio")
+                    }
+                    Note {
+                        objectName: "autostartDescription"
+                        visible: desktop.trayAvailable
+                        text: desktop.autostartAvailable
+                            ? qsTr("Quando accendi il computer Kira parte con la finestra chiusa: vedi solo l'icona vicino all'orologio.")
+                            : qsTr("Si può attivare solo con Kira installata dal programma di installazione o dal pacchetto .deb.")
+                    }
                     Label { text: qsTr("Apri i file con") }
                     KComboBox {
                             palette.dark: pane.muted

@@ -208,9 +208,18 @@ def test_the_service_loop_runs_with_the_handler(monkeypatch):
         async def close(self) -> None:
             seen["closed"] = True
 
+    class _Guard:
+        # The real guard ends the process 30 s after stopping began: here, that is pytest.
+        def __init__(self, step) -> None:
+            seen["guard_step"] = step()
+
+        def start(self) -> None:
+            seen["guarded"] = True
+
     monkeypatch.setattr(server_module, "Service", _Service)
+    monkeypatch.setattr(server_module, "ExitGuard", _Guard)
     server_module.main()
-    assert seen == {"handler": quiet_pipe_resets, "closed": True}
+    assert seen == {"handler": quiet_pipe_resets, "closed": True, "guard_step": "", "guarded": True}
 
 
 def test_the_mcp_adapter_loop_runs_with_the_handler(monkeypatch):

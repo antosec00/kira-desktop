@@ -32,6 +32,9 @@ class AmbientController(QObject):
     changed = Signal()
     dictationTextReady = Signal(str, str)
     raiseMainWindowRequested = Signal()
+    # The Spotlight lives in the main window: opening it while the window is
+    # hidden next to the clock first brings the window back.
+    windowNeeded = Signal()
 
     def __init__(self, workspace: "Workspace", parent: QObject | None = None) -> None:
         super().__init__(parent or workspace)
@@ -79,6 +82,8 @@ class AmbientController(QObject):
                 selection=sel,
             )
         self._overlay_visible = not self._overlay_visible
+        if self._overlay_visible:
+            self.windowNeeded.emit()
         self.changed.emit()
 
     @staticmethod
@@ -162,6 +167,7 @@ class AmbientController(QObject):
     def openSpotlight(self) -> None:
         self.captureContextNow()
         self._overlay_visible = True
+        self.windowNeeded.emit()
         self.changed.emit()
 
     @Slot()

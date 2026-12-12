@@ -28,6 +28,7 @@ def settings_ui(qapp, qtbot, tmp_path, monkeypatch):
     paths = Paths(*(tmp_path / key for key in ("config", "data", "state", "runtime")))
     view = Workspace(paths)
     view._connected_value = True
+    view.desktop.configure(tray_available=True)
     view._project = {"id": "synthetic-project", "name": "Settings fixture", "root": str(tmp_path),
                      "permission": "read_only"}
     view.teams._project_id = "synthetic-project"
@@ -97,7 +98,7 @@ def test_preferences_edit_and_restore_without_running_work(settings_ui, qtbot):
     view, window, requests = settings_ui
     assert not requests, "Opening settings must not save or start anything"
     choose(window, "densityChoice", 1)
-    choose(window, "closePolicyChoice", 1)
+    choose(window, "closeActionChoice", 1)
     choose(window, "fileOpenerChoice", 1)
     choose(window, "permissionDefaultChoice", 2)
     choose(window, "reduceMotionChoice", 1)
@@ -107,7 +108,7 @@ def test_preferences_edit_and_restore_without_running_work(settings_ui, qtbot):
     font.forceActiveFocus()
     QTest.keyClick(window, Qt.Key.Key_Up)
     qtbot.wait(20)
-    expected = {"density": "compact", "confirm_close": "always", "file_opener": "vscode",
+    expected = {"density": "compact", "close_action": "quit", "close_question_seen": True, "file_opener": "vscode",
                 "default_permission": "trusted_host", "reduce_motion": True,
                 "model_controls_visible": True, "details_visible": True, "chat_font_size": 15}
     saved = read_preferences(view.paths.config)
@@ -115,13 +116,14 @@ def test_preferences_edit_and_restore_without_running_work(settings_ui, qtbot):
     assert view.project["permission"] == "read_only" and not requests
     # A separate Workspace reads the actual saved file, without changing the live instance.
     restored = Workspace(view.paths)
+    restored.desktop.configure(tray_available=True)
     second_engine = create_engine(restored)
     assert second_engine.rootObjects()
     second = second_engine.rootObjects()[0]
     second.setProperty("page", 3)
     qtbot.wait(30)
     try:
-        for name, value in (("densityChoice", 1), ("closePolicyChoice", 1),
+        for name, value in (("densityChoice", 1), ("closeActionChoice", 1),
                             ("fileOpenerChoice", 1), ("permissionDefaultChoice", 2),
                             ("reduceMotionChoice", 1)):
             assert control(second, name).property("currentIndex") == value
@@ -156,7 +158,7 @@ def test_backend_edits_disabled_while_busy_but_gui_preferences_work(settings_ui,
                  "settingsOllamaCompact", "settingsOllamaCompactPercent", "settingsSaveButton"):
         assert not control(window, name).isEnabled(), name
     for name in ("densityChoice", "chatFontChoice", "reduceMotionChoice", "detailsChoice",
-                 "closePolicyChoice", "fileOpenerChoice", "permissionDefaultChoice"):
+                 "closeActionChoice", "trayNotificationsChoice", "fileOpenerChoice", "permissionDefaultChoice"):
         assert control(window, name).isEnabled(), name
     choose(window, "reduceMotionChoice", 1)
     assert view.uiPreferences["reduce_motion"] and not requests
@@ -211,7 +213,7 @@ def test_settings_scroll_and_controls_fit_supported_window_sizes(settings_ui, qt
     qtbot.wait(30)
     pane = control(window, "settingsPane")
     assert evaluate(pane, "contentItem.contentHeight > height")
-    for name in ("densityChoice", "chatFontChoice", "closePolicyChoice", "fileOpenerChoice",
+    for name in ("densityChoice", "chatFontChoice", "closeActionChoice", "fileOpenerChoice",
                  "permissionDefaultChoice", "defaultPermissionDescription", "defaultPermissionWarning",
                  "settingsEndpoint", "settingsCodexBinary", "settingsToolTimeout",
                  "settingsToolRounds", "settingsOutputLimit", "settingsOllamaKeepAlive",
@@ -451,3 +453,37 @@ def test_claude_api_failures_are_explained_in_the_interface_language():
                                       "outcome": {"error_code": "CLAUDE_API_RATE_LIMITED",
                                                   "retry_after_seconds": 12}}, "")
     assert "12 secondi" in limited["summary"] and "429" not in limited["summary"]
+
+
+def test_without_a_notification_area_the_close_row_explains_and_is_fixed(settings_ui, qtbot):
+    view, window, requests = settings_ui
+    view.desktop.configure(tray_available=False)
+    qtbot.wait(20)
+    choice = control(window, "closeActionChoice")
+    assert not choice.isEnabled() and choice.property("currentIndex") == 1
+    assert "non c'è l'area di notifica" in control(window, "closeActionDescription").property("text")
+    assert not control(window, "trayNotificationsChoice").isVisible()
+    assert not requests
+
+
+def test_the_start_with_the_computer_row(settings_ui, qtbot):
+    from kira.ui.autostart import Autostart
+    from test_ui_autostart import FakeStore
+
+    view, window, requests = settings_ui
+    store = FakeStore()
+    view.desktop.configure(tray_available=True, autostart=Autostart(["/usr/bin/kira-desktop", "--background"], store))
+    qtbot.wait(20)
+    choice = reveal(window, control(window, "autostartChoice"))
+    assert choice.isVisible() and choice.isEnabled() and not choice.property("checked")
+    click(window, "autostartChoice")
+    assert store.value == "/usr/bin/kira-desktop --background" and choice.property("checked")
+    assert "solo l'icona" in control(window, "autostartDescription").property("text")
+    view.desktop.configure(tray_available=True, autostart=Autostart(None, FakeStore()))
+    qtbot.wait(20)
+    assert not choice.isEnabled()
+    assert ".deb" in control(window, "autostartDescription").property("text")
+    view.desktop.configure(tray_available=False)
+    qtbot.wait(20)
+    assert not choice.isVisible()
+    assert not requests

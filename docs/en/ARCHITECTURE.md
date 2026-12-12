@@ -215,6 +215,13 @@ process lock. Profiles and backups: [Installation](INSTALLATION.md).
 - **Service authority.** Closing the window does not cancel a run; provider
   protocols live beneath the interface; the SQLite commit always precedes the
   notification to subscribers.
+- **Kira by the clock.** The GUI is a `QApplication` with an icon in the
+  notification area (`QSystemTrayIcon`): closing the window hides it, and a
+  single window per profile answers new starts through a `QLocalServer`. The
+  icon reads `service.activity` (every 3 seconds with the window hidden, every
+  15 with it open) for the status, the dot and the notices. **Quit Kira** stops
+  the service with time limits on both sides, so quitting never hangs (see
+  [Contracts](CONTRACTS.md#single-window-and-shutdown)).
 - **Cautious rendering on WSLg.** The software scene graph is the default to
   avoid EGL/Zink startup errors observed on WSLg; an explicit renderer choice
   and native Linux defaults are respected. GPU use for inference is independent.

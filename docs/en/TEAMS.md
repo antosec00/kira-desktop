@@ -237,8 +237,9 @@ recipient; you, as the project owner, see the whole shared history.
   **Decline** or **Cancel request**. A request too large for the preview can
   be declined or cancelled, but not granted.
 - **Closing the window** does not stop the Team: the work belongs to the
-  service and continues. Shutting down WSL or the system, however, can
-  interrupt it. An interrupted Team stays visible with its status and waits
+  service and continues, with Kira by the clock. **Quit Kira** first asks
+  whether to stop the Team or wait for it to finish. Shutting down WSL or the
+  system, however, can interrupt it. An interrupted Team stays visible with its status and waits
   for an explicit continuation.
 - **No automatic repeats.** After an interruption or a resume, previous tasks
   are not re-run on their own and operations with an uncertain outcome are not

@@ -333,7 +333,12 @@ Desktop**. L'interfaccia cerca il servizio di Kira (il processo che possiede il
 database e dialoga con i provider): se non è in esecuzione lo avvia, tramite
 systemd nell'installazione da pacchetto oppure come processo in background dal
 sorgente, su Windows nativo o quando usi un profilo separato con `KIRA_HOME`. Il servizio continua a lavorare anche quando chiudi la finestra,
-finché la tua sessione utente resta aperta.
+finché la tua sessione utente resta aperta: Kira resta con la sua icona vicino
+all'orologio e si chiude del tutto con **Esci da Kira** (vedi la [Guida
+utente](GUIDA_UTENTE.md#kira-vicino-allorologio)). Per ogni profilo c'è una sola
+finestra: un secondo avvio mostra quella già aperta. `kira-desktop
+--background` avvia Kira con la finestra nascosta, come fa l'avvio
+all'accensione.
 
 In un profilo nuovo tutti i provider sono spenti: al primo avvio Kira apre
 **Benvenuto in Kira** per sceglierli (vedi la [Guida
@@ -484,16 +489,21 @@ niente di tuo: restano il database, gli allegati, le preferenze, le bozze, i
 profili del browser, gli accessi ai provider gestiti da Kira e naturalmente le
 cartelle dei progetti. Se vuoi davvero eliminare tutto, prima di disinstallare
 scollega dall'app gli account collegati, così Kira chiede anche la revoca remota
-dove è prevista (vedi [Provider](PROVIDER.md)); poi chiudi la finestra e arresta
-il servizio con `kira-desktop stop-service`, perché dopo la rimozione il comando
-non esiste più. Infine rimuovi a mano le cartelle elencate sopra. Codex e Claude
+dove è prevista (vedi [Provider](PROVIDER.md)); poi usa **Esci da Kira** e, se
+il servizio gira ancora, arrestalo con `kira-desktop stop-service`, perché dopo
+la rimozione il comando non esiste più. Se avevi attivato l'avvio
+all'accensione, toglilo prima da Kira o cancella
+`~/.config/autostart/kira-desktop.desktop`. Infine rimuovi a mano le cartelle
+elencate sopra. Codex e Claude
 Code conservano invece i propri accessi nelle loro configurazioni, che Kira non
 tocca.
 
 Su Windows nativo disinstalli Kira da **Impostazioni → App → App installate →
 Kira Desktop → Disinstalla** (oppure con `Uninstall Kira Desktop.exe` nella
-cartella di installazione). La disinstallazione ferma il servizio, toglie il
-programma, i collegamenti e la voce di Windows, e chiede che cosa fare dei dati:
+cartella di installazione). La disinstallazione chiude Kira (anche quando è
+solo vicino all'orologio) e il servizio, toglie il programma, i collegamenti,
+la voce di Windows e quella dell'avvio all'accensione, e chiede che cosa fare
+dei dati:
 **Conserva i miei dati** (la scelta predefinita) lascia `%LOCALAPPDATA%\Kira`
 com'è, **Elimina anche i miei dati** lo cancella. Se avevi impostato `KIRA_HOME`,
 quella cartella non viene mai toccata. Se nella cartella di installazione hai
@@ -923,8 +933,9 @@ filtrati; `kira-desktop diagnostics --export` lo salva come JSON in
 `diagnostics/` nella cartella dati. Il filtro è prudente ma non infallibile:
 rileggi il rapporto prima di condividerlo con qualcuno.
 
-Ricorda infine che chiudere la finestra non è uscire: il servizio continua e la
-coda continua a lavorare, mentre i browser inattivi vengono chiusi. Arrestare
+Ricorda infine che chiudere la finestra non è uscire: Kira resta vicino
+all'orologio, il servizio continua e la coda continua a lavorare, mentre i
+browser inattivi vengono chiusi. Per uscire usa **Esci da Kira**. Arrestare
 WSL, spegnere il computer o un crash del servizio lasciano invece le attività in
 corso come interrotte, da riprendere dopo averne controllato l'esito; la
 [Guida utente](GUIDA_UTENTE.md) descrive cosa succede alla riapertura.

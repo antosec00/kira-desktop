@@ -5,11 +5,14 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEvent, QSize, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QFont, QGuiApplication, QIcon, QImage, QPixmap
+from PySide6.QtWidgets import QApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider, QQuickWindow
 from PySide6.QtQuickControls2 import QQuickStyle
 
 from kira import __version__
+from kira.domain import ui_instance
+from kira.domain.paths import Paths
 from kira.ui.appearance import Appearance
 from kira.ui.attachments import AttachmentInputs
 from kira.ui.file_browser import FileBrowser
@@ -26,6 +29,10 @@ from kira.ui.markdown import MarkdownRenderer
 from kira.ui.metrics import MetricsPresenter
 from kira.ui.qml_cache import qml_disk_cache
 from kira.ui.research_controller import ResearchController
+from kira.ui.single_instance import InstanceServer
+from kira.ui.autostart import Autostart
+from kira.ui.tray import TrayIcon, tray_available
+from kira.ui.tray_icons import TrayImageProvider
 from kira.ui.feedback import Feedback
 from kira.ui.image_editor import ImageEditor
 from kira.ui.updates import Updates
@@ -150,6 +157,7 @@ def create_engine(workspace: Workspace) -> QQmlApplicationEngine:
         # Displayed content never contacts a host by being displayed.
         engine.setNetworkAccessManagerFactory(NETWORK_FACTORY)
         engine.addImageProvider("kira-mascot", MascotImageProvider(assets / "kira-mascot.png"))
+        engine.addImageProvider("kira-tray", TrayImageProvider())
         engine.addImageProvider("kira-browser", BrowserFrames(workspace.web.frames))
         engine.addImageProvider("kira-canvas", BrowserFrames(workspace.canvas.frames))
         localization = Localization(workspace, engine, engine)
@@ -186,6 +194,7 @@ def create_engine(workspace: Workspace) -> QQmlApplicationEngine:
         engine.rootContext().setContextProperty("workbench", workspace.workbench)
         engine.rootContext().setContextProperty("assistant", workspace.assistant)
         engine.rootContext().setContextProperty("ambient", workspace.ambient)
+        engine.rootContext().setContextProperty("desktop", workspace.desktop)
         engine.rootContext().setContextProperty("voice", workspace.voice)
         engine.rootContext().setContextProperty("audioPlayer", workspace.audio)
         engine.rootContext().setContextProperty("mentions", workspace.mentions)
@@ -268,7 +277,15 @@ def close_launch_splash(splash: QQmlApplicationEngine | None, main_engine: QQmlA
         close()
 
 
-def main(*, spotlight: bool = False) -> int:
+#: How long a Kira started with the computer waits for the panel that shows its icon.
+TRAY_WAIT_SECONDS = 20.0
+
+
+def main(*, spotlight: bool = False, background: bool = False) -> int:
+    paths = Paths.from_env()
+    # One window per profile: a later start shows the open one and ends here.
+    if ui_instance.request(paths, ui_instance.SPOTLIGHT if spotlight else ui_instance.SHOW) == ui_instance.ANSWER_OK:
+        return 0
     if sys.platform == "win32":
         try:
             import ctypes
@@ -277,27 +294,50 @@ def main(*, spotlight: bool = False) -> int:
             pass
     configure_graphics()
     QQuickStyle.setStyle("Basic")
-    app = QGuiApplication(sys.argv)
+    # A QApplication, not only a QGuiApplication: the icon next to the clock and its menu are widgets.
+    app = QApplication(sys.argv)
     app.setApplicationName("Kira Desktop")
     app.setOrganizationName("Kira")
     app.setApplicationVersion(__version__)
     app.setDesktopFileName("kira-desktop")
     app.setWindowIcon(_app_icon())
-    workspace = Workspace()
+    workspace = Workspace(paths)
+    desktop = workspace.desktop
+    autostart = Autostart.for_this_installation()
+    autostart.refresh()
+    # Started at sign-in, the panel with the icons may still be on its way.
+    desktop.configure(tray_available=tray_available(TRAY_WAIT_SECONDS if background else 0.0),
+                      start_hidden=background, autostart=autostart)
+    # Closing the window never ends the application by itself: the window hides
+    # next to the clock, or "Quit Kira" stops the service first and then exits.
+    app.setQuitOnLastWindowClosed(False)
+    desktop.set_exit(QCoreApplication.exit)
+    instance = InstanceServer(desktop.handle_command, app)
+    instance.listen(paths)
     if spotlight:
         workspace.ambient.openSpotlight()
     # Before the interface loads, so the loading screen is opaque from its first frame.
     workspace.beginStartupScreen()
-    splash = None if spotlight else show_launch_splash(workspace)
+    splash = None if spotlight or desktop.startHidden else show_launch_splash(workspace)
     engine = create_engine(workspace)
     close_launch_splash(splash, engine)
     if not engine.rootObjects():
+        instance.close()
         return 1
+    root = engine.rootObjects()[0]
+    if isinstance(root, QQuickWindow):
+        desktop.attach_window(root)
+    tray = TrayIcon(desktop) if desktop.trayAvailable else None
+    if tray is not None:
+        tray.show()
     QTimer.singleShot(0, workspace.start)
     updates = engine.rootContext().contextProperty("updates")
     if isinstance(updates, Updates):
         updates.startAutomaticChecks()
     result = app.exec()
+    if tray is not None:
+        tray.close()
+    instance.close()
     workspace.close()
     engine.deleteLater()
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

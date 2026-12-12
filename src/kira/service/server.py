@@ -12,6 +12,7 @@ import shutil
 import signal
 import stat
 import sys
+import threading
 from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
@@ -33,6 +34,7 @@ from kira.domain.contracts import (
     RunControl,
 )
 from kira.domain.paths import Paths
+from kira.domain.service_process import process_started
 from kira.domain.loop_errors import install_quiet_pipe_resets
 from kira.domain import studio as studio_domain
 from kira.domain import provider_choice
@@ -118,6 +120,70 @@ DEFAULT_SETTINGS: Json = {"ollama_url": "http://127.0.0.1:11434", "codex_binary"
                           # Local models: minutes without data before a request is closed (0 = no
                           # limit) and the most tokens of one answer, reasoning included.
                           "local_silence_minutes": 30, "local_max_output_tokens": 32_768}
+#: How long a stopping service waits for its listener to let go of its connections.
+#: A connection the other side reset can keep the count of open connections from
+#: ever reaching zero on Windows; the database, the lock and the endpoint are
+#: released all the same once this time is up.
+SERVER_CLOSE_SECONDS = 3.0
+#: Work a service closing «when done» no longer admits: it would never be done.
+DRAIN_REFUSED = frozenset({"run.start", "team.start", "team.resume", "assistant.resume", "goal.start",
+                           "goal.resume", "queue.add", "queue.resume", "session.fork", "session.compact"})
+#: How often a service closing «when done» checks whether the work has ended.
+DRAIN_POLL_SECONDS = 0.5
+#: How long a stopping service may take in all. Past this, the exit guard ends the
+#: process with code 0, so that systemd's ``Restart=on-failure`` does not start it again.
+EXIT_GUARD_SECONDS = 30.0
+
+
+def service_log(message: str) -> None:
+    """One line in the service log (the service's standard error)."""
+    with contextlib.suppress(Exception):
+        print(f"Kira service: {message}", file=sys.stderr, flush=True)
+
+
+class ExitGuard:
+    """Ends the service process if stopping takes longer than ``seconds``.
+
+    It runs in its own thread, so a stuck event loop cannot hold it back, and it
+    stays armed until the process ends: after ``Service.close()`` the event loop
+    still waits for its worker threads and the interpreter for its own. Leaving
+    abruptly is safe: SQLite in WAL mode survives it, Kira Local's server ends with
+    the service, and unconfirmed cleanup is recorded and checked at the next start.
+    """
+
+    def __init__(self, step: Callable[[], str], seconds: float = EXIT_GUARD_SECONDS,
+                 exit_process: Callable[[int], object] = os._exit,
+                 log: Callable[[str], None] = service_log) -> None:
+        self._step = step
+        self._seconds = seconds
+        self._exit = exit_process
+        self._log = log
+        self._done = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._watch, name="kira-exit-guard", daemon=True)
+            self._thread.start()
+
+    def finish(self) -> None:
+        """Stopping is over: the guard does nothing more."""
+        self._done.set()
+
+    def join(self, timeout: float | None = None) -> None:
+        if self._thread is not None:
+            self._thread.join(timeout)
+
+    def _watch(self) -> None:
+        if self._done.wait(self._seconds):
+            return
+        try:
+            step = self._step() or "start"
+            self._log(f"stopping took more than {self._seconds:g} s (at: {step}); leaving now")
+        finally:
+            self._exit(0)
+
+
 EVENT_TYPES = {"run.state", "message.user", "message.delta", "message.completed", "context.supplied",
                "context.status", "context.compaction", "goal.state", "ambient.toggle",
                "tool.started", "tool.progress", "tool.completed", "artifact.created", "usage", "session.updated",
@@ -231,6 +297,13 @@ class Service:
         self._sandbox: Json = {"available": False, "backend": "none"}
         self._started = False
         self._closing = False
+        # The step Service.close() is at, for the exit guard's log line.
+        self.close_step = ""
+        # «Quit when done»: what was paused for it (to restore on cancel) and the waiting task.
+        self.draining = False
+        self._drain_paused_queues: list[str] = []
+        self._drain_paused_goals: list[str] = []
+        self._drain_task: asyncio.Task[None] | None = None
         self._stream_bytes: dict[str, int] = defaultdict(int)
         self._stream_limited: set[str] = set()
         self._stream_redactors: dict[str, dict[str | None, StreamRedactor]] = {}
@@ -412,6 +485,7 @@ class Service:
         if not self._started or self._closing:
             return
         self._closing = True
+        self.close_step = "work"
         if self.server:
             self.server.close()
         if hasattr(self, "triggers"):
@@ -436,19 +510,30 @@ class Service:
                 await asyncio.wait_for(provider.close(), 5)
         self._control_backends.clear()
         # Kira Local's llama-server and any engine download end with the service.
+        self.close_step = "Kira Local"
         await self.kira_local.close()
+        self.close_step = "Studio"
         await self.studio.close()
+        self.close_step = "browser"
         await self.web.close()
+        self.close_step = "MCP servers"
         await self.mcp_servers.close()
+        self.close_step = "project tools"
         await self.project_tools.close()
+        self.close_step = "processes"
         await self.processes.close()
         await self.control_processes.close()
+        self.close_step = "connections"
+        # Aborted, not closed: nothing is left to send, and a graceful close would
+        # wait on a peer that may already be gone.
         for client in list(self.clients):
             client.closed = True
-            client.writer.close()
+            with contextlib.suppress(Exception):
+                client.writer.transport.abort()
         for task in self._client_tasks:
             task.cancel()
         await asyncio.gather(*self._client_tasks, return_exceptions=True)
+        self.close_step = "accounts"
         await self.direct_accounts.close()
         await self.deepseek_accounts.close()
         await self.google_accounts.close()
@@ -457,7 +542,13 @@ class Service:
         await self.endpoint_accounts.close()
         await self.claude_api_accounts.close()
         if self.server:
-            await self.server.wait_closed()
+            self.close_step = "listener"
+            try:
+                await asyncio.wait_for(self.server.wait_closed(), SERVER_CLOSE_SECONDS)
+            except TimeoutError:
+                service_log(f"the listener still counted open connections after {SERVER_CLOSE_SECONDS:g} s; "
+                            "closing the data store anyway")
+        self.close_step = "data store"
         self.assistant.close()
         self.store.close()
         self.paths.socket.unlink(missing_ok=True)
@@ -465,6 +556,7 @@ class Service:
             os.close(self._lock_fd)
             self._lock_fd = None
         self._started = False
+        self.close_step = "closed"
 
     async def _authenticate(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bool:
         """Accept a loopback connection only after it presents this start's secret.
@@ -645,6 +737,9 @@ class Service:
         if self._settings_changing and method in {"goal.start", "goal.resume", "run.start", "team.start", "team.resume", "session.fork",
                 "session.compact", "session.switch", "session.configure", "assistant.resume", "settings.update", "backend.discover", "backend.login", "backend.account", "backend.usage"}:
             raise KiraError("BUSY", "Provider settings are being updated; try again after they finish")
+        if self.draining and method in DRAIN_REFUSED:
+            raise KiraError("SHUTTING_DOWN", "Kira closes as soon as the current work is done; "
+                                             "cancel that to start new work")
         if (self._closing or self.stopping.is_set()) and (method in {"run.start", "team.start", "team.resume",
                 "backend.discover", "backend.login", "backend.account", "backend.usage", "settings.update", "project.delete", "session.create", "session.rename", "session.switch", "attachment.import", "image_edit.prepare", "session.configure", "assistant.resume",
                 "desktop.launch", "workspace.launch"}
@@ -734,7 +829,10 @@ class Service:
             return {"delivered": delivered, "payload": payload}
         if method == "hello":
             fields(params, set())
-            return {"version": IPC_VERSION, "app_version": __version__, "capabilities":
+            return {"version": IPC_VERSION, "app_version": __version__,
+                    # Who to end, as a last resort, if a stopping service never exits.
+                    "pid": os.getpid(), "process_started": process_started(os.getpid()) or "",
+                    "capabilities":
                     {"durable_runs": True, "replay": True, "tools": True, "memory": True,
                      "workspaces": True, "desktop_actions": True, "diagnostics": True,
                      "teams": True, "input_questions": True, "workbench": True,
@@ -1464,8 +1562,30 @@ class Service:
         if method == "database.backup":
             fields(params, set())
             return {"path": str(self.store.backup())}
-        if method == "service.shutdown":
+        if method == "service.activity":
             fields(params, set())
+            return self._activity()
+        if method == "service.shutdown_cancel":
+            fields(params, set())
+            return {"cancelled": await self._cancel_drain()}
+        if method == "service.shutdown":
+            fields(params, {"stop_work", "when_done"})
+            stop_work = params.get("stop_work", False)
+            when_done = params.get("when_done", False)
+            if type(stop_work) is not bool or type(when_done) is not bool:
+                raise KiraError("INVALID_ARGUMENT", "stop_work and when_done must be booleans")
+            if stop_work and when_done:
+                raise KiraError("INVALID_ARGUMENT", "Choose stop_work or when_done, not both")
+            if when_done:
+                return await self._drain()
+            # Without stop_work, work in progress refuses the stop (the installer and
+            # stop-service rely on that). With it, the work is stopped as on SIGTERM:
+            # running answers end as interrupted, queued requests stay saved and paused.
+            if stop_work:
+                working = bool(self._active_work() or self.web.shutdown_busy())
+                await self.goals.close()
+                asyncio.get_running_loop().call_later(0.1, self.stopping.set)
+                return {"stopping": True, "stopped_work": working}
             if self.web.shutdown_busy():
                 raise KiraError("BUSY", "Return or close manually controlled browsers before service shutdown")
             active = self._active_work()
@@ -1506,6 +1626,115 @@ class Service:
                 "SELECT 1 FROM control_processes WHERE state='active' LIMIT 1").fetchone():
             return "Active chat branches or compactions must finish before service shutdown"
         return ""
+
+    async def _drain(self) -> Json:
+        """«Quit when done»: pause what would start new work, wait for the work to end, then stop.
+
+        Queues and autonomous goals are paused, not cancelled, and new work is
+        refused. The service does this itself, so it happens even if the window
+        that asked has already closed.
+        """
+        if not self.draining:
+            self.draining = True
+            for row in self.store.db.execute(
+                    "SELECT DISTINCT q.project_id FROM prompt_queue q WHERE q.status='pending' AND NOT EXISTS "
+                    "(SELECT 1 FROM queue_controls c WHERE c.project_id=q.project_id AND c.paused=1)").fetchall():
+                self.prompt_queue.set_paused(row[0], True)
+                self._drain_paused_queues.append(row[0])
+            for row in self.store.db.execute(
+                    "SELECT id FROM autonomous_goals WHERE current=1 AND status='active'").fetchall():
+                self.goals._state(self.goals._one(row[0]), "paused", "Kira closes when the current work is done")
+                self._drain_paused_goals.append(row[0])
+            await self.triggers.close()
+            self._drain_task = asyncio.create_task(self._drain_then_stop())
+        return {"stopping": False, "when_done": True, "active": bool(self._active_work())}
+
+    async def _drain_then_stop(self) -> None:
+        while self.draining and not self._closing:
+            if not self._active_work():
+                await self.goals.close()
+                self.stopping.set()
+                return
+            await asyncio.sleep(DRAIN_POLL_SECONDS)
+
+    async def _cancel_drain(self) -> bool:
+        if not self.draining or self.stopping.is_set():
+            return False
+        self.draining = False
+        if self._drain_task is not None:
+            self._drain_task.cancel()
+            await asyncio.gather(self._drain_task, return_exceptions=True)
+            self._drain_task = None
+        for project_id in self._drain_paused_queues:
+            self.prompt_queue.set_paused(project_id, False)
+            self.prompt_queue.kick(project_id)
+        for goal_id in self._drain_paused_goals:
+            row = self.goals._one(goal_id)
+            if row["status"] == "paused" and row["current"]:
+                self.goals._state(row, "active")
+        self._drain_paused_queues, self._drain_paused_goals = [], []
+        self.triggers.start()
+        self.goals.wake()
+        return True
+
+    def _activity_title(self, session_id: str, settings: object) -> str:
+        title = json.loads(settings).get("chat_title") if isinstance(settings, str) else None
+        if isinstance(title, str) and title.strip():
+            return normalized_title(title, 120)
+        row = self.store.db.execute("SELECT substr(prompt,1,512) FROM runs WHERE session_id=? "
+                                    "ORDER BY created_at,id LIMIT 1", (session_id,)).fetchone()
+        return normalized_title(row[0], 120) if row else ""
+
+    def _activity(self) -> Json:
+        """What Kira is doing, read cheaply for the icon next to the clock.
+
+        Chats with an answer in progress (``waiting`` when it waits for an
+        approval or an answer of the user), the latest answers that ended,
+        requests waiting in the queues,
+        Teams and autonomous goals at work, and whether Kira Local's server runs.
+        Chats of Team members are counted with their Team.
+        """
+        db = self.store.db
+        chat = ("FROM runs r JOIN sessions s ON s.id=r.session_id JOIN projects p ON p.id=s.project_id "
+                "WHERE NOT EXISTS (SELECT 1 FROM team_members m WHERE m.session_id=s.id)")
+        approvals = {run_id for run_id, _ in self.approvals}
+        working = [
+            {"run_id": row[0], "session_id": row[1], "project_id": row[2], "project_name": row[3],
+             "title": self._activity_title(row[1], row[4]), "waiting": row[5] == "awaiting_input",
+             **({"waiting_for": "approval" if row[0] in approvals else "answer"}
+                if row[5] == "awaiting_input" else {})}
+            for row in db.execute(
+                "SELECT r.id,s.id,p.id,p.name,s.settings,r.state " + chat
+                + " AND r.state NOT IN ('completed','failed','cancelled','interrupted') "
+                "ORDER BY r.created_at,r.id LIMIT 20")]
+        # The latest answers that ended, so that a window can tell which of the
+        # answers it saw at work is now ready.
+        finished = [
+            {"run_id": row[0], "session_id": row[1], "project_id": row[2], "project_name": row[3],
+             "title": self._activity_title(row[1], row[4]), "state": row[5]}
+            for row in db.execute(
+                "SELECT r.id,s.id,p.id,p.name,s.settings,r.state " + chat
+                + " AND r.state IN ('completed','failed','cancelled','interrupted') "
+                "ORDER BY r.updated_at DESC,r.id LIMIT 20")]
+        queued_rows = db.execute(
+            "SELECT q.session_id,q.project_id,p.name,s.settings,COUNT(*) FROM prompt_queue q "
+            "JOIN sessions s ON s.id=q.session_id JOIN projects p ON p.id=q.project_id "
+            "WHERE q.status='pending' GROUP BY q.session_id ORDER BY MIN(q.created_at) LIMIT 20").fetchall()
+        queued = db.execute("SELECT COUNT(*) FROM prompt_queue WHERE status='pending'").fetchone()[0]
+        teams = db.execute("SELECT COUNT(*) FROM team_runs WHERE state IN ('planning','running')").fetchone()[0]
+        goals = db.execute("SELECT COUNT(*) FROM autonomous_goals WHERE current=1 AND status='active'").fetchone()[0]
+        return {
+            "working": working,
+            "finished": finished,
+            "queued": int(queued),
+            "queued_chats": [{"session_id": row[0], "project_id": row[1], "project_name": row[2],
+                              "title": self._activity_title(row[0], row[3]), "count": int(row[4])}
+                             for row in queued_rows],
+            "teams": int(teams),
+            "goals": int(goals),
+            "kira_local": {"running": self.kira_local.server is not None},
+            "closing_when_done": self.draining,
+        }
 
     def _pending_cleanup_projects(self) -> list[str]:
         """Projects with unconfirmed cleanup records; once no work runs, nothing else holds them."""
@@ -2531,9 +2760,12 @@ async def serve() -> None:
     for sig in (signal.SIGINT, signal.SIGTERM):
         with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(sig, service.stopping.set)
+    guard = ExitGuard(lambda: str(getattr(service, "close_step", "")))
     try:
         await service.stopping.wait()
     finally:
+        # Armed from here to the end of the process: whatever holds the stop, it ends.
+        guard.start()
         await service.close()
 
 

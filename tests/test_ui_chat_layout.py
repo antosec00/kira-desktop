@@ -153,23 +153,36 @@ def test_chat_font_sizes_update_message_and_composer_independently_of_code(chat_
         assert evaluate(item(root, name), "font.pixelSize") == size
 
 
-@pytest.mark.parametrize("policy,busy,confirm", [
-    ("active", False, False), ("active", True, True),
-    ("always", False, True), ("always", True, True),
-    ("never", False, False), ("never", True, False),
-])
-def test_close_policy_only_closes_gui(chat_ui, qtbot, policy, busy, confirm):
+@pytest.mark.parametrize("tray", [True, False])
+def test_closing_the_window_hides_it_or_quits_without_an_icon(chat_ui, qtbot, tray):
     view, window, _, requests = chat_ui
-    view.setUiPreference("confirm_close", policy)
-    if busy:
-        view._runs = {"synthetic": {"id": "synthetic", "state": "running"}}
-        view.changed.emit()
+    exits = []
+    view.desktop.configure(tray_available=tray)
+    view.desktop.attach_window(window)
+    view.desktop.set_exit(exits.append)
+    view.setUiPreference("close_question_seen", True)
     window.close()
     qtbot.wait(40)
-    dialog = window.findChild(QObject, "closeConfirmation")
-    assert bool(dialog.property("visible")) is confirm
-    assert window.isVisible() is confirm
-    assert view.busy is busy and not requests
+    assert not window.isVisible()
+    # Not connected: with the icon Kira stays next to the clock, without it quits at once.
+    assert exits == ([] if tray else [0])
+    assert not requests
+
+
+def test_the_first_close_asks_inside_the_window(chat_ui, qtbot):
+    view, window, _, requests = chat_ui
+    view.desktop.configure(tray_available=True)
+    view.desktop.attach_window(window)
+    window.close()
+    qtbot.wait(40)
+    question = window.findChild(QObject, "closeQuestion")
+    assert window.isVisible() and question.property("visible")
+    stay = window.findChild(QObject, "closeQuestionStay")
+    assert stay is not None and stay.isVisible()
+    click(window, stay)
+    qtbot.wait(40)
+    assert not window.isVisible() and view.uiPreferences["close_question_seen"] is True
+    assert view.uiPreferences["close_action"] == "tray" and not requests
 
 
 def test_new_project_default_permission_does_not_mutate_current(chat_ui, qtbot):

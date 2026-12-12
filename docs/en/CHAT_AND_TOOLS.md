@@ -227,8 +227,9 @@ queue.
 - **Pause queue** prevents new starts and lets the current turn finish.
 - **Stop** requests cancellation of the selected chat's turn in progress and
   waits for the outcome recorded by the service; it does not empty the queue.
-- Closing the window does not stop the service and does not delete the queue;
-  on reopening you find the saved requests.
+- Closing the window does not stop the service and does not delete the queue:
+  Kira stays by the clock and carries on. **Quit Kira** first asks what to
+  do with the work in progress (see the [User guide](USER_GUIDE.md#quitting-kira)).
 
 ### How providers receive guidance
 
@@ -702,8 +703,10 @@ credentials.
 | **Labels next to the tool icons** | yes / no | Shows the text next to the composer's icons (**+**, context ring). Also in **+ → More** and in the **View** menu. |
 | **Open the model options with the chat** | yes / no | Opens **Provider, model and reasoning** when entering a chat. |
 | **Show the work panel** | yes / no | The work panel beside the chat (**Session**, **Files**, **Activity**) starts closed; the last icon of the top bar and **Ctrl+Shift+D** also open or close it, and the choice is remembered. **Esc** closes it. |
-| **Ask for confirmation before closing the window** | **When work is running** / **Always** / **Never** | Closing the window never stops a turn. |
-| **Open files with** | **Default system application** / **Visual Studio Code** | VS Code requires the `code` command; if it is missing, Kira reports it. |
+| **When you close the window** | **Kira stays by the clock** (default) / **Kira quits completely** | Only with a notification area; without one the X quits Kira completely, with the confirmation if it is working. |
+| **Notify me when the window is closed** | yes (default) / no | **Answer ready** and **Kira needs you**, with the chat's name and never the text. |
+| **Start Kira with the computer, by the clock** | yes / no (default) | Kira starts with the window closed; only with a notification area and an installed Kira. |
+| **Open files with** | **Default system application** / **Visual Studio Code** / **Kira's built-in editor** | VS Code requires the `code` command; if it is missing, Kira reports it. |
 | **New project permissions** | **Read only** (default) and the others | Existing projects do not change; wider permissions must be chosen explicitly. |
 | **Show the “Next step” hint** | yes / no | **Hide** closes it; here you re-enable it. It does not delete the saved note. |
 | **Show reasoning summaries** | yes / no | Shows or hides the **Reasoning** line in Kira's responses (and the incoming summary above the composer) without interrupting the work. |

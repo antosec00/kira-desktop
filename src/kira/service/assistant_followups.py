@@ -232,7 +232,7 @@ class AssistantFollowups:
 
     def prepare_candidate(self, team_id: str) -> Json | None:
         row = self._one(team_id)
-        if row is None or row["state"] != "pending" or self.service._closing:
+        if row is None or row["state"] != "pending" or self.service._closing or getattr(self.service, "draining", False):
             return None
         try:
             _, session, delegation = self._check(row)

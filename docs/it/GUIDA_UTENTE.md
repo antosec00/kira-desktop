@@ -1596,9 +1596,12 @@ durante il lavoro. Dettagli in [Aspetto e lingua](ASPETTO_E_LINGUA.md).
   degli strumenti**; **Apri le opzioni del modello con la chat**; **Mostra
   riepiloghi del ragionamento**; **Mostra il pannello di lavoro**; **Mostra il
   suggerimento «Il prossimo passo»**.
-- **Finestra e file**: **Chiedi conferma prima di chiudere la finestra**
-  (**Quando c'è lavoro in corso**, **Sempre**, **Mai**); **Apri i file con**
-  (applicazione di sistema o Visual Studio Code).
+- **Finestra e file**: **Quando chiudi la finestra** (**Kira resta vicino
+  all'orologio** o **Kira si chiude del tutto**); **Avvisami a finestra chiusa**; **Avvia
+  Kira all'accensione, vicino all'orologio** (spenta di serie); **Apri i file
+  con** (applicazione di sistema, Visual Studio Code o editor integrato). Le
+  prime tre righe ci sono solo dove c'è l'area di notifica: vedi
+  [Kira vicino all'orologio](#kira-vicino-allorologio).
 - **Permessi dei nuovi progetti**: la preselezione per i progetti futuri.
 
 ### Connessioni
@@ -1649,16 +1652,75 @@ iniziali nella lingua scelta; quelli esistenti conservano il proprio testo.
 
 ## Chiusura, riavvio, dati e backup
 
-### Che cosa succede chiudendo la finestra
+### Kira vicino all'orologio
 
-Chiudere la finestra non interrompe il lavoro: il servizio continua finché la
-tua sessione utente resta attiva, e la coda resta salvata. Per interrompere un
-turno usa **Ferma**. Arrestare WSL, spegnere il computer o un crash del servizio
-sono eventi diversi: alla riapertura le attività senza esito certo diventano
+Quando chiudi la finestra con la X, Kira resta accesa con la sua icona
+nell'area di notifica, vicino all'orologio: finisce le risposte, porta avanti
+la coda, i Team e gli obiettivi. Su Windows, se l'icona non si vede, è nella
+freccia **^** accanto all'orologio: puoi trascinarla sulla barra.
+
+- **La prima volta** che chiudi la finestra, Kira te lo chiede dentro la
+  finestra: **Resta vicino all'orologio** o **Esci da Kira**. La domanda compare
+  una volta sola; poi la scelta si cambia in **Impostazioni → Finestra e file →
+  Quando chiudi la finestra**.
+- **Un clic sull'icona** riapre la finestra. Riaprire Kira dal menu Start, dal
+  collegamento o con `kira-desktop` mostra la stessa finestra: per ogni profilo
+  c'è una sola Kira aperta.
+- **Il menu dell'icona** (clic destro) dice in una riga grigia cosa sta facendo
+  Kira: **Pronta**, oppure per esempio **Al lavoro in 2 chat · 3 in coda** o
+  **Aspetta te in 1 chat**. Seguono **Apri Kira**, **Spegni Kira Local** (solo
+  mentre Kira Local, in anteprima, è acceso: libera la scheda video) ed **Esci
+  da Kira**. Il testo sopra l'icona dice lo stesso.
+- **Il pallino arancione** sull'icona vuol dire che Kira sta lavorando: una
+  risposta, una richiesta in coda, un Team o un obiettivo.
+- **Gli avvisi.** A finestra chiusa Kira ti avvisa quando una risposta è pronta
+  (**Risposta pronta**) e quando aspetta una tua approvazione o una tua
+  risposta (**Kira aspetta te**). L'avviso dice il nome della chat, mai il testo
+  della risposta; un clic apre Kira su quella chat. Si spengono con **Avvisami a
+  finestra chiusa**. Su Windows non compaiono se è attivo **Non disturbare**.
+- **Senza area di notifica** (alcune scrivanie Linux, compreso WSLg) la X chiude
+  Kira del tutto, come **Esci da Kira**, con la stessa conferma se sta
+  lavorando. In **Impostazioni** la riga **Quando chiudi la finestra** lo
+  spiega.
+
+### Uscire da Kira
+
+**Esci da Kira** è nel menu dell'icona e nel menu **File** (**Ctrl+Q**);
+**Chiudi finestra** (**Ctrl+W**) fa come la X. Esci da Kira chiude tutto: la
+finestra, il servizio, Kira Local (anteprima), il browser di Kira e gli
+strumenti collegati.
+
+Se Kira sta lavorando, prima te lo chiede:
+
+- **Esci quando ha finito** mette in pausa la coda e gli obiettivi, non
+  accetta lavoro nuovo, aspetta la fine della risposta e poi chiude tutto.
+  Intanto Kira resta vicino all'orologio e il menu dell'icona dice **Si chiude
+  appena finisce**, con **Annulla** per ripensarci.
+- **Ferma ed esci** interrompe subito: la risposta si ferma a metà. Le
+  richieste in coda restano salvate e alla prossima apertura le ritrovi in
+  pausa.
+- **Annulla** lascia tutto com'è.
+
+L'uscita non resta mai appesa: se il servizio non si chiude da solo entro
+pochi secondi, Kira lo chiude comunque.
+
+Arrestare WSL, spegnere il computer o un crash del servizio sono eventi
+diversi: alla riapertura le attività senza esito certo diventano
 **interrotte** e non vengono ripetute; la coda si mette in pausa e un obiettivo
 salvato non riparte da solo. Controlla file e risultati prima di continuare.
-**Chiedi conferma prima di chiudere la finestra** in **Impostazioni → Lavoro**
-regola l'avviso.
+
+### Avviare Kira con il computer
+
+**Impostazioni → Finestra e file → Avvia Kira all'accensione, vicino
+all'orologio** (spenta di serie) fa partire Kira quando entri nel computer, con
+la finestra chiusa: vedi solo l'icona. Su Windows Kira scrive la voce **Kira
+Desktop** nell'avvio automatico del tuo utente, senza permessi di
+amministratore, e la disinstallazione la toglie; su Linux scrive
+`~/.config/autostart/kira-desktop.desktop`. Puoi spegnerla anche dalle
+impostazioni di sistema (su Windows **Impostazioni → App → Avvio**). La riga
+c'è solo dove c'è l'area di notifica e si attiva con Kira installata dal
+programma di installazione o dal pacchetto `.deb`, non avviata dal sorgente o
+con un profilo `KIRA_HOME`.
 
 ### Dove stanno i dati
 
@@ -1733,6 +1795,8 @@ indietro serve il backup fatto prima. La procedura completa è in
 | **Ctrl+Shift+Q** | Apri le domande in attesa |
 | **Ctrl+Shift+C** | Copia la conversazione |
 | **Ctrl+Shift+D** | Apre o chiude il pannello di lavoro |
+| **Ctrl+W** | Chiude la finestra (Kira resta vicino all'orologio, se c'è l'area di notifica) |
+| **Ctrl+Q** | Esci da Kira |
 | **Ctrl+C** | Copia il testo selezionato (nei blocchi di codice senza i delimitatori) |
 | **Ctrl+V** / **Shift+Ins** | Incolla testo, percorsi o immagini dagli appunti |
 | **Esc** | Chiude la finestra del modello, il pannello a destra o un riquadro |

@@ -6,7 +6,8 @@ ApplicationWindow {
     font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic
     id: window
     objectName: "mainWindow"
-    visible: true
+    // Started with the computer, Kira shows only its icon next to the clock.
+    visible: !desktop.startHidden
     width: 1380
     height: 900
     minimumWidth: 880
@@ -141,7 +142,7 @@ ApplicationWindow {
     readonly property int chatFontSize: appearance.contentFont.pixelSize
     // Readable message column: 780 px at the default 14 px text, scaled with the chosen size.
     readonly property real readingColumnWidth: Math.round(780 * chatFontSize / 14)
-    readonly property string closePolicy: workspace.uiPreferences.confirm_close
+    // Set when the window may close without asking anything (Kira is quitting, or a test ends).
     property bool closeConfirmed: false
     property bool followOutput: true
     property bool memoryExport: false
@@ -351,11 +352,14 @@ ApplicationWindow {
     }
 
     onClosing: function(close) {
-        if (!closeConfirmed && (closePolicy === "always" || (closePolicy === "active" && (workspace.busy || teams.busy || assistant.active)))) {
-            close.accepted = false
-            closeDialog.open()
-        }
+        if (closeConfirmed) return
+        // The window only hides next to the clock, or Kira quits where there is no icon.
+        close.accepted = false
+        // After the close event: a window hidden while it handles it would show again.
+        Qt.callLater(function() { desktop.windowCloseRequested() })
     }
+    Shortcut { sequence: "Ctrl+W"; onActivated: window.close() }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: desktop.requestQuit() }
     Shortcut { sequence: "Ctrl+Shift+Q"; enabled: hasProject; onActivated: inputDialog.open() }
     Shortcut { sequence: "Ctrl+Shift+P"; onActivated: { commandStart = -1; openActions("") } }
     Shortcut { sequence: "Ctrl+K"; onActivated: actionDialog.open() }
@@ -510,7 +514,8 @@ ApplicationWindow {
                 { id: "menuFileDeleteProject", label: qsTr("Elimina progetto…"), shortcut: "", icon: "trash", enabled: hasProject, action: function() { window.promptDeleteProject(workspace.project) } },
                 { separator: true },
                 { id: "menuFileSettings", label: qsTr("Impostazioni"), shortcut: "", icon: "settings", enabled: true, action: function() { window.page = 3 } },
-                { id: "menuFileQuit", label: qsTr("Esci"), shortcut: "", icon: "close", enabled: true, action: function() { window.close() } }
+                { id: "menuFileCloseWindow", label: qsTr("Chiudi finestra"), shortcut: "Ctrl+W", icon: "close", enabled: true, action: function() { window.close() } },
+                { id: "menuFileQuit", label: qsTr("Esci da Kira"), shortcut: "Ctrl+Q", icon: "close", enabled: true, action: function() { desktop.requestQuit() } }
             ]
         }
         if (menuKey === "more") {
@@ -4717,15 +4722,65 @@ ApplicationWindow {
             }
         }
     }
+    QuitConfirmation {}
+    Connections {
+        target: desktop
+        function onCloseQuestionRequested() { closeQuestion.open() }
+    }
+    // The first time the window closes: Kira asks once, inside the window, and shows where its icon is.
     Dialog {
-        font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; font.pixelSize: appearance.uiFont.pixelSize
-        id: closeDialog; objectName: "closeConfirmation"; title: (workspace.busy || teams.busy || assistant.active) ? qsTr("Il lavoro continua nel servizio") : qsTr("Chiudere Kira Desktop?"); modal: true
-        anchors.centerIn: parent; width: 470
+        id: closeQuestion; objectName: "closeQuestion"
+        font: appearance.uiFont
+        modal: true
+        anchors.centerIn: parent; width: Math.min(520, window.width - 48)
+        leftPadding: 22; rightPadding: 22; topPadding: 10; bottomPadding: 20
+        closePolicy: Popup.CloseOnEscape
         background: Rectangle { color: appearance.colors.surfaceAlt; radius: 12; border.color: appearance.colors.border }
+        header: Text {
+            text: qsTr("Kira resta vicino all'orologio?")
+            font.family: appearance.uiFont.family; font.pixelSize: appearance.uiFont.pixelSize + 4; font.weight: Font.DemiBold
+            color: appearance.colors.text; padding: 22; bottomPadding: 4; wrapMode: Text.WordWrap
+        }
         ColumnLayout {
-            width: parent.width; spacing: 18
-            Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; font.pixelSize: appearance.uiFont.pixelSize; textFormat: Text.PlainText; text: (workspace.busy || teams.busy || assistant.active) ? qsTr("Puoi chiudere la finestra e riconnetterti alla cronologia. Per interrompere il lavoro usa Ferma. Spegnere il computer o arrestare WSL interrompe anche il servizio.") : qsTr("La cronologia è conservata. Chiudere questa finestra lascia disponibile il servizio locale."); color: muted; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-            RowLayout { Item { Layout.fillWidth: true } KButton { text: qsTr("Resta"); onClicked: closeDialog.close() } KButton { text: qsTr("Chiudi finestra"); primary: true; onClicked: { window.closeConfirmed = true; window.close() } } }
+            width: parent.width; spacing: 14
+            Text {
+                text: qsTr("Se chiudi la finestra, Kira può restare accesa qui: finisce le risposte, porta avanti la coda e ti avvisa quando ha finito.")
+                font: appearance.uiFont; color: appearance.colors.text; wrapMode: Text.WordWrap; Layout.fillWidth: true
+            }
+            // Where the icon is: a sketch of the corner with the clock, in its usual light grey.
+            Rectangle {
+                objectName: "closeQuestionCorner"
+                Layout.fillWidth: true; implicitHeight: 44; radius: 6
+                color: "#eeeeee"; border.color: "#d9d9d9"
+                RowLayout {
+                    anchors.fill: parent; anchors.rightMargin: 12; spacing: 14
+                    Item { Layout.fillWidth: true }
+                    Text { text: "^"; visible: desktop.platform === "windows"; color: "#1a1a1a"; font.pixelSize: 15; font.bold: true }
+                    Rectangle {
+                        implicitWidth: 32; implicitHeight: 32; radius: 4
+                        color: "transparent"; border.color: appearance.colors.accent; border.width: 2
+                        Image { anchors.centerIn: parent; width: 20; height: 20; sourceSize: Qt.size(20, 20); source: "image://kira-tray/idle"; smooth: true }
+                    }
+                    Text {
+                        text: Qt.formatTime(new Date(), "HH:mm") + "\n" + Qt.formatDate(new Date(), "dd/MM/yyyy")
+                        horizontalAlignment: Text.AlignRight; color: "#1a1a1a"; font.pixelSize: 11; lineHeight: 1.1
+                    }
+                }
+            }
+            Text {
+                text: desktop.platform === "windows" ? qsTr("Per chiuderla del tutto: clic destro sull'icona → Esci da Kira. Se non la vedi, apri la freccia ^.") : qsTr("Per chiuderla del tutto: clic destro sull'icona → Esci da Kira.")
+                font: appearance.uiFont; color: appearance.colors.text; wrapMode: Text.WordWrap; Layout.fillWidth: true
+            }
+            Flow {
+                Layout.fillWidth: true; spacing: 8; layoutDirection: Qt.RightToLeft
+                KButton { objectName: "closeQuestionStay"; text: qsTr("Resta vicino all'orologio"); primary: true; onClicked: { closeQuestion.close(); desktop.answerCloseQuestion("tray") } }
+                KButton { objectName: "closeQuestionQuit"; text: qsTr("Esci da Kira"); onClicked: { closeQuestion.close(); desktop.answerCloseQuestion("quit") } }
+            }
+            Text {
+                text: qsTr("Puoi cambiarlo quando vuoi in Impostazioni → Finestra e file.")
+                font.family: appearance.uiFont.family; font.pixelSize: Math.max(11, appearance.uiFont.pixelSize - 2)
+                color: appearance.colors.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true
+            }
         }
     }
     KiraFileDialog {

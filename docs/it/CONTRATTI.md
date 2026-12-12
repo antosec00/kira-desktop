@@ -32,6 +32,50 @@ Il socket vive in `$XDG_RUNTIME_DIR/kira/service.sock` (con `KIRA_HOME` in
 cartella di stato): la cartella ha permessi `0700`, il socket `0600`, e un lock
 di processo garantisce un solo servizio per profilo dati.
 
+### Finestra unica e arresto
+
+Per ogni profilo c'è una sola finestra. Ascolta con un `QLocalServer` a un
+indirizzo legato al profilo: su Linux `window.sock` nella stessa cartella
+`runtime` del servizio (permessi `0700`); su Windows una pipe con nome
+`kira-desktop-window-<hash>` (le prime 24 cifre esadecimali di uno SHA-256 di
+utente e cartella di configurazione). Un secondo avvio vi scrive una riga e
+aspetta `ok`, poi termina: `show` mostra la finestra, `spotlight` la mostra con
+lo Spotlight aperto, `quit` fa come **Esci da Kira** (con la conferma se Kira
+lavora), `ping` non fa nulla e serve al programma di installazione per sapere
+quando la finestra non c'è più. Un comando sconosciuto riceve `unknown`; le
+righe oltre 64 byte vengono scartate.
+
+Chiudere la finestra non la termina: resta l'icona nell'area di notifica.
+**Esci da Kira** chiede `service.shutdown`; con lavoro in corso la risposta
+`BUSY` apre la conferma, che può chiedere `{stop_work:true}` oppure
+`{when_done:true}`. Poi la GUI tiene fermo il riavvio automatico del servizio,
+aspetta fino a 5 secondi che il servizio chiuda la connessione, chiude la
+propria e controlla ogni 200 ms il processo indicato da `pid` e
+`process_started`; se dopo 35 secondi dalla richiesta il processo vive ancora,
+lo termina (su Windows con `TerminateProcess` dopo aver verificato l'ora
+d'avvio sullo stesso handle; su Linux con `systemctl --user stop` se il
+servizio gira nell'unità systemd, altrimenti `SIGTERM` e poi `SIGKILL`). Dal
+lato del servizio la chiusura è limitata: i client rimasti vengono interrotti,
+l'attesa della chiusura del server dura al massimo 3 secondi e, se dopo 30
+secondi dall'inizio dell'arresto il processo non è ancora uscito, un controllo
+indipendente lo termina con codice 0 scrivendo nel log il passo in cui era
+fermo.
+
+### Avvio all'accensione
+
+`kira-desktop --background` avvia la GUI con la finestra nascosta e la sola
+icona, e aspetta fino a 20 secondi che l'area di notifica compaia; senza area
+di notifica mostra la finestra. L'impostazione **Avvia Kira all'accensione**
+scrive su Windows il valore `Kira Desktop` di
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` con
+`"<cartella>\runtime\Scripts\KiraDesktop.exe" -I "<cartella>\launch_kira.pyw"
+--background`, e su Linux `$XDG_CONFIG_HOME/autostart/kira-desktop.desktop`
+(`~/.config` se la variabile manca) con `Exec=/usr/bin/kira-desktop
+--background`. La voce stessa è l'impostazione: Kira non ne conserva una copia.
+Solo un'installazione dal programma di installazione o dal pacchetto `.deb`,
+nel profilo predefinito, la offre; la disinstallazione su Windows toglie il
+valore.
+
 Su Windows nativo il servizio ascolta invece su `127.0.0.1`, su una porta
 effimera assegnata all'avvio. Una porta di loopback non ha un proprietario,
 quindi a ogni avvio il servizio genera un segreto casuale di 64 cifre
@@ -165,8 +209,12 @@ browser troppo grande viene scartato.
 
 ### Handshake
 
-`hello {}` → `{version, app_version, capabilities}`. La GUI lo invia per primo e
-rifiuta di continuare se `app_version` non coincide con la propria. Le
+`hello {}` → `{version, app_version, capabilities, pid, process_started}`. La
+GUI lo invia per primo e rifiuta di continuare se `app_version` non coincide
+con la propria. `pid` e `process_started` (l'ora d'avvio del processo data dal
+sistema, in un formato opaco da confrontare solo per uguaglianza) identificano
+il processo del servizio: con la coppia, e mai con il solo `pid`, la GUI
+riconosce che quel servizio è ancora vivo anche dopo un riuso del numero. Le
 `capabilities` sono flag booleani (`durable_runs`, `replay`, `tools`, `memory`,
 `workspaces`, `desktop_actions`, `diagnostics`, `teams`, `input_questions`,
 `workbench`, `prompt_queue`, `run_modes`, `chat_goals`, `autonomous_goals`,
@@ -591,7 +639,9 @@ uno scope separato dal servizio e restano aperte quando Kira si chiude.
 | Metodo | Parametri → risultato | Regole |
 | --- | --- | --- |
 | `database.backup` | `{}` → `{path}` | Copia coerente tramite l'API di backup di SQLite. |
-| `service.shutdown` | `{}` → `{stopping:true, pending_cleanup_projects?, message?}` | Solo senza attività in corso (esecuzioni, Team, continuazioni automatiche, manutenzione del contesto, diramazioni o compattazioni) e senza browser sotto controllo manuale; altrimenti `BUSY` con il motivo. Una pulizia non confermata dei processi del provider o del browser non blocca l'arresto: la risposta elenca i progetti interessati in `pending_cleanup_projects` e il successivo avvio li verifica di nuovo. |
+| `service.shutdown` | `{stop_work?, when_done?}` → `{stopping:true, pending_cleanup_projects?, message?}`; con `stop_work` → `{stopping:true, stopped_work}`; con `when_done` → `{stopping:false, when_done:true, active}` | Senza parametri solo senza attività in corso (esecuzioni, Team, continuazioni automatiche, manutenzione del contesto, diramazioni o compattazioni) e senza browser sotto controllo manuale; altrimenti `BUSY` con il motivo. Una pulizia non confermata dei processi del provider o del browser non blocca l'arresto: la risposta elenca i progetti interessati in `pending_cleanup_projects` e il successivo avvio li verifica di nuovo. `stop_work:true` salta i controlli `BUSY`: il lavoro in corso viene fermato come in una chiusura del servizio (le esecuzioni in corso finiscono interrotte o annullate, la coda resta salvata e alla riapertura è in pausa) e `stopped_work` dice se c'era. `when_done:true` mette in pausa le code con richieste in attesa e gli obiettivi attivi (in pausa, non cancellati), ferma gli attivatori, rifiuta il lavoro nuovo con `SHUTTING_DOWN` e arresta il servizio da solo appena non resta lavoro attivo; `active` dice se ce n'era. I due parametri insieme danno `INVALID_ARGUMENT`. |
+| `service.shutdown_cancel` | `{}` → `{cancelled}` | Annulla un `when_done` non ancora concluso: le code e gli obiettivi messi in pausa da lui riprendono, gli attivatori ripartono. `cancelled:false` se non c'era niente da annullare. |
+| `service.activity` | `{}` → `{working:[{run_id, session_id, project_id, project_name, title, waiting, waiting_for?}], finished:[{run_id, session_id, project_id, project_name, title, state}], queued, queued_chats:[{session_id, project_id, project_name, title, count}], teams, goals, kira_local:{running}, closing_when_done}` | Cosa sta facendo Kira, per l'icona vicino all'orologio. `working` sono le chat con una risposta in corso (al massimo 20; le chat dei membri dei Team sono escluse); `waiting` vale `true` quando la risposta aspetta l'utente e `waiting_for` dice se un'`approval` o un'`answer`. `finished` sono le ultime 20 risposte concluse, dalla più recente: la GUI confronta due letture per gli avvisi. `title` è il titolo della chat o l'inizio della prima richiesta, mai il testo di una risposta. `teams` e `goals` contano i Team al lavoro e gli obiettivi autonomi attivi. |
 
 ## 4. Eventi
 

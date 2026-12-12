@@ -40,6 +40,9 @@ XPStyle on
 ; Where the installation writes outside its folder. Release builds use the
 ; defaults; an isolated test build (-D on the makensis command line) points
 ; them elsewhere so that it never touches the tester's own Kira.
+!ifndef RUN_KEY
+  !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!endif
 !ifndef UNINSTALL_KEY
   !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\KiraDesktop"
 !endif
@@ -899,6 +902,8 @@ Section "Uninstall"
   Delete "${PINNED}\Kira Desktop.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${SETTINGS_KEY}"
+  ; «Avvia Kira all'accensione»: the value Kira wrote in the current user's Run key.
+  DeleteRegValue HKCU "${RUN_KEY}" "Kira Desktop"
 
   ${If} $PurgeData == 1
     RMDir /r "${DATA_DIR}"
