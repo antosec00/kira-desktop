@@ -20,6 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
 HOMEPAGE = "https://github.com/antosec00/kira-desktop"
+# The hicolor sizes of the packaged icon (src/kira/ui/icon.py THEME_SIZES).
+ICON_THEME_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
 DEPENDS = (
     "python3 (>= 3.12), python3 (<< 3.13), libc6 (>= 2.39), libstdc++6, libgcc-s1, "
     "libglib2.0-0t64, libegl1, libgl1, libopengl0, libfontconfig1, libdbus-1-3, "
@@ -67,6 +69,27 @@ def documentation_placements() -> dict[str, str]:
     if missing:
         raise SystemExit("Missing documentation: " + ", ".join(missing))
     return {name: f"usr/share/doc/kira-desktop/{name}" for name in sources}
+
+
+def icon_placements() -> list[tuple[str, str]]:
+    """Kira's icon in the hicolor theme (the .desktop file names it kira-desktop) and in pixmaps.
+
+    The sizes up to 256 pixels are rendered from the icon picture by
+    scripts/render_installer_images.py and committed; the 512-pixel size is the picture.
+    """
+    picture = "src/kira/ui/assets/kira-icon.png"
+    placements = [(picture, "usr/share/pixmaps/kira-desktop.png")]
+    for size in ICON_THEME_SIZES:
+        source = picture if size == 512 else f"packaging/icons/hicolor/{size}x{size}/apps/kira-desktop.png"
+        placements.append((source, f"usr/share/icons/hicolor/{size}x{size}/apps/kira-desktop.png"))
+    return placements
+
+
+def copy_placements(stage: Path, placements: list[tuple[str, str]]) -> None:
+    for source, target in placements:
+        target_path = stage / target
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / source, target_path)
 
 
 def normalize_stage(stage: Path, epoch: int) -> None:
@@ -119,16 +142,12 @@ def build() -> None:
         binary.chmod(0o755)
     placements = {
         "packaging/kira-desktop.desktop": "usr/share/applications/kira-desktop.desktop",
-        "src/kira/ui/assets/kira-mascot.png": "usr/share/pixmaps/kira-desktop.png",
         "packaging/kira-desktop.service": "usr/lib/systemd/user/kira-desktop.service",
         "LICENSE": "usr/share/doc/kira-desktop/copyright",
         "packaging/requirements.lock.txt": "usr/share/doc/kira-desktop/requirements.lock.txt",
     }
     placements.update(documentation_placements())
-    for source, target in placements.items():
-        target_path = stage / target
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / source, target_path)
+    copy_placements(stage, [*placements.items(), *icon_placements()])
     licenses = ROOT / "packaging/licenses"
     if licenses.exists():
         shutil.copytree(licenses, stage / "usr/share/doc/kira-desktop/licenses")

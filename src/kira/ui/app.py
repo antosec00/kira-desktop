@@ -1,10 +1,9 @@
 """Desktop entry point; resources resolve from the installed package."""
 
-import struct
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QByteArray, QCoreApplication, QEvent, QIODevice, QSize, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtCore import QCoreApplication, QEvent, QSize, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QFont, QGuiApplication, QIcon, QImage, QPixmap
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider, QQuickWindow
@@ -19,6 +18,7 @@ from kira.ui.context_controller import ContextController
 from kira.ui.controller import Workspace
 from kira.ui.graphics import configure_graphics
 from kira.ui.i18n import Localization
+from kira.ui.icon import ICON_FILE, icon_frame, write_ico
 from kira.ui.knowledge_controller import KnowledgeController
 from kira.ui.soul_controller import SoulController
 from kira.ui.local_network import LocalOnlyNetworkFactory
@@ -65,62 +65,30 @@ class MascotImageProvider(QQuickImageProvider):
 
 
 def _build_windows_ico(png_path: Path) -> Path | None:
+    """Kira's .ico in the cache folder, written once, for a window without an installed icon."""
     cache_root = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)
-    target = (Path(cache_root) if cache_root else png_path.parent) / "kira-mascot-v2.ico"
+    # The name changes with the picture, so an icon saved from an older picture is not reused.
+    target = (Path(cache_root) if cache_root else png_path.parent) / "kira-icon-hd.ico"
     if target.is_file():
         return target
-    source = QImage(str(png_path))
-    if source.isNull():
-        return None
-    dims = (16, 24, 32, 48, 64, 128, 256)
-    blobs: list[tuple[int, bytes]] = []
-    for dim in dims:
-        scaled = source.scaled(
-            dim,
-            dim,
-            Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-        ba = QByteArray()
-        buf = QBuffer(ba)
-        buf.open(QIODevice.OpenModeFlag.WriteOnly)
-        scaled.save(buf, b"PNG")
-        buf.close()
-        blobs.append((dim, bytes(ba.data())))
-    header = struct.pack("<HHH", 0, 1, len(blobs))
-    offset = 6 + 16 * len(blobs)
-    entries = bytearray()
-    payload = bytearray()
-    for dim, data in blobs:
-        b_dim = 0 if dim >= 256 else dim
-        entries.extend(struct.pack("<BBBBHHII", b_dim, b_dim, 0, 0, 1, 32, len(data), offset))
-        payload.extend(data)
-        offset += len(data)
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(header + bytes(entries) + bytes(payload))
+        write_ico(png_path, target)
         return target
-    except OSError:
+    except (OSError, ValueError, RuntimeError):
         return None
 
 
 def _app_icon() -> QIcon:
     assets = Path(__file__).parent / "assets"
     ico_path = assets / "kira.ico"
-    png_path = assets / "kira-mascot.png"
+    png_path = assets / ICON_FILE
     icon = QIcon()
     if sys.platform == "win32" and ico_path.is_file():
         icon.addFile(str(ico_path))
     source = QImage(str(png_path))
     if not source.isNull():
         for dim in (16, 20, 24, 32, 40, 48, 64, 128, 256):
-            scaled = source.scaled(
-                dim,
-                dim,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            icon.addPixmap(QPixmap.fromImage(scaled))
+            icon.addPixmap(QPixmap.fromImage(icon_frame(source, dim)))
         return icon
     return QIcon(str(png_path))
 
@@ -142,7 +110,7 @@ def _apply_window_icon(window: QQuickWindow) -> None:
         ]
         ico_file = next((p for p in ico_candidates if p.is_file()), None)
         if ico_file is None:
-            ico_file = _build_windows_ico(assets / "kira-mascot.png")
+            ico_file = _build_windows_ico(assets / ICON_FILE)
         if ico_file is None:
             return
         hwnd = int(window.winId())

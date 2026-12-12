@@ -227,6 +227,8 @@ print(json.dumps(result))
                  "/usr/share/applications/kira-desktop.desktop",
                  "/usr/lib/systemd/user/kira-desktop.service",
                  "/usr/share/pixmaps/kira-desktop.png",
+                 *(f"/usr/share/icons/hicolor/{size}x{size}/apps/kira-desktop.png"
+                   for size in (16, 24, 32, 48, 64, 128, 256, 512)),
                  "/opt/kira-desktop/lib/kira/ui/qml/Main.qml",
                  "/usr/share/doc/kira-desktop/requirements.lock.txt"]
         self.inside("python3", "-c", "import pathlib,sys; missing=[p for p in sys.argv[1:] "

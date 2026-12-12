@@ -362,8 +362,9 @@ Che cosa contiene il pacchetto:
 - un launcher che usa il Python di sistema e antepone quella cartella al
   percorso di importazione, installato come `/usr/bin/kira-desktop` e con il
   nome breve `/usr/bin/kira`;
-- l'unità systemd utente, il file `.desktop` e la mascotte in
-  `/usr/share/pixmaps/kira-desktop.png`;
+- l'unità systemd utente, il file `.desktop` e l'icona di Kira nel tema
+  `hicolor` (`/usr/share/icons/hicolor/<N>x<N>/apps/kira-desktop.png`, da 16 a
+  512 pixel) e in `/usr/share/pixmaps/kira-desktop.png`;
 - in `/usr/share/doc/kira-desktop/`: la licenza di Kira (`copyright`), le licenze
   di terze parti in `licenses/` (Qt e il modulo WebAssembly di DeepSeek Web),
   `dependencies.json` con nome, versione e licenza di ogni dipendenza inclusa, il
@@ -484,8 +485,18 @@ prima di quella firmata con la nuova chiave la rifiuta e va aggiornata con la
 
 ## Personalizzazione dell'interfaccia
 
-La mascotte è `src/kira/ui/assets/kira-mascot.png` (PNG con trasparenza),
-inclusa nel wheel e installata come `/usr/share/pixmaps/kira-desktop.png`. Tema,
+La mascotte è `src/kira/ui/assets/kira-mascot.png` (PNG con trasparenza): è
+l'immagine di Kira dentro l'app (caricamento, avatar, scelta del provider).
+L'icona dell'applicazione è `src/kira/ui/assets/kira-icon.png`, 512×512 con gli
+angoli arrotondati trasparenti; `src/kira/ui/icon.py` ne ricava ogni misura allo
+stesso modo per la finestra, per Windows e per Linux: dimezza l'immagine finché
+può, la scala in modo morbido solo nell'ultimo passo e dà un leggero contrasto ai
+contorni delle misure fino a 96 pixel. Lo stesso PNG dà sempre gli stessi byte.
+`uv run python scripts/render_installer_images.py` riscrive dall'icona
+`packaging/windows/kira.ico` (15 misure da 16 a 256 pixel, fotogrammi PNG) e le
+icone del tema `hicolor` in `packaging/icons/hicolor/` (da 16 a 256 pixel; quella
+da 512 è l'immagine stessa); i file generati sono nel repository, così i build
+dei pacchetti non hanno bisogno di una libreria di immagini. Tema,
 preset, colori e caratteri che l'utente può cambiare sono descritti in
 [Aspetto e lingua](ASPETTO_E_LINGUA.md); le decorazioni della finestra restano
 del window manager.

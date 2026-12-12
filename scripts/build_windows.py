@@ -9,15 +9,19 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import importlib.util
 import os
 import shutil
 import struct
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-ICON_PNG = REPO_ROOT / "src" / "kira" / "ui" / "assets" / "kira-mascot.png"
+# Kira's square icon picture; src/kira/ui/icon.py draws every size of the icon from it.
+ICON_PNG = REPO_ROOT / "src" / "kira" / "ui" / "assets" / "kira-icon.png"
+ICON_MODULE = REPO_ROOT / "src" / "kira" / "ui" / "icon.py"
 
 # The uv release the installer carries for the documented manual extras (it
 # installs nothing during the installation); its archive is verified at build.
@@ -73,49 +77,19 @@ def _to_windows_path(path: Path) -> str:
     return result.stdout.strip()
 
 
+def icon_module() -> ModuleType:
+    """src/kira/ui/icon.py, loaded from its file: it needs only Qt, not the application."""
+    spec = importlib.util.spec_from_file_location("kira_icon", ICON_MODULE)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Cannot load {ICON_MODULE}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _write_ico_from_png(png_path: Path, ico_path: Path) -> None:
-    """Write a multi-resolution Windows .ico container (16..256 px PNG frames)."""
-    png_bytes = png_path.read_bytes()
-    if not png_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
-        raise ValueError(f"Not a valid PNG file: {png_path}")
-    frames: list[tuple[int, bytes]] = []
-    try:
-        from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
-        from PySide6.QtGui import QImage
-
-        img = QImage(str(png_path))
-        if not img.isNull():
-            for size in (16, 24, 32, 48, 64, 128, 256):
-                scaled = img.scaled(
-                    size,
-                    size,
-                    Qt.AspectRatioMode.KeepAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-                ba = QByteArray()
-                buf = QBuffer(ba)
-                buf.open(QIODevice.OpenModeFlag.WriteOnly)
-                scaled.save(buf, "PNG")
-                buf.close()
-                frames.append((size, bytes(ba.data())))
-    except Exception:
-        pass
-
-    if not frames:
-        width, _height = struct.unpack(">II", png_bytes[16:24])
-        frames.append((min(width, 256), png_bytes))
-
-    header = struct.pack("<HHH", 0, 1, len(frames))
-    offset = 6 + 16 * len(frames)
-    dirents: list[bytes] = []
-    payloads: list[bytes] = []
-    for size, data in frames:
-        dim = 0 if size >= 256 else size
-        dirents.append(struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(data), offset))
-        payloads.append(data)
-        offset += len(data)
-    ico_path.parent.mkdir(parents=True, exist_ok=True)
-    ico_path.write_bytes(header + b"".join(dirents) + b"".join(payloads))
+    """Write the Windows .ico (PNG frames from 16 to 256 pixels) from the square icon picture."""
+    icon_module().write_ico(png_path, ico_path)
 
 
 def _sync_tree(src: Path, dst: Path) -> int:

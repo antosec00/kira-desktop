@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Render the Windows installer artwork from the mascot, in the app's own colours.
+"""Render the installer artwork and the packaged icons, in the app's own colours.
 
-Writes packaging/windows/installer-welcome.bmp (164x314, the side panel of the
-welcome and finish pages), packaging/windows/installer-header.bmp (150x57, the
-top-right corner of the other pages) and packaging/windows/kira.ico (16 to 256
-pixels). They are committed, so building the installer needs no image library. Run with the project environment:
+From the mascot: packaging/windows/installer-welcome.bmp (164x314, the side
+panel of the welcome and finish pages) and packaging/windows/installer-header.bmp
+(150x57, the top-right corner of the other pages). From the icon picture
+src/kira/ui/assets/kira-icon.png: packaging/windows/kira.ico (15 sizes, 16 to
+256 pixels) and the hicolor theme icons of the Linux packages,
+packaging/icons/hicolor/<N>x<N>/apps/kira-desktop.png (16 to 256 pixels; the
+512-pixel one is the picture itself). They are committed, so building the
+packages needs no image library. Run with the project environment:
 
     uv run python scripts/render_installer_images.py
 """
@@ -32,6 +36,7 @@ from PySide6.QtGui import (  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 MASCOT = ROOT / "src" / "kira" / "ui" / "assets" / "kira-mascot.png"
 OUTPUT = ROOT / "packaging" / "windows"
+THEME_ICONS = ROOT / "packaging" / "icons" / "hicolor"
 # The "kira" theme of src/kira/ui/appearance.py: anthracite ground, off-white text, amber accent.
 GROUND, GROUND_LIGHT, TEXT, ACCENT = "#15181b", "#262b30", "#e9ecef", "#e0a06a"
 # Kira's head in the 1254x1254 mascot picture.
@@ -111,10 +116,11 @@ def main() -> int:
     if mascot.isNull():
         raise RuntimeError(f"Cannot read {MASCOT}")
     sys.path.insert(0, str(ROOT / "scripts"))
-    from build_windows import _write_ico_from_png
+    from build_windows import ICON_PNG, _write_ico_from_png, icon_module
 
-    _write_ico_from_png(MASCOT, OUTPUT / "kira.ico")
-    for path in (welcome(mascot), header(mascot), OUTPUT / "kira.ico"):
+    _write_ico_from_png(ICON_PNG, OUTPUT / "kira.ico")
+    theme = icon_module().write_theme_icons(ICON_PNG, THEME_ICONS)
+    for path in (welcome(mascot), header(mascot), OUTPUT / "kira.ico", *theme):
         print(path.relative_to(ROOT))
     del app
     return 0

@@ -228,12 +228,15 @@ def main():
     def verify_design():
         assert hasattr(workspace, "modelControlsVisible"), "installed Workspace lacks model controls"
         assert not app.windowIcon().isNull()
-        asset = qml_directory.parent / "assets" / "kira-mascot.png"
+        asset = qml_directory.parent / "assets" / "kira-icon.png"
         menu_icon = Path("/usr/share/pixmaps/kira-desktop.png")
         image = QImage(str(asset))
         assert not image.isNull() and image.hasAlphaChannel()
         assert image.pixelColor(0, 0).alpha() == 0
         assert hashlib.sha256(asset.read_bytes()).hexdigest() == hashlib.sha256(menu_icon.read_bytes()).hexdigest()
+        for size in (16, 24, 32, 48, 64, 128, 256, 512):
+            themed = QImage(f"/usr/share/icons/hicolor/{size}x{size}/apps/kira-desktop.png")
+            assert themed.width() == themed.height() == size, (size, themed.size())
         popover = window.findChild(QObject, "modelPopover")
         toggle = window.findChild(QObject, "modelControlsToggle")
         conversation = window.findChild(QObject, "conversation")

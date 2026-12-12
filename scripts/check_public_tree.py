@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 REVIEWED_BINARY = {
     "src/kira/ui/assets/kira-mascot.png":
         "dea48d04e0e98f719ebaf425d90ebfc8a0373ba5f5d9a2d1d0b54bd099c8f134",
+    # The application icon picture (512x512); every packaged size is rendered from it.
+    "src/kira/ui/assets/kira-icon.png":
+        "5bbb4090265388eb45cbc7f91061110efd7e42f76f55c80853ebf3d50ed63226",
     # Documentation and showcase media rendered by scripts/render_doc_screenshots.py
     # and scripts/render_showcase_media.py from synthetic fixture data.
     "docs/images/chat-dark.png":
@@ -45,14 +48,28 @@ REVIEWED_BINARY = {
         "974a747f82e4a2e4f9ab1ef676e0beb15e8956c4e0808e4fa52461a623a33755",
     "docs/images/kira-showcase.gif":
         "d98310938d8858a8a034a71587422ae4ecceace971fb61c080d1ae5d07633cf2",
-    # Windows installer artwork and icon rendered from the mascot by
-    # scripts/render_installer_images.py.
+    # Windows installer artwork rendered from the mascot, and the packaged icons
+    # rendered from the icon picture, by scripts/render_installer_images.py.
     "packaging/windows/installer-welcome.bmp":
         "1d9cb10a24bb03fe24fad33fd09a5ebbbc9739aa0e2e14a753cb762d9479b058",
     "packaging/windows/installer-header.bmp":
         "68e16cbaf04e52207e9b23f221a415b3bf2f3dbdfc3da226d05db1efd5e73146",
     "packaging/windows/kira.ico":
-        "356d7063b675911ffd79281764ad444c0c66a0e079d1b0357703fbf884b87ac5",
+        "09e3172858d8dda93b560aec31f92cd54991798baf8f2dad7f09fbf108abe296",
+    "packaging/icons/hicolor/16x16/apps/kira-desktop.png":
+        "6c3ef88a98cd32c292711e453ef96016167a500cdeedafabbecfc4ad9e773556",
+    "packaging/icons/hicolor/24x24/apps/kira-desktop.png":
+        "ad0ff872e5dec783e1fd02c0ae932450deb31e8a64d04f01b088a6d9eb74df08",
+    "packaging/icons/hicolor/32x32/apps/kira-desktop.png":
+        "3da527691cfe27b6de2b19baca2995f9409bdb677a597aa6fb86cf6c0fd52ad1",
+    "packaging/icons/hicolor/48x48/apps/kira-desktop.png":
+        "edceb503e135db62d6eb351ef688b01e12703329c2e3142b52165e1e8ddfd001",
+    "packaging/icons/hicolor/64x64/apps/kira-desktop.png":
+        "892eeea9f8f0ee649f2aea189e64d784eee302532ea53fafb247579c2b58def8",
+    "packaging/icons/hicolor/128x128/apps/kira-desktop.png":
+        "fa15b9b221bdae5f08fa98ece25294e4d60b1bb1e59c2761195d3e12521b1eb9",
+    "packaging/icons/hicolor/256x256/apps/kira-desktop.png":
+        "31e8bc78d7885b209567d9e7d08b0b2114f6aeaf010760e4049c3a8a3cc999e5",
     # Proof-of-work helper for the DeepSeek Web endpoint: the unmodified v1.0.0
     # release of AmanCode22/deepseek_pow_solver (MIT), a Rust-built module with no
     # imports (pure computation inside wasmtime). See docs/en/THIRD_PARTY_LICENSES.md.
@@ -129,6 +146,9 @@ HISTORICAL_REVIEWED_BINARY = {
     },
     "docs/images/settings-en.png": {
         "8dedefab64bc181eee74e738b5d7094185ede04367c5597e4b2cbfc4ef10bbeb",
+    },
+    "packaging/windows/kira.ico": {
+        "356d7063b675911ffd79281764ad444c0c66a0e079d1b0357703fbf884b87ac5",
     },
 }
 HOME = re.compile(rb"/(?:home|Users)/[A-Za-z0-9_.-]+|[A-Za-z]:\\Users\\[A-Za-z0-9_.-]+")

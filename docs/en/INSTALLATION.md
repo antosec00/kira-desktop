@@ -101,7 +101,8 @@ After installation start Kira from the application menu or with `kira`.
 The package installs the `/usr/bin/kira-desktop` command and its short name
 `/usr/bin/kira`, the application code with all its Python dependencies (Qt
 included) in `/opt/kira-desktop/`, the **Kira Desktop** entry of the application
-menu with its icon, the systemd user service
+menu with its icon (in the `hicolor` theme, 16 to 512 pixels), the systemd
+user service
 `/usr/lib/systemd/user/kira-desktop.service` and, in
 `/usr/share/doc/kira-desktop/`, the documentation with the same layout as the
 repository (`README.md`, `docs/it/`, `docs/en/`, `docs/images/`), the licenses
@@ -849,7 +850,9 @@ uninstaller is also left in `build/windows-installer/uninstaller/`, for signing;
 with `--signed-uninstaller <file>` the script compiles the installer again
 around the signed uninstaller. Code signing follows the
 [code signing policy](../../CODE_SIGNING_POLICY.md). The wizard images and the
-icon are rendered with `uv run python scripts/render_installer_images.py`.
+icon (`kira.ico`, 15 sizes drawn from `src/kira/ui/assets/kira-icon.png`, the
+same for `KiraDesktop.exe`, the shortcuts and the installer) are rendered with
+`uv run python scripts/render_installer_images.py`.
 
 ### Checking a package
 

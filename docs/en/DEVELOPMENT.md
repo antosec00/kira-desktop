@@ -364,8 +364,9 @@ What the package contains:
 - a launcher that uses the system Python and prepends that folder to the import
   path, installed as `/usr/bin/kira-desktop` and under the short name
   `/usr/bin/kira`;
-- the systemd user unit, the `.desktop` file and the mascot in
-  `/usr/share/pixmaps/kira-desktop.png`;
+- the systemd user unit, the `.desktop` file and Kira's icon in the `hicolor`
+  theme (`/usr/share/icons/hicolor/<N>x<N>/apps/kira-desktop.png`, 16 to 512
+  pixels) and in `/usr/share/pixmaps/kira-desktop.png`;
 - in `/usr/share/doc/kira-desktop/`: Kira's licence (`copyright`), the
   third-party licences in `licenses/` (Qt and the DeepSeek Web WebAssembly
   module), `dependencies.json` with the name, version and licence of every
@@ -484,9 +485,18 @@ refuses it and must be updated with the
 
 ## Customizing the interface
 
-The mascot is `src/kira/ui/assets/kira-mascot.png` (PNG with transparency),
-included in the wheel and installed as `/usr/share/pixmaps/kira-desktop.png`.
-The theme, presets, colours and fonts the user can change are described in
+The mascot is `src/kira/ui/assets/kira-mascot.png` (PNG with transparency):
+it is Kira's picture inside the app (loading, avatar, provider choice). The
+application icon is `src/kira/ui/assets/kira-icon.png`, 512×512 with
+transparent rounded corners; `src/kira/ui/icon.py` draws every size from it the
+same way for the window, for Windows and for Linux: it halves the picture while
+it can, scales smoothly only in the last step and gives the outlines of the
+sizes up to 96 pixels a light contrast. The same PNG always gives the same
+bytes. `uv run python scripts/render_installer_images.py` rewrites from the
+icon `packaging/windows/kira.ico` (15 sizes from 16 to 256 pixels, PNG frames)
+and the `hicolor` theme icons in `packaging/icons/hicolor/` (16 to 256 pixels;
+the 512-pixel one is the picture itself); the generated files are in the
+repository, so the package builds need no image library. The theme, presets, colours and fonts the user can change are described in
 [Appearance and language](APPEARANCE_AND_LANGUAGE.md); window decorations
 remain the window manager's.
 

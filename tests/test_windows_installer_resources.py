@@ -109,6 +109,12 @@ def test_kira_executable_gets_icon_and_version_and_keeps_the_manifest(build_wind
     icon = build_windows.WINDOWS_ICON.read_bytes()
     frames = struct.unpack_from("<HHH", icon, 0)[2]
     assert len(resources[build_windows.RT_ICON]) == frames
+    # Every frame of the icon, byte for byte, in the order of the .ico file.
+    ico_frames = []
+    for index in range(frames):
+        size, offset = struct.unpack_from("<II", icon, 6 + 16 * index + 8)
+        ico_frames.append(icon[offset:offset + size])
+    assert [data for _id, _language, data in resources[build_windows.RT_ICON]] == ico_frames
     group = resources[build_windows.RT_GROUP_ICON][0][2]
     assert struct.unpack_from("<HHH", group, 0) == (0, 1, frames)
     version = resources[build_windows.RT_VERSION][0][2]

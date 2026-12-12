@@ -339,8 +339,9 @@ def test_installer_images_and_icon_are_committed_in_the_right_format():
         assert (width, abs(height)) == size and bits == 24, name
     icon = (folder / "kira.ico").read_bytes()
     _reserved, kind, frames = struct.unpack_from("<HHH", icon, 0)
-    sizes = {struct.unpack_from("<B", icon, 6 + 16 * index)[0] for index in range(frames)}
-    assert kind == 1 and {16, 32, 48, 0} <= sizes  # 0 means 256 pixels
+    sizes = [struct.unpack_from("<B", icon, 6 + 16 * index)[0] for index in range(frames)]
+    # 0 means 256 pixels.
+    assert kind == 1 and sizes == [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 0]
 
 
 def test_release_workflow_signs_on_github_runners_before_the_checksums():

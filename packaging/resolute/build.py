@@ -94,16 +94,12 @@ def build_inside() -> None:
         executable.chmod(0o755)
     placements = {
         "packaging/kira-desktop.desktop": "usr/share/applications/kira-desktop.desktop",
-        "src/kira/ui/assets/kira-mascot.png": "usr/share/pixmaps/kira-desktop.png",
         "packaging/kira-desktop.service": "usr/lib/systemd/user/kira-desktop.service",
         "LICENSE": "usr/share/doc/kira-desktop/copyright",
     }
     noble = runpy.run_path(str(ROOT / "scripts/build_deb.py"))
     placements.update(noble["documentation_placements"]())
-    for source, target_filename in placements.items():
-        target_path = stage / target_filename
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / source, target_path)
+    noble["copy_placements"](stage, [*placements.items(), *noble["icon_placements"]()])
     documentation = stage / "usr/share/doc/kira-desktop"
     shutil.copy2(requirements, documentation / "requirements.lock.txt")
     shutil.copytree(ROOT / "packaging/licenses", documentation / "licenses")

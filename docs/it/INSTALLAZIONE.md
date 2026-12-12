@@ -97,7 +97,8 @@ Dopo l'installazione avvia Kira dal menu delle applicazioni oppure con `kira`.
 Il pacchetto installa il comando `/usr/bin/kira-desktop` e il suo nome breve
 `/usr/bin/kira`, il codice dell'applicazione con tutte le dipendenze Python (Qt
 compreso) in `/opt/kira-desktop/`, la voce **Kira Desktop** del menu delle
-applicazioni con la sua icona, il servizio utente systemd
+applicazioni con la sua icona (nel tema `hicolor`, da 16 a 512 pixel), il
+servizio utente systemd
 `/usr/lib/systemd/user/kira-desktop.service` e, in
 `/usr/share/doc/kira-desktop/`, la documentazione con la stessa struttura del
 repository (`README.md`, `docs/it/`, `docs/en/`, `docs/images/`), le licenze e
@@ -855,7 +856,9 @@ di disinstallazione generato resta anche in
 `--signed-uninstaller <file>` lo script ricompila il programma di installazione
 attorno al programma di disinstallazione firmato. La firma del codice segue la
 [politica di firma](../../CODE_SIGNING_POLICY.it.md). Le immagini della procedura
-guidata e l'icona si rigenerano con `uv run python scripts/render_installer_images.py`.
+guidata e l'icona (`kira.ico`, 15 misure ricavate da `src/kira/ui/assets/kira-icon.png`,
+la stessa di `KiraDesktop.exe`, dei collegamenti e del programma di installazione)
+si rigenerano con `uv run python scripts/render_installer_images.py`.
 
 ### Controllare un pacchetto
 
