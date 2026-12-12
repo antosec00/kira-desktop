@@ -6,12 +6,13 @@
    with the app's own installer, showing the progress;
 2. link the Ollama model with hard links (``ollama_models.link_model``);
 3. compute Kira Tune's load plan for the requested context (``plan.plan_launch``), with the
-   manual overrides of the command line (``--n-cpu-moe``, ``--ubatch-size``, the projector);
+   manual overrides of the command line (``--n-cpu-moe``, ``--ubatch-size``, ``--projector``);
 4. start llama-server with the plan through the app's supervisor, on 127.0.0.1 with a new key;
 5. let ``bench_local`` run the usual scenarios in OpenAI mode;
 6. stop the server and put next to the scenarios the plan's estimates and what llama-server
-   wrote in its log (compute buffer, KV cache, layers on the GPU, MTP head), so the constants
-   at the top of ``plan.py`` can be checked against real numbers.
+   wrote in its log (compute buffer, KV cache, layers on the GPU, MTP head, the projector's
+   place), with the driver's overhead and the VRAM left free at the peak, so the constants at
+   the top of ``plan.py`` can be checked against real numbers.
 
 **Where the engine goes.** In the Kira profile, exactly where the app installs it: the CUDA
 archives (about 770 MB) are downloaded once and the app finds them. The profile is shared
@@ -54,7 +55,7 @@ from kira.domain.paths import Paths  # noqa: E402
 from kira.local_engine import LocalEngineError  # noqa: E402
 from kira.local_engine import builds, hardware as gpu_hardware, install, machine  # noqa: E402
 from kira.local_engine.ollama_models import LinkedModel, OllamaModel, link_model, load_model  # noqa: E402
-from kira.local_engine.plan import (INDEXER_BYTES, KV_BLOCK, Estimate, LoadPlan, ModelLayout,  # noqa: E402
+from kira.local_engine.plan import (COMMIT_RESERVE, DESKTOP_MARGIN, Estimate, LoadPlan, ModelLayout,  # noqa: E402
                                     layout_from_headers, plan_launch, with_overrides)
 from kira.local_engine.supervisor import LlamaServer, ModelLaunch, build_command  # noqa: E402
 
@@ -63,10 +64,11 @@ MIB = 1024 * 1024
 LOG_LIMIT = 64 * MIB
 # Trace level: llama.cpp's memory breakdown and its own --fit projection are logged there.
 LOG_VERBOSITY = ("--log-verbosity", "4")
-PROJECTOR_MODES = ("gpu", "ram", "off")
+PROJECTOR_MODES = ("plan", "gpu", "ram", "off")
 DEFAULT_STARTUP_TIMEOUT = 1200.0
 PROGRESS_EVERY = 15.0
 SERVER_NAMES = {"llama-server", "llama-server.exe"}
+PROJECTOR_PLACES = {"gpu": "sulla GPU", "ram": "in RAM", "off": "non caricato"}
 
 
 class LocalRefused(RuntimeError):
@@ -90,6 +92,9 @@ _PATTERNS = {
                           r"K \((\w+)\):\s+([\d.]+) MiB, V \((\w+)\):\s+([\d.]+) MiB"),
     "indexer": re.compile(r"creating indexer KV cache, size = (\d+) cells"),
     "rs_buffer": re.compile(r"llama_memory_recurrent:\s+(\S+) RS buffer size =\s+([\d.]+) MiB"),
+    "rotation_buffer": re.compile(r"init_rotation:\s+(\S+) rotation buffer size =\s+([\d.]+) MiB"),
+    "projector_backend": re.compile(r"mtmd_backends: using (\S+) backend"),
+    "projector_compute": re.compile(r"mtmd_context:\s+(\S+) compute buffer size =\s+([\d.]+) MiB"),
     "rs_size": re.compile(r"llama_memory_recurrent: size =\s+([\d.]+) MiB \(\s*(\d+) cells,\s+(\d+) layers"),
     "compute_buffer": re.compile(r"sched_reserve:\s+(\S+) compute buffer size =\s+([\d.]+) MiB"),
     "unused": re.compile(r"model has unused tensor (\S+) \(size = (\d+) bytes\)"),
@@ -119,7 +124,8 @@ def parse_llama_log(text: str) -> Json:
     out: Json = {"build": None, "commit": None, "devices": [], "n_layer": None, "n_layer_all": None,
                  "file_size_mib": None, "output_on_gpu": False, "offloaded_layers": None, "offloadable_layers": None,
                  "model_buffers": {}, "output_buffers": {}, "kv_buffers": {}, "kv_caches": [], "rs_buffers": {},
-                 "recurrent": [], "compute_buffers": {}, "context": {}, "contexts": 0, "slot_n_ctx": None,
+                 "recurrent": [], "rotation_buffers": {}, "compute_buffers": {}, "context": {}, "contexts": 0,
+                 "slot_n_ctx": None, "projector": {"backend": None, "compute_buffers": {}},
                  "unused_tensors": [], "speculative": None,
                  "fit": {"projected_device_mib": None, "free_device_mib": None, "projected_host_mib": None,
                          "ok": None, "failed": None, "context_reduced": None},
@@ -163,6 +169,12 @@ def parse_llama_log(text: str) -> Json:
             indexer_next = False
         elif (m := patterns["rs_buffer"].search(line)):
             _add(out["rs_buffers"], m.group(1), m.group(2))
+        elif (m := patterns["rotation_buffer"].search(line)):
+            _add(out["rotation_buffers"], m.group(1), m.group(2))
+        elif (m := patterns["projector_backend"].search(line)):
+            out["projector"]["backend"] = m.group(1)
+        elif (m := patterns["projector_compute"].search(line)):
+            _add(out["projector"]["compute_buffers"], m.group(1), m.group(2))
         elif (m := patterns["rs_size"].search(line)):
             out["recurrent"].append({"mib": float(m.group(1)), "cells": int(m.group(2)), "layers": int(m.group(3))})
         elif (m := patterns["compute_buffer"].search(line)):
@@ -232,28 +244,33 @@ def _mib(value: float | int | None) -> float | None:
     return None if value is None else round(value / MIB, 1)
 
 
-def kv_parts(layout: ModelLayout, context: int) -> Json:
-    """The plan's KV estimate split as llama.cpp reports it: attention, indexer keys, recurrent state."""
-    block, values = KV_BLOCK
-    attention = indexer = recurrent = 0
-    for layer in layout.layers_kv:
-        tokens = min(context, layer.window) if layer.window else context
-        attention += -(-layer.kv_values * tokens // values) * block
-        indexer += layer.indexer_values * context * INDEXER_BYTES
-        recurrent += layer.recurrent_state
-    return {"attention": attention, "indexer": indexer, "recurrent": recurrent}
-
-
 def estimate_dict(est: Estimate) -> Json:
     return {"context": est.context, "ubatch": est.ubatch, "gpu_layers": est.gpu_layers, "n_cpu_moe": est.n_cpu_moe,
+            "cache_ram": est.cache_ram, "checkpoints": est.checkpoints,
             "vram": {"parts": dict(est.vram), "needed": est.vram_needed, "budget": est.vram_budget},
             "ram": {"parts": dict(est.ram), "needed": est.ram_needed, "reserve": est.ram_reserve,
-                    "available": est.ram_available}}
+                    "available": est.ram_available, "private": est.ram_private,
+                    "private_at_load": est.ram_private_at_load},
+            "commit": {"parts": est.commit_parts, "needed": est.commit_needed, "at_load": est.commit_at_load,
+                       "available": est.commit_available, "growth": est.commit_growth}}
 
 
 def _row(estimated: float | None, measured: float | None, source: str) -> Json:
     ratio = round(measured / estimated, 2) if estimated and measured is not None else None
     return {"estimated_mib": estimated, "measured_mib": measured, "ratio": ratio, "source": source}
+
+
+def logged_gpu_mib(parsed: Json) -> float:
+    """Every GPU buffer llama-server logs: weights, KV and recurrent state, rotation, compute, output."""
+    tables = ("model_buffers", "kv_buffers", "rs_buffers", "rotation_buffers", "compute_buffers", "output_buffers")
+    return round(sum(_gpu(parsed[name]) for name in tables), 2)
+
+
+def _free_at_start_mib(local: Json) -> float | None:
+    """The free VRAM the plan saw (nvidia-smi on Windows): the reference of the desktop margin."""
+    gpus = (local.get("hardware") or {}).get("gpus") or []
+    free = [gpu.get("free_bytes") for gpu in gpus]
+    return round(sum(free) / MIB, 1) if gpus and all(isinstance(value, int) for value in free) else None
 
 
 def calibrate(local: Json, parsed: Json, memory: Json) -> Json:
@@ -270,7 +287,12 @@ def calibrate(local: Json, parsed: Json, memory: Json) -> Json:
     devices = [row for row in exit_rows if row["kind"] == "device"]
     llama_vram = sum(row["self"] for row in devices) if devices else None
     gpu_compute = _gpu(parsed["compute_buffers"])
-    host_compute = round(_host(parsed["compute_buffers"]) + sum(parsed["output_buffers"].values()), 2)
+    host_compute = round(_host(parsed["compute_buffers"]) + _host(parsed["output_buffers"]), 2)
+    logged = logged_gpu_mib(parsed) if vram else None
+    delta = memory.get("vram_delta_mib")
+    overhead = round(delta - logged, 1) if logged and isinstance(delta, (int, float)) else None
+    free_start = _free_at_start_mib(local)
+    projector_measured = sum(parsed["projector"]["compute_buffers"].values()) or None
     rows = {
         "compute_gpu": _row(_mib(vram.get("compute")), gpu_compute if vram else None,
                             "sched_reserve, GPU compute buffers"),
@@ -287,13 +309,32 @@ def calibrate(local: Json, parsed: Json, memory: Json) -> Json:
                             "load_tensors, GPU model buffers"),
         "weights_ram": _row(_mib(weights_ram), _host(parsed["model_buffers"]) if parsed["model_buffers"] else None,
                             "load_tensors, CPU/mapped/pinned model buffers"),
+        "vram_logged": _row(_mib(est["vram"]["needed"] - vram.get("driver", 0)) if vram else None, logged,
+                            "every GPU buffer in the log (weights, KV, recurrent, rotation, compute)"),
+        "driver_overhead": _row(_mib(vram.get("driver")), overhead,
+                                "nvidia-smi increase minus the GPU buffers in the log"),
         "vram_total": _row(_mib(est["vram"]["needed"]), llama_vram, "llama.cpp memory breakdown (self)"),
-        "vram_nvidia_smi": _row(_mib(est["vram"]["needed"]), memory.get("vram_delta_mib"),
-                                "nvidia-smi: peak minus before the start"),
+        "vram_nvidia_smi": _row(_mib(est["vram"]["needed"]), delta, "nvidia-smi: peak minus before the start"),
+        "vram_free_at_peak": _row(
+            round(free_start - est["vram"]["needed"] / MIB, 1) if free_start is not None and vram else None,
+            round(free_start - delta, 1) if free_start is not None and isinstance(delta, (int, float)) else None,
+            "free VRAM the plan saw minus the nvidia-smi increase (the plan keeps at least 1024)"),
+        "projector_compute": _row(_mib(vram.get("projector_compute", 0) + ram.get("projector_compute", 0)) or None,
+                                  projector_measured, "mtmd_context compute buffer"),
         "ram_process": _row(_mib(est["ram"]["needed"]), memory.get("process_peak_mib"),
                             "peak working set / VmHWM of llama-server"),
-        "ram_process_private": _row(_mib(est["ram"]["needed"]), memory.get("process_private_mib"),
-                                    "private bytes / RssAnon at the end (mapped weights excluded)"),
+        "ram_private_loaded": _row(_mib(est["ram"].get("private_at_load")),
+                                   memory.get("process_private_resident_loaded_mib"),
+                                   "private working set / RssAnon right after loading (cache and checkpoints empty)"),
+        "ram_private": _row(_mib(est["ram"].get("private")), memory.get("process_private_resident_peak_mib"),
+                            "private working set / RssAnon at the peak; the estimate counts the whole prompt "
+                            "cache and every checkpoint"),
+        "commit_loaded": _row(_mib((est.get("commit") or {}).get("at_load")), memory.get("process_commit_loaded_mib"),
+                              "commit (private bytes) right after loading: VRAM included on Windows"),
+        "commit": _row(_mib((est.get("commit") or {}).get("needed")), memory.get("process_commit_peak_mib"),
+                       "commit at the peak; the estimate counts the whole prompt cache and every checkpoint"),
+        "commit_system": _row(_mib((est.get("commit") or {}).get("needed")), memory.get("commit_system_delta_mib"),
+                              "system commit: peak minus before the start"),
         "ram_system": _row(_mib(est["ram"]["needed"]), memory.get("ram_system_delta_mib"),
                            "system RAM in use: peak minus before the start"),
     }
@@ -310,11 +351,13 @@ def calibrate(local: Json, parsed: Json, memory: Json) -> Json:
         experts_on_gpu = sum(1 for index in range(blocks) if index >= (n_cpu_moe or 0) and index >= first_gpu)
     return {
         "rows": rows,
-        "layers": {"planned_gpu_layers": est["gpu_layers"], "blocks": blocks, "launched_n_gpu_layers":
+        "layers": {"planned_gpu_layers": est["gpu_layers"], "blocks": blocks,
+                   "skipped_mtp_layers": facts.get("skipped_layers", 0), "launched_n_gpu_layers":
                    launched.get("n_gpu_layers"), "log_offloaded": parsed["offloaded_layers"],
                    "log_offloadable": parsed["offloadable_layers"], "log_output_on_gpu": parsed["output_on_gpu"],
                    "log_n_layer": parsed["n_layer"], "log_n_layer_all": parsed["n_layer_all"]},
         "experts": {"is_moe": facts["is_moe"], "n_cpu_moe": n_cpu_moe, "expert_layers_on_gpu": experts_on_gpu},
+        "projector": {"launched": launched.get("projector"), "log_backend": parsed["projector"]["backend"]},
         "kv": {"planned_type": "q8_0", "log_types": kv_types,
                "type_applied": kv_types == ["q8_0"] if kv_types else None,
                "compression_declared": bool(ratios), "compress_ratios": ratios,
@@ -508,23 +551,23 @@ def plan_for(args: Any, model: OllamaModel, variant: builds.Variant, hardware: m
     layout = layout_from_headers([layer.header for layer in model.layers])
     requested = args.num_ctx or model.num_ctx
     mode = args.projector if model.projector else "off"
-    projector = model.projector if mode == "gpu" else None
+    projector = model.projector if mode != "off" else None
     plan = plan_launch(layout, model.layers[0].path, hardware, requested, projector=projector,
                        projector_bytes=None if projector else 0, alias=args.model)
     est, launch = plan.estimate, plan.launch
     overrides: Json = {}
-    if args.n_cpu_moe is not None or args.ubatch_size is not None:
-        est, launch = with_overrides(plan, layout, hardware, n_cpu_moe=args.n_cpu_moe, ubatch=args.ubatch_size)
+    # "gpu" and "ram" force the projector's place, estimate included; "plan" keeps the plan's.
+    in_ram = {"gpu": False, "ram": True}.get(mode)
+    if args.n_cpu_moe is not None or args.ubatch_size is not None or in_ram is not None:
+        est, launch = with_overrides(plan, layout, hardware, n_cpu_moe=args.n_cpu_moe, ubatch=args.ubatch_size,
+                                     projector_in_ram=in_ram)
         overrides.update({k: v for k, v in (("n_cpu_moe", args.n_cpu_moe), ("ubatch", args.ubatch_size))
                           if v is not None})
     # ModelLaunch carries micro-batch, batch, the projector's place and --fit itself: extra holds only
     # what Kira's own launches never set, so no option is repeated on the command line.
     extra = list(launch.extra)
-    if mode == "ram":
-        launch = replace(launch, mmproj=model.projector, mmproj_offload=False)
-        overrides["projector"] = "ram"
-    elif mode == "off" and model.projector:
-        overrides["projector"] = "off"
+    if in_ram is not None or (mode == "off" and model.projector):
+        overrides["projector"] = mode
     if args.threads:
         launch = replace(launch, threads=args.threads)
         overrides["threads"] = args.threads
@@ -533,6 +576,13 @@ def plan_for(args: Any, model: OllamaModel, variant: builds.Variant, hardware: m
         overrides["mtp"] = True
     launch = replace(launch, extra=tuple(extra) + LOG_VERBOSITY)
     return Prepared(paths, model, variant, hardware, layout, plan, est, launch, requested, overrides, mode)
+
+
+def projector_place(launch: ModelLaunch) -> str:
+    """Where llama-server puts the image projector: ``gpu``, ``ram`` (--no-mmproj-offload) or ``off``."""
+    if launch.mmproj is None:
+        return "off"
+    return "gpu" if launch.mmproj_offload else "ram"
 
 
 def describe_plan(prepared: Prepared) -> list[str]:
@@ -546,17 +596,28 @@ def describe_plan(prepared: Prepared) -> list[str]:
              f"{'?' if hw.ram_available is None else f'{hw.ram_available / MIB:.0f}'} MiB · core fisici "
              f"{hw.physical_cores}",
              f"  contesto {est.context} (chiesto {prepared.requested_context or 'di serie'}) · strati sulla GPU "
-             f"{est.gpu_layers}/{layout.block_count} · --n-cpu-moe {launch.n_cpu_moe} · ubatch {est.ubatch} · "
-             f"thread {launch.threads} · proiettore {prepared.projector_mode}",
-             f"  VRAM stimata {est.vram_needed / MIB:.0f} MiB su {est.vram_budget / MIB:.0f} utilizzabili · "
+             f"{est.gpu_layers}/{layout.block_count}"
+             + (f" (+{layout.skipped_layers} della testa MTP, non caricati)" if layout.skipped_layers else "")
+             + f" · --n-cpu-moe {launch.n_cpu_moe} · ubatch {est.ubatch} · thread {launch.threads} · proiettore "
+             f"{PROJECTOR_PLACES[projector_place(launch)]}",
+             f"  VRAM stimata {est.vram_needed / MIB:.0f} MiB (driver {est.vram.get('driver', 0) / MIB:.0f} "
+             f"compreso) su {est.vram_budget / MIB:.0f} utilizzabili (liberi meno {DESKTOP_MARGIN // MIB} di margine) · "
              f"RAM stimata {est.ram_needed / MIB:.0f} MiB + margine {est.ram_reserve / MIB:.0f} su "
              f"{est.ram_available / MIB:.0f} disponibili",
+             f"  RAM privata {est.ram_private / MIB:.0f} MiB ({est.ram_private_at_load / MIB:.0f} dopo il caricamento)"
+             f" · cache dei prompt --cache-ram {est.cache_ram // MIB} (conta {est.ram.get('prompt_cache', 0) / MIB:.0f}"
+             f" MiB) · punti di ripristino --ctx-checkpoints {est.checkpoints} "
+             f"(contano {est.ram.get('checkpoints', 0) / MIB:.0f} MiB)",
+             "  commit stimato " + (f"{est.commit_needed / MIB:.0f} MiB ({est.commit_at_load / MIB:.0f} dopo il "
+                                    f"caricamento) + riserva {COMMIT_RESERVE // MIB} su {est.commit_available / MIB:.0f}"
+                                    f" disponibili (file di paging: {est.commit_growth})"
+                                    if est.commit_available is not None else "non controllato (limite sconosciuto)"),
              "  avvisi: " + (", ".join(note.code for note in plan.warnings) or "nessuno")]
     if prepared.overrides:
         lines.append("  modifiche a mano: " + json.dumps(prepared.overrides))
-    if not plan.can_start or not est.fits_ram:
+    if not plan.can_start or not est.fits_ram or est.commit_blocked:
         lines.append("  NON AVVIARE: " + ", ".join(json.dumps(note.to_dict()) for note in plan.blockers)
-                     + ("" if plan.blockers else "le modifiche a mano non entrano nella RAM disponibile"))
+                     + ("" if plan.blockers else "le modifiche a mano non entrano nella RAM o nel commit disponibili"))
         if plan.alternatives:
             lines.append("  alternative: " + ", ".join(json.dumps(note.to_dict()) for note in plan.alternatives))
     elif est.vram_needed > est.vram_budget:
@@ -629,8 +690,9 @@ class KiraLocalSession:
             self.log(line)
         if plan_only:
             return prepared
-        if not prepared.plan.can_start or not prepared.estimate.fits_ram:
-            raise LocalRefused("Il piano di Kira Tune dice «non avviare»: la RAM disponibile non basta "
+        if (not prepared.plan.can_start or not prepared.estimate.fits_ram
+                or prepared.estimate.commit_blocked):
+            raise LocalRefused("Il piano di Kira Tune dice «non avviare»: la RAM o il commit disponibili non bastano "
                                "(dettagli sopra). Nessun processo è stato avviato")
         running = self.processes(None)
         if running:
@@ -718,11 +780,13 @@ class KiraLocalSession:
             "launched": {"estimate": estimate_dict(prepared.estimate), "overrides": prepared.overrides,
                          "ctx_size": launch.ctx_size, "n_gpu_layers": launch.n_gpu_layers,
                          "n_cpu_moe": launch.n_cpu_moe, "threads": launch.threads,
-                         "projector": prepared.projector_mode, "ubatch_size": launch.ubatch_size,
+                         "projector": projector_place(launch), "projector_option": prepared.projector_mode,
+                         "ubatch_size": launch.ubatch_size,
                          "batch_size": launch.batch_size, "fit": launch.fit,
                          "mtp": bool(prepared.overrides.get("mtp")), "command": command},
-            "facts": {"block_count": layout.block_count, "is_moe": layout.is_moe,
-                      "kv": kv_parts(layout, prepared.estimate.context),
+            "facts": {"block_count": layout.block_count, "skipped_layers": layout.skipped_layers,
+                      "skipped_bytes": layout.skipped_bytes, "is_moe": layout.is_moe,
+                      "kv": layout.kv_parts(prepared.estimate.context),
                       "nextn_predict_layers": model.main.nextn_predict_layers,
                       "compress_ratios": _compress_ratios(model),
                       "kv_compression_not_counted": any(n.code == "kv_compression_not_counted"
@@ -744,7 +808,7 @@ def plan_only(args: Any, log: Callable[[str], None], **options: Any) -> Json:
     installed = bool(current and current.variant == prepared.variant.id and current.build == prepared.variant.build)
     log(f"Motore {prepared.variant.folder}: " + ("già nel profilo di Kira" if installed else
         f"da scaricare ({prepared.variant.download_bytes / MIB:.0f} MB) in {install.engine_dir(prepared.paths)}"))
-    can_start = prepared.plan.can_start and prepared.estimate.fits_ram
+    can_start = prepared.plan.can_start and prepared.estimate.fits_ram and not prepared.estimate.commit_blocked
     log("Esito: " + ("si può avviare" if can_start else "NON AVVIARE"))
     return {"can_start": can_start, "engine_installed": installed, "plan": prepared.plan.to_dict(),
             "launched": estimate_dict(prepared.estimate), "overrides": prepared.overrides,
@@ -752,11 +816,19 @@ def plan_only(args: Any, log: Callable[[str], None], **options: Any) -> Json:
 
 
 # -- Markdown ------------------------------------------------------------------------------------
-ROW_LABELS = {"vram_total": "VRAM totale (llama.cpp)", "vram_nvidia_smi": "VRAM totale (nvidia-smi)",
+ROW_LABELS = {"vram_logged": "VRAM nei buffer del log", "driver_overhead": "Sovraccarico del driver",
+              "vram_total": "VRAM totale (llama.cpp)", "vram_nvidia_smi": "VRAM totale (nvidia-smi)",
+              "vram_free_at_peak": "VRAM libera al picco (margine)",
+              "projector_compute": "Buffer di calcolo del proiettore",
               "weights_gpu": "Pesi sulla GPU", "weights_ram": "Pesi in RAM", "compute_gpu": "Buffer di calcolo GPU",
               "compute_host": "Buffer in RAM", "kv_cache": "Cache KV in tutto", "kv_attention": "· KV attenzione",
               "kv_indexer": "· KV indicizzatore", "kv_recurrent": "· stato ricorrente",
-              "ram_process": "RAM llama-server (picco)", "ram_process_private": "RAM privata llama-server",
+              "ram_process": "RAM llama-server (picco)",
+              "ram_private_loaded": "RAM privata llama-server dopo il caricamento",
+              "ram_private": "RAM privata llama-server (picco; stima con cache e punti di ripristino)",
+              "commit_loaded": "Commit di llama-server dopo il caricamento",
+              "commit": "Commit di llama-server (picco; stima con cache e punti di ripristino)",
+              "commit_system": "Commit del sistema (aumento al picco)",
               "ram_system": "RAM del sistema (aumento al picco)"}
 
 
@@ -778,7 +850,7 @@ def markdown_section(local: Json) -> list[str]:
              f"- Piano: contesto {est['context']} · strati sulla GPU "
              f"{est['gpu_layers']}/{local['facts']['block_count']}"
              f" · --n-cpu-moe {_f(launched['n_cpu_moe'])} · ubatch {est['ubatch']} · thread {_f(launched['threads'])}"
-             f" · proiettore {launched['projector']}"
+             f" · proiettore {PROJECTOR_PLACES.get(launched['projector'], launched['projector'])}"
              + (f" · modifiche a mano {json.dumps(launched['overrides'])}" if launched["overrides"] else ""),
              "- Avvisi del piano: " + (", ".join(w["code"] for w in local["plan"]["warnings"]) or "nessuno")]
     calibration = local.get("calibration")
@@ -794,12 +866,18 @@ def markdown_section(local: Json) -> list[str]:
                      f"{_f(row['ratio'], 2)} | {row['source']} |")
     layers, experts, kv, mtp, fit, context = (calibration[k] for k in ("layers", "experts", "kv", "mtp",
                                                                         "llama_fit", "context"))
+    projector = calibration.get("projector") or {}
     lines += ["",
-              f"- Strati: piano {layers['planned_gpu_layers']}/{layers['blocks']} (--n-gpu-layers "
+              f"- Strati: piano {layers['planned_gpu_layers']}/{layers['blocks']}"
+              + (f" più {layers['skipped_mtp_layers']} della testa MTP, non caricati"
+                 if layers.get("skipped_mtp_layers") else "")
+              + " (--n-gpu-layers "
               f"{_f(layers['launched_n_gpu_layers'])}); llama.cpp ne ha messi {_f(layers['log_offloaded'])}/"
               f"{_f(layers['log_offloadable'])} sulla GPU, output "
               f"{'sulla GPU' if layers['log_output_on_gpu'] else 'in RAM'}"
               f" (strati del tronco {_f(layers['log_n_layer'])}, in tutto {_f(layers['log_n_layer_all'])})",
+              f"- Proiettore delle immagini: {PROJECTOR_PLACES.get(projector.get('launched'), '–')}"
+              + (f", llama.cpp usa il backend {projector['log_backend']}" if projector.get("log_backend") else ""),
               "- Esperti: " + ("modello non MoE" if not experts["is_moe"] else
                                 f"--n-cpu-moe {_f(experts['n_cpu_moe'])}, strati di esperti sulla GPU "
                                 f"{_f(experts['expert_layers_on_gpu'])}"),

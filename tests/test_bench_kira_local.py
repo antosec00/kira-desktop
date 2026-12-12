@@ -103,10 +103,13 @@ CUDA_START = """\
 0.45.000.012 I operator(): creating indexer KV cache, size = 65536 cells
 0.45.000.013 I llama_kv_cache:      CUDA0 KV buffer size =    68.00 MiB
 0.45.000.014 I llama_kv_cache: size =   68.00 MiB ( 65536 cells,  10 layers,  1/1 seqs), K (q8_0):   68.00 MiB, V (q8_0):    0.00 MiB
+0.45.000.015 I init_rotation:      CUDA0 rotation buffer size =     2.50 MiB
 0.45.000.020 I llama_memory_recurrent:      CUDA0 RS buffer size =   188.44 MiB
 0.45.000.021 I llama_memory_recurrent: size =  188.44 MiB (     1 cells,  41 layers,  1 seqs  4 rs_seq replay), R (f32):    7.44 MiB, S (f32):  181.00 MiB, P (f32):    0.00 MiB
 0.45.100.001 I sched_reserve:      CUDA0 compute buffer size =   640.02 MiB
 0.45.100.002 I sched_reserve:  CUDA_Host compute buffer size =   156.03 MiB
+0.45.200.001 I mtmd_backends: using CPU backend
+0.45.200.002 I mtmd_context:        CPU compute buffer size =   248.10 MiB
 0.46.000.001 I spec common_specu: no implementations specified for speculative decoding
 0.46.000.002 I slot   load_model: id  0 | task -1 | new slot, n_ctx = 65536
 0.46.000.003 I srv  server_run_i: model loaded
@@ -257,6 +260,10 @@ def test_cuda_log_with_indexer_recurrent_state_and_skipped_mtp_head() -> None:
     assert [t["name"] for t in mtp] == ["blk.40.nextn.eh_proj.weight", "blk.40.nextn.enorm.weight",
                                         "blk.40.ffn_up_exps.weight"]
     assert kl.is_gpu_buffer("Vulkan0") and not kl.is_gpu_buffer("CUDA_Host") and not kl.is_gpu_buffer("CPU_REPACK")
+    assert parsed["rotation_buffers"] == {"CUDA0": 2.5}
+    assert parsed["projector"] == {"backend": "CPU", "compute_buffers": {"CPU": 248.1}}
+    # Everything the GPU holds according to the log: weights, KV, recurrent state, rotation, compute.
+    assert kl.logged_gpu_mib(parsed) == round(9811.42 + 408.0 + 188.44 + 2.5 + 640.02, 2)
 
 
 # The kira-local mode against the stand-in server ----------------------------------------------
@@ -273,7 +280,8 @@ def test_kira_local_run_plans_starts_measures_and_calibrates(setup: dict[str, An
     argv = " ".join(json.loads(setup["record"].read_text())["argv"])
     for expected in ("--n-cpu-moe 3", "--ubatch-size 1024", "--batch-size 2048", "--no-mmproj-offload",
                      "--threads 2", "--spec-type draft-mtp", "--log-verbosity 4", "--ctx-size 65536",
-                     "--cache-type-k q8_0", "--n-gpu-layers 42", f"--alias {NAME}"):
+                     "--cache-type-k q8_0", "--n-gpu-layers 42", f"--alias {NAME}", "--cache-ram ",
+                     "--ctx-checkpoints "):
         assert expected in argv
     # The projector's place, the batches and --fit come from ModelLaunch: each option appears once.
     words = json.loads(setup["record"].read_text())["argv"]
@@ -298,8 +306,28 @@ def test_kira_local_run_plans_starts_measures_and_calibrates(setup: dict[str, An
     assert rows["kv_attention"]["measured_mib"] == 340.0 and rows["kv_recurrent"]["measured_mib"] == 188.44
     assert rows["weights_gpu"]["measured_mib"] == 9811.42 and rows["vram_total"]["measured_mib"] == 11214
     assert rows["ram_process"]["measured_mib"] > 0  # the stand-in's own peak, read by pid
-    assert calibration["layers"]["log_offloaded"] == 42 and calibration["layers"]["blocks"] == 41
-    assert calibration["experts"] == {"is_moe": True, "n_cpu_moe": 3, "expert_layers_on_gpu": 38}
+    # Private RAM (RssAnon on Linux) right after loading and at the end, against the estimate with
+    # and without prompt cache and checkpoints; Linux has no per-process commit.
+    estimate_ram = local["launched"]["estimate"]["ram"]
+    assert rows["ram_private_loaded"]["measured_mib"] > 0
+    assert rows["ram_private_loaded"]["estimated_mib"] == round(estimate_ram["private_at_load"] / kl.MIB, 1)
+    assert rows["ram_private"]["estimated_mib"] == round(estimate_ram["private"] / kl.MIB, 1)
+    assert rows["commit_loaded"]["measured_mib"] is None and rows["commit"]["estimated_mib"] > 0
+    # The driver's overhead and the margin: estimated by the plan, measured as nvidia-smi's increase
+    # (here the stand-in probes') minus the logged buffers, and as free VRAM minus that increase.
+    assert rows["driver_overhead"]["estimated_mib"] == 256.0
+    assert rows["vram_logged"]["measured_mib"] == kl.logged_gpu_mib(local["log"])
+    delta = local["memory"]["vram_delta_mib"]
+    assert rows["driver_overhead"]["measured_mib"] == round(delta - rows["vram_logged"]["measured_mib"], 1)
+    assert rows["vram_free_at_peak"]["measured_mib"] == round(11.5 * 1024 - delta, 1)
+    assert rows["vram_free_at_peak"]["estimated_mib"] == round(
+        11.5 * 1024 - local["launched"]["estimate"]["vram"]["needed"] / kl.MIB, 1)
+    assert rows["projector_compute"]["measured_mib"] == 248.1
+    assert calibration["projector"] == {"launched": "ram", "log_backend": "CPU"}
+    # 40 loaded layers: the MTP head (blk.40) is not counted, as llama.cpp does not load it.
+    assert calibration["layers"]["log_offloaded"] == 42 and calibration["layers"]["blocks"] == 40
+    assert calibration["layers"]["skipped_mtp_layers"] == 1
+    assert calibration["experts"] == {"is_moe": True, "n_cpu_moe": 3, "expert_layers_on_gpu": 37}
     assert calibration["kv"]["type_applied"] and calibration["kv"]["compress_ratios"] == [4]
     assert calibration["kv"]["compression_applied"] and not calibration["kv"]["plan_counts_compression"]
     assert calibration["mtp"]["declared_layers"] == 1 and calibration["mtp"]["loaded"] is False
@@ -314,6 +342,11 @@ def test_kira_local_run_plans_starts_measures_and_calibrates(setup: dict[str, An
     table = (setup["tmp"] / "kira-local.md").read_text(encoding="utf-8")
     assert "## Kira Local: piano stimato e misure" in table and "| Buffer di calcolo GPU |" in table
     assert "Testa MTP: dichiarata 1 strati, caricata no (3 tensori ignorati" in table
+    assert "| Sovraccarico del driver |" in table and "| VRAM libera al picco (margine) |" in table
+    assert "| RAM privata llama-server dopo il caricamento |" in table and "| Commit di llama-server (picco" in table
+    assert "più 1 della testa MTP, non caricati" in table
+    assert "- Proiettore delle immagini: in RAM, llama.cpp usa il backend CPU" in table
+    assert local["launched"]["projector"] == "ram" and local["launched"]["projector_option"] == "ram"
     # A real b13120 log with --fit off has no projection: the report says why instead of dashes.
     no_fit = dict.fromkeys(("projected_device_mib", "free_device_mib", "projected_host_mib", "ok", "failed",
                             "context_reduced"))
@@ -322,6 +355,8 @@ def test_kira_local_run_plans_starts_measures_and_calibrates(setup: dict[str, An
         quiet)
     assert any("Piano di Kira Tune" in line for line in lines)
     assert any("già nel profilo di Kira" in line for line in lines)
+    assert any("(+1 della testa MTP, non caricati)" in line and "proiettore in RAM" in line for line in lines)
+    assert any("cache dei prompt --cache-ram" in line and "--ctx-checkpoints" in line for line in lines)
 
 
 def test_compare_kira_local_with_ollama(setup: dict[str, Any], capsys: pytest.CaptureFixture[str]) -> None:
@@ -370,6 +405,16 @@ def test_plan_only_reports_the_engine_without_installing(setup: dict[str, Any]) 
     assert result["launched"]["context"] == result["plan"]["requested_context"] == 65536
     assert any(line.startswith("Esito: si può avviare") for line in lines)
     assert not setup["record"].exists()
+    # The summary says where the projector really goes, not the --projector option ("plan").
+    place = "in RAM" if result["plan"]["projector_in_ram"] else "sulla GPU"
+    assert any(f"proiettore {place}" in line for line in lines)
+    assert any("driver 256 compreso" in line and "meno 1024 di margine" in line for line in lines)
+    forced = []
+    gpu = kl.plan_only(_args(setup, "--plan-only", "--projector", "gpu"), forced.append,
+                       probe_machine=lambda _p: pc(12, 40, 34, free_gib=11.5), variant=CUDA,
+                       processes=lambda _inside: 0)
+    assert any("proiettore sulla GPU" in line for line in forced) and gpu["overrides"] == {"projector": "gpu"}
+    assert gpu["launched"]["vram"]["parts"]["projector"] == 4096
 
 
 def test_a_loaded_ollama_model_refuses_the_start(setup: dict[str, Any]) -> None:
@@ -434,4 +479,6 @@ def test_only_servers_from_the_profile_block_the_install(monkeypatch: pytest.Mon
 def test_process_memory_reads_one_pid() -> None:
     reading = bench.process_memory(os.getpid())
     assert reading is not None and reading["rss_mib"] > 0 and reading["peak_rss_mib"] >= reading["rss_mib"]
+    if sys.platform.startswith("linux"):
+        assert reading["private_resident_mib"] == reading["private_mib"] > 0 and reading["commit_mib"] is None
     assert bench.process_memory(2 ** 22 + 12345) is None

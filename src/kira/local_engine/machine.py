@@ -1,4 +1,4 @@
-"""What this computer offers to a local model: GPU memory, RAM, cores and the models' disk.
+"""What this computer offers to a local model: GPU memory, RAM, commit, cores and the models' disk.
 
 Kira Tune plans with these numbers, so every probe is cheap (one ``nvidia-smi`` query, a
 few ``/proc`` and ``/sys`` files, Win32 calls through ``ctypes``; never PowerShell) and
@@ -47,6 +47,24 @@ class DiskInfo:
 
 
 @dataclass(frozen=True)
+class CommitInfo:
+    """The system's commit limit: how much memory programs may reserve, RAM plus page file.
+
+    Windows refuses an allocation beyond the limit (or first enlarges a page file it manages).
+    It counts there what a process allocates on the graphics card as well, so llama-server
+    commits about its VRAM plus its own RAM even when little of it is in RAM.
+    """
+    limit: int
+    used: int
+    growth: str = "unknown"
+    """``system`` (Windows manages the page file size and may enlarge it), ``limited`` (custom
+    page files that may grow up to ``limit_max``), ``none`` (fixed size, or no page file) or
+    ``unknown``."""
+    limit_max: int | None = None
+    """The limit the custom page files may reach (``limited`` only)."""
+
+
+@dataclass(frozen=True)
 class HardwareProfile:
     system: str
     gpus: tuple[GpuMemory, ...] = ()
@@ -55,6 +73,8 @@ class HardwareProfile:
     physical_cores: int | None = None
     logical_cores: int | None = None
     disk: DiskInfo = field(default_factory=DiskInfo)
+    commit: CommitInfo | None = None
+    """None when the limit is unknown or not enforced (Linux without strict overcommit)."""
 
     def for_accelerator(self, accelerator: str) -> HardwareProfile:
         """The GPUs the llama.cpp archive will use: NVIDIA for CUDA, all for Vulkan, none for CPU."""
@@ -77,6 +97,9 @@ class HardwareProfile:
         return {"system": self.system, "ram_total": self.ram_total, "ram_available": self.ram_available,
                 "physical_cores": self.physical_cores, "logical_cores": self.logical_cores,
                 "disk": {"kind": self.disk.kind, "bus": self.disk.bus},
+                "commit": None if self.commit is None else {
+                    "limit": self.commit.limit, "used": self.commit.used, "growth": self.commit.growth,
+                    "limit_max": self.commit.limit_max},
                 "gpus": [{"name": gpu.name, "vendor": gpu.vendor, "total_bytes": gpu.total_bytes,
                           "free_bytes": gpu.free_bytes, "source": gpu.source} for gpu in self.gpus]}
 
@@ -241,6 +264,90 @@ def probe_ram() -> tuple[int, int | None]:
     return parse_meminfo(text) if text else (0, None)
 
 
+# -- commit --------------------------------------------------------------------------------
+_WIN_MEMORY_MANAGEMENT = r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management"
+
+
+def parse_paging_files(entries: list[str]) -> tuple[str, int | None]:
+    """``PagingFiles`` of the registry: ``(growth, the page files' largest total size)``.
+
+    ``?:\\pagefile.sys`` (every drive) or a file without sizes or with ``0 0`` is managed by
+    Windows, which enlarges it when the commit limit is reached; ``C:\\pagefile.sys 4096 8192``
+    is a custom size in MB, which may grow from the first number up to the second. No entry
+    means no page file."""
+    largest = 0
+    custom = False
+    for entry in entries:
+        fields = entry.split()
+        if not fields:
+            continue
+        if fields[0].startswith("?:") or len(fields) < 3:
+            return "system", None
+        try:
+            initial, maximum = int(fields[1]), int(fields[2])
+        except ValueError:
+            return "unknown", None
+        if initial == 0 and maximum == 0:
+            return "system", None
+        custom = True
+        largest += max(initial, maximum) * MIB
+    return ("limited", largest) if custom else ("none", None)
+
+
+def _windows_paging_files() -> tuple[str, int | None]:
+    if sys.platform != "win32":
+        return "unknown", None
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _WIN_MEMORY_MANAGEMENT) as key:
+            value = winreg.QueryValueEx(key, "PagingFiles")[0]
+    except OSError:
+        return "unknown", None
+    if isinstance(value, str):
+        value = [value]
+    return parse_paging_files([str(item) for item in value]) if isinstance(value, list) else ("unknown", None)
+
+
+def parse_commit_meminfo(text: str, overcommit: str | None) -> CommitInfo | None:
+    """Linux enforces ``CommitLimit`` only in strict overcommit mode (``vm.overcommit_memory = 2``);
+    otherwise the limit means nothing and Kira does not check it."""
+    if (overcommit or "").strip() != "2":
+        return None
+    values = {}
+    for line in text.splitlines():
+        key, _, rest = line.partition(":")
+        fields = rest.split()
+        if fields and fields[0].isdigit():
+            values[key.strip()] = int(fields[0]) * 1024
+    if "CommitLimit" not in values or "Committed_AS" not in values:
+        return None
+    return CommitInfo(values["CommitLimit"], values["Committed_AS"], "none")
+
+
+def probe_commit(ram_total: int) -> CommitInfo | None:
+    """The commit limit and what is committed now; None when unknown or not enforced."""
+    try:
+        if sys.platform == "win32":
+            status = _MemoryStatusEx()
+            status.dwLength = ctypes.sizeof(_MemoryStatusEx)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):  # type: ignore[attr-defined]
+                return None
+            # ullTotalPageFile is the commit limit, ullAvailPageFile what is left of it.
+            limit, left = int(status.ullTotalPageFile), int(status.ullAvailPageFile)
+            growth, largest = _windows_paging_files()
+            limit_max = None
+            if growth == "limited" and largest is not None:
+                limit_max = max(limit, ram_total + largest)
+                growth = "limited" if limit_max > limit else "none"
+            return CommitInfo(limit, limit - left, growth, limit_max) if limit > 0 else None
+        if sys.platform.startswith("linux"):
+            text = _read_text(Path("/proc/meminfo"))
+            return parse_commit_meminfo(text, _read_text(Path("/proc/sys/vm/overcommit_memory"))) if text else None
+    except (OSError, AttributeError, ValueError):
+        return None
+    return None
+
+
 # -- cores ---------------------------------------------------------------------------------
 def parse_cpuinfo_cores(text: str) -> int | None:
     """Distinct ``(physical id, core id)`` pairs of ``/proc/cpuinfo``."""
@@ -386,4 +493,4 @@ def probe_machine(models_path: Path | None = None, *, timeout: float = 5.0) -> H
     physical, logical = probe_cores()
     return HardwareProfile(system=current_system(), gpus=probe_gpu_memory(timeout), ram_total=total,
                            ram_available=available, physical_cores=physical, logical_cores=logical,
-                           disk=probe_disk(models_path))
+                           disk=probe_disk(models_path), commit=probe_commit(total))

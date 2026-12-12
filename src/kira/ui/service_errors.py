@@ -34,7 +34,7 @@ def local_engine_error_summary(code: Any) -> str | None:
         "LOCAL_ENGINE_START_FAILED": tr("llama-server non è partito. Il dettaglio riporta le ultime righe del suo registro; spesso il modello non entra nella memoria disponibile: prova un contesto più piccolo."),
         "LOCAL_ENGINE_START_TIMEOUT": tr("llama-server non è stato pronto in tempo. Il modello potrebbe essere troppo grande per questo computer."),
         "LOCAL_ENGINE_NOT_RUNNING": tr("Kira Local non è in esecuzione."),
-        "LOCAL_PLAN_REFUSED": tr("Kira Local non ha avviato il modello perché la RAM non basta: avviarlo potrebbe bloccare il PC. La riga KIRA LOCAL della chat mostra i numeri e le alternative."),
+        "LOCAL_PLAN_REFUSED": tr("Kira Local non ha avviato il modello perché la memoria non basta (la RAM, o la RAM più il file di paging): avviarlo potrebbe bloccare il PC o farlo fallire. La riga KIRA LOCAL della chat mostra i numeri e le alternative."),
         "LOCAL_TUNE_RUNNING": tr("Kira Tune sta misurando questo PC con Kira Local: riprova quando ha finito, oppure annulla la prova in Impostazioni → Connessioni → Kira Local."),
         "LOCAL_TUNE_NO_MODEL": tr("Avvia prima un modello di Kira Local in una chat: Kira Tune ottimizza l’ultimo modello avviato."),
         "LOCAL_TUNE_FAILED": tr("Kira Tune non è riuscito a misurare nessuna configurazione. Il registro della prova è kira-tune.log nel profilo di Kira."),

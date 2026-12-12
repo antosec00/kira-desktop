@@ -336,9 +336,34 @@ class Probes:
         except (OSError, KeyError, ValueError):
             return None, None
 
+    def system_commit_mib(self) -> float | None:
+        """Memory committed by the whole system (Windows: RAM plus page file; Linux: Committed_AS)."""
+        return system_commit_mib()
+
     def sample(self) -> Json:
         return {"vram_mib": self.vram_used_mib(), "ram_server_mib": self.server_ram_mib(),
-                "ram_system_mib": self.system_ram_mib()[0]}
+                "ram_system_mib": self.system_ram_mib()[0], "commit_system_mib": self.system_commit_mib()}
+
+
+def system_commit_mib() -> float | None:
+    if sys.platform == "win32":
+        class Status(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong),
+                        *((name, ctypes.c_ulonglong) for name in (
+                            "total", "available", "page_total", "page_available",
+                            "virtual_total", "virtual_available", "extended"))]
+        status = Status()
+        status.length = ctypes.sizeof(Status)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):  # type: ignore[attr-defined]
+            return round((status.page_total - status.page_available) / MIB, 1)
+        return None
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("Committed_AS:"):
+                return round(int(line.split()[1]) / 1024, 1)
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
 
 
 class NoProbes(Probes):
@@ -353,15 +378,23 @@ class NoProbes(Probes):
     def system_ram_mib(self) -> tuple[float | None, float | None]:
         return None, None
 
+    def system_commit_mib(self) -> float | None:
+        return None
+
 
 def _windows_process_memory(pid: int) -> Json | None:
+    """Working set, its private part (``PrivateWorkingSetSize``, the RAM only this process holds) and
+    the commit (``PrivateUsage``: what it reserved, its VRAM included). PROCESS_MEMORY_COUNTERS_EX2
+    has the private working set since Windows 10 21H2 / 11; older systems fall back to _EX."""
     from ctypes import wintypes
 
-    class Counters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS_EX
+    class Counters(ctypes.Structure):  # PROCESS_MEMORY_COUNTERS_EX2
         _fields_ = [("cb", wintypes.DWORD), ("page_faults", wintypes.DWORD),
                     *((name, ctypes.c_size_t) for name in (
                         "peak_working_set", "working_set", "quota_peak_paged", "quota_paged",
-                        "quota_peak_non_paged", "quota_non_paged", "pagefile", "peak_pagefile", "private"))]
+                        "quota_peak_non_paged", "quota_non_paged", "pagefile", "peak_pagefile", "private",
+                        "private_working_set")),
+                    ("shared_commit", ctypes.c_ulonglong)]
 
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
     kernel32.OpenProcess.restype = wintypes.HANDLE
@@ -373,36 +406,45 @@ def _windows_process_memory(pid: int) -> Json | None:
         return None
     try:
         counters = Counters()
+        extended = True
         counters.cb = ctypes.sizeof(Counters)
         if not kernel32.K32GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
-            return None
+            extended = False
+            counters.cb = Counters.private_working_set.offset  # PROCESS_MEMORY_COUNTERS_EX
+            if not kernel32.K32GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                return None
         return {"rss_mib": round(counters.working_set / MIB, 1),
                 "peak_rss_mib": round(counters.peak_working_set / MIB, 1),
-                "private_mib": round(counters.private / MIB, 1)}
+                "private_mib": round(counters.private / MIB, 1),
+                "private_resident_mib": round(counters.private_working_set / MIB, 1) if extended else None,
+                "commit_mib": round(counters.private / MIB, 1),
+                "peak_commit_mib": round(counters.peak_pagefile / MIB, 1)}
     finally:
         kernel32.CloseHandle(handle)
 
 
 def process_memory(pid: int) -> Json | None:
-    """RAM of one process in MiB: resident now, peak kept by the system, private (not file-mapped)."""
+    """Memory of one process in MiB: resident now and its peak; ``private_resident_mib``, the RAM
+    only it holds (mapped weights excluded); ``commit_mib``, what it reserved (Windows only: its
+    VRAM is part of it). ``private_mib`` is the commit on Windows and RssAnon on Linux."""
     try:
-        import psutil  # type: ignore[import-not-found]
-    except ImportError:
-        psutil = None
-    try:
-        if psutil is not None and sys.platform == "win32":
+        if sys.platform == "win32":
+            reading = _windows_process_memory(pid)
+            if reading is not None:
+                return reading
+            import psutil  # type: ignore[import-not-found]
             info = psutil.Process(pid).memory_info()
             return {"rss_mib": round(info.rss / MIB, 1), "peak_rss_mib": round(info.peak_wset / MIB, 1),
-                    "private_mib": round(info.private / MIB, 1)}
-        if sys.platform == "win32":
-            return _windows_process_memory(pid)
+                    "private_mib": round(info.private / MIB, 1), "private_resident_mib": None,
+                    "commit_mib": round(info.private / MIB, 1), "peak_commit_mib": None}
         fields = {}
         for line in Path(f"/proc/{pid}/status").read_text().splitlines():
             key, _, value = line.partition(":")
             if key in ("VmRSS", "VmHWM", "RssAnon"):
                 fields[key] = round(int(value.split()[0]) / 1024, 1)
         return {"rss_mib": fields.get("VmRSS"), "peak_rss_mib": fields.get("VmHWM"),
-                "private_mib": fields.get("RssAnon")} if fields else None
+                "private_mib": fields.get("RssAnon"), "private_resident_mib": fields.get("RssAnon"),
+                "commit_mib": None, "peak_commit_mib": None} if fields else None
     except Exception:  # the process may have ended: no reading, never an error
         return None
 
@@ -419,6 +461,14 @@ class PidProbes(Probes):
         pid = self.pid()
         reading = process_memory(pid) if pid else None
         return reading.get("rss_mib") if reading else None
+
+    def sample(self) -> Json:
+        pid = self.pid()
+        reading = (process_memory(pid) if pid else None) or {}
+        return {"vram_mib": self.vram_used_mib(), "ram_server_mib": reading.get("rss_mib"),
+                "ram_server_private_mib": reading.get("private_resident_mib"),
+                "commit_server_mib": reading.get("commit_mib"),
+                "ram_system_mib": self.system_ram_mib()[0], "commit_system_mib": self.system_commit_mib()}
 
 
 class Sampler:
@@ -458,6 +508,10 @@ class Sampler:
                 "ram_server_peak_mib": peak([s.get("ram_server_mib") for s in samples]),
                 "ram_system_before_mib": self.before.get("ram_system_mib"),
                 "ram_system_peak_mib": peak([s.get("ram_system_mib") for s in samples]),
+                "ram_server_private_peak_mib": peak([s.get("ram_server_private_mib") for s in samples]),
+                "commit_server_peak_mib": peak([s.get("commit_server_mib") for s in samples]),
+                "commit_system_before_mib": self.before.get("commit_system_mib"),
+                "commit_system_peak_mib": peak([s.get("commit_system_mib") for s in samples]),
                 "samples": len(self.samples)}
 
 
@@ -804,6 +858,9 @@ def capture_kira_request(root: Path, model: str, permission: str, vision: bool) 
                               backend_factory=factory)
             await service.start()
             try:
+                # A new profile starts with every provider off (Kira 0.42): the disposable
+                # service turns Ollama on, as the user would, before the captured turn.
+                await service.dispatch("settings.update", {"ollama_enabled": True})
                 project = (await service.dispatch("project.create", {
                     "name": "Banco di misura", "root": str(root), "permission": permission}))["project"]
                 chat = (await service.dispatch("session.create", {
@@ -1111,10 +1168,13 @@ def run_kira_local(args: argparse.Namespace, probes: Probes | None, log: Callabl
     whole = Sampler(probes, max(args.sample_interval, 2.0))
     holder: Json = {}
     process: Json | None = None
+    loaded: Json | None = None
     try:
         with whole:
             try:
                 local.start()
+                # Right after loading: the prompt cache and the checkpoints are still empty.
+                loaded = process_memory(local.pid) if local.pid else None
                 server = OpenAIServer(local.base_url, args.model, num_ctx=args.num_ctx,
                                       temperature=args.temperature, think=args.think, timeout=args.timeout,
                                       headers=local.headers)
@@ -1135,7 +1195,16 @@ def run_kira_local(args: argparse.Namespace, probes: Probes | None, log: Callabl
                                                      sampled["ram_system_before_mib"]),
                       "process_sampled_peak_mib": sampled["ram_server_peak_mib"],
                       "process_peak_mib": peak([(process or {}).get("peak_rss_mib"), sampled["ram_server_peak_mib"]]),
-                      "process_private_mib": (process or {}).get("private_mib"), "samples": sampled["samples"]}
+                      "process_private_mib": (process or {}).get("private_mib"),
+                      "process_private_resident_loaded_mib": (loaded or {}).get("private_resident_mib"),
+                      "process_private_resident_peak_mib": peak([
+                          sampled["ram_server_private_peak_mib"], (process or {}).get("private_resident_mib")]),
+                      "process_commit_loaded_mib": (loaded or {}).get("commit_mib"),
+                      "process_commit_peak_mib": peak([sampled["commit_server_peak_mib"],
+                                                       (process or {}).get("peak_commit_mib")]),
+                      "commit_system_delta_mib": _delta(sampled["commit_system_peak_mib"],
+                                                        sampled["commit_system_before_mib"]),
+                      "samples": sampled["samples"]}
             report["meta"]["kira_local"] = local.report(memory, final=True)
             write_report(report, args.output)
     return report
@@ -1391,9 +1460,11 @@ def parser() -> argparse.ArgumentParser:
     local.add_argument("--plan-only", action="store_true",
                        help="print Kira Tune's plan and whether it may start; install and start nothing")
     local.add_argument("--n-cpu-moe", type=int, default=None, help="expert layers kept in RAM (overrides the plan)")
-    local.add_argument("--ubatch-size", type=int, default=None, help="micro-batch (overrides the plan's 512)")
-    local.add_argument("--projector", choices=("gpu", "ram", "off"), default="gpu",
-                       help="image projector on the GPU (as the plan), in RAM (--no-mmproj-offload) or not loaded")
+    local.add_argument("--ubatch-size", type=int, default=None,
+                       help="micro-batch (overrides the plan's 512 or 1024)")
+    local.add_argument("--projector", choices=("plan", "gpu", "ram", "off"), default="plan",
+                       help="image projector where the plan puts it, forced on the GPU, forced in RAM "
+                            "(--no-mmproj-offload) or not loaded")
     local.add_argument("--threads", type=int, default=None, help="CPU threads (default: physical cores)")
     local.add_argument("--mtp", action="store_true", help="load the MTP head for speculative decoding (draft-mtp)")
     local.add_argument("--kira-home", default="", help="Kira profile (default: the app's, where the engine goes)")

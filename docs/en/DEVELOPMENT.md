@@ -174,16 +174,23 @@ into the Kira profile, where the app finds it (the CUDA archives are downloaded
 once): an engine already installed is verified and used without writing to it,
 and a download starts only when no llama-server started from the profile is
 running; the bench never writes `tune.json` and keeps llama-server's log next to
-the report. `--n-cpu-moe`, `--ubatch-size`, `--projector gpu|ram|off`,
-`--threads` and `--mtp` change the plan by hand; `--plan-only` prints the plan
-and whether it may start, installing and starting nothing. A plan that says "do
+the report. `--n-cpu-moe`, `--ubatch-size`, `--projector plan|gpu|ram|off` (by
+default where the plan puts it), `--threads` and `--mtp` change the plan by hand;
+`--plan-only` prints the plan, with the projector's real place, and whether it
+may start, installing and starting nothing. A plan that says "do
 not start" is never forced, and the start is refused while Ollama keeps a model
 loaded. The report puts the plan's estimates beside what llama-server logs
 (`--log-verbosity 4`: weight, KV-cache and compute buffers per device, layers on
-the GPU, the indexer cache, MTP tensors left out, the `--fit` projection) and
-beside the measured VRAM and RAM peaks: they calibrate the constants at the top
-of `plan.py`. `--compare` still works between Ollama and Kira Local and reports
-the median ratio of the writing speed. Recent Ollama versions run models through
+the GPU, the indexer cache, MTP tensors left out, the projector's place and
+buffer, the `--fit` projection) and beside the measured VRAM and RAM peaks, with
+the driver's overhead (VRAM increase minus the logged buffers) and the VRAM left
+free at the peak. For llama-server it also records the private RAM
+(`PrivateWorkingSetSize` on Windows, `RssAnon` on Linux) and the commit
+(`PrivateUsage` on Windows, VRAM included), right after loading and at the peak,
+next to the system's commit: the table compares them with the estimated private
+RAM and commit, without and with prompt cache and checkpoints. They calibrate
+the constants at the top of `plan.py`. `--compare` still works between Ollama
+and Kira Local and reports the median ratio of the writing speed. Recent Ollama versions run models through
 their own `llama-server.exe`: the bench counts it among Ollama's processes and
 tells it apart from Kira Local by its path.
 
@@ -205,14 +212,25 @@ the Windows Python, only checks the Job Object with stand-in child processes.
 
 Kira Tune decides how to split a model between GPU and RAM before llama-server
 starts, without reading the weights. `machine.py` measures total and free VRAM,
-total and available RAM, physical cores and the disk type (one `nvidia-smi`
-query, `/proc` and `/sys` files, Win32 calls; never PowerShell). `plan.py` reads
+total and available RAM, the commit limit and the commit in use, physical cores
+and the disk type (one `nvidia-smi` query, `/proc` and `/sys` files, Win32 calls
+and the registry; never PowerShell). On Windows the commit limit comes from
+`GlobalMemoryStatusEx`, and the registry's `PagingFiles` says whether Windows
+may enlarge the page file; on Linux it is read from `/proc/meminfo` only with
+`vm.overcommit_memory = 2`, the only mode in which the kernel enforces it. `plan.py` reads
 the tensor sizes from the GGUF header and splits the weights per layer into
 experts and the rest; the q8_0 KV cache is counted only for the layers that keep
-one (when in doubt, everything is counted). The GPU holds a fixed reserve, the KV
-cache, the compute buffer, the non-expert parts and the output; the space left
-takes as many expert layers as possible (`--n-cpu-moe` keeps the others in
-RAM). If it does not fit, the context steps down to 32K. Look-up tables such as
+one (when in doubt, everything is counted). Only the layers the engine loads are
+counted: the MTP head (the last `nextn_predict_layers` blocks, `blk.N.nextn.*`
+tensors) is ignored by llama.cpp and takes neither VRAM nor KV cache. The VRAM
+estimate adds the weights on the GPU, the KV cache, the compute buffer, the
+projector and the driver's overhead (`DRIVER_OVERHEAD`); it must stay below the
+free VRAM at start minus 1 GiB (`DESKTOP_MARGIN`) for the desktop, the browser
+and Kira's window. When the free VRAM cannot be read, the plan assumes 1 GiB
+already in use (`VRAM_IN_USE_UNKNOWN`). The space left takes as many expert
+layers as possible (`--n-cpu-moe` keeps the others in RAM). If it does not fit,
+the context steps down to 32K. The micro-batch is 1024 when that keeps the
+context and costs at most two expert layers against 512, else 512. Look-up tables such as
 `per_layer_token_embd` stay in RAM through `--override-tensor`. Weights in RAM are
 mapped from the files: the plan counts as resident the allocated memory (KV and
 buffers in RAM, projector) and the weights read at every token (experts, layers,
@@ -220,22 +238,50 @@ output), not the tables read by rows (`COLD_RAM_PARTS`: look-up tables and the
 input embedding). If the available RAM cannot hold the resident part plus the
 reserve (the larger of 4 GB and 15%), the plan says "do not start" and proposes
 alternatives; if only the tables do not fit, it warns with
-`lookup_tables_from_disk`. Warnings and reasons are
-stable codes: the interface writes the text. `launch.py` (`launch_for`)
+`lookup_tables_from_disk`. The resident part also counts what grows with use, at
+its largest size, and the engine's own memory (`ENGINE_RAM`). A context
+checkpoint (`--ctx-checkpoints`) is the recurrent state plus the KV cache of the
+sliding windows (`checkpoint_bytes`); as many are kept as fit in
+`CHECKPOINTS_BUDGET` (1 GiB), between 4 and 32. The prompt cache
+(`--cache-ram`) takes the RAM left above the reserve, and the commit left above
+its reserve, minus one entry of the whole context (`cache_entry_bytes`: KV
+cache, recurrent state and checkpoints), which llama-server allocates before it
+drops old entries; at most 8 GiB in steps of 256 MiB, 0 when it cannot hold one
+entry, because llama-server would keep the last one beyond the limit anyway.
+llama-server's commit is the VRAM without the driver's overhead (Windows only),
+plus the private RAM, plus what the engine reserves without using it
+(`ENGINE_COMMIT`); mapped weights do not count. When, with its reserve
+(`COMMIT_RESERVE`), it exceeds the available commit, the plan warns
+(`commit_page_file_grows` when Windows manages the page file or may enlarge it
+enough, `commit_over_limit` when that is unknown) or says "do not start"
+(`commit_insufficient`, with `page_file_larger` and `free_commit` among the
+alternatives). Warnings and reasons are stable codes: the interface writes the
+text. `launch.py` (`launch_for`)
 chooses the context, asks for the plan with the hardware measured while Kira's
 llama-server is stopped and applies the configuration Kira Tune remembered when
-it still passes the RAM check; `ModelLaunch` carries the micro-batch, the
-batch, the projector's place and `--fit off`. `tune.py` prepares 3-4
+it still passes the RAM and commit checks; `ModelLaunch` carries the
+micro-batch, the batch, the projector's place, `--cache-ram`,
+`--ctx-checkpoints` and `--fit off`. `tune.py` prepares 3-4
 configurations near the plan, measures them with `trial.py` and remembers the
-fastest in `local-engine/tune.json` per model, computer, build and context; it
+fastest in `local-engine/tune.json` per model, computer, build and context (the
+configurations it tries never exceed the plan's usable VRAM: `TUNE_SLACK` is
+0); it
 changes configuration only when another one writes more than 3% faster, or
 writes as fast and reads more than 3% faster.
 `trial.py` starts llama-server with each configuration, sends one fixed request
 (about 900 tokens to read, 128 to write), reads the speeds from the server's
 `timings` and stops it; its log goes to `kira-tune.log`. The trial starts from
 Settings ("Optimize for this PC") through `backends/kira_local.py`. The
-estimate constants (reserves, compute buffer) must be calibrated with real
-measurements: they are at the top of `plan.py`.
+estimate constants (driver overhead, margin, compute buffer) are calibrated on
+llama-server's logs and must be checked again with real measurements when the
+build changes: they are at the top of `plan.py`, with the table of the measured
+points. `tests/test_local_engine_calibration.py` recomputes the measured runs
+from the model's real header (`tests/fixtures/qwen4-35b-iq2s-header.json`, only
+tensor names, shapes and types): the estimate must stay above the logged buffers
+plus the measured overhead and exceed them by at most 6%. The same file checks
+the checkpoints and the prompt cache entries against the log, the private RAM
+estimated after loading against the measured one (1.0 to 1.3 times) and the
+estimated commit against the measured one (1.0 to 1.15 times).
 
 `backends/local_progress.py` handles the long answers of local models (Ollama,
 Kira Local and the OpenAI-compatible endpoint on this computer or a private

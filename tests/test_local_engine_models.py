@@ -241,11 +241,12 @@ def test_launch_follows_kira_tunes_plan_and_keeps_the_lookup_table_in_ram(tmp_pa
     launch = planned.launch
     assert planned.can_start and planned.context_source == "ollama_modelfile" and planned.record is None
     assert launch.model == linked.model and launch.alias == "m" and launch.ctx_size == 65536
-    # Everything fits in 12 GB: every layer and the output on the GPU, the look-up table in RAM.
+    # Everything fits in 12 GB: every layer and the output on the GPU, the look-up table in RAM, and
+    # the big micro-batch costs nothing.
     assert launch.n_gpu_layers == 42 and launch.n_cpu_moe is None
     assert launch.override_tensor == ("per_layer_token_embd=CPU",)
     assert (launch.cache_type, launch.flash_attn, launch.threads) == ("q8_0", "on", 8)
-    assert (launch.ubatch_size, launch.batch_size, launch.fit) == (512, 2048, "off")
+    assert (launch.ubatch_size, launch.batch_size, launch.fit) == (1024, 2048, "off")
     assert planned.plan.launch == launch and planned.hardware.gpus
     # The chat's choice wins; the trained context is the ceiling.
     asked = launch_for(model, linked, _pc(), 32768, accelerator="cuda")
@@ -267,14 +268,15 @@ def test_launch_reuses_the_remembered_trial_and_refuses_when_the_ram_is_short(tm
     store = TuneStore(tmp_path / "tune.json")
     first = launch_for(model, linked, _pc(), None, accelerator="vulkan", store=store)
     assert first.launch.ctx_size == 8192 and first.record is None and first.model_key == model_key(model)
-    store.put(TuneRecord(first.model_key, first.hardware.fingerprint(), "b13120", 8192, None, 1024,
-                         first.plan.estimate.gpu_layers, 30.0, 400.0, "ubatch_1024", "2026-12-09T10:00:00+00:00"))
+    assert first.launch.ubatch_size == 1024
+    store.put(TuneRecord(first.model_key, first.hardware.fingerprint(), "b13120", 8192, None, 512,
+                         first.plan.estimate.gpu_layers, 30.0, 400.0, "ubatch_512", "2026-12-09T10:00:00+00:00"))
     tuned = launch_for(model, linked, _pc(), None, accelerator="vulkan", store=store)
-    assert tuned.record is not None and tuned.launch.ubatch_size == 1024
+    assert tuned.record is not None and tuned.launch.ubatch_size == 512
     assert "tuned_config" in [note.code for note in tuned.plan.warnings]
     # Another build of the engine has not been measured: the plan is used as computed.
     other = launch_for(model, linked, _pc(), None, accelerator="vulkan", store=store, engine="b99999")
-    assert other.record is None and other.launch.ubatch_size == 512
+    assert other.record is None and other.launch.ubatch_size == 1024
     # Too little free RAM: the plan says «do not start», with the numbers; nothing is raised here.
     refused = launch_for(model, linked, _pc(1.0), None, accelerator="vulkan", store=store)
     assert not refused.can_start and refused.record is None

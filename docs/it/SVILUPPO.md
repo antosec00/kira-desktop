@@ -173,15 +173,22 @@ Kira, dove l'app lo ritrova (il CUDA si scarica una volta sola): un motore già
 installato si verifica e si usa senza scriverci, e il download parte solo se
 nessun llama-server partito dal profilo è acceso; il banco non scrive
 `tune.json` e tiene il log di llama-server accanto al rapporto. Le opzioni
-`--n-cpu-moe`, `--ubatch-size`, `--projector gpu|ram|off`, `--threads` e `--mtp`
-cambiano il piano a mano; `--plan-only` stampa il piano e dice se si può avviare,
+`--n-cpu-moe`, `--ubatch-size`, `--projector plan|gpu|ram|off` (di serie dove lo
+mette il piano), `--threads` e `--mtp` cambiano il piano a mano; `--plan-only`
+stampa il piano, con il posto vero del proiettore, e dice se si può avviare,
 senza installare né avviare nulla. Un piano che dice «non avviare» non si forza,
 e l'avvio viene rifiutato se Ollama tiene un modello in memoria. Il rapporto
 mette le stime del piano accanto a ciò che llama-server scrive nel log
 (`--log-verbosity 4`: buffer dei pesi, della cache KV e di calcolo per
 dispositivo, strati sulla GPU, cache dell'indicizzatore, tensori MTP ignorati,
-stima di `--fit`) e ai picchi misurati di VRAM e RAM: servono a tarare le
-costanti in cima a `plan.py`. `--compare` resta valido tra Ollama e Kira Local e
+posto e buffer del proiettore, stima di `--fit`) e ai picchi misurati di VRAM e
+RAM, con il sovraccarico del driver (aumento della VRAM meno i buffer del log) e
+la VRAM rimasta libera al picco. Per llama-server registra anche la RAM privata
+(su Windows `PrivateWorkingSetSize`, su Linux `RssAnon`) e il commit (su Windows
+`PrivateUsage`, VRAM compresa), subito dopo il caricamento e al picco, accanto
+al commit del sistema: la tabella li confronta con la stima della RAM privata e
+del commit, senza e con cache dei prompt e punti di ripristino. Servono a tarare
+le costanti in cima a `plan.py`. `--compare` resta valido tra Ollama e Kira Local e
 riporta il rapporto mediano della velocità di scrittura. Le versioni recenti di
 Ollama eseguono i modelli con un proprio `llama-server.exe`: il banco lo conta
 tra i processi di Ollama e lo distingue da Kira Local per percorso.
@@ -205,14 +212,26 @@ processi figli finti.
 
 Kira Tune decide come dividere un modello tra GPU e RAM prima di avviare
 llama-server, senza leggere i pesi. `machine.py` misura VRAM totale e libera,
-RAM totale e disponibile, core fisici e tipo di disco (una query a
-`nvidia-smi`, file di `/proc` e `/sys`, chiamate Win32; mai PowerShell).
+RAM totale e disponibile, limite di commit e commit in uso, core fisici e tipo
+di disco (una query a `nvidia-smi`, file di `/proc` e `/sys`, chiamate Win32 e
+il registro; mai PowerShell). Il limite di commit su Windows viene da
+`GlobalMemoryStatusEx`, e `PagingFiles` del registro dice se Windows può
+allargare il file di paging; su Linux si legge da `/proc/meminfo` solo con
+`vm.overcommit_memory = 2`, l'unico modo in cui il kernel lo applica.
 `plan.py` legge dall'intestazione GGUF le dimensioni dei tensori e divide i pesi
 per strato in esperti e resto; cache KV q8_0 solo per gli strati che la tengono
-(nei dubbi conta tutto). Sulla GPU vanno un margine fisso, cache KV, buffer di
-calcolo, parti non esperte e output; nello spazio che resta, quanti più strati
-di esperti possibile (`--n-cpu-moe` lascia in RAM gli altri). Se non entra, il
-contesto scende fino a 32K. Le tabelle di consultazione come
+(nei dubbi conta tutto). Conta solo gli strati che il motore carica: la testa MTP
+(gli ultimi `nextn_predict_layers` blocchi, tensori `blk.N.nextn.*`) è ignorata
+da llama.cpp e non occupa né VRAM né cache KV. La stima della VRAM somma pesi
+sulla GPU, cache KV, buffer di calcolo, proiettore e il sovraccarico del driver
+(`DRIVER_OVERHEAD`); deve restare sotto la VRAM libera all'avvio meno 1 GiB
+(`DESKTOP_MARGIN`) per il desktop, il browser e la finestra di Kira. Se la VRAM
+libera non si legge, il piano considera già occupato 1 GiB
+(`VRAM_IN_USE_UNKNOWN`). Nello spazio che resta vanno quanti più strati di
+esperti possibile (`--n-cpu-moe` lascia in RAM gli altri). Se non entra, il
+contesto scende fino a 32K. Il micro-batch è 1024 se entra con lo stesso
+contesto e costa al massimo due strati di esperti rispetto a 512, altrimenti
+512. Le tabelle di consultazione come
 `per_layer_token_embd` restano in RAM con `--override-tensor`. I pesi in RAM
 sono mappati dai file: il piano conta come residenti la memoria allocata (KV e
 buffer in RAM, proiettore) e i pesi letti a ogni token (esperti, strati, output),
@@ -220,22 +239,49 @@ non le tabelle lette a righe (`COLD_RAM_PARTS`: tabelle di consultazione ed
 embedding di ingresso). Se la RAM disponibile non basta per la parte residente
 più il margine (il più grande tra 4 GB e il 15%), il piano dice «non avviare» e
 propone alternative; se mancano solo le tabelle, avvisa con
-`lookup_tables_from_disk`. Avvisi e
-motivi sono codici stabili: i testi li scrive l'interfaccia. `launch.py`
+`lookup_tables_from_disk`. La parte residente conta anche ciò che cresce con
+l'uso, alla dimensione massima, e la memoria del motore (`ENGINE_RAM`). I punti
+di ripristino (`--ctx-checkpoints`) valgono lo stato ricorrente più la cache KV
+delle finestre scorrevoli (`checkpoint_bytes`); se ne tengono quanti stanno in
+`CHECKPOINTS_BUDGET` (1 GiB), tra 4 e 32. La cache dei prompt (`--cache-ram`)
+prende la RAM che resta sopra la riserva, e il commit che resta sopra la sua
+riserva, meno una voce del contesto intero (`cache_entry_bytes`: cache KV, stato
+ricorrente e punti di ripristino), che llama-server alloca prima di togliere le
+voci vecchie; al massimo 8 GiB a passi di 256 MiB, 0 se non regge almeno una
+voce, perché llama-server terrebbe comunque l'ultima oltre il limite. Il commit
+di llama-server è la VRAM senza il sovraccarico del driver (solo su Windows),
+più la RAM privata, più quello che il motore riserva senza usarlo
+(`ENGINE_COMMIT`); i pesi mappati non contano. Se con la riserva
+(`COMMIT_RESERVE`) supera il commit disponibile il piano avvisa
+(`commit_page_file_grows` se Windows gestisce il file di paging o può
+allargarlo abbastanza, `commit_over_limit` se non si sa) o dice «non avviare»
+(`commit_insufficient`, con `page_file_larger` e `free_commit` tra le
+alternative). Avvisi e motivi sono codici stabili: i testi li scrive
+l'interfaccia. `launch.py`
 (`launch_for`) sceglie il contesto, chiede il piano con l'hardware misurato a
 llama-server di Kira fermo e applica la configurazione ricordata da Kira Tune
-se passa ancora il controllo della RAM; `ModelLaunch` porta micro-batch, batch,
-posto del proiettore e `--fit off`. `tune.py` prepara 3-4 configurazioni vicine
+se passa ancora il controllo della RAM e del commit; `ModelLaunch` porta
+micro-batch, batch, posto del proiettore, `--cache-ram`, `--ctx-checkpoints` e
+`--fit off`. `tune.py` prepara 3-4 configurazioni vicine
 al piano, le misura con `trial.py` e ricorda la più veloce in
-`local-engine/tune.json` per modello, PC, build e contesto; cambia
+`local-engine/tune.json` per modello, PC, build e contesto (le configurazioni
+provate non superano la VRAM utilizzabile del piano: `TUNE_SLACK` è 0); cambia
 configurazione solo se scrive più veloce di oltre il 3%, o se a parità di
 scrittura legge più veloce di oltre il 3%. `trial.py` avvia
 llama-server con ogni configurazione, manda una richiesta fissa (circa 900 token
 da leggere, 128 da scrivere), legge le velocità dai `timings` del server e lo
 ferma; il log va in `kira-tune.log`. La prova parte dalle Impostazioni
 («Ottimizza per questo PC») tramite `backends/kira_local.py`. Le costanti delle
-stime (margini, buffer di calcolo) vanno tarate con le misure vere: stanno in
-cima a `plan.py`.
+stime (sovraccarico del driver, margine, buffer di calcolo) sono tarate sui log
+di llama-server e vanno ricontrollate con le misure vere quando cambia la build:
+stanno in cima a `plan.py`, con la tabella dei punti misurati.
+`tests/test_local_engine_calibration.py` ricalcola le corse misurate
+dall'intestazione vera del modello (`tests/fixtures/qwen4-35b-iq2s-header.json`,
+solo nomi, forme e tipi dei tensori): la stima deve restare sopra i buffer del
+log più il sovraccarico misurato e superarli al massimo del 6%. Lo stesso file
+confronta i punti di ripristino e le voci della cache dei prompt con il log, la
+RAM privata stimata dopo il caricamento con quella misurata (tra 1,0 e 1,3
+volte) e il commit stimato con quello misurato (tra 1,0 e 1,15 volte).
 
 `backends/local_progress.py` gestisce le risposte lunghe dei modelli locali
 (Ollama, Kira Local e l'endpoint compatibile OpenAI su questo computer o in rete

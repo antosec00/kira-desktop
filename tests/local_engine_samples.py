@@ -1,5 +1,6 @@
 """Synthetic GGUF headers and hardware profiles for the Kira Tune tests."""
 
+import json
 from pathlib import Path
 
 from kira.local_engine.gguf import GgufHeader, TensorInfo
@@ -7,10 +8,21 @@ from kira.local_engine.machine import GIB, MIB, DiskInfo, GpuMemory, HardwarePro
 
 Q8_0, Q5_K, IQ2_S, BF16, F32 = 8, 13, 22, 30, 0
 MODEL = Path("model-00001-of-00002.gguf")
+QWEN4_HEADER = Path(__file__).parent / "fixtures" / "qwen4-35b-iq2s-header.json"
+
+
+def qwen4_header() -> list[GgufHeader]:
+    """The real header of Qwen4-35B-A3B GSQ-RCO IQ2_S (names, shapes, types; no weights), the model
+    measured with llama-server b13120: the plan's estimates are checked against its logs."""
+    data = json.loads(QWEN4_HEADER.read_text(encoding="utf-8"))
+    return [GgufHeader(piece["version"], len(piece["tensors"]), piece["metadata"],
+                       [TensorInfo(name, tuple(dims), kind) for name, dims, kind in piece["tensors"]])
+            for piece in data["pieces"]]
 
 
 def qwen_like(blocks: int = 41, interval: int = 4) -> list[GgufHeader]:
-    """A header shaped like the owner's Qwen4-35B-A3B IQ2_S, with the ngram table as a second piece."""
+    """A header shaped like the owner's Qwen4-35B-A3B IQ2_S, with the ngram table as a second piece
+    and a multi-token prediction head as the last block (``nextn_predict_layers = 1``)."""
     attention = [(index + 1) % interval == 0 or index == blocks - 1 for index in range(blocks)]
     metadata = {
         "general.architecture": "qwen4exp", "general.name": "Synthetic Qwen4", "general.file_type": 28,
@@ -24,6 +36,7 @@ def qwen_like(blocks: int = 41, interval: int = 4) -> list[GgufHeader]:
         "qwen4exp.ssm.inner_size": 4096, "qwen4exp.full_attention_interval": interval,
         "qwen4exp.hyper_connection.count": 4, "qwen4exp.attention.indexer.key_length": 128,
         "qwen4exp.attention.recurrent_layers": [not flag for flag in attention],
+        "qwen4exp.nextn_predict_layers": 1,
     }
     tensors = [TensorInfo("token_embd.weight", (2048, 248320), BF16),
                TensorInfo("output.weight", (2048, 248320), Q5_K),
@@ -44,6 +57,9 @@ def qwen_like(blocks: int = 41, interval: int = 4) -> list[GgufHeader]:
             tensors += [TensorInfo(block + "attn_qkv_gate.weight", (2048, 12288), Q8_0),
                         TensorInfo(block + "ssm_out.weight", (4096, 2048), Q8_0),
                         TensorInfo(block + "ssm_a", (32,), F32)]
+        if index == blocks - 1:
+            tensors += [TensorInfo(block + "nextn.eh_proj.weight", (4096, 2048), Q8_0),
+                        TensorInfo(block + "nextn.enorm.weight", (2048,), F32)]
     first = GgufHeader(3, len(tensors), metadata, tensors)
     second = GgufHeader(3, 1, {"split.count": 2, "split.no": 1},
                         [TensorInfo("per_layer_token_embd.weight", (128, 160_003_584), Q8_0)])

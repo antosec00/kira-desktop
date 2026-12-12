@@ -1752,18 +1752,74 @@ reading only the GGUF file's header:
   restarting) a model, Kira stops its llama-server and then measures free VRAM,
   available RAM, physical cores and disk type. This way the memory held by the
   old server does not look used by other programs.
-- **It computes the plan.** The GPU holds a fixed margin for the desktop and the
-  driver, the KV cache, the compute buffer, the attention and shared parts of
-  every layer and the output; the space left takes as many expert layers as
-  possible, the others stay in RAM. If the VRAM is not enough the context steps
-  down, to 32K at most. When the VRAM is tight, the **image projector stays in
-  RAM** (`--no-mmproj-offload`): vision works, more slowly, and the GPU keeps a
-  few more expert layers.
+- **It computes the plan.** The GPU holds the KV cache, the compute buffer, the
+  attention and shared parts of every layer and the output, plus the memory the
+  driver itself uses (about 256 MB); the space left takes as many expert layers
+  as possible, the others stay in RAM. Kira always leaves at least **1 GB of the
+  GPU** free for the desktop, the browser and its own window; when it does not
+  know how much GPU memory is free, it assumes 1 GB already in use. The
+  multi-token prediction (MTP) head, which llama.cpp does not load, is not
+  counted. If the VRAM is not enough the context steps down, to 32K at most.
+  When the VRAM is tight, the **image projector stays in RAM**
+  (`--no-mmproj-offload`): vision works, more slowly, and the GPU keeps a few
+  more expert layers.
+- **Micro-batch.** Kira uses 1024 instead of 512 when that keeps the same
+  context and costs at most two expert layers in RAM: reading long texts is
+  30-50% faster.
 - **Warnings.** Context reduced, projector in RAM, model only partly on the GPU,
-  tight RAM, GPU already used by other programs, Kira Tune's configuration in
-  use: they appear in the chat's **KIRA LOCAL** row at start and in **Settings →
-  Connections → Kira Local**, with the last plan (context, GB of GPU and RAM,
-  experts in RAM).
+  tight RAM, chat cache reduced or off, page file to be enlarged, GPU already
+  used by other programs, Kira Tune's configuration in use: they appear in the
+  chat's **KIRA LOCAL** row at start and in **Settings → Connections → Kira
+  Local**, with the last plan (context, GB of GPU and RAM, experts in RAM).
+
+### Memory that grows with use
+
+While it works, llama-server keeps two things in RAM that are empty at start and
+then grow. Kira counts and limits both, and always passes the values to
+llama-server:
+
+- **The chat cache** (`--cache-ram`). When another chat arrives, the one
+  llama-server is working on is copied to RAM; when it comes back, it resumes
+  from there instead of being read again from the start: on a long chat that
+  saves from tens of seconds to a few minutes. llama.cpp gives it up to 8 GB.
+  Kira leaves it what is left of the RAM after everything else and after the
+  reserve for the system, at most 8 GB, keeping in mind that llama-server copies
+  a whole chat before dropping the oldest ones. If there is no room even for one
+  chat of the chosen context, the cache is off: everything works, but going back
+  to a long chat means reading it again. On a PC with 40 GB of RAM it stays at
+  8 GB.
+- **The checkpoints** (`--ctx-checkpoints`). Some models (with a recurrent
+  state, such as the hybrid Qwen models, or with a sliding window) cannot step
+  back in their memory: llama-server saves a copy of it at a few points of each
+  request and restarts from there when the next request begins the same way, as
+  in agent turns. Each checkpoint weighs as much as that state (about 64 MB for
+  Qwen4 35B); Kira keeps at most 1 GB of them, that is 16 for that model, enough
+  for the agent turns measured.
+
+### Windows' commit limit
+
+Windows keeps count of the memory programs reserve (the **commit**): it cannot
+exceed the RAM plus the page file. It also counts the memory a program uses on
+the graphics card: llama-server therefore reserves about as much as its VRAM
+plus its RAM, even if it takes little RAM (at 64K on a 12 GB card: about 12.7 GB
+reserved, 1.4 GB really in RAM). The weights read from the model files do not
+count.
+
+Kira reads the limit and how much is already reserved, and estimates how much
+llama-server will reserve, cache and checkpoints included, plus a 2 GB margin
+for the other programs. The chat cache shrinks first. If that is still not
+enough:
+
+- if Windows manages the page file by itself, Kira starts the model and warns:
+  Windows will enlarge it;
+- if Kira does not know whether the page file can grow, it starts and warns;
+- if the page file has a fixed size and it is not enough, **Kira does not start
+  the model**: llama-server or other programs would fail while reserving memory.
+  The **KIRA LOCAL** row says how many GB are missing and suggests letting
+  Windows manage the page file (or enlarging it) or closing programs.
+
+On Linux the limit only counts with strict overcommit
+(`vm.overcommit_memory = 2`), and the graphics card's memory is not part of it.
 
 ### Protection from freezes
 
@@ -1772,8 +1828,9 @@ mapped): Windows can drop those pages and read them again when needed, but it
 never writes them to the disk. Kira therefore tells two parts apart:
 
 - **what must stay in RAM**: the memory llama-server allocates (KV cache and
-  buffers in RAM, the image projector) and the weights read at every token
-  (experts, layers and output kept in RAM);
+  buffers in RAM, the image projector, the engine's own memory, about 0.5 GB,
+  and the chat cache and the checkpoints at their largest size) and the weights
+  read at every token (experts, layers and output kept in RAM);
 - **the tables read a few rows at a time**, such as the ngram table of some
   models and the input embedding, which may stay partly on the disk.
 
@@ -1786,7 +1843,8 @@ read again from the disk, more slowly, with no writes and no freeze.
 
 The **KIRA LOCAL** row and the error card (`LOCAL_PLAN_REFUSED`) say, in Italian
 and English, how much RAM would be needed and how much is available, how much
-VRAM the plan would use, and what you can do:
+VRAM the plan would use, and what you can do (for the commit limit, see
+above):
 
 - choose a smaller context in **Requested context** (Kira names the first one
   that fits, never below 32K);
@@ -1805,8 +1863,9 @@ model Kira Local started, with its context. After the first successful start of
 a model, the **KIRA LOCAL** row suggests it once.
 
 - Kira tries 3-4 configurations near the plan: the plan itself, two expert
-  layers more or fewer on the GPU, another micro-batch. Each must pass the RAM
-  check.
+  layers more or fewer on the GPU, another micro-batch (512 or 1024, then 256).
+  Each must pass the RAM and commit checks and leave free on the GPU the same
+  1 GB margin as the plan.
 - For each one it starts llama-server, sends a fixed request (about 900 tokens
   to read, 128 to write), reads the speeds llama-server itself reports
   (`timings`: tokens per second read and written) and stops it. A configuration

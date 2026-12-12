@@ -26,16 +26,17 @@ from typing import Any
 from kira.domain.paths import Paths
 from kira.local_engine.gguf import GgufHeader
 from kira.local_engine.machine import HardwareProfile
-from kira.local_engine.plan import (DRIVER_RESERVE, Estimate, LoadPlan, ModelLayout, PlanNote,
-                                    with_overrides)
+from kira.local_engine.plan import Estimate, LoadPlan, ModelLayout, PlanNote, with_overrides
 from kira.local_engine.supervisor import ModelLaunch
 
 TUNE_FORMAT = 1
 MOE_STEP = 2
-UBATCH_ALTERNATIVES = (1024, 256)
+# The plan already chooses 512 or 1024: the trial tries the other one first, then 256.
+UBATCH_ALTERNATIVES = (1024, 512, 256)
 MAX_CANDIDATES = 4
-# A candidate may exceed the VRAM estimate by this much: the trial, not the estimate, decides.
-TUNE_SLACK = DRIVER_RESERVE // 2
+# A candidate may exceed the VRAM budget by this much. None: the trial must not eat into the
+# 1 GiB the plan leaves free for the desktop, the browser and Kira's window.
+TUNE_SLACK = 0
 # Differences within this share are measurement noise: they do not change the choice.
 NEAR_SHARE = 0.03
 DEFAULT_TRIAL_SECONDS = 150.0
@@ -60,7 +61,7 @@ class TuneCandidate:
 
 
 def _fits(est: Estimate) -> bool:
-    return est.fits_ram and est.vram_needed <= est.vram_budget + TUNE_SLACK
+    return est.fits_ram and not est.commit_blocked and est.vram_needed <= est.vram_budget + TUNE_SLACK
 
 
 def candidates(plan: LoadPlan, layout: ModelLayout, hardware: HardwareProfile, *,

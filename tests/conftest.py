@@ -50,12 +50,21 @@ def _isolated_user_environment(tmp_path_factory):
             patch.setenv(name, str(directory))
         patch.setenv("DBUS_SESSION_BUS_ADDRESS", f"unix:path={root / 'no-session-bus'}")
         patch.setenv("TZ", "UTC")
-        time.tzset()
+        _tzset()
         try:
             yield root
         finally:
             patch.undo()
-            time.tzset()
+            _tzset()
+
+
+def _tzset() -> None:
+    """Apply TZ to the time functions. ``time.tzset`` exists only on Unix: on Windows the C
+    runtime reads TZ once at start, so the suite keeps the PC's own time zone there (the
+    child processes it starts still inherit TZ=UTC)."""
+    tzset = getattr(time, "tzset", None)
+    if tzset is not None:
+        tzset()
 
 
 class _NoDetachedService:

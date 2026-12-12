@@ -77,6 +77,10 @@ class ModelLaunch:
     fit: str | None = "off"
     """llama.cpp's own ``--fit`` (``on`` by default in b13120): it would re-measure the free memory and
     change unset values before loading. Kira's plan sets them, so it is off; None leaves the default."""
+    cache_ram_mib: int | None = None
+    """The prompt cache's limit in MiB (``--cache-ram``, 0 turns it off); None leaves llama.cpp's 8192."""
+    ctx_checkpoints: int | None = None
+    """Context checkpoints per slot (``--ctx-checkpoints``); None leaves llama.cpp's 32."""
     extra: tuple[str, ...] = field(default=())
     """Further vetted options from Kira's own plans; never user free text."""
 
@@ -84,7 +88,7 @@ class ModelLaunch:
 _FORBIDDEN = ("--slot-save-path", "--host", "--port", "--api-key", "--api-key-file", "--webui", "--ui",
               "--connect", "--connect-code", "--tools", "--mcp-servers-config", "--mcp-servers-json",
               "--ui-mcp-proxy", "--webui-mcp-proxy", "--props", "--model", "-m", "--hf-repo", "-hf",
-              "--fit", "-fit")
+              "--fit", "-fit", "--cache-ram", "-cram", "--ctx-checkpoints", "--swa-checkpoints")
 
 
 def build_command(server: Path, launch: ModelLaunch, port: int) -> list[str]:
@@ -113,6 +117,12 @@ def build_command(server: Path, launch: ModelLaunch, port: int) -> list[str]:
         if launch.fit not in ("on", "off"):
             raise ValueError("fit must be 'on' or 'off'")
         command += ["--fit", launch.fit]
+    if launch.cache_ram_mib is not None:
+        if launch.cache_ram_mib < 0:
+            raise ValueError("cache_ram_mib must not be negative: -1 would mean no limit")
+        command += ["--cache-ram", str(int(launch.cache_ram_mib))]
+    if launch.ctx_checkpoints is not None:
+        command += ["--ctx-checkpoints", str(int(launch.ctx_checkpoints))]
     if launch.mmproj is not None:
         command += ["--mmproj", str(launch.mmproj)]
         if not launch.mmproj_offload:

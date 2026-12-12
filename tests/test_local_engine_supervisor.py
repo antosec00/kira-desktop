@@ -73,6 +73,13 @@ def test_command_line_is_local_only_and_never_carries_the_key(tmp_path):
         tmp_path / "m.gguf", ubatch_size=1024, batch_size=2048, mmproj=tmp_path / "p.gguf",
         mmproj_offload=False), 1)
     assert "--ubatch-size 1024 --batch-size 2048" in " ".join(tuned) and tuned[-1] == "--no-mmproj-offload"
+    # The plan always passes the prompt cache and the checkpoints; -1 (no limit) is never sent.
+    memory = " ".join(build_command(tmp_path / "s", ModelLaunch(tmp_path / "m", cache_ram_mib=0, ctx_checkpoints=16), 1))
+    assert "--cache-ram 0 --ctx-checkpoints 16" in memory
+    with pytest.raises(ValueError):
+        build_command(tmp_path / "s", ModelLaunch(tmp_path / "m", cache_ram_mib=-1), 1)
+    with pytest.raises(ValueError):
+        build_command(tmp_path / "s", ModelLaunch(tmp_path / "m", extra=("--cache-ram", "-1")), 1)
     with pytest.raises(ValueError):
         build_command(tmp_path / "s", ModelLaunch(tmp_path / "m", extra=("--fit", "on")), 1)
     with pytest.raises(ValueError):

@@ -466,8 +466,8 @@ async def test_a_start_that_would_exhaust_the_ram_is_refused_with_the_numbers_an
     from kira.ui.kira_local import plan_summary_text, progress_text
     from kira.ui.run_errors import run_error_presentation
 
-    # 16 GB of RAM, 7.5 free: 131072 tokens of context would need more than that.
-    service, project = await kira(machine=lambda _path: profile(16, 7.5))
+    # 16 GB of RAM, 8 free: 131072 tokens of context would need more than that.
+    service, project = await kira(machine=lambda _path: profile(16, 8))
     session = await new_chat(service, project, model="beta")
     await service.dispatch("session.configure", {"project_id": project["id"], "session_id": session["id"],
                                                  "model": "beta", "num_ctx": 131072})
@@ -478,7 +478,7 @@ async def test_a_start_that_would_exhaust_the_ram_is_refused_with_the_numbers_an
     plan = outcome["plan"]
     assert outcome["error_code"] == "LOCAL_PLAN_REFUSED" and plan["can_start"] is False
     blocker = plan["blockers"][0]
-    assert blocker["code"] == "ram_insufficient" and blocker["available"] == int(7.5 * GIB)
+    assert blocker["code"] == "ram_insufficient" and blocker["available"] == 8 * GIB
     assert blocker["needed"] > blocker["available"] and blocker["missing"] == blocker["needed"] - blocker["available"]
     assert {"code": "reduce_context", "context": 65536} in plan["alternatives"]
     assert "close_programs" in [note["code"] for note in plan["alternatives"]]
@@ -489,7 +489,7 @@ async def test_a_start_that_would_exhaust_the_ram_is_refused_with_the_numbers_an
     refused = notice(service, failed["id"], "refused")
     assert refused["plan"] == plan
     text = progress_text(refused)
-    assert "non ha avviato beta" in text and "7,5 GB" in text and "65536" in text and "chiudere programmi" in text
+    assert "non ha avviato beta" in text and "8,0 GB" in text and "65536" in text and "chiudere programmi" in text
     card = run_error_presentation({**failed, "outcome": outcome}, "", fallback_model="beta")
     assert card["summary"] == text
     status = await account(service, "status")
@@ -503,8 +503,8 @@ async def test_a_start_that_would_exhaust_the_ram_is_refused_with_the_numbers_an
 async def test_plan_warnings_reach_the_kira_local_row_and_settings_and_the_trial_is_suggested_once(kira):
     from kira.ui.kira_local import plan_summary_text, progress_text
 
-    # 64 GB with 13.5 free: the reserve (15%) leaves only about 1 GB of margin.
-    service, project = await kira(machine=lambda _path: profile(64, 13.5))
+    # 64 GB with 14 free: the reserve (15%) leaves only about 1 GB of margin.
+    service, project = await kira(machine=lambda _path: profile(64, 14))
     session = await new_chat(service, project)
     completed = await turn(service, session, 0)
     assert completed["state"] == "completed", completed["error"]
@@ -691,3 +691,19 @@ def test_plan_and_tune_texts_are_translated_and_read_well():
     assert texts.tune_text({"state": "running", "model": "m", "step": 2, "total": 4}).startswith(
         "Kira Tune prova la configurazione 2 di 4")
     assert "annullata" in texts.tune_text({"state": "cancelled"})
+    # Prompt cache and commit limit: the sentences carry the numbers.
+    memory = texts.plan_warnings_text([
+        {"code": "prompt_cache_reduced", "cache_ram": 0, "default": 8 * GIB},
+        {"code": "prompt_cache_reduced", "cache_ram": 2 * GIB, "default": 8 * GIB},
+        {"code": "commit_page_file_grows", "needed": 16 * GIB, "available": 12 * GIB, "missing": 4 * GIB},
+        {"code": "commit_over_limit", "needed": 16 * GIB, "available": 12 * GIB, "missing": 4 * GIB}])
+    assert "Cache delle chat spenta" in memory[0] and "ridotta a 2,0 GB (di solito 8,0 GB)" in memory[1]
+    assert "allargherà il file di paging" in memory[2] and "16,0 GB" in memory[2] and "12,0 GB" in memory[2]
+    assert "non sa se Windows può allargare" in memory[3]
+    refused = texts.refusal_text("qwen", {
+        "commit": {"reserve": 2 * GIB}, "ram": {"resident": 6 * GIB, "reserve": 4 * GIB, "available": 12 * GIB},
+        "blockers": [{"code": "commit_insufficient", "needed": 16 * GIB, "available": 11 * GIB, "missing": 5 * GIB}],
+        "alternatives": [{"code": "page_file_larger", "size": 5 * GIB}, {"code": "free_commit", "free": 5 * GIB}]})
+    assert "Windows non può riservargli abbastanza memoria" in refused and "16,0 GB" in refused
+    assert "file di paging, o allargarlo di almeno 5,0 GB" in refused and "liberare almeno 5,0 GB di memoria" in refused
+    assert "per non bloccare il PC" not in refused

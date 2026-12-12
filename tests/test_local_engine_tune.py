@@ -7,9 +7,9 @@ from local_engine_samples import MODEL, pc, qwen_like
 import pytest
 
 from kira.local_engine.machine import GIB
-from kira.local_engine.plan import layout_from_headers, plan_launch
+from kira.local_engine.plan import layout_from_headers, plan_launch, with_overrides
 from kira.local_engine.supervisor import build_command
-from kira.local_engine.tune import (Measurement, TuneRecord, TuneResult, TuneStore, apply_record,
+from kira.local_engine.tune import (TUNE_SLACK, Measurement, TuneRecord, TuneResult, TuneStore, apply_record,
                                     candidates, choose_best, model_fingerprint, run_tune)
 
 
@@ -30,11 +30,16 @@ def test_candidates_are_near_the_plan_and_pass_the_ram_check(qwen, owner_plan):
     assert 3 <= len(trial) <= 4 and len(set(labels)) == len(labels)
     base = owner_plan.launch.n_cpu_moe
     by_label = {candidate.label: candidate for candidate in trial}
-    assert by_label["more_experts_on_gpu"].n_cpu_moe == base - 2
+    # The plan fills the VRAM to the margin: two more expert layers would exceed it by more than
+    # the trial's slack, so they are not tried.
+    more, _ = with_overrides(owner_plan, qwen, pc(12, 40), n_cpu_moe=base - 2)
+    assert more.vram_needed > more.vram_budget + TUNE_SLACK and "more_experts_on_gpu" not in by_label
     assert by_label["fewer_experts_on_gpu"].n_cpu_moe == base + 2
-    bigger = by_label["ubatch_1024"]
-    assert bigger.ubatch == 1024 and bigger.n_cpu_moe >= base
-    assert (bigger.launch.ubatch_size, bigger.launch.batch_size, bigger.launch.extra) == (1024, 2048, ())
+    # The plan already takes the big micro-batch: the trial tries 512, with as many experts on the GPU.
+    assert owner_plan.estimate.ubatch == 1024
+    smaller = by_label["ubatch_512"]
+    assert smaller.ubatch == 512 and smaller.n_cpu_moe <= base
+    assert (smaller.launch.ubatch_size, smaller.launch.batch_size, smaller.launch.extra) == (512, 2048, ())
     for candidate in trial:
         assert candidate.estimate.fits_ram and candidate.launch.ctx_size == 65536
         build_command(MODEL, candidate.launch, 1)  # every option is accepted by the supervisor
@@ -55,7 +60,7 @@ def test_cpu_only_candidates_vary_the_micro_batch(qwen):
 
 async def test_run_tune_keeps_the_fastest_and_survives_failures(qwen, owner_plan):
     trial = candidates(owner_plan, qwen, pc(12, 40))
-    speeds = {"plan": 20.0, "more_experts_on_gpu": None, "fewer_experts_on_gpu": 18.0, "ubatch_1024": 24.0}
+    speeds = {"plan": 20.0, "more_experts_on_gpu": None, "fewer_experts_on_gpu": 18.0, "ubatch_512": 24.0}
     seen = []
 
     async def measure(candidate):
@@ -67,7 +72,7 @@ async def test_run_tune_keeps_the_fastest_and_survives_failures(qwen, owner_plan
 
     result = await run_tune(trial, measure)
     assert seen == [candidate.label for candidate in trial]
-    assert result.best.label == "ubatch_1024" and result.best_measurement.generation_tps == 24.0
+    assert result.best.label == "ubatch_512" and result.best_measurement.generation_tps == 24.0
     assert not result.stopped_early and len(result.results) == len(trial)
 
 
@@ -116,8 +121,8 @@ def test_choose_best_prefers_prompt_speed_among_near_ties(qwen, owner_plan):
 
 def _record(plan, **changes):
     values = {"model": "m1", "machine": "pc1", "engine": "b13120", "context": plan.context,
-              "n_cpu_moe": plan.launch.n_cpu_moe - 2, "ubatch": 512, "gpu_layers": plan.estimate.gpu_layers,
-              "generation_tps": 25.0, "prompt_tps": 400.0, "label": "more_experts_on_gpu",
+              "n_cpu_moe": plan.launch.n_cpu_moe + 2, "ubatch": 512, "gpu_layers": plan.estimate.gpu_layers,
+              "generation_tps": 25.0, "prompt_tps": 400.0, "label": "fewer_experts_on_gpu",
               "tuned_at": "2026-12-09T20:00:00+00:00"}
     values.update(changes)
     return TuneRecord(**values)
@@ -169,7 +174,7 @@ def test_record_from_result_and_fingerprints(qwen, owner_plan):
 def test_apply_record_reuses_a_safe_configuration_only(qwen, owner_plan):
     hardware = pc(12, 40)
     tuned = apply_record(owner_plan, qwen, hardware, _record(owner_plan))
-    assert tuned.launch.n_cpu_moe == owner_plan.launch.n_cpu_moe - 2
+    assert tuned.launch.n_cpu_moe == owner_plan.launch.n_cpu_moe + 2
     assert tuned.warnings[-1].code == "tuned_config"
     assert apply_record(owner_plan, qwen, hardware, None) is owner_plan
     assert apply_record(owner_plan, qwen, hardware, _record(owner_plan, context=262144)) is owner_plan
@@ -177,7 +182,7 @@ def test_apply_record_reuses_a_safe_configuration_only(qwen, owner_plan):
     busy = pc(12, 40, 12.0)
     plan_now = plan_launch(qwen, MODEL, busy, 65536)
     assert plan_now.can_start
-    more_ram = _record(plan_now, n_cpu_moe=41)
+    more_ram = _record(plan_now, n_cpu_moe=40)
     skipped = apply_record(plan_now, qwen, busy, more_ram)
     assert skipped.launch == plan_now.launch and skipped.warnings[-1].code == "tuned_config_skipped"
     assert plan_now.estimate.ram_available == 12 * GIB

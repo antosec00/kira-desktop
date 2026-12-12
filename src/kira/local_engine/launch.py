@@ -103,12 +103,20 @@ def refusal_message(model: str, plan: dict[str, Any]) -> str:
     """The service's English sentence for a refused start; the interface writes its own, translated."""
     ram = plan.get("ram") or {}
     vram = plan.get("vram") or {}
-    needed = int(ram.get("needed") or 0) + int(ram.get("reserve") or 0)
-    text = (f"Kira Local did not start {model} to keep this PC from freezing: it needs {_gb(needed)} GB of RAM "
-            f"(including a {_gb(ram.get('reserve'))} GB reserve for the system) and {_gb(ram.get('available'))} GB "
-            "are available.")
-    if vram.get("budget"):
-        text += f" On the GPU the plan uses {_gb(vram.get('needed'))} of {_gb(vram.get('budget'))} usable GB."
+    blockers = plan.get("blockers") or []
+    if blockers and blockers[0].get("code") == "commit_insufficient":
+        blocker = blockers[0]
+        text = (f"Kira Local did not start {model}: Windows cannot reserve enough memory for it. It needs "
+                f"{_gb(blocker.get('needed'))} GB of RAM plus page file (including a margin for the other programs, "
+                f"and its GPU memory, which Windows counts too) and {_gb(blocker.get('available'))} GB are left; "
+                "the page file cannot grow enough.")
+    else:
+        needed = int(ram.get("needed") or 0) + int(ram.get("reserve") or 0)
+        text = (f"Kira Local did not start {model} to keep this PC from freezing: it needs {_gb(needed)} GB of RAM "
+                f"(including a {_gb(ram.get('reserve'))} GB reserve for the system) and "
+                f"{_gb(ram.get('available'))} GB are available.")
+        if vram.get("budget"):
+            text += f" On the GPU the plan uses {_gb(vram.get('needed'))} of {_gb(vram.get('budget'))} usable GB."
     options = []
     for note in plan.get("alternatives") or []:
         code = note.get("code")
@@ -116,6 +124,10 @@ def refusal_message(model: str, plan: dict[str, Any]) -> str:
             options.append(f"choose a context of {note.get('context')} tokens (Requested context)")
         elif code == "close_programs":
             options.append(f"close programs to free at least {_gb(note.get('free'))} GB of RAM")
+        elif code == "page_file_larger":
+            options.append(f"let Windows manage the page file size, or enlarge it by at least {_gb(note.get('size'))} GB")
+        elif code == "free_commit":
+            options.append(f"close programs to free at least {_gb(note.get('free'))} GB of memory")
         elif code == "smaller_quantization":
             options.append(f"use a smaller quantization, with weights under {_gb(note.get('max_weights'))} GB")
     if options:

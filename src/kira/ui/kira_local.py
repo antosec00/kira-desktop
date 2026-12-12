@@ -73,6 +73,22 @@ def plan_note_text(note: Any) -> str | None:
                   "calcolato.")
     if code == "slow_disk":
         return tr("Il modello è su un disco meccanico: il caricamento sarà lento.")
+    if code == "commit_page_file_grows":
+        return tr("Kira Local riserva {needed} GB di memoria (con un margine per gli altri programmi), più dei {available} "
+                  "GB che Windows ha ancora tra RAM e file di paging: Windows allargherà il file di paging, e l’avvio "
+                  "può rallentare.", needed=gigabytes(note.get("needed")), available=gigabytes(note.get("available")))
+    if code == "commit_over_limit":
+        return tr("Kira Local riserva {needed} GB di memoria (con un margine per gli altri programmi), più dei {available} "
+                  "GB che Windows ha ancora tra RAM e file di paging, e Kira non sa se Windows può allargare il file di "
+                  "paging. Se l’avvio non riesce, chiudi altri programmi.", needed=gigabytes(note.get("needed")),
+                  available=gigabytes(note.get("available")))
+    if code == "prompt_cache_reduced":
+        if note.get("cache_ram") == 0:
+            return tr("Cache delle chat spenta: la memoria non basta. Quando torni a una chat lunga, Kira Local la "
+                      "rilegge da capo.")
+        return tr("Cache delle chat ridotta a {size} GB (di solito {default} GB): poca memoria libera. Quando torni a "
+                  "una chat lunga, Kira Local può doverla rileggere.", size=gigabytes(note.get("cache_ram")),
+                  default=gigabytes(note.get("default")))
     if code == "lookup_tables_from_disk":
         return tr("Le tabelle del modello ({size} GB) non stanno tutte in RAM insieme al resto: Windows rilegge dal "
                   "disco le righe che servono. Il PC non si blocca, ma la scrittura può rallentare: chiudere altri "
@@ -84,21 +100,36 @@ def plan_warnings_text(warnings: Iterable[Any] | None) -> list[str]:
     return [text for note in warnings or () if (text := plan_note_text(note))]
 
 
+def _commit_refusal(model: str, plan: Json, blocker: Json) -> list[str]:
+    commit = plan.get("commit")
+    commit = commit if isinstance(commit, dict) else {}
+    return [tr("Kira Local non ha avviato {model}: Windows non può riservargli abbastanza memoria. Servono {needed} GB "
+               "tra RAM e file di paging (compreso un margine di {reserve} GB per gli altri programmi) e ne restano "
+               "{available} GB; il file di paging non può crescere abbastanza.", model=model,
+               needed=gigabytes(blocker.get("needed")), reserve=gigabytes(commit.get("reserve")),
+               available=gigabytes(blocker.get("available"))),
+            tr("Windows conta anche la memoria della GPU: il modello sulla scheda video ne riserva quasi altrettanta.")]
+
+
 def refusal_text(model: str, plan: Any) -> str:
     """«Do not start», with the numbers and what the user can do instead."""
     plan = plan if isinstance(plan, dict) else {}
     ram = plan.get("ram") if isinstance(plan.get("ram"), dict) else {}
     vram = plan.get("vram") if isinstance(plan.get("vram"), dict) else {}
-    base = ram.get("resident") if isinstance(ram.get("resident"), int) else ram.get("needed")
-    needed = base + ram["reserve"] if isinstance(base, int) and isinstance(ram.get("reserve"), int) else None
-    parts = [tr("Kira Local non ha avviato {model} per non bloccare il PC: servono {needed} GB di RAM (compresa una "
-                "riserva di {reserve} GB per il sistema) e ne sono disponibili {available} GB.", model=model,
-                needed=gigabytes(needed), reserve=gigabytes(ram.get("reserve")),
-                available=gigabytes(ram.get("available")))]
-    if isinstance(vram.get("budget"), int) and vram["budget"] > 0:
-        parts.append(tr("Sulla GPU il piano usa {needed} GB dei {budget} GB utilizzabili.",
-                        needed=gigabytes(vram.get("needed")), budget=gigabytes(vram.get("budget"))))
-    parts.append(tr("Quando la RAM finisce, Windows sposta la memoria sul disco e il PC può bloccarsi."))
+    blockers = [note for note in plan.get("blockers") or () if isinstance(note, dict)]
+    if blockers and blockers[0].get("code") == "commit_insufficient":
+        parts = _commit_refusal(model, plan, blockers[0])
+    else:
+        base = ram.get("resident") if isinstance(ram.get("resident"), int) else ram.get("needed")
+        needed = base + ram["reserve"] if isinstance(base, int) and isinstance(ram.get("reserve"), int) else None
+        parts = [tr("Kira Local non ha avviato {model} per non bloccare il PC: servono {needed} GB di RAM (compresa "
+                    "una riserva di {reserve} GB per il sistema) e ne sono disponibili {available} GB.", model=model,
+                    needed=gigabytes(needed), reserve=gigabytes(ram.get("reserve")),
+                    available=gigabytes(ram.get("available")))]
+        if isinstance(vram.get("budget"), int) and vram["budget"] > 0:
+            parts.append(tr("Sulla GPU il piano usa {needed} GB dei {budget} GB utilizzabili.",
+                            needed=gigabytes(vram.get("needed")), budget=gigabytes(vram.get("budget"))))
+        parts.append(tr("Quando la RAM finisce, Windows sposta la memoria sul disco e il PC può bloccarsi."))
     options = []
     for note in plan.get("alternatives") or ():
         code = note.get("code") if isinstance(note, dict) else None
@@ -107,6 +138,11 @@ def refusal_text(model: str, plan: Any) -> str:
                               context=str(note.get("context", "?"))))
         elif code == "close_programs":
             options.append(tr("chiudere programmi per liberare almeno {size} GB di RAM", size=gigabytes(note.get("free"))))
+        elif code == "page_file_larger":
+            options.append(tr("lasciare a Windows la gestione del file di paging, o allargarlo di almeno {size} GB",
+                              size=gigabytes(note.get("size"))))
+        elif code == "free_commit":
+            options.append(tr("chiudere programmi per liberare almeno {size} GB di memoria", size=gigabytes(note.get("free"))))
         elif code == "smaller_quantization":
             options.append(tr("usare una quantizzazione più piccola dello stesso modello, con pesi sotto {size} GB",
                               size=gigabytes(note.get("max_weights"))))

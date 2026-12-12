@@ -57,6 +57,26 @@ def test_ram_and_cores_from_linux_files():
     assert machine.parse_cpuinfo_cores("processor: 0\n") is None
 
 
+def test_paging_files_say_whether_windows_can_raise_the_commit_limit():
+    assert machine.parse_paging_files(["?:\\pagefile.sys"]) == ("system", None)
+    assert machine.parse_paging_files(["C:\\pagefile.sys 0 0"]) == ("system", None)
+    assert machine.parse_paging_files(["C:\\pagefile.sys"]) == ("system", None)
+    assert machine.parse_paging_files(["C:\\pagefile.sys 2048 4096", "D:\\pagefile.sys 1024 1024"]) == (
+        "limited", 5120 * MIB)
+    assert machine.parse_paging_files([]) == ("none", None) == machine.parse_paging_files([""])
+    assert machine.parse_paging_files(["C:\\pagefile.sys big small"]) == ("unknown", None)
+
+
+def test_commit_limit_on_linux_only_when_it_is_enforced():
+    meminfo = "MemTotal: 16777216 kB\nCommitLimit: 10485760 kB\nCommitted_AS: 4194304 kB\n"
+    assert machine.parse_commit_meminfo(meminfo, "0\n") is None  # heuristic overcommit: no limit
+    assert machine.parse_commit_meminfo(meminfo, "2\n") == machine.CommitInfo(10 * GIB, 4 * GIB, "none")
+    assert machine.parse_commit_meminfo("MemTotal: 1 kB\n", "2") is None
+    profile = HardwareProfile("windows", (), 16 * GIB, commit=machine.CommitInfo(18 * GIB, 7 * GIB, "system"))
+    assert profile.summary()["commit"] == {"limit": 18 * GIB, "used": 7 * GIB, "growth": "system", "limit_max": None}
+    assert profile.fingerprint() == HardwareProfile("windows", (), 16 * GIB).fingerprint()
+
+
 def test_amd_vram_from_sysfs(tmp_path):
     device = tmp_path / "card1" / "device"
     device.mkdir(parents=True)
