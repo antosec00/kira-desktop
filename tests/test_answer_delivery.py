@@ -12,7 +12,9 @@ provider adapters against simulated HTTP services: no network, no keys.
 """
 
 import asyncio
+import contextlib
 import json
+import logging
 import tempfile
 from pathlib import Path
 
@@ -182,7 +184,9 @@ async def test_claude_api_question_answer_and_reply_complete_the_run(tmp_path):
             await service.close()
 
 
-async def test_kira_cloud_question_answer_and_reply_complete_the_run(tmp_path, monkeypatch):
+@contextlib.asynccontextmanager
+async def kira_cloud_chat(tmp_path, monkeypatch):
+    """The real service with the real Kira Cloud adapter, on a simulated gateway."""
     from test_kira_cloud import CONFIG, MODELS, TOKEN, chunk, sse
 
     requests = []
@@ -226,11 +230,39 @@ async def test_kira_cloud_question_answer_and_reply_complete_the_run(tmp_path, m
             session = (await service.dispatch("session.create", {
                 "project_id": project["id"], "backend": "kira_cloud", "model": "kira-auto",
                 "settings": {"tools": True}}))["session"]
-            await ask_and_finish(service, session, "kira_cloud")
-            assert len(requests) == 2
+            yield service, session, requests
         finally:
             await service.close()
             await account.close()
+
+
+async def test_kira_cloud_question_answer_and_reply_complete_the_run(tmp_path, monkeypatch):
+    async with kira_cloud_chat(tmp_path, monkeypatch) as (service, session, requests):
+        await ask_and_finish(service, session, "kira_cloud")
+        assert len(requests) == 2
+
+
+async def test_a_refused_delivery_record_does_not_end_a_delivered_turn(tmp_path, monkeypatch, caplog):
+    """The provider already accepted the answer: a refused record is logged, not a failed run."""
+    async with kira_cloud_chat(tmp_path, monkeypatch) as (service, session, requests):
+        async def refuse(run_id, payload):
+            raise KiraError("INVALID_ARGUMENT", "Unsupported answer delivery transport")
+
+        monkeypatch.setattr(service.questions, "delivered", refuse)
+        started = (await service.dispatch("run.start", {
+            "session_id": session["id"], "request_id": "question-turn", "prompt": "Ask me first"}))["run"]
+        request_id = await answer_when_asked(service, started["id"])
+        with caplog.at_level(logging.WARNING, logger="kira.backends.ollama"):
+            await asyncio.wait_for(asyncio.shield(service.tasks[started["id"]]), 30)
+        run = service.store.one("runs", started["id"])
+        assert run["state"] == "completed", run
+        kinds = {row["type"]: row["payload"] for row in service.store.all(
+            "SELECT type,payload FROM events WHERE run_id=? ORDER BY seq", (started["id"],))}
+        assert REPLY in kinds["message.completed"]["content"] and len(requests) == 2
+        # Not recorded as delivered, and not falsely recorded as a failed delivery either.
+        assert "input.delivered" not in kinds and "input.delivery_failed" not in kinds
+        assert service.questions._state(started["id"], request_id)["answers"] == CHOICE
+        assert "was not recorded (INVALID_ARGUMENT" in caplog.text and request_id not in caplog.text
 
 
 # (c) Databases written by 0.42 and 0.43 ----------------------------------------------------

@@ -12,6 +12,7 @@ import binascii
 import contextlib
 import hashlib
 import json
+import logging
 import math
 import re
 import uuid
@@ -50,6 +51,7 @@ from kira.domain.request_layout import (
 )
 
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
 MAX_RECORD_BYTES = 1_048_576
 MAX_METADATA_BYTES = 262_144
 METADATA_TIMEOUT = 10.0
@@ -1081,9 +1083,16 @@ class OllamaBackend:
                 if notice:
                     await ctx.emit("backend.notice", notice)
             for identity in tuple(pending_question_answers):
-                await ctx.emit("input.delivered", {"request_id": identity,
-                                                    "transport": chat_answer_transport(provider)})
+                # The provider accepted the turn that carried the answer. Recording that
+                # is bookkeeping: if the service refuses the record, the answer was still
+                # delivered, so it is neither reported as failed nor allowed to end the turn.
                 pending_question_answers.discard(identity)
+                try:
+                    await ctx.emit("input.delivered", {"request_id": identity,
+                                                        "transport": chat_answer_transport(provider)})
+                except KiraError as exc:
+                    logger.warning("%s: the delivery of a question's answer was not recorded (%s: %s)",
+                                   provider, exc.code, exc)
             await guidance.accepted()
             usage = {"source": provider, "measurement": "provider", "round": request_index}
             request_index += 1
