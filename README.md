@@ -76,6 +76,12 @@ always see what really happened.
   whoever runs it keeps your data ("Zero data retention", "No zero data
   retention", "Not declared"), and the **Zero data retention** filter shows
   only the models that keep nothing.
+- **Kira by the clock.** Once you close the window, Kira stays on with its
+  icon in the notification area and finishes the work: the orange dot says it
+  is working, and a notice with the chat's name says when an answer is ready
+  or when it needs you. **Quit Kira** closes everything, at once or **when done**;
+  starting with the computer is off by default. Where there is no
+  notification area the X quits Kira completely.
 - **Tools with receipts.** Read, search, write, commands, web search,
   navigation: every call shows the literal reference and the recorded outcome,
   expandable down to the original data.
@@ -112,7 +118,7 @@ always see what really happened.
 | Provider | How it connects | Who runs the tools |
 | --- | --- | --- |
 | **Ollama** | Local HTTP API (`http://127.0.0.1:11434` by default) | Kira; tools verified on first use, no automatic model downloads |
-| **Kira Local (preview)** | llama.cpp's `llama-server`, downloaded once into your profile and started by Kira on `127.0.0.1` when needed, with the models Ollama has already downloaded (hard links, no copies); off by default | Kira; Kira Tune splits the model between GPU and RAM and checks the memory before starting it |
+| **Kira Local (preview)** | llama.cpp's `llama-server`, downloaded once into your profile and started by Kira on `127.0.0.1` when needed, with the models Ollama has already downloaded (hard links, no copies); off by default | Kira; Kira Tune splits the model between GPU and RAM, leaves about 1 GB of the graphics card free, limits the RAM of the chat cache and checks the memory before starting it |
 | **OpenAI-compatible endpoint** | A local server you start yourself, speaking OpenAI Chat Completions (llama.cpp's `llama-server`, LM Studio, Jan, vLLM…); off by default | Kira |
 | **Codex** | OpenAI Codex App Server, with the official sign-in | Codex, with its sandboxes; Kira observes every operation and exposes its isolated browser, Computer and project tools via MCP |
 | **OpenAI · ChatGPT** | Your ChatGPT plan, with the official sign-in | Kira; image input, hosted web search, automatically managed context |

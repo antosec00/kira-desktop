@@ -75,6 +75,12 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
   lo esegue conserva i dati («Conservazione zero», «Senza conservazione zero»,
   «Non dichiarato») e il filtro **Conservazione zero** mostra solo quelli che
   non li conservano.
+- **Kira vicino all'orologio.** Chiusa la finestra, Kira resta accesa con la
+  sua icona nell'area di notifica e finisce il lavoro: il pallino arancione
+  dice che sta lavorando, un avviso con il nome della chat dice quando una
+  risposta è pronta o quando aspetta te. **Esci da Kira** chiude tutto, subito o
+  **quando ha finito**; l'avvio all'accensione è spento di serie. Dove non c'è
+  l'area di notifica la X chiude Kira del tutto.
 - **Strumenti con ricevuta.** Lettura, ricerca, scrittura, comandi, ricerca web,
   navigazione: ogni chiamata mostra il riferimento letterale e l'esito
   registrato, espandibile fino ai dati originali.
@@ -112,7 +118,7 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
 | Provider | Come si collega | Chi esegue gli strumenti |
 | --- | --- | --- |
 | **Ollama** | API HTTP locale (`http://127.0.0.1:11434` come predefinito) | Kira; strumenti verificati al primo uso, nessun download automatico di modelli |
-| **Kira Local (anteprima)** | `llama-server` di llama.cpp, scaricato una volta nel tuo profilo e avviato da Kira su `127.0.0.1` quando serve, con i modelli che Ollama ha già scaricato (collegamenti fisici, nessuna copia); spento di serie | Kira; Kira Tune divide il modello tra GPU e RAM e controlla la memoria prima di avviarlo |
+| **Kira Local (anteprima)** | `llama-server` di llama.cpp, scaricato una volta nel tuo profilo e avviato da Kira su `127.0.0.1` quando serve, con i modelli che Ollama ha già scaricato (collegamenti fisici, nessuna copia); spento di serie | Kira; Kira Tune divide il modello tra GPU e RAM, lascia circa 1 GB libero sulla scheda video, limita la RAM della cache delle chat e controlla la memoria prima di avviarlo |
 | **Endpoint compatibile OpenAI** | Un server locale che avvii tu e che parla le Chat Completions di OpenAI (`llama-server` di llama.cpp, LM Studio, Jan, vLLM…); spento di serie | Kira |
 | **Codex** | OpenAI Codex App Server, con l'accesso ufficiale | Codex, con le sue sandbox; Kira osserva ogni operazione ed espone browser isolato, Computer e strumenti di progetto via MCP |
 | **OpenAI · ChatGPT** | Il tuo piano ChatGPT, con l'accesso ufficiale | Kira; immagini in ingresso, ricerca web ospitata, contesto gestito automaticamente |
