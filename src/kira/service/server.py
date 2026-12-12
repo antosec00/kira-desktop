@@ -33,6 +33,7 @@ from kira.domain.contracts import (
     RunControl,
 )
 from kira.domain.paths import Paths
+from kira.domain.loop_errors import install_quiet_pipe_resets
 from kira.domain import studio as studio_domain
 from kira.domain import provider_choice
 from kira.domain.provider_choice import SETUP_KEY
@@ -2523,9 +2524,10 @@ class Service:
 
 
 async def serve() -> None:
+    loop = asyncio.get_running_loop()
+    install_quiet_pipe_resets(loop)
     service = Service()
     await service.start()
-    loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         with contextlib.suppress(NotImplementedError):
             loop.add_signal_handler(sig, service.stopping.set)

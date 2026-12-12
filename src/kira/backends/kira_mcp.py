@@ -36,6 +36,7 @@ from kira.domain.computer import COMPUTER_TOOL_NAMES, computer_tool_specs
 from kira.domain.research import research_tool_specs
 from kira.domain.knowledge import knowledge_tool_specs
 from kira.domain.mcp_servers import mcp_tool_specs
+from kira.domain.loop_errors import install_quiet_pipe_resets
 from kira.domain.project_tools import PROJECT_TOOL_CALL_TIMEOUT, PROJECT_TOOL_NAMES, project_tool_specs
 from kira.domain.souls import soul_tool_specs
 from kira.domain.studio import studio_tool_specs
@@ -373,6 +374,7 @@ async def _frame(reader: asyncio.StreamReader) -> bytes | None:
 async def _stdio(config: Json) -> None:
     """Small MCP JSON-RPC surface; no resources, prompts or arbitrary methods."""
     loop = asyncio.get_running_loop()
+    install_quiet_pipe_resets(loop)
     reader = asyncio.StreamReader(limit=MCP_FRAME_BYTES)
     transport: asyncio.BaseTransport | None = None
     if sys.platform == "win32":
