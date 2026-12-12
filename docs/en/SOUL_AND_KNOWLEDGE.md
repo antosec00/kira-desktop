@@ -350,10 +350,11 @@ until it is resolved.
 Alongside tools built inside a single project, you can connect third-party or
 local **Model Context Protocol (MCP)** servers (for example GitHub, Postgres,
 Notion, Sentry, Linear) from **Settings → Connections → External MCP servers**.
-Discovered tools become available with every provider that is on without bloating the initial conversation prompt, in chats with Kira's
-tools enabled that do not belong to a Team member. Codex and Claude Code
-receive them through Kira, like the other `kira` tools: MCP servers configured
-directly in Claude Code are not loaded.
+Discovered tools become available with every provider that is on without
+bloating the initial conversation prompt, in chats with Kira's tools enabled
+that do not belong to a Team member. Codex and Claude Code receive them through
+Kira, like the other `kira` tools: MCP servers configured directly in Claude
+Code are not loaded.
 
 ### Configuration and import
 
