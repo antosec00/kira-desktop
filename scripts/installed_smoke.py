@@ -481,10 +481,10 @@ def main():
         QTest.qWait(40)
         assert window.findChild(QObject, "settingsPane") is not None
         workspace.setUiPreference("chat_font_size", 16)
-        workspace.setUiPreference("confirm_close", "always")
+        workspace.setUiPreference("close_action", "quit")
         saved = json.loads((workspace.paths.config / "ui.json").read_text())
-        assert saved["chat_font_size"] == 16 and saved["confirm_close"] == "always"
-        workspace.setUiPreference("confirm_close", "active")
+        assert saved["chat_font_size"] == 16 and saved["close_action"] == "quit"
+        workspace.setUiPreference("close_action", "tray")
         workspace.setUiPreference("chat_font_size", 14)
         window.setProperty("page", 0)
         original_runs = workspace._runs
@@ -719,8 +719,9 @@ def main():
         output = Path.home() / "installed-kira.png"
         assert window.grabWindow().save(str(output))
         report["screenshot"] = str(output)
-        window.close()
-        app.quit()
+        # Where there is no notification area, as here, the X quits Kira and stops the service,
+        # which check_deb still needs; the check ends only its own window.
+        app.exit(0)
 
     timer = QTimer()
     timer.setInterval(200)
