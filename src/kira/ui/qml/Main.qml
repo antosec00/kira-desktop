@@ -1891,7 +1891,15 @@ ApplicationWindow {
                                                 && intersectsViewport(card.y + messageColumn.y + toolReceipt.y, toolReceipt.height)
                                             groupInViewport = groupHeader.visible && intersectsViewport(groupHeader.y, groupHeader.height)
                                         }
-                                        Component.onCompleted: scheduleViewportUpdate()
+                                        Component.onCompleted: {
+                                            // The list places a new row by the height it has now, before the layout's deferred
+                                            // pass. Settle the message column first: one pass gives the text its width, the next
+                                            // measures it. Otherwise a long text measured at a few pixels wide makes the row
+                                            // thousands of pixels tall, and the list keeps building and dropping it without end.
+                                            messageColumn.ensurePolished()
+                                            messageColumn.ensurePolished()
+                                            scheduleViewportUpdate()
+                                        }
                                         onYChanged: scheduleViewportUpdate()
                                         onHeightChanged: scheduleViewportUpdate()
                                         onWidthChanged: scheduleViewportUpdate()
