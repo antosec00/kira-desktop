@@ -4626,9 +4626,11 @@ class Workspace(QObject):
             self.transcriptChanged.emit()
         self.changed.emit()
 
+    @Slot()
     def _hold_live(self) -> None:
         self._live_hold += 1
 
+    @Slot()
     def _release_live(self) -> None:
         self._live_hold = max(0, self._live_hold - 1)
         if self._live_hold or not self._live_pending:
