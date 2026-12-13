@@ -248,6 +248,9 @@ def observed_arguments(name: str, tool_input: Json) -> Json:
         arguments["truncated"] = True
     if isinstance(tool_input.get("command"), str):
         arguments["command"] = tool_input["command"][:8_192]
+        # The label Claude Code writes for a command; the chat shows it above the command.
+        if isinstance(tool_input.get("description"), str):
+            arguments["description"] = tool_input["description"][:512]
     field = PATH_FIELDS.get(name)
     if field and isinstance(tool_input.get(field), str):
         arguments["path"] = tool_input[field]

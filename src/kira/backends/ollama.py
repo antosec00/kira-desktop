@@ -81,6 +81,11 @@ def _tool(name: str, description: str, properties: Json, required: list[str]) ->
     }}
 
 
+# The optional label of a command, shown to the user above the command itself. Static text, so
+# the tool block (and the provider's prompt cache) stays the same from one request to the next.
+RUN_COMMAND_DESCRIPTION = ("Optional. What the command does, in a few words in the user's language "
+                           "(one line, at most 80 characters); shown to the user above the command.")
+
 TOOL_SCHEMAS = [
     _tool("list_files", "List files.", {"path": {"type": "string"}}, []),
     _tool("search_files", "Find literal text in files.",
@@ -95,7 +100,9 @@ TOOL_SCHEMAS = [
     _tool("run_command", "Run an argv array in the project as the host user; no implicit shell. "
           "Inspect exit_code, stdout and stderr to verify the result.",
           {"argv": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-           "timeout": {"type": "number", "exclusiveMinimum": 0}}, ["argv"]),
+           "timeout": {"type": "number", "exclusiveMinimum": 0},
+           # Optional: a label for the person reading the chat, never instead of the command.
+           "description": {"type": "string", "description": RUN_COMMAND_DESCRIPTION}}, ["argv"]),
 ]
 
 

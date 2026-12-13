@@ -33,6 +33,7 @@ from kira.domain.contracts import (
     RunContext,
     RunControl,
 )
+from kira.domain.command_description import clean_command_description
 from kira.domain.paths import Paths
 from kira.domain.service_process import process_started
 from kira.domain.loop_errors import install_quiet_pipe_resets
@@ -2234,6 +2235,14 @@ class Service:
     async def _execute_tool(self, run_id: str, project: Json, cancel: asyncio.Event,
                             name: str, args: Json) -> Json:
         tool_id = new_id()
+        if name == "run_command" and isinstance(args, dict) and "description" in args:
+            # The model's label for the command: one printable line, about 80 characters at
+            # most. Text that is not a string stays as it came and is refused below.
+            description = clean_command_description(args["description"])
+            if description is not None:
+                args = {key: value for key, value in args.items() if key != "description"}
+                if description:
+                    args["description"] = description
         await self.emit(run_id, "tool.started", {"tool_id": tool_id, "name": name, "arguments": args})
         result: Json
         try:
@@ -2243,7 +2252,7 @@ class Service:
                 raise KiraError("INVALID_ARGUMENT", "Tool arguments must be an object")
             allowed = {"list_files": {"path"}, "search_files": {"query", "path"},
                        "read_file": {"path"}, "write_file": {"path", "content", "expected_sha256"},
-                       "run_command": {"argv", "timeout"}}
+                       "run_command": {"argv", "timeout", "description"}}
             if name not in allowed:
                 raise KiraError("UNKNOWN_TOOL", "Unknown tool")
             fields(args, allowed[name])
@@ -2254,9 +2263,13 @@ class Service:
                 raise KiraError("PERMISSION_DENIED", "Arbitrary commands require trusted_host or full_access permission; cwd is not a sandbox")
             settings = self.settings()
             if name == "run_command":
+                if "description" in args and not isinstance(args["description"], str):
+                    raise KiraError("INVALID_ARGUMENT", "description must be a short text")
                 runner = CommandRunner(max_output_bytes=settings["max_output_bytes"], timeout=settings["tool_timeout"])
                 sandbox_mode = "unrestricted" if permission == "full_access" else "workspace_write"
-                result = await runner.run(Path(project["root"]), args, cancel, sandbox_mode=sandbox_mode)
+                # The description only labels the command in the chat; the runner never sees it.
+                command = {key: value for key, value in args.items() if key != "description"}
+                result = await runner.run(Path(project["root"]), command, cancel, sandbox_mode=sandbox_mode)
                 artifact = self._save_artifact(run_id, tool_id, encode(result))
                 artifact["tool_id"] = tool_id
                 await self.emit(run_id, "artifact.created", artifact)
