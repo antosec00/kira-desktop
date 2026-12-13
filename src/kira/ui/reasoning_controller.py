@@ -58,6 +58,14 @@ def bounded_text(value: str, limit: int) -> tuple[str, bool]:
     return encoded[:limit].decode("utf-8", errors="ignore"), len(encoded) > limit
 
 
+def _item_bytes(item: Json) -> int:
+    """The UTF-8 size of a summary item's text, kept with it once measured."""
+    size = item.get("bytes")
+    if not isinstance(size, int):
+        size = item["bytes"] = len(item["content"].encode("utf-8", errors="replace"))
+    return size
+
+
 class ReasoningController(QObject):
     """Separate notification stream keeps summary deltas out of transcript/layout work."""
 
@@ -129,10 +137,22 @@ class ReasoningController(QObject):
                 # A completed source item is immutable against delayed delta replay.
                 if kind == "reasoning.summary.delta" and item["closed"]:
                     return
-                proposed = item["content"] + content if kind.endswith(".delta") else content
-                other_bytes = sum(len(row["content"].encode("utf-8", errors="replace")) for key, row in items.items() if key != item_id)
-                text, clipped = bounded_text(proposed, max(0, MAX_SUMMARY_BYTES - other_bytes))
-                item.update(content=text, closed=kind.endswith(".completed"),
+                limit = max(0, MAX_SUMMARY_BYTES - sum(_item_bytes(row) for key, row in items.items()
+                                                       if key != item_id))
+                text = clipped = None
+                if kind.endswith(".delta"):
+                    # Thousands of deltas: only the new text is measured while it fits.
+                    try:
+                        added = len(content.encode("utf-8"))
+                    except UnicodeEncodeError:
+                        added = -1
+                    if 0 <= added and _item_bytes(item) + added <= limit:
+                        text, clipped, size = item["content"] + content, False, _item_bytes(item) + added
+                if text is None:
+                    proposed = item["content"] + content if kind.endswith(".delta") else content
+                    text, clipped = bounded_text(proposed, limit)
+                    size = len(text.encode("utf-8", errors="replace"))
+                item.update(content=text, closed=kind.endswith(".completed"), bytes=size,
                             complete=kind.endswith(".completed") and payload.get("complete") is True)
                 entry["truncated"] = entry["truncated"] or clipped or payload.get("truncated") is True
         self._runs[run_id] = entry

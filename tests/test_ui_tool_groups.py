@@ -20,7 +20,9 @@ def role(model, name):
 
 
 def value(model, index, name):
-    return model.data(model.index(index), role(model, name))
+    """What the view shows for source row ``index``: None while it is hidden in a closed block."""
+    shown = model.shownRow(index)
+    return None if shown < 0 else model.data(model.index(shown), role(model, name))
 
 
 def groups(model, name):
@@ -80,31 +82,37 @@ def test_expansion_slot_updates_only_derived_roles_and_keeps_every_source_row(qa
                 for row in model.rows]
     source = model.plain_text()
     model.setOutputExpanded(1, True)
+    # A closed block's steps are not rows of the view: only its header is.
+    assert model.rowCount() == 1 and model.shownRow(1) == model.shownRow(2) == -1
     changed = QSignalSpy(model.dataChanged)
     resets = QSignalSpy(model.modelReset)
+    inserted = QSignalSpy(model.rowsInserted)
+    removed = QSignalSpy(model.rowsRemoved)
     model.setToolGroupExpanded(1, True)
 
     assert groups(model, "toolGroupExpanded") == [True] * 3
     assert groups(model, "toolGroupHidden") == [False] * 3
     assert groups(model, "outputExpanded") == [False, True, False]
-    assert changed.count() == 3
-    for number in range(3):
-        first, last, roles = changed.at(number)
-        assert first == last == model.index(number)
-        expected = {role(model, "toolGroupExpanded")}
-        if number:
-            expected.add(role(model, "toolGroupHidden"))
-        assert set(roles) == expected
+    # Opening inserts the steps after the header at once; the header changes one role.
+    assert inserted.count() == 1 and inserted.at(0)[1:] == [1, 2]
+    assert changed.count() == 1
+    first, last, roles = changed.at(0)
+    assert first == last == model.index(0)
+    assert set(roles) == {role(model, "toolGroupExpanded")}
+    assert [model.shownRow(number) for number in range(3)] == [0, 1, 2]
+    assert [model.sourceRow(number) for number in range(3)] == [0, 1, 2]
+    assert value(model, 1, "outputExpanded") is True
     model.setToolGroupExpanded(0, True)
     model.setToolGroupExpanded(-1, True)
     model.setToolGroupExpanded(99, True)
-    assert changed.count() == 3
+    assert changed.count() == 1 and inserted.count() == 1
     model.setToolGroupExpanded(2, False)
     assert groups(model, "toolGroupHidden") == [False, True, True]
+    assert removed.count() == 1 and removed.at(0)[1:] == [1, 2] and model.rowCount() == 1
     assert groups(model, "outputExpanded") == [False, True, False]
     assert original == [{key: row[key] for key in original[0]} for row in model.rows]
     assert source == model.plain_text()
-    assert model.rowCount() == 3 and resets.count() == 0
+    assert len(model.rows) == 3 and model.rowCount() == 1 and resets.count() == 0
 
 
 def test_append_announces_existing_header_changes_and_publishes_new_row_roles(qapp):
@@ -116,7 +124,9 @@ def test_append_announces_existing_header_changes_and_publishes_new_row_roles(qa
         (value(model, last, "toolGroupCount"), value(model, last, "toolGroupHidden"))))
     tool(model, "two", status="in esecuzione")
 
-    assert inserted_values == [(2, True)]
+    # The new step joins the closed block: the view keeps one row, its header, which changes.
+    assert inserted_values == [] and model.rowCount() == 1
+    assert (model.rows[1]["toolGroupCount"], model.rows[1]["toolGroupHidden"]) == (2, True)
     assert changed.count() == 1
     first, last, roles = changed.at(0)
     assert first == last == model.index(0)
@@ -127,15 +137,20 @@ def test_append_announces_existing_header_changes_and_publishes_new_row_roles(qa
     assert groups(model, "toolGroupStatus") == ["running", "running"]
     # Only the header carries the counts: they change with every operation.
     assert groups(model, "toolGroupKinds") == [{"other": 2}, {}]
-    assert value(model, 0, "toolGroupCurrent") == "Synthetic tool" and value(model, 1, "toolGroupCurrent") == ""
+    assert value(model, 0, "toolGroupCurrent") == "Synthetic tool" and model.rows[1]["toolGroupCurrent"] == ""
     changed = QSignalSpy(model.dataChanged)
     model.update(1, status="confermato", body="Completed result")
     assert groups(model, "toolGroupStatus") == ["completed", "completed"]
-    assert changed.count() == 2
+    # The hidden step changes only in the source rows; the view hears about its header.
+    assert changed.count() == 1
     assert set(changed.at(0)[2]) == {role(model, "toolGroupStatus"), role(model, "toolGroupCurrent"),
                                      role(model, "toolGroupCurrentKind"), role(model, "toolGroupCurrentState")}
-    assert {role(model, name) for name in ("body", "status", "toolGroupStatus")} <= set(
-        changed.at(1)[2])
+    assert model.rows[1]["body"] == "Completed result"
+    model.setToolGroupExpanded(0, True)
+    changed = QSignalSpy(model.dataChanged)
+    model.update(1, body="Shown result")
+    assert changed.count() == 1 and changed.at(0)[0] == model.index(1)
+    assert role(model, "body") in changed.at(0)[2]
 
 
 @pytest.mark.parametrize("adverse_status,expected", [
@@ -154,7 +169,7 @@ def test_adverse_outcomes_are_counted_on_the_header_without_opening_the_block(
     assert groups(model, "toolGroupExpanded") == [False, False]
     assert groups(model, "toolGroupStatus") == [expected, expected]
     assert value(model, 0, "toolGroupIssues") == {expected: 1}
-    assert value(model, 0, "toolGroupIssueOffset") == 1 and value(model, 1, "toolGroupIssueOffset") == -1
+    assert value(model, 0, "toolGroupIssueOffset") == 1 and model.rows[1]["toolGroupIssueOffset"] == -1
     model.setToolGroupExpanded(0, True)
     model.update(1, status=adverse_status, body="More detail, same outcome")
     tool(model, "three", status="in esecuzione")
@@ -223,10 +238,11 @@ def test_replay_batch_keeps_identity_choices_private_until_commit_and_restores_a
     tool(model, "two")
     tool(model, "one", status="errore")
     assert groups(model, "toolGroupExpanded") == [False, False]
-    assert value(model, 0, "toolId") == "one"
-    assert value(model, 0, "toolGroupExpanded") is False
+    # During the batch the view still shows what was published.
+    assert model.data(model.index(0), role(model, "toolId")) == "one"
+    assert model.data(model.index(0), role(model, "toolGroupExpanded")) is False
     model.setToolGroupExpanded(0, True)
-    assert value(model, 0, "toolGroupExpanded") is False
+    assert model.data(model.index(0), role(model, "toolGroupExpanded")) is False
     model.end_batch()
     model.abort_batch()
     assert model.rows == original and model._tool_group_states == cache
@@ -307,14 +323,15 @@ def test_large_replay_bounds_rows_source_and_choice_cache_without_token_resets(q
     large = "Literal output\r\n" * model.MAX_BODY
     model.update(model.MAX_ROWS - 1, body=large, raw=large)
     model.end_batch()
-    assert model.rowCount() == model.MAX_ROWS and model.omitted == model.MAX_ROWS
+    assert len(model.rows) == model.MAX_ROWS and model.omitted == model.MAX_ROWS
+    assert model.rowCount() == 1
     assert len(model._tool_group_states) == model.MAX_ROWS
     assert model.rows[-1]["body"] == model.bounded(large)
     assert model.rows[-1]["raw"] == model.bounded(large)
     model.append(kind="assistant", body="Streaming", status="streaming")
     resets = QSignalSpy(model.modelReset)
 
-    def unexpected_refresh():
+    def unexpected_refresh(*_args):
         raise AssertionError("Text deltas must not rebuild tool groups")
 
     monkeypatch.setattr(model, "_refresh_tool_groups", unexpected_refresh)

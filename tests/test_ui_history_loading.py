@@ -61,8 +61,10 @@ def test_large_replay_publishes_once_and_keeps_latest_evidence(history):
     print(f"Synthetic replay: {len(events)} events in {elapsed:.3f}s; single model reset")
     assert not view.chatLoading and not view.busy
     assert len(resets) == 1 and len(changes) == 1 and len(transcript_changes) == 1
-    assert not inserts and view.transcript.rowCount() == 600
-    assert view.transcript.omitted == 102
+    # The chat keeps every row of a long history (other lists keep 600); the closed block of
+    # 700 operations is one row of the view, after the request.
+    assert not inserts and len(view.transcript.rows) == 702 and view.transcript.omitted == 0
+    assert view.transcript.rowCount() == 2
     assert view.transcript.rows[-1]["toolId"] == "699"
     assert view.transcript.rows[-1]["status"] == "confermato"
     assert view.usageData == {"total_tokens": 123} and view._cursors["run"] == len(events)

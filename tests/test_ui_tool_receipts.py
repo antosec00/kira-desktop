@@ -65,7 +65,7 @@ def test_completed_request_retains_failed_and_missing_tool_receipts_after_window
     # Duplicate delivery cannot count one event twice or alter the originals.
     view._event(completed)
     assert view.activityAttentionSummary == "1 operazione non riuscita · 1 esito non confermato"
-    for index in range(TranscriptModel.MAX_ROWS):
+    for index in range(view.transcript.MAX_ROWS):
         view.transcript.append(kind="assistant", runId="run", body=f"Synthetic response {index}")
     assert not any(row["kind"] == "tool" for row in view.transcript.rows)
     assert view.activityAttentionSummary == "1 operazione non riuscita · 1 esito non confermato"
@@ -182,8 +182,12 @@ def test_receipt_expansion_is_row_owned_separate_and_batch_safe(qapp):
     changes = QSignalSpy(model.dataChanged)
     model.setReceiptExpanded(1, True)
     role = int(Qt.ItemDataRole.UserRole) + model.FIELDS.index("receiptExpanded")
-    assert changes.at(0)[2] == [role]
+    # The step is hidden in its closed block: only its source row changes, the view has no row for it.
+    assert changes.count() == 0 and model.rows[1]["receiptExpanded"]
     assert not model.rows[1]["outputExpanded"] and not model.rows[1]["toolGroupExpanded"]
+    model.setReceiptExpanded(0, True)
+    assert changes.count() == 1 and changes.at(0)[2] == [role]
+    model.setReceiptExpanded(0, False)
     model.append(kind="assistant", body="New message")
     assert model.rows[0]["toolId"] == "second" and model.rows[0]["receiptExpanded"]
     model.begin_batch()

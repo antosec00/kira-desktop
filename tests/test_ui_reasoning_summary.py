@@ -278,19 +278,20 @@ def test_reasoning_and_outcome_move_into_kiras_reply(ui, qtbot):
     # "First part" leads to an operation: it is a heading inside the turn's block, so the
     # reasoning goes with the first reply shown outside it.
     assert workspace.transcript.rows[1]["stepHeading"]
-    assert workspace.transcript.firstReplyRows == {"run": 3}
+    # Rows of the view: the closed block is one row, so the reply is the third.
+    assert workspace.transcript.firstReplyRows == {"run": 2}
     # The reasoning is a closed line inside that reply, not above the composer.
     assert not item(root, "reasoningSummaryPanel").property("visible")
-    line = item(root, "messageReasoning_3")
+    line = item(root, "messageReasoning_2")
     assert line.isVisible() and not line.property("expanded")
     assert not item(root, "messageReasoning_1").isVisible()
-    toggle = item(root, "messageReasoningToggle_3")
+    toggle = item(root, "messageReasoningToggle_2")
     assert "Ragionamento · Controllo i file" in evaluate(toggle, "contentItem.children[2].text")
-    assert not item(root, "messageReasoningBody_3").isVisible()
+    assert not item(root, "messageReasoningBody_2").isVisible()
     toggle.forceActiveFocus()
     QTest.keyClick(window, Qt.Key.Key_Space)
-    qtbot.waitUntil(lambda: item(root, "messageReasoningBody_3").isVisible())
-    assert item(root, "messageReasoningText_3").property("text").endswith("confronto le fonti.")
+    qtbot.waitUntil(lambda: item(root, "messageReasoningBody_2").isVisible())
+    assert item(root, "messageReasoningText_2").property("text").endswith("confronto le fonti.")
     # A finished run leaves no status row above the composer; its details open from the reply.
     summary(workspace, "**Controllo i file**\n\nLeggo il capitolo e confronto le fonti.", seq=2,
             kind="completed", complete=True)
@@ -298,9 +299,9 @@ def test_reasoning_and_outcome_move_into_kiras_reply(ui, qtbot):
     workspace.changed.emit()
     qtbot.wait(180)
     assert not item(root, "activityStatusRow").isVisible()
-    assert "Ricevuto dal provider" in item(root, "messageReasoningProvenance_3").property("text")
-    assert item(root, "messageDuration_3").property("text") == "00:04"
-    details = item(root, "messageRunDetails_3")
+    assert "Ricevuto dal provider" in item(root, "messageReasoningProvenance_2").property("text")
+    assert item(root, "messageDuration_2").property("text") == "00:04"
+    details = item(root, "messageRunDetails_2")
     assert evaluate(details, "Accessible.name") == "Apri dettagli esecuzione"
     calls.clear()
     details.forceActiveFocus()

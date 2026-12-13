@@ -49,7 +49,7 @@ from kira.ui.ipc import LocalClient
 from kira.ui.markdown import safe_href
 from kira.ui.metrics import request_estimate_line
 from kira.ui import model_catalog
-from kira.ui.models import DeferredRaw, TranscriptModel
+from kira.ui.models import CHAT_MAX_ROWS, DeferredRaw, TranscriptModel
 from kira.ui.reasoning_controller import ReasoningController, SUMMARY_EVENTS
 from kira.ui.native_labels import native_text
 from kira.ui.preferences import KNOWN_BACKENDS, read_preferences, valid_preference, write_preferences
@@ -609,8 +609,12 @@ class Workspace(QObject):
         self.client.disconnected.connect(self._disconnected)
         self.client.problem.connect(self._problem)
         self.client.eventReceived.connect(self._event)
+        self.client.deliveryStarted.connect(self._hold_live)
+        self.client.deliveryFinished.connect(self._release_live)
         self._report_finished.connect(self._on_report_finished)
-        self.transcript = TranscriptModel(self)
+        # The chat keeps every step of long turns: a closed block costs the view one row, so the
+        # window can hold thousands of rows (see TranscriptModel).
+        self.transcript = TranscriptModel(self, max_rows=CHAT_MAX_ROWS, chunked_eviction=True)
         self._connected_value = False
         self._status = tr("Avvio del servizio locale…")
         self._notice = ""
@@ -713,6 +717,12 @@ class Workspace(QObject):
         self._resources: Json = {}
         self._usage: Json = {}
         self._session_usage_rounds: dict[tuple[str, int | str], Json] = {}
+        self._usage_total_pending = False
+        # Events applied together (one read from the service, one page of history) notify the
+        # views once: thousands of them must not re-evaluate the whole window thousands of times.
+        self._live_hold = 0
+        self._live_pending = False
+        self._live_transcript_pending = False
         self._token_budget: int = 0
         self._cost_budget_usd: float = 0.0
         self._context: str = tr("Nessun contesto ancora inviato.")
@@ -3021,6 +3031,7 @@ class Workspace(QObject):
         self._tool_issues.clear()
         self._usage = {}
         self._session_usage_rounds.clear()
+        self._usage_total_pending = False
         self._context = tr("Nessun contesto ancora inviato.")
         self._subscribe_pending.clear()
         self._buffered_events.clear()
@@ -3348,6 +3359,8 @@ class Workspace(QObject):
         # Publish the complete bounded view once, including partial streaming
         # evidence from an active run. Failed replay is still blocked for sends.
         self._flush()
+        if self._usage_total_pending and self._usage:
+            self._add_session_usage_total(self._usage)
         self.transcript.end_batch()
         self._set_chat_loading(False)
         if not self._chat_failed:
@@ -4224,8 +4237,14 @@ class Workspace(QObject):
         def received(result: Json) -> None:
             if generation != self._chat_generation:
                 return
-            for event in result.get("events", []):
-                self._event(event)
+            # A page of history applied while the chat is shown (catching up with a turn that
+            # went on elsewhere) refreshes the views once, not once per event.
+            self._hold_live()
+            try:
+                for event in result.get("events", []):
+                    self._event(event)
+            finally:
+                self._release_live()
             self._subscribe_pending.discard(run_id)
             if result.get("has_more"):
                 self._subscribe(run_id)
@@ -4329,8 +4348,7 @@ class Workspace(QObject):
                 # Replaying another chat's run from its start must not reopen an
                 # approval whose recorded decision follows the request.
                 self._approval = {}
-            if not self._chat_loading:
-                self.changed.emit()
+            self._notify_live()
             return
         if kind in SUMMARY_EVENTS:
             self._reasoning.receive(run_id, kind, payload)
@@ -4339,12 +4357,11 @@ class Workspace(QObject):
         item_id = "" if raw_item_id is None else str(raw_item_id)
         if kind == "message.delta":
             streaming = self._streaming_items.setdefault(run_id, set())
-            if self._local_progress.pop(run_id, None) is not None and not self._chat_loading:
-                self.changed.emit()
+            if self._local_progress.pop(run_id, None) is not None:
+                self._notify_live()
             if item_id not in streaming:
                 streaming.add(item_id)
-                if not self._chat_loading:
-                    self.changed.emit()
+                self._notify_live()
             key = (run_id, item_id)
             self._deltas[key] = TranscriptModel.bounded(
                 self._deltas.get(key, "") + str(payload.get("content", "")))
@@ -4552,76 +4569,11 @@ class Workspace(QObject):
                 if round_key is None:
                     round_key = merged.get("measurement_id") or event.get("seq", 0)
                 self._session_usage_rounds[(run_id, round_key)] = merged
-                if not isinstance(merged.get("thread_total"), dict):
-                    tot_in = 0
-                    tot_cached = 0
-                    tot_out = 0
-                    tot_reasoning = 0
-                    tot_all = 0
-                    valid_rounds = 0
-                    tot_charged = 0.0
-                    charged_rounds = 0
-                    tot_charged_eur = 0.0
-                    charged_eur_rounds = 0
-                    tot_quota_month = 0.0
-                    tot_quota_eco = 0.0
-                    quota_rounds = 0
-                    for r_usage in self._session_usage_rounds.values():
-                        r_in = r_usage.get("input_tokens")
-                        r_out = r_usage.get("output_tokens")
-                        if type(r_in) is int and type(r_out) is int:
-                            valid_rounds += 1
-                            tot_in += r_in
-                            tot_out += r_out
-                            r_cached = r_usage.get("cached_input_tokens")
-                            if type(r_cached) is int:
-                                tot_cached += r_cached
-                            r_reason = r_usage.get("reasoning_output_tokens")
-                            if type(r_reason) is int:
-                                tot_reasoning += r_reason
-                            r_charged = r_usage.get("charged_usd")
-                            if isinstance(r_charged, (int, float)) and not isinstance(r_charged, bool) and r_charged >= 0:
-                                tot_charged += float(r_charged)
-                                charged_rounds += 1
-                            r_charged_eur = r_usage.get("charged_eur")
-                            if (isinstance(r_charged_eur, (int, float)) and not isinstance(r_charged_eur, bool)
-                                    and r_charged_eur >= 0):
-                                tot_charged_eur += float(r_charged_eur)
-                                charged_eur_rounds += 1
-                            r_month = r_usage.get("quota_month_pct")
-                            r_eco = r_usage.get("quota_eco_pct")
-                            if any(isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
-                                   for value in (r_month, r_eco)):
-                                quota_rounds += 1
-                                for value, share in ((r_month, "month"), (r_eco, "eco")):
-                                    if (isinstance(value, (int, float)) and not isinstance(value, bool)
-                                            and 0 <= value <= 100):
-                                        if share == "month":
-                                            tot_quota_month += float(value)
-                                        else:
-                                            tot_quota_eco += float(value)
-                            r_tot = r_usage.get("total_tokens")
-                            tot_all += r_tot if type(r_tot) is int else (r_in + r_out)
-                    if valid_rounds > 0:
-                        merged["thread_total"] = {
-                            "totalTokens": tot_all,
-                            "inputTokens": tot_in,
-                            "cachedInputTokens": tot_cached,
-                            "outputTokens": tot_out,
-                            "reasoningOutputTokens": tot_reasoning,
-                            "requests": valid_rounds,
-                        }
-                        if charged_rounds == valid_rounds:
-                            # Every request reported its exact charge: show the sum, not an estimate.
-                            merged["thread_total"]["chargedUsd"] = round(tot_charged, 6)
-                        if charged_eur_rounds == valid_rounds:
-                            merged["thread_total"]["chargedEur"] = round(tot_charged_eur, 6)
-                        if quota_rounds:
-                            # Counted by quota: the chat's share of it, never an amount.
-                            merged["thread_total"]["quotaMonthPct"] = round(tot_quota_month, 4)
-                            merged["thread_total"]["quotaEcoPct"] = round(tot_quota_eco, 4)
-                        if "requests" not in merged:
-                            merged["requests"] = valid_rounds
+                # The chat's totals sum every request: while a long chat is replayed, or a burst
+                # of events is applied, they are computed once at the end, not for every request.
+                self._usage_total_pending = not isinstance(merged.get("thread_total"), dict)
+                if self._usage_total_pending and not self._chat_loading and not self._live_hold:
+                    self._add_session_usage_total(merged)
                 self._usage = merged
         elif kind == "context.supplied":
             self._context = str(payload.get("content", ""))
@@ -4660,9 +4612,105 @@ class Workspace(QObject):
                 self.transcript.append(kind="notice", title=tr("AVVISO"), runId=run_id,
                                        body=notice_body,
                                        raw=formatted(payload) if followup_notice or goal_notice or context_recovery else "")
-        if not self._chat_loading:
+        self._notify_live(transcript=True)
+
+    def _notify_live(self, *, transcript: bool = False) -> None:
+        """Tell the views about an applied event; events delivered together notify once."""
+        if self._chat_loading:
+            return
+        if self._live_hold:
+            self._live_pending = True
+            self._live_transcript_pending = self._live_transcript_pending or transcript
+            return
+        if transcript:
             self.transcriptChanged.emit()
-            self.changed.emit()
+        self.changed.emit()
+
+    def _hold_live(self) -> None:
+        self._live_hold += 1
+
+    def _release_live(self) -> None:
+        self._live_hold = max(0, self._live_hold - 1)
+        if self._live_hold or not self._live_pending:
+            return
+        transcript = self._live_transcript_pending
+        self._live_pending = self._live_transcript_pending = False
+        if self._usage_total_pending and self._usage and not self._chat_loading:
+            self._add_session_usage_total(self._usage)
+        self._notify_live(transcript=transcript)
+
+    def _add_session_usage_total(self, merged: Json) -> None:
+        """Add the chat's totals over all recorded requests to the latest usage."""
+        self._usage_total_pending = False
+        tot_in = 0
+        tot_cached = 0
+        tot_out = 0
+        tot_reasoning = 0
+        tot_all = 0
+        valid_rounds = 0
+        tot_charged = 0.0
+        charged_rounds = 0
+        tot_charged_eur = 0.0
+        charged_eur_rounds = 0
+        tot_quota_month = 0.0
+        tot_quota_eco = 0.0
+        quota_rounds = 0
+        for r_usage in self._session_usage_rounds.values():
+            r_in = r_usage.get("input_tokens")
+            r_out = r_usage.get("output_tokens")
+            if type(r_in) is int and type(r_out) is int:
+                valid_rounds += 1
+                tot_in += r_in
+                tot_out += r_out
+                r_cached = r_usage.get("cached_input_tokens")
+                if type(r_cached) is int:
+                    tot_cached += r_cached
+                r_reason = r_usage.get("reasoning_output_tokens")
+                if type(r_reason) is int:
+                    tot_reasoning += r_reason
+                r_charged = r_usage.get("charged_usd")
+                if isinstance(r_charged, (int, float)) and not isinstance(r_charged, bool) and r_charged >= 0:
+                    tot_charged += float(r_charged)
+                    charged_rounds += 1
+                r_charged_eur = r_usage.get("charged_eur")
+                if (isinstance(r_charged_eur, (int, float)) and not isinstance(r_charged_eur, bool)
+                        and r_charged_eur >= 0):
+                    tot_charged_eur += float(r_charged_eur)
+                    charged_eur_rounds += 1
+                r_month = r_usage.get("quota_month_pct")
+                r_eco = r_usage.get("quota_eco_pct")
+                if any(isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+                       for value in (r_month, r_eco)):
+                    quota_rounds += 1
+                    for value, share in ((r_month, "month"), (r_eco, "eco")):
+                        if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                                and 0 <= value <= 100):
+                            if share == "month":
+                                tot_quota_month += float(value)
+                            else:
+                                tot_quota_eco += float(value)
+                r_tot = r_usage.get("total_tokens")
+                tot_all += r_tot if type(r_tot) is int else (r_in + r_out)
+        if valid_rounds > 0:
+            merged["thread_total"] = {
+                "totalTokens": tot_all,
+                "inputTokens": tot_in,
+                "cachedInputTokens": tot_cached,
+                "outputTokens": tot_out,
+                "reasoningOutputTokens": tot_reasoning,
+                "requests": valid_rounds,
+            }
+            if charged_rounds == valid_rounds:
+                # Every request reported its exact charge: show the sum, not an estimate.
+                merged["thread_total"]["chargedUsd"] = round(tot_charged, 6)
+            if charged_eur_rounds == valid_rounds:
+                merged["thread_total"]["chargedEur"] = round(tot_charged_eur, 6)
+            if quota_rounds:
+                # Counted by quota: the chat's share of it, never an amount.
+                merged["thread_total"]["quotaMonthPct"] = round(tot_quota_month, 4)
+                merged["thread_total"]["quotaEcoPct"] = round(tot_quota_eco, 4)
+            if "requests" not in merged:
+                merged["requests"] = valid_rounds
 
     @Slot()
     def _flush(self) -> None:

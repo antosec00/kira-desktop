@@ -180,7 +180,7 @@ def test_switch_opens_remembers_and_closes_with_escape(work_ui, qtbot, tmp_path)
     assert workspace.uiPreferences["details_visible"] is True
     # Beside the chat: the reading column stays whole and the chat yields the panel's width.
     assert conversation.width() == pytest.approx(wide - panel.width() - 6, abs=8)
-    assert control(window, "messageEntry_4").width() >= 600
+    assert control(window, f"messageEntry_{workspace.transcript.rowCount() - 1}").width() >= 600
     assert workspace.transcript._work_log_users == 1
     restored = Workspace(workspace.paths)
     try:

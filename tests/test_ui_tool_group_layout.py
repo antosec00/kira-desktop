@@ -79,6 +79,11 @@ def control(window, name, index=None):
     return result
 
 
+def hidden_step(window, workspace, row):
+    """A step of a closed block is no row of the view: no delegate is built for it."""
+    return workspace.transcript.shownRow(row) == -1 and item(window.contentItem(), f"messageEntry_{row}") is None
+
+
 def evaluate(obj, source):
     expression = QQmlExpression(QQmlEngine.contextForObject(obj), obj, source)
     value, _ = expression.evaluate()
@@ -112,7 +117,7 @@ def test_pointer_keyboard_group_toggle_preserves_individual_output_and_original_
     assert header.isVisible() and header.property("operationCount") == 2
     assert not header.property("expanded")
     assert not control(window, "messageText", 0).isVisible()
-    assert control(window, "messageEntry", 1).height() == 0
+    assert hidden_step(window, workspace, 1)
 
     click(window, header)
     qtbot.wait(60)
@@ -173,7 +178,7 @@ def test_new_error_is_counted_on_the_closed_header_and_a_click_opens_it_at_that_
     assert header.property("outcome") == "error" and header.property("destructive")
     assert header.property("issueText") == "1 errore"
     assert "1 errore" in evaluate(header, "Accessible.name")
-    assert control(window, "messageEntry", 1).height() == 0
+    assert hidden_step(window, workspace, 1)
     click(window, header)
     qtbot.wait(60)
     assert header.property("expanded")
@@ -188,7 +193,8 @@ def test_new_error_is_counted_on_the_closed_header_and_a_click_opens_it_at_that_
     qtbot.wait(40)
     assert header.isVisible() and not header.property("expanded")
     assert header.property("needsAttention") and header.property("issueText") == "1 errore"
-    assert control(window, "messageEntry", 1).height() == 0
+    qtbot.wait(40)
+    assert hidden_step(window, workspace, 1)
     workspace.transcript.update(1, status="errore", body="More detail for the same failure")
     append_tool(workspace, "third", status="in esecuzione", body="Another pending result")
     qtbot.wait(40)
@@ -234,10 +240,11 @@ def test_many_collapsed_tools_take_one_header_without_accumulating_empty_spacing
     history(2)
     baseline = conversation.property("contentHeight")
     history(42)
-    assert conversation.property("count") == 44
+    # The closed block is one row of the view, however many steps it holds.
+    assert conversation.property("count") == 3 and len(workspace.transcript.rows) == 44
     assert conversation.property("contentHeight") == pytest.approx(baseline, abs=2)
     group_entry = control(window, "messageEntry", 1)
-    tail = control(window, "messageEntry", 43)
+    tail = control(window, "messageEntry", 2)
     assert tail.y() - group_entry.y() == pytest.approx(group_entry.height(), abs=2)
     assert control(window, "toolGroupToggle", 1).property("operationCount") == 42
     assert workspace.transcript.find("synthetic-run", "tool", "tool-41") == 42

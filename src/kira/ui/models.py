@@ -2,6 +2,7 @@
 
 import json
 import shlex
+from bisect import bisect_left
 from collections.abc import Callable
 from typing import Any
 
@@ -50,6 +51,11 @@ class DeferredRaw:
 
     def __str__(self) -> str:
         return self.render(TranscriptModel.MAX_BODY)
+
+
+# Rows the chat keeps: about five thousand operations with Kira's words between them. The
+# default window of other transcripts (Team views, evidence) stays MAX_ROWS.
+CHAT_MAX_ROWS = 10_000
 
 
 class TranscriptModel(QAbstractListModel):
@@ -113,8 +119,14 @@ class TranscriptModel(QAbstractListModel):
     replyRowsChanged = Signal()
     workLogChanged = Signal()
 
-    def __init__(self, parent: QObject | None = None):
+    def __init__(self, parent: QObject | None = None, *, max_rows: int | None = None,
+                 chunked_eviction: bool = False):
         super().__init__(parent)
+        # The bounded window: the class default unless this view keeps more (the chat does).
+        if max_rows:
+            self.MAX_ROWS = max_rows
+        # A live chat at its limit lets a twentieth of its oldest rows go at once.
+        self._chunked_eviction = chunked_eviction
         # Row of Kira's most recent reply: its message actions stay visible.
         self._latest_assistant = -1
         # Row of Kira's first reply to each run: it carries the run's reasoning.
@@ -127,6 +139,11 @@ class TranscriptModel(QAbstractListModel):
         # sentence becoming a heading inside a block) moves Kira's latest or first reply.
         self.dataChanged.connect(self._rows_changed)
         self.rows: list[dict[str, Any]] = []
+        # The rows the view shows, in order: a closed block's hidden steps are not part of the
+        # Qt model at all, so a block of thousands of steps costs the view one row. Every row
+        # carries an increasing serial number ("_serial"), which locates it here by bisection.
+        self._view_rows: list[dict[str, Any]] = []
+        self._serial = 0
         self.omitted = 0
         self._batch_depth = 0
         self._published_rows: list[dict[str, Any]] | None = None
@@ -144,6 +161,8 @@ class TranscriptModel(QAbstractListModel):
             tuple[str, str] | int, tuple[bool, str]
         ] | None = None
         self._find_index: dict[tuple[str, str, str], int] = {}
+        # Each run's block that is still at work (toolGroupLatest), to clear it when a newer one starts.
+        self._latest_headers: dict[str, dict[str, Any]] = {}
         # The work log is derived only while a view shows it (the work panel);
         # otherwise nothing is computed. Changes are coalesced, never polled.
         self._work_log_users = 0
@@ -193,14 +212,18 @@ class TranscriptModel(QAbstractListModel):
             if row["kind"] == "tool" and "_toolGroupToken" not in row:
                 self._tool_group_token += 1
                 row["_toolGroupToken"] = self._tool_group_token
+            self._serial += 1
+            row["_serial"] = self._serial
             row.update(self._receipt_fields(row))
         self._refresh_tool_groups()
         self._rebuild_find_index()
+        self._view_rows = self._visible_rows()
         self.endResetModel()
 
     @Slot()
     def _refresh_latest_assistant(self) -> None:
-        rows = self.rows if self._published_rows is None else self._published_rows
+        # A row of the view, as the delegates' index counts it.
+        rows = self._view_rows
         latest = next((row for row in range(len(rows) - 1, -1, -1)
                        if rows[row].get("kind") == "assistant"), -1)
         if latest != self._latest_assistant:
@@ -223,7 +246,7 @@ class TranscriptModel(QAbstractListModel):
 
     @Slot()
     def _refresh_first_replies(self) -> None:
-        rows = self.rows if self._published_rows is None else self._published_rows
+        rows = self._view_rows
         first: dict[str, int] = {}
         for row, value in enumerate(rows):
             run_id = value.get("runId")
@@ -313,13 +336,12 @@ class TranscriptModel(QAbstractListModel):
                 for i, name in enumerate(self.FIELDS)}
 
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:
-        rows = self.rows if self._published_rows is None else self._published_rows
-        return 0 if parent.isValid() else len(rows)
+        return 0 if parent.isValid() else len(self._view_rows)
 
     def data(self, index: QModelIndex | QPersistentModelIndex,
              role: int = int(Qt.ItemDataRole.DisplayRole)) -> Any:
         field = role - int(Qt.ItemDataRole.UserRole)
-        rows = self.rows if self._published_rows is None else self._published_rows
+        rows = self._view_rows
         if not index.isValid() or not 0 <= index.row() < len(rows):
             return None
         if 0 <= field < len(self.FIELDS):
@@ -359,6 +381,7 @@ class TranscriptModel(QAbstractListModel):
         self._published_evicted_work = None
         self._rebuilding_batch = False
         self._prune_tool_group_states()
+        self._view_rows = self._visible_rows()
         self.endResetModel()
 
     def abort_batch(self) -> None:
@@ -390,6 +413,7 @@ class TranscriptModel(QAbstractListModel):
             return
         self.beginResetModel()
         self.rows.clear()
+        self._view_rows = []
         self.omitted = 0
         self._find_index.clear()
         self._tool_group_states.clear()
@@ -874,7 +898,42 @@ class TranscriptModel(QAbstractListModel):
         return (row["kind"] == "assistant" and row["runId"] == run_id
                 and not row.get("attachments") and not row.get("audio"))
 
-    def _blocks(self) -> list[tuple[int, int, str]]:
+    def _block_run(self, row: dict[str, Any]) -> str:
+        """The run whose block this row can belong to (an operation or Kira's sentence), or ""."""
+        run_id = row["runId"] if isinstance(row["runId"], str) else ""
+        if run_id and (row["kind"] == "tool" or self._block_sentence(row, run_id)):
+            return run_id
+        return ""
+
+    def _block_floor(self, position: int) -> int:
+        """The first row whose block can change when rows from position on change.
+
+        Blocks only span consecutive rows of one run that can belong to a block, and such a
+        stretch holds at most one block, which starts where the stretch starts: the scan
+        starts again there (found through the block's header), and nothing before it changes.
+        """
+        rows = self.rows
+        index = min(position, len(rows))
+        target = self._block_run(rows[index]) if index < len(rows) else ""
+        while index > 0:
+            previous = rows[index - 1]
+            run_id = self._block_run(previous)
+            if not run_id or (target and run_id != target):
+                return index
+            target = run_id
+            if previous["toolGroupCount"]:
+                header = self._serial_position(previous.get("_blockStart"))
+                return header if header is not None else 0
+            index -= 1
+        return 0
+
+    def _serial_position(self, serial: Any) -> int | None:
+        if not isinstance(serial, int):
+            return None
+        position = bisect_left(self.rows, serial, key=self._serial_of)
+        return position if position < len(self.rows) and self.rows[position].get("_serial") == serial else None
+
+    def _blocks(self, first: int = 0) -> list[tuple[int, int, str]]:
         """One block per stretch of a turn's work: (first row, end, run).
 
         A block holds the run's operations and Kira's sentences between them. Anything
@@ -883,18 +942,16 @@ class TranscriptModel(QAbstractListModel):
         outside: one of them is the final answer.
         """
         blocks: list[tuple[int, int, str]] = []
-        index = 0
+        index = first
         count = len(self.rows)
         while index < count:
-            row = self.rows[index]
-            run_id = row["runId"] if isinstance(row["runId"], str) and row["runId"] else ""
-            if not run_id or not (row["kind"] == "tool" or self._block_sentence(row, run_id)):
+            run_id = self._block_run(self.rows[index])
+            if not run_id:
                 index += 1
                 continue
             end = index
             last_tool = -1
-            while end < count and (self._tool_group_run(self.rows[end]) == run_id
-                                   or self._block_sentence(self.rows[end], run_id)):
+            while end < count and self._block_run(self.rows[end]) == run_id:
                 if self.rows[end]["kind"] == "tool":
                     last_tool = end
                 end += 1
@@ -906,60 +963,76 @@ class TranscriptModel(QAbstractListModel):
                 index = end
         return blocks
 
-    def _refresh_tool_groups(self) -> dict[int, list[str]]:
-        """Derive one block per turn without replacing source rows or emitting model resets."""
+    # What a block's rows other than its header carry; a row that is not a header keeps the
+    # header-only fields at their defaults, so only these can differ.
+    MEMBER_FIELDS = ("toolGroupStart", "toolGroupCount", "toolGroupExpanded", "toolGroupHidden",
+                     "toolGroupAttention", "toolGroupStatus", "stepHeading")
+    STATUS_ORDER = ("error", "unconfirmed", "waiting", "running", "paused", "queued",
+                    "unknown", "cancelled", "completed")
+
+    def _refresh_tool_groups(self, first: int = 0) -> dict[int, list[str]]:
+        """Derive one block per turn without replacing source rows or emitting model resets.
+
+        Rows before ``first`` did not change: blocks are derived again from the start of the
+        stretch that row belongs to, so a live turn of thousands of steps costs only its own
+        block, not the whole chat.
+        """
         changes: dict[int, list[str]] = {}
-        derived_rows: list[dict[str, Any] | None] = [None] * len(self.rows)
-        blocks = self._blocks()
+        floor = self._block_floor(first) if first else 0
+        rows = self.rows
+        blocks = self._blocks(floor)
         latest = {run_id: start for start, _end, run_id in blocks}
         counted: set[str] = set()
+        if floor:
+            # The run's operations that left the window belong to its first block shown,
+            # which may come before the rows derived again.
+            for run_id in {run_id for _start, _end, run_id in blocks if self._evicted_work.get(run_id)}:
+                if any(row["toolGroupStart"] and row["runId"] == run_id for row in rows[:floor]):
+                    counted.add(run_id)
+        derived_rows: list[tuple[tuple[dict[str, Any], ...], int] | None] = [None] * (len(rows) - floor)
         for start, end, run_id in blocks:
-            members = self.rows[start:end]
-            tools = [member for member in members if member["kind"] == "tool"]
-            states = [(self._tool_group_key(member),
-                       self._tool_group_status(member["status"])) for member in tools]
-            statuses = {status for _, status in states}
-            attention = bool(statuses & {"error", "unconfirmed"})
-            # A failed operation no longer opens the whole block (it may hold hundreds of
-            # steps): the header counts it and a click opens the block at that step. An
-            # explicit choice survives later output deltas and unchanged statuses.
-            expanded = any(self._tool_group_states.get(key, (False, ""))[0] for key, _ in states)
-            for key, status in states:
-                self._tool_group_states[key] = expanded, status
-            status = next(candidate for candidate in
-                          ("error", "unconfirmed", "waiting", "running", "paused", "queued",
-                           "unknown", "cancelled", "completed")
-                          if candidate in statuses)
+            statuses: set[str] = set()
             kinds: dict[str, int] = {}
             issues: dict[str, int] = {}
             issue_offset = -1
-            for offset, member in enumerate(members):
+            keys: list[tuple[tuple[str, str] | int, str]] = []
+            expanded = False
+            current = current_kind = current_state = ""
+            for offset in range(end - start):
+                member = rows[start + offset]
                 if member["kind"] != "tool":
                     continue
+                key = self._tool_group_key(member)
+                member_status = self._tool_group_status(member["status"])
+                keys.append((key, member_status))
+                statuses.add(member_status)
+                # An explicit choice survives later output deltas and unchanged statuses.
+                expanded = expanded or self._tool_group_states.get(key, (False, ""))[0]
                 if kind := member.get("receiptKind"):
                     kinds[kind] = kinds.get(kind, 0) + 1
-                member_status = self._tool_group_status(member["status"])
                 if member_status in {"error", "unconfirmed"}:
+                    # A failed operation does not open the block (it may hold thousands of
+                    # steps): the header counts it and a click opens the block at that step.
                     issues[member_status] = issues.get(member_status, 0) + 1
                     if issue_offset < 0:
                         issue_offset = offset
+                if member_status in {"running", "waiting"}:
+                    current = self.receipt_action(member)
+                    current_kind = str(member.get("receiptKind") or "other")
+                    current_state = member_status
+            for key, member_status in keys:
+                self._tool_group_states[key] = expanded, member_status
+            attention = bool(statuses & {"error", "unconfirmed"})
+            status = next(candidate for candidate in self.STATUS_ORDER if candidate in statuses)
             if run_id not in counted:
-                # The run's operations that left the window belong to its first block shown.
                 counted.add(run_id)
                 for entry, value in self._evicted_work.get(run_id, {}).items():
                     if entry.startswith("issue:"):
                         issues[entry[6:]] = issues.get(entry[6:], 0) + value
                     else:
                         kinds[entry] = kinds.get(entry, 0) + value
-            current = current_kind = current_state = ""
-            for member in reversed(tools):
-                member_status = self._tool_group_status(member["status"])
-                if member_status in {"running", "waiting"}:
-                    current = self.receipt_action(member)
-                    current_kind = str(member.get("receiptKind") or "other")
-                    current_state = member_status
-                    break
-            sentences = [str(member["body"]).strip() for member in members if member["kind"] == "assistant"]
+            note = next((str(rows[position]["body"]).strip() for position in range(end - 1, start - 1, -1)
+                         if rows[position]["kind"] == "assistant"), None)
             shared = dict(self.GROUP_DEFAULTS)
             shared.update(toolGroupCount=end - start, toolGroupExpanded=expanded,
                           toolGroupAttention=attention, toolGroupStatus=status)
@@ -969,43 +1042,162 @@ class TranscriptModel(QAbstractListModel):
                                                                if kind in kinds},
                           toolGroupCurrent=current, toolGroupCurrentKind=current_kind,
                           toolGroupCurrentState=current_state,
-                          toolGroupNote=self._receipt_literal(sentences[-1], 400) if sentences else "",
+                          toolGroupNote=self._receipt_literal(note, 400) if note is not None else "",
                           toolGroupIssues={key: issues[key] for key in ("error", "unconfirmed") if key in issues},
                           toolGroupIssueOffset=issue_offset, toolGroupLatest=latest[run_id] == start)
+            member = dict(shared, toolGroupHidden=not expanded)
+            # A sentence inside a block is a heading there (stepHeading), on every row.
+            variants = (dict(header, stepHeading=False), dict(header, stepHeading=True),
+                        dict(member, stepHeading=False), dict(member, stepHeading=True))
+            derived_rows[start - floor] = (variants, 0)
+            for position in range(start + 1, end):
+                derived_rows[position - floor] = (variants, 2)
+            header_serial = rows[start].get("_serial")
             for position in range(start, end):
-                derived = header if position == start else dict(shared, toolGroupHidden=not expanded)
-                derived = dict(derived, stepHeading=self.rows[position]["kind"] == "assistant")
-                derived_rows[position] = derived
-        for position, row in enumerate(self.rows):
-            derived = derived_rows[position] or self.GROUP_DEFAULTS
-            changed = [key for key, value in derived.items() if value != row.get(key)]
+                rows[position]["_blockStart"] = header_serial
+        if floor:
+            # An earlier block of a run with a newer block here is no longer the run's latest.
+            for run_id in latest:
+                previous = self._latest_headers.get(run_id)
+                at = self._source_at(previous) if previous is not None else None
+                if at is not None and at < floor and previous is not None and previous["toolGroupLatest"]:
+                    previous["toolGroupLatest"] = False
+                    changes[at] = ["toolGroupLatest"]
+        else:
+            self._latest_headers = {}
+        defaults = self.GROUP_DEFAULTS
+        for position in range(floor, len(rows)):
+            row = rows[position]
+            choice = derived_rows[position - floor]
+            if choice is None:
+                if floor and not row["toolGroupCount"] and not row["toolGroupStart"]:
+                    # Outside every block before and after: already at the defaults.
+                    continue
+                derived = defaults
+            else:
+                derived = choice[0][choice[1] + (row["kind"] == "assistant")]
+            if not floor or row["toolGroupStart"] or derived["toolGroupStart"]:
+                changed = [key for key, value in derived.items() if value != row.get(key)]
+            else:
+                # Neither was a header: the header-only fields are at their defaults on both.
+                changed = [key for key in self.MEMBER_FIELDS if derived[key] != row.get(key)]
             if changed:
                 row.update({key: derived[key] for key in changed})
                 changes[position] = changed
-        self._prune_tool_group_states()
+            if derived["toolGroupLatest"]:
+                self._latest_headers[str(row["runId"])] = row
+        if not floor:
+            self._prune_tool_group_states()
         return changes
 
-    def _emit_role_changes(self, changes: dict[int, list[str]], *, inserted: int = -1) -> None:
+    def _source_at(self, row: dict[str, Any]) -> int | None:
+        """The position of a row in rows, or None once it left them."""
+        position = bisect_left(self.rows, self._serial_of(row), key=self._serial_of)
+        return position if position < len(self.rows) and self.rows[position] is row else None
+
+    def _visible_rows(self) -> list[dict[str, Any]]:
+        return [row for row in self.rows if not row.get("toolGroupHidden")]
+
+    @staticmethod
+    def _serial_of(row: dict[str, Any]) -> int:
+        return int(row.get("_serial", -1))
+
+    def _shown_at(self, row: dict[str, Any]) -> int | None:
+        """The view's row showing this source row, or None while it is hidden."""
+        position = bisect_left(self._view_rows, self._serial_of(row), key=self._serial_of)
+        return position if position < len(self._view_rows) and self._view_rows[position] is row else None
+
+    def _hide_shown(self, rows: list[dict[str, Any]]) -> None:
+        positions = sorted(position for row in rows if (position := self._shown_at(row)) is not None)
+        # Contiguous stretches leave the view together, the last one first.
+        stretches: list[list[int]] = []
+        for position in positions:
+            if stretches and stretches[-1][1] == position - 1:
+                stretches[-1][1] = position
+            else:
+                stretches.append([position, position])
+        for first, last in reversed(stretches):
+            self.beginRemoveRows(QModelIndex(), first, last)
+            del self._view_rows[first:last + 1]
+            self.endRemoveRows()
+
+    def _show_rows(self, rows: list[dict[str, Any]], inserted: set[int]) -> None:
+        """Insert source rows that follow one another (no row between them) into the view."""
+        rows = [row for row in rows if self._shown_at(row) is None]
+        if not rows:
+            return
+        position = bisect_left(self._view_rows, self._serial_of(rows[0]), key=self._serial_of)
+        self.beginInsertRows(QModelIndex(), position, position + len(rows) - 1)
+        self._view_rows[position:position] = rows
+        self.endInsertRows()
+        inserted.update(id(row) for row in rows)
+
+    def _emit_role_changes(self, changes: dict[int, list[str]], *,
+                           appended: dict[str, Any] | None = None) -> None:
+        """Publish source-row changes to the view: steps shown or hidden, then changed roles."""
         if self._batch_depth:
             return
+        inserted: set[int] = set()
+        toggled = sorted(position for position, fields in changes.items()
+                         if "toolGroupHidden" in fields and self.rows[position] is not appended)
+        index = 0
+        while index < len(toggled):
+            end = index + 1
+            hide = bool(self.rows[toggled[index]]["toolGroupHidden"])
+            while (end < len(toggled) and toggled[end] == toggled[end - 1] + 1
+                   and bool(self.rows[toggled[end]]["toolGroupHidden"]) == hide):
+                end += 1
+            stretch = [self.rows[position] for position in toggled[index:end]]
+            if hide:
+                self._hide_shown(stretch)
+            else:
+                self._show_rows(stretch, inserted)
+            index = end
+        if appended is not None and not appended.get("toolGroupHidden"):
+            self._show_rows([appended], inserted)
         for position, fields in sorted(changes.items()):
-            if position == inserted:
+            row = self.rows[position]
+            if row is appended or id(row) in inserted:
+                continue
+            shown = self._shown_at(row)
+            if shown is None:
                 continue
             roles = [int(Qt.ItemDataRole.UserRole) + self.FIELDS.index(key)
                      for key in dict.fromkeys(fields)]
-            self.dataChanged.emit(self.index(position), self.index(position), roles)
+            self.dataChanged.emit(self.index(shown), self.index(shown), roles)
+
+    @Slot(int, result=int)
+    def sourceRow(self, shown: int) -> int:
+        """The source row (as in rows) of a row of the view, or -1."""
+        if not 0 <= shown < len(self._view_rows):
+            return -1
+        serial = self._serial_of(self._view_rows[shown])
+        position = bisect_left(self.rows, serial, key=self._serial_of)
+        return position if position < len(self.rows) and self.rows[position] is self._view_rows[shown] else -1
+
+    @Slot(int, result=int)
+    def shownRow(self, index: int) -> int:
+        """The view's row of a source row, or -1 while it is hidden in a closed block."""
+        if self._batch_depth or not 0 <= index < len(self.rows):
+            return -1
+        shown = self._shown_at(self.rows[index])
+        return -1 if shown is None else shown
 
     def append(self, **fields: Any) -> int:
-        if len(self.rows) >= self.MAX_ROWS:
+        evicting = len(self.rows) >= self.MAX_ROWS
+        if evicting:
+            # A live chat at the limit lets a stretch of its oldest rows go at once, so the
+            # view is not reshaped (and the oldest block re-derived) for every new row.
+            chunk = max(1, self.MAX_ROWS // 20) if self._chunked_eviction else 1
+            count = 1 if self._batch_depth else min(len(self.rows), chunk)
+            evicted = self.rows[:count]
+            del self.rows[:count]
             if not self._batch_depth:
-                self.beginRemoveRows(QModelIndex(), 0, 0)
-            self._count_evicted(self.rows.pop(0))
-            self.omitted += 1
-            if not self._batch_depth:
-                self.endRemoveRows()
+                self._hide_shown(evicted)
+            for row in evicted:
+                self._count_evicted(row)
+            self.omitted += count
         position = len(self.rows)
-        if not self._batch_depth:
-            self.beginInsertRows(QModelIndex(), position, position)
         row = {field: fields.get(field, "") for field in self.FIELDS}
         row["attachments"] = [dict(item) for item in fields.get("attachments", [])[:4]
                               if isinstance(item, dict)]
@@ -1030,12 +1222,21 @@ class TranscriptModel(QAbstractListModel):
             row.update(self._receipt_fields(row))
         self._tool_group_token += 1
         row["_toolGroupToken"] = self._tool_group_token
+        self._serial += 1
+        row["_serial"] = self._serial
         self.rows.append(row)
         self._find_index[(str(row["runId"]), str(row["kind"]), str(row["toolId"]))] = self.omitted + position
-        changes = {} if self._batch_depth else self._refresh_tool_groups()
-        if not self._batch_depth:
-            self.endInsertRows()
-        self._emit_role_changes(changes, inserted=position)
+        if self._batch_depth:
+            changes: dict[int, list[str]] = {}
+        elif evicting:
+            changes = self._refresh_tool_groups()
+        elif row["kind"] == "tool":
+            changes = self._refresh_tool_groups(position)
+        else:
+            # Anything but an operation ends up outside every block, and blocks before it keep
+            # their rows: an operation after it is what can open or extend one.
+            changes = {}
+        self._emit_role_changes(changes, appended=row)
         return position
 
     def find(self, run_id: str, kind: str, tool_id: str = "") -> int | None:
@@ -1102,7 +1303,7 @@ class TranscriptModel(QAbstractListModel):
                                           and (self.rows[index]["toolGroupCount"] > 0
                                                and "body" in fields
                                                or "attachments" in fields or "audio" in fields))
-        changes = self._refresh_tool_groups() if group_changed else {}
+        changes = self._refresh_tool_groups(index) if group_changed else {}
         if fields and not self._batch_depth:
             changes[index] = [*fields, *changes.get(index, [])]
         self._emit_role_changes(changes)
@@ -1111,13 +1312,11 @@ class TranscriptModel(QAbstractListModel):
         """Drop one row that turned out to show nothing (a reply with no text at all)."""
         if not 0 <= index < len(self.rows):
             return
+        removed = self.rows.pop(index)
         if not self._batch_depth:
-            self.beginRemoveRows(QModelIndex(), index, index)
-        self.rows.pop(index)
+            self._hide_shown([removed])
         self._rebuild_find_index()
         changes = {} if self._batch_depth else self._refresh_tool_groups()
-        if not self._batch_depth:
-            self.endRemoveRows()
         self._emit_role_changes(changes)
 
     @Slot(int, bool)
@@ -1135,7 +1334,7 @@ class TranscriptModel(QAbstractListModel):
             if row["kind"] == "tool":
                 self._tool_group_states[self._tool_group_key(row)] = (
                     expanded, self._tool_group_status(row["status"]))
-        self._emit_role_changes(self._refresh_tool_groups())
+        self._emit_role_changes(self._refresh_tool_groups(start))
 
     @Slot(int, bool)
     def setReceiptExpanded(self, index: int, expanded: bool) -> None:
@@ -1144,9 +1343,7 @@ class TranscriptModel(QAbstractListModel):
         if self.rows[index]["receiptExpanded"] == expanded:
             return
         self.rows[index]["receiptExpanded"] = expanded
-        role = int(Qt.ItemDataRole.UserRole) + self.FIELDS.index("receiptExpanded")
-        if not self._batch_depth:
-            self.dataChanged.emit(self.index(index), self.index(index), [role])
+        self._emit_role_changes({index: ["receiptExpanded"]})
 
     @Slot(int, bool)
     def setOutputExpanded(self, index: int, expanded: bool) -> None:
@@ -1155,9 +1352,7 @@ class TranscriptModel(QAbstractListModel):
         if self.rows[index]["outputExpanded"] == expanded:
             return
         self.rows[index]["outputExpanded"] = expanded
-        role = int(Qt.ItemDataRole.UserRole) + self.FIELDS.index("outputExpanded")
-        if not self._batch_depth:
-            self.dataChanged.emit(self.index(index), self.index(index), [role])
+        self._emit_role_changes({index: ["outputExpanded"]})
 
     def plain_text(self) -> str:
         return "\n\n".join(f"{row['title']}\n{row['body']}" for row in self.rows)

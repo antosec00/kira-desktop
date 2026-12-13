@@ -263,8 +263,9 @@ def test_a_turns_operations_and_sentences_share_one_block(workspace):
     assert all(row["toolGroupHidden"] for row in rows[2:9]) and not rows[9]["toolGroupHidden"]
     # Only the header carries the block's details.
     assert all(row["toolGroupNote"] == "" and row["toolGroupLatest"] is False for row in rows[2:9])
-    # The reasoning goes with the first reply shown outside the block.
-    assert view.transcript.firstReplyRows == {"run": 9}
+    # The reasoning goes with the first reply shown outside the block: rows of the view, where
+    # the closed block is one row.
+    assert view.transcript.shownRow(9) == 2 and view.transcript.firstReplyRows == {"run": 2}
 
 
 def test_the_operation_in_progress_and_the_sentence_that_joins_the_block(workspace):
@@ -381,7 +382,8 @@ def test_rows_kept_by_the_previous_version_get_the_block(qapp):
     assert [(row["toolGroupStart"], row["toolGroupCount"]) for row in model.rows] == [
         (False, 0), (True, 3), (False, 3), (False, 3), (False, 0)]
     assert model.rows[1]["receiptCode"] is False and model.rows[1]["toolGroupLatest"] is True
-    assert model.rowCount() == 5 and model.data(model.index(1), model.roleNames and 256 + model.FIELDS.index(
+    # The closed block shows its header only.
+    assert model.rowCount() == 3 and model.data(model.index(1), 256 + model.FIELDS.index(
         "toolGroupIssueOffset")) == -1
 
 

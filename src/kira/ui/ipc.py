@@ -48,6 +48,9 @@ class LocalClient(QObject):
     ready = Signal()
     disconnected = Signal()
     eventReceived = Signal(dict)
+    # Around the frames of one read: a burst of events can be applied before views refresh.
+    deliveryStarted = Signal()
+    deliveryFinished = Signal()
     teamEvent = Signal(dict)
     browserEventReceived = Signal(dict)
     problem = Signal(object)
@@ -194,6 +197,13 @@ class LocalClient(QObject):
 
     @Slot()
     def _read(self) -> None:
+        self.deliveryStarted.emit()
+        try:
+            self._read_frames()
+        finally:
+            self.deliveryFinished.emit()
+
+    def _read_frames(self) -> None:
         self._buffer.extend(self.socket.readAll().data())
         connection = self._connection
         while b"\n" in self._buffer and connection == self._connection:

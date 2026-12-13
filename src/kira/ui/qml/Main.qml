@@ -99,14 +99,17 @@ ApplicationWindow {
         else if (detailsDrawer.visible) Qt.callLater(focusWorkPanel)
     }
     // An operation listed in the work panel, shown in the chat with its details open.
+    // The row is the operation's source row: a closed block opens first, so the view shows it.
     function showOperation(row) {
-        if (row < 0 || row >= conversation.count) return
+        if (row < 0) return
         transcriptModel.setToolGroupExpanded(row, true)
         transcriptModel.setReceiptExpanded(row, true)
+        var shown = transcriptModel.shownRow(row)
+        if (shown < 0) return
         window.followOutput = false
         if (detailsDrawer.visible) detailsDrawer.close()
         conversation.forceLayout()
-        conversation.positionViewAtIndex(row, ListView.Center)
+        conversation.positionViewAtIndex(shown, ListView.Center)
     }
     function openWorkFile(path) {
         if (!path) return
@@ -1750,6 +1753,9 @@ ApplicationWindow {
                                     onMovementEnded: window.followOutput = isNearYEnd()
                                     onCountChanged: scheduleFollow()
                                     onContentHeightChanged: scheduleFollow()
+                                    // The composer or a bar below the chat can grow after the chat opens: a
+                                    // reader at the end stays there.
+                                    onHeightChanged: scheduleFollow()
                                     Connections {
                                         target: transcriptModel
                                         function onModelReset() {
@@ -1767,7 +1773,7 @@ ApplicationWindow {
                                         var offset = item.y - contentY
                                         if (item.outputExpanded) offset = Math.max(0, offset)
                                         var row = item.index
-                                        transcriptModel.setOutputExpanded(row, !item.outputExpanded)
+                                        transcriptModel.setOutputExpanded(transcriptModel.sourceRow(row), !item.outputExpanded)
                                         function restoreAnchor() {
                                             if (item.index !== row) return
                                             conversation.forceLayout()
@@ -1783,7 +1789,7 @@ ApplicationWindow {
                                         window.followOutput = false
                                         var row = item.index
                                         var offset = Math.max(0, item.y - contentY)
-                                        transcriptModel.setReceiptExpanded(row, !item.receiptExpanded)
+                                        transcriptModel.setReceiptExpanded(transcriptModel.sourceRow(row), !item.receiptExpanded)
                                         function restoreAnchor() {
                                             if (item.index !== row) return
                                             conversation.forceLayout()
@@ -1799,9 +1805,10 @@ ApplicationWindow {
                                         window.followOutput = false
                                         var row = item.index
                                         var offset = item.y - contentY
-                                        // A block with a failed step opens at that step.
+                                        // A block with a failed step opens at that step: once open, all of the
+                                        // block's rows follow its header in the view.
                                         var issue = !item.toolGroupExpanded && item.toolGroupIssueOffset > 0 ? row + item.toolGroupIssueOffset : -1
-                                        transcriptModel.setToolGroupExpanded(row, !item.toolGroupExpanded)
+                                        transcriptModel.setToolGroupExpanded(transcriptModel.sourceRow(row), !item.toolGroupExpanded)
                                         function restoreAnchor() {
                                             if (item.index !== row) return
                                             conversation.forceLayout()
