@@ -515,9 +515,11 @@ class VoiceController(QObject):
             self._pending = (prompt, mode)
             remote = self.remote(prompt)
             share = self._quota_share(float(remote.get("seconds_est") or 0.0) or planned["seconds"])
-            if self.workspace.kiraCloudAccount.quotaActive and share is not None:
+            if self.workspace.kiraCloudAccount.quotaActive:
+                # Counted by quota: a share of the month, never an amount, even without an estimate.
                 self.confirmationRequested.emit(
-                    tr("Questo audio userà fino a {share} della quota del mese. Vuoi inviarlo?", share=share_text(share))
+                    tr("Questo audio è lungo e userà una parte della quota del mese. Vuoi inviarlo?") if share is None
+                    else tr("Questo audio userà fino a {share} della quota del mese. Vuoi inviarlo?", share=share_text(share))
                     if planned["upper_bound"]
                     else tr("Questo audio userà circa {share} della quota del mese. Vuoi inviarlo?",
                             share=share_text(share)))

@@ -425,9 +425,13 @@ class ImageEditor(QObject):
             else:
                 number += 1
                 parts = [str(number), tool_label(row["tool"]) if row["tool"] else tr("Modifica")]
+                share = row["cost"].get("quota")
                 currency = wanted if row["cost"].get(wanted.lower()) is not None else next(
                     (name.upper() for name in ("eur", "usd") if row["cost"].get(name) is not None), "")
-                if currency:
+                if isinstance(share, (int, float)) and not isinstance(share, bool):
+                    # Counted by quota: the share the service reported for this edit, never an amount.
+                    parts.append(tr("{share} della quota", share=share_text(float(share))))
+                elif currency and not self.workspace.kiraCloudAccount.quotaActive:
                     parts.append(amount_text(float(row["cost"][currency.lower()]), currency))
             rows.append({**row, "previewUrl": self.workspace.imagePreview(row), "original": original,
                          "number": number, "title": " · ".join(parts), "detail": row["note"],

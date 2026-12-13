@@ -1145,41 +1145,77 @@ scollegare il dispositivo dall'applicazione (**Esci dall'account**) o dalla Cons
 permette anche di rigenerare il token: in quel caso l'applicazione segnala la
 sessione scaduta e chiede un nuovo accesso.
 
-### Piano, credito e limiti
+### Piano, quota del mese e limiti
 
-Il pannello **Kira Cloud** mostra il piano attivo, il credito AI del mese
-(disponibile e utilizzato, nella valuta del tuo account), la data di rinnovo e
-i limiti del piano, cioè quante richieste puoi avere in corso
-contemporaneamente e quante al minuto. Il saldo si aggiorna al termine di ogni
-risposta ed è sempre visibile nella scheda dell'account in fondo alla barra
-laterale (nome, piano e credito); un clic sulla scheda apre questo pannello.
-Sotto il campo di scrittura, a destra della riga dei permessi, **Questa chat:**
-riporta quanto è costata finora la chat, in euro e con la virgola (per esempio
-**Questa chat: 0,02 €**; sotto il centesimo **< 0,01 €**); il suggerimento e
-**Uso** riportano anche il costo dell'ultima richiesta. Gli altri provider a
-consumo mostrano il costo nella propria valuta; per i piani in abbonamento e i
-modelli locali la riga non compare. Il credito ricompare sotto il campo solo
-quando chiede attenzione: account non collegato o credito esaurito. **Gestisci il piano nella Console** porta alla pagina del tuo account con un collegamento
-monouso, senza chiederti di nuovo la password.
+Con un abbonamento Kira Cloud hai una **quota del mese**, indicata in
+percentuale: vale per tutti i modelli di Kira Cloud e ogni modello ne consuma
+una parte diversa. In più **Kira Eco** ha un **uso libero ogni giorno**, fino
+a un limite, che non tocca la quota del mese e riparte a mezzanotte (ora
+italiana). Non ci sono importi in euro né prezzi per token: vedi solo quanto
+hai usato.
 
-Ogni richiesta consuma credito in base al modello scelto e alla quantità di
-testo elaborata. Quando il credito finisce, le richieste a Kira Cloud si
-fermano con un messaggio esplicito fino al rinnovo: non ci sono addebiti
-automatici aggiuntivi. Nel frattempo puoi continuare a lavorare con qualsiasi
-altro provider.
+Il pannello **Kira Cloud** (**Kira Cloud · Account e quota del mese**) mostra
+il piano attivo, la **quota del mese** (quanto ne hai usato e la data di
+rinnovo), **Kira Eco oggi** e i limiti del piano, cioè quante richieste puoi
+avere in corso contemporaneamente e quante al minuto. **Aggiorna i dati**
+rilegge l'account; **Gestisci il piano nella Console** porta alla pagina del
+tuo account con un collegamento monouso, senza chiederti di nuovo la password.
+La scheda dell'account in fondo alla barra laterale riporta piano e quota (per
+esempio **Kira Start · quota 37%**); un clic sulla scheda apre questo pannello.
+
+Sotto il campo di scrittura, a destra della riga dei permessi, una riga
+riporta **Quota del mese 37% · Kira Eco oggi 12%**: diventa ambra dall'80% e
+rossa quando la quota è finita. Il suggerimento spiega che cosa consuma di più
+(testi lunghi, file, immagini e agente); un clic apre un riquadro con le due
+barre, la data di rinnovo, la parte usata da **Questa chat** (per esempio
+**Questa chat: 0,4% della quota**) e la protezione della quota. Anche **Uso**
+riporta la parte di quota di questa chat e dell'ultima richiesta.
+
+Sopra il campo compare un avviso quando serve:
+
+- **Hai usato l'80% della quota del mese**: propone **Passa a Kira Eco** per
+  le richieste semplici; si chiude con la **×** fino al mese successivo.
+- **La quota del mese è finita**: gli altri modelli di Kira Cloud si fermano
+  fino al rinnovo, senza addebiti automatici. Resta Kira Eco con il suo uso
+  libero di oggi; se Kira Local (anteprima) è acceso e ha almeno un modello
+  sul disco, l'avviso propone anche **Usa Kira Local (anteprima)**.
+- **Kira Eco di oggi è finito**: Kira chiede se **Continua con la quota del
+  mese** (Kira Eco continua consumando la quota, fino a quando il suo uso
+  libero riparte) oppure **Aspetto domani** (non viene inviato nulla).
+- **Oggi la protezione della quota ha fermato Kira Cloud**: la protezione,
+  attiva di serie, limita quanta quota del mese si può usare in un giorno; gli
+  altri modelli riprendono il giorno dopo. Si disattiva dalla Console
+  (**Apri la Console**).
+
+Nel frattempo puoi continuare a lavorare con qualsiasi altro provider.
+
+Un'app collegata a un servizio che non conta ancora per quota continua a
+vedere il **credito** come prima: credito AI del mese disponibile e usato
+nella valuta dell'account, **Questa chat: 0,02 €** sotto il campo (sotto il
+centesimo **< 0,01 €**), e le richieste che si fermano quando il credito
+finisce.
 
 ### Modelli
 
 Il catalogo viene letto dal servizio e può cambiare nel tempo. Per ogni modello
 l'applicazione mostra la finestra di contesto, le capacità (strumenti,
-immagini, ragionamento, creazione di immagini, voce) e il costo: per milione di
-token, indicativo per immagine per i modelli che creano immagini, oppure al
-minuto o per 1.000 caratteri per i modelli vocali. Le descrizioni seguono la
-lingua dell'interfaccia. Puoi
+immagini, ragionamento, creazione di immagini, voce) e **quanto consuma della
+quota del mese**: da uno a quattro pallini (**leggero**, **medio**, **alto**,
+**molto alto**) e i messaggi stimati in un mese, da una chat nuova a una chat
+che continua (per esempio **~300–1.100 messaggi al mese**); per i modelli che
+creano immagini **circa N immagini al mese**, per i modelli vocali **circa N
+ore al mese**. Kira Eco è indicato in verde con il suo uso libero ogni giorno.
+Sono stime del servizio con una richiesta tipica: testi lunghi, file, immagini
+e agente consumano di più. L'ordinamento **Consumo più leggero** e **Consumo
+più alto** segue la stessa misura. Con un servizio che conta ancora a credito
+compare invece il prezzo: per milione di token, indicativo per immagine,
+oppure al minuto o per 1.000 caratteri per i modelli vocali. Le descrizioni
+seguono la lingua dell'interfaccia. Puoi
 scegliere un modello diverso per ogni chat, cambiarlo a metà conversazione e usare più
 modelli in parallelo in chat diverse, entro il limite di richieste
 contemporanee del piano. `kira-auto` e `kira-eco` sono due scelte rapide: un
-modello equilibrato per il lavoro di tutti i giorni e uno più economico.
+modello equilibrato per il lavoro di tutti i giorni e uno leggero, con l'uso
+libero ogni giorno.
 
 Per ogni modello il catalogo dice anche se chi lo esegue può conservare i dati
 dopo la risposta: **Conservazione zero** (Kira Cloud manda le richieste solo a
@@ -1205,8 +1241,8 @@ che accetta.
 
 Alcuni modelli del catalogo creano e modificano immagini. Nelle schede sono
 indicati come **Crea e modifica immagini** (oppure **Crea immagini da una
-descrizione**, se il modello non accetta immagini in ingresso) e mostrano un
-costo indicativo per immagine. Si usano come gli altri modelli: scegli il
+descrizione**, se il modello non accetta immagini in ingresso) e mostrano
+quante immagini si possono creare circa con la quota del mese. Si usano come gli altri modelli: scegli il
 modello nella chat e descrivi l'immagine che vuoi.
 
 - **Creare.** Scrivi la descrizione e invia. Se nella richiesta indichi un
@@ -1239,13 +1275,13 @@ pixel sul lato lungo.
 Un modello per immagini riceve solo la richiesta che hai appena scritto e le
 immagini di riferimento: non riceve i messaggi precedenti della chat, le
 istruzioni dell'agente, il contesto del progetto né gli strumenti, e non legge
-o modifica i file. Ogni immagine consuma credito; l'importo addebitato è
-quello comunicato dal servizio a fine risposta. La generazione può richiedere
-anche qualche minuto. Quando il servizio segnala che l'immagine non è stata
-creata, non viene addebitato nulla. Kira ripete da sola soltanto le richieste
-che il servizio dichiara non riuscite per sovraccarico; in ogni altro caso
-**non ripete la richiesta**, per non rischiare un doppio addebito: decidi tu
-se inviarla di nuovo.
+o modifica i file. Ogni immagine usa una parte della quota del mese; quella
+indicata è la parte comunicata dal servizio a fine risposta. La generazione
+può richiedere anche qualche minuto. Quando il servizio segnala che
+l'immagine non è stata creata, la quota non viene toccata. Kira ripete da sola
+soltanto le richieste che il servizio dichiara non riuscite per sovraccarico;
+in ogni altro caso **non ripete la richiesta**, per non usare la quota due
+volte: decidi tu se inviarla di nuovo.
 
 ### L'editor delle immagini
 
@@ -1279,9 +1315,9 @@ lasciarla.
   - **Formato**: scegli il formato nuovo; l'anteprima mostra le zone che il
     modello riempie.
 - **In basso**: **+** aggiunge immagini di riferimento, poi il campo di testo e
-  **Modifica · circa X €** con il costo indicativo.
-- **A destra, Versioni**: l'originale e ogni modifica, con lo strumento e il
-  costo addebitato. La versione scelta è il punto di partenza della modifica
+  **Modifica · circa X% della quota** con la stima della quota che userà.
+- **A destra, Versioni**: l'originale e ogni modifica, con lo strumento e la
+  parte di quota usata davvero. La versione scelta è il punto di partenza della modifica
   successiva.
 
 Gli strumenti che un modello non ha restano visibili ma spenti, con il motivo:
@@ -1325,12 +1361,15 @@ tela): cambia solo ciò che hai indicato. Se il modello ha ridisegnato anche il
 resto, Kira tiene la sua immagine e lo scrive: «Il modello ha cambiato anche il
 resto: ho tenuto la sua immagine». L'originale non viene mai modificato.
 
-Il costo indicativo è il prezzo dell'immagine più quello di ogni immagine
-inviata; quello vero è l'addebito comunicato dal servizio e compare nelle
-versioni. Se il modello rifiuta la richiesta per le sue regole sui contenuti,
-se il credito non basta o se il modello non è disponibile, l'editor lo dice a
-parole. Se il modello non consegna l'immagine non viene addebitato nulla e Kira
-non riprova da sola: **Riprova** è una richiesta nuova e si paga di nuovo.
+La stima prima dell'invio («circa») tiene conto dell'immagine e di ogni
+immagine inviata; la parte vera è quella comunicata dal servizio a fine
+risposta e compare nelle versioni. Se il modello rifiuta la richiesta per le
+sue regole sui contenuti, se la quota del mese è finita, se la protezione
+della quota l'ha fermata per oggi o se il modello non è disponibile, l'editor
+lo dice a parole. Se il modello non consegna l'immagine la quota non viene
+toccata e Kira non riprova da sola: **Riprova** è una richiesta nuova e usa di
+nuovo la quota. Con un servizio che conta ancora a credito l'editor mostra gli
+importi in euro al posto della quota.
 
 Con Kira Cloud spento l'editor si apre lo stesso, ma non parte niente: la riga
 **Kira Cloud è spento** offre **Accendi Kira Cloud**.
@@ -1366,18 +1405,22 @@ i controlli che quel modello offre, come li dichiara il catalogo:
   alternano. Scrivi una battuta per riga, «A: …» e «B: …»; un'indicazione per
   la singola battuta va tra parentesi, per esempio «B (sorpreso): Sei tu?».
 
-Sotto la barra vedi i caratteri usati sul massimo del modello, il **costo
-stimato** e la durata indicativa. La stima compare subito; dopo una breve pausa
-nella scrittura Kira chiede a Kira Cloud la sua stima, che non blocca né
-addebita nulla. Per i modelli il cui prezzo dipende dalla durata dell'audio la
-stima è indicativa («circa»). Espressioni e indicazioni di stile **si pagano
-come testo**. Sopra 0,10 € a messaggio Kira chiede conferma prima di inviare.
+Sotto la barra vedi i caratteri usati sul massimo del modello, la **quota
+stimata** (per esempio **circa 0,3% della quota**) e la durata indicativa. La
+stima compare subito; dopo una breve pausa nella scrittura Kira chiede a Kira
+Cloud la sua stima, che non blocca né usa la quota. Per i modelli il cui
+consumo dipende dalla durata dell'audio la stima è indicativa («circa»).
+Espressioni e indicazioni di stile **contano come testo**. Per un audio lungo
+Kira chiede conferma prima di inviare («Questo audio userà circa … della quota
+del mese»). Con un servizio che conta ancora a credito la stima e la conferma
+sono in euro (conferma sopra 0,10 € a messaggio).
 Un testo più lungo del massimo del modello non viene inviato: Kira ti chiede di
 dividerlo in messaggi più brevi.
 
 La risposta è un **lettore** nella chat: riproduci, metti in pausa e riprendi,
 **Salva con nome…** per tenerne una copia dove vuoi. Sotto il lettore ci sono la
-ricevuta (voce, caratteri, costo addebitato) e la dicitura **Voce sintetica
+ricevuta (voce, caratteri, parte della quota usata davvero, comunicata dal
+servizio) e la dicitura **Voce sintetica
 generata con AI**. Quando il progetto consente la scrittura e la richiesta è in
 modalità **Esegui**, il file viene salvato in `generated_audio/` nella cartella
 del progetto e registrato tra gli artefatti, come le immagini in
@@ -1398,8 +1441,8 @@ contesto del progetto né gli strumenti. Puoi alternarlo ai modelli di testo
 nella stessa chat: un modello di testo scelto dopo sa che quel testo è stato
 letto ad alta voce. Non sono disponibili la clonazione della voce né l'uso di
 audio di riferimento. Se il catalogo indica per un modello una **corsia
-gratuita**, quando è disponibile l'audio non costa nulla e la ricevuta lo dice;
-la stima mostra sempre il prezzo pieno. Come per le immagini, Kira ripete da sola soltanto le
+gratuita**, quando è disponibile l'audio non usa la quota e la ricevuta lo
+dice; la stima mostra sempre il consumo pieno. Come per le immagini, Kira ripete da sola soltanto le
 richieste che il servizio dichiara non riuscite per sovraccarico.
 
 ### Che cosa viene inviato
@@ -2091,7 +2134,7 @@ stai consultando: non cambia il provider della chat.
 | Codex | Finestre di quota, percentuali, ripristino, crediti letti dall'account Codex (**Aggiorna**) | Token dell'ultimo rapporto del provider |
 | OpenAI diretto | Account della chat e link **Utilizzo del piano ↗**; nessuna quota esposta | Token registrati negli ultimi sette giorni per questo profilo |
 | Google Cloud · Vertex AI | Account attivo (isolato o sistema WSL2), `project_id` e region (`global`) | Token di input/cache/output e telemetria di costo API stimata sulle tariffe Vertex AI |
-| Kira Cloud | Account e piano, **Credito mensile del piano** e **Crediti extra** con la quota disponibile, gli importi residuo e totale e la data di rinnovo, più il credito complessivo, letti dal tuo account Kira (**Aggiorna**). I limiti di richieste del piano sono in **Modelli → Kira Cloud** | Token registrati negli ultimi sette giorni per questo profilo; nessun costo ricavato dai prezzi di listino, perché la spesa reale è il credito |
+| Kira Cloud | Account e piano, **Quota del mese** (percentuale disponibile e usata, data di rinnovo) e **Kira Eco oggi**, letti dal tuo account Kira (**Aggiorna**); con un servizio che conta ancora a credito, **Credito mensile del piano** e **Crediti extra** con gli importi residuo e totale e la data di rinnovo. I limiti di richieste del piano sono in **Modelli → Kira Cloud** | Token registrati negli ultimi sette giorni per questo profilo; nessun costo ricavato dai prezzi di listino, perché ciò che conta è la quota del mese (o il credito) |
 | OpenRouter | Etichetta chiave API, utilizzo totale/giornaliero, budget residuo e stato *Free tier* da `/api/v1/key` | Token di input/cache/output e costo reale o stimato dai prezzi dinamici del catalogo OpenRouter |
 | Ollama | Nessun account | Token, durate e contesto caricato dall'ultima risposta; RAM/VRAM del modello se Ollama le riporta |
 | Kira Local | Nessun account | Token riportati da llama-server nelle risposte |

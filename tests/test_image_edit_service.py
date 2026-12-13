@@ -47,6 +47,8 @@ class EditBackend:
         self.received: list[list[QImage]] = []
         self.queued: list[bytes] = []
         self.charge = 0.055
+        #: For an account counted by quota: the share of the month the service reported.
+        self.quota: float | None = None
 
     async def run(self, ctx):
         self.contexts.append(ctx)
@@ -60,7 +62,8 @@ class EditBackend:
             if preview:
                 previews.append({**preview, "path": record["path"]})
         self.queued = []
-        await ctx.emit("usage", {"source": "kira_cloud", "charged_eur": self.charge})
+        await ctx.emit("usage", {"source": "kira_cloud", "charged_eur": self.charge,
+                                 **({"quota_month_pct": self.quota} if self.quota is not None else {})})
         await ctx.emit("message.completed", {"content": "", "item_id": "item-" + ctx.run_id,
                                              **({"attachments": previews} if previews else {})})
         return {"state": "completed"}
@@ -610,3 +613,18 @@ async def test_transparent_noisy_and_narrow_photos(app, tmp_path):
         "session_id": session["id"], "source": narrow["id"], "tool": "select",
         "strokes": [{"mode": "paint", "size": 60, "points": [[2000, 100]]}]})
     assert [(picture["width"], picture["height"]) for picture in selected["attachments"]] == [(2048, 102), (2048, 102)]
+
+
+async def test_an_edit_counted_by_quota_keeps_the_share_the_service_reported(app):
+    service, backend, project, _ = app
+    session = await chat(service, project)
+    source = await generated(service, backend, session)
+    backend.queued = [png(scene())]
+    backend.quota = 0.4512
+    edited = answer_of(service, await turn(service, session, "Descrivi", "quota-1", attachments=[source["id"]],
+                                           image_edit={"tool": "describe", "source": source["id"]}))
+    versions = (await service.dispatch("image_edit.versions",
+                                       {"session_id": session["id"], "image_id": edited["id"]}))["versions"]
+    # The real share of the answer (usage.quota), not the estimate shown before the request.
+    assert versions[1]["cost"] == {"eur": 0.055, "usd": None, "quota": 0.4512}
+    assert "quota" not in versions[0]["cost"]

@@ -508,6 +508,13 @@ def test_an_edit_becomes_a_version_and_before_shows_its_parent(app, qtbot):
          "cost": {"eur": 0.0512, "usd": None}, "model": "nano-banana-3", "run_id": "edit"}]})
     rows = ui.editor.property("versions")
     assert [row["title"] for row in rows] == ["Originale · creata in chat", "1 · Descrivi · 0,051 €"]
+    # Counted by quota: the share the service reported for the edit, never an amount.
+    received({"root": original["id"], "versions": [
+        {**original, "parent": "", "tool": "", "cost": {}, "model": "nano-banana-3", "run_id": "first"},
+        {**edited, "parent": original["id"], "tool": "describe", "note": "rendi la scena notturna",
+         "cost": {"eur": 0.0512, "usd": None, "quota": 0.45}, "model": "nano-banana-3", "run_id": "edit"}]})
+    assert [row["title"] for row in ui.editor.property("versions")] == [
+        "Originale · creata in chat", "1 · Descrivi · 0,5% della quota"]
     assert [row["selected"] for row in rows] == [False, True]
     assert rows[1]["detail"] == "rendi la scena notturna"
     assert ui.editor.property("text") == "" and not ui.editor.property("busy")

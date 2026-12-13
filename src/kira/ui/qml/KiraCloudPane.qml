@@ -414,7 +414,7 @@ Rectangle {
                     objectName: "kiraCloudRefreshBtn"
                     primary: true
                     enabled: !kiraCloudAccount.busy
-                    text: kiraCloudAccount.busy ? qsTr("Aggiornamento…") : kiraCloudAccount.quotaActive ? qsTr("Aggiorna quota") : qsTr("Aggiorna credito")
+                    text: kiraCloudAccount.busy ? qsTr("Aggiornamento…") : kiraCloudAccount.quotaActive ? qsTr("Aggiorna i dati") : qsTr("Aggiorna credito")
                     onClicked: {
                         kiraCloudAccount.refresh()
                         workspace.refreshModels()

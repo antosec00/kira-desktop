@@ -19,6 +19,11 @@ Rectangle {
     readonly property bool ecoLeft: !kiraCloudAccount.ecoExhausted
     // "Passa a Kira Eco" only from another model.
     readonly property bool offerEco: ecoLeft && model !== kiraCloudAccount.ecoModel
+    // Kira Local is offered only when it can answer here: on, with a model on disk.
+    readonly property bool localReady: workspace.kiraLocalReady
+    readonly property bool needsLocal: kind === "month" || kind === "eco_month"
+    onNeedsLocalChanged: if (needsLocal) workspace.checkKiraLocal()
+    Component.onCompleted: if (needsLocal) workspace.checkKiraLocal()
     readonly property color edge: calm ? appearance.colors.accent : appearance.colors.warning
     visible: kind.length > 0
     radius: 12
@@ -34,10 +39,10 @@ Rectangle {
         const local = { id: "local", text: qsTr("Usa Kira Local (anteprima)") }
         switch (kind) {
         case "warn": return offerEco ? [eco] : []
-        case "month": return offerEco ? [eco, local] : [local]
+        case "month": return (offerEco ? [eco] : []).concat(localReady ? [local] : [])
         case "protection": return offerEco ? [eco, { id: "console", text: qsTr("Apri la Console") }] : [{ id: "console", text: qsTr("Apri la Console") }]
         case "eco": return [{ id: "overflow", text: qsTr("Continua con la quota del mese") }, { id: "wait", text: qsTr("Aspetto domani") }]
-        case "eco_month": return [local]
+        case "eco_month": return localReady ? [local] : []
         }
         return []
     }
@@ -86,8 +91,11 @@ Rectangle {
                     : notice.kind === "month"
                     ? (notice.renews.length > 0 ? qsTr("%1 e gli altri modelli di Kira Cloud si fermano fino al rinnovo, il %2.").arg(who).arg(notice.renews)
                                                 : qsTr("%1 e gli altri modelli di Kira Cloud si fermano fino al rinnovo della quota.").arg(who))
-                      + " " + (notice.ecoLeft ? qsTr("Restano Kira Eco, con il suo uso libero ogni giorno, e Kira Local (anteprima), che lavora sul tuo computer.")
-                                              : qsTr("Kira Eco riparte domani; intanto puoi usare Kira Local (anteprima), che lavora sul tuo computer."))
+                      + " " + (notice.ecoLeft
+                               ? (notice.localReady ? qsTr("Restano Kira Eco, con il suo uso libero ogni giorno, e Kira Local (anteprima), che lavora sul tuo computer.")
+                                                    : qsTr("Resta Kira Eco, con il suo uso libero ogni giorno."))
+                               : (notice.localReady ? qsTr("Kira Eco riparte domani; intanto puoi usare Kira Local (anteprima), che lavora sul tuo computer.")
+                                                    : qsTr("Kira Eco riparte domani.")))
                     : notice.kind === "protection"
                     ? qsTr("Oggi hai usato il %1% della quota del mese, il massimo per un giorno: gli altri modelli di Kira Cloud riprendono domani.").arg(kiraCloudAccount.protectionPct)
                       + " " + (notice.ecoLeft ? qsTr("Kira Eco resta disponibile con il suo uso libero di oggi.") : "")
@@ -95,8 +103,9 @@ Rectangle {
                     : notice.kind === "eco"
                     ? qsTr("Puoi continuare con Kira Eco consumando la quota del mese, di cui hai usato il %1%. Oppure aspetta domani, quando l'uso libero di Kira Eco riparte.").arg(Math.round(kiraCloudAccount.monthUsedPct))
                     : notice.kind === "eco_month"
-                    ? (notice.renews.length > 0 ? qsTr("Kira Eco riparte domani; gli altri modelli di Kira Cloud il %1, con la quota nuova. Intanto puoi usare Kira Local (anteprima), che lavora sul tuo computer.").arg(notice.renews)
-                                                : qsTr("Kira Eco riparte domani; gli altri modelli di Kira Cloud con la quota nuova. Intanto puoi usare Kira Local (anteprima), che lavora sul tuo computer."))
+                    ? (notice.renews.length > 0 ? qsTr("Kira Eco riparte domani; gli altri modelli di Kira Cloud il %1, con la quota nuova.").arg(notice.renews)
+                                                : qsTr("Kira Eco riparte domani; gli altri modelli di Kira Cloud con la quota nuova."))
+                      + (notice.localReady ? " " + qsTr("Intanto puoi usare Kira Local (anteprima), che lavora sul tuo computer.") : "")
                     : ""
             }
             Flow {

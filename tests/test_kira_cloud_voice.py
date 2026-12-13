@@ -438,3 +438,19 @@ async def test_free_lane_answer_is_shown_as_free(voice_service) -> None:
     done = await run(service, session, "Ciao", "free")
     (answer,) = events(service, done["id"], "message.completed")
     assert answer["audio"]["free_lane"] is True and answer["audio"]["cost_eur"] == 0
+
+
+async def test_quota_account_gets_the_real_share_from_the_answer_headers(voice_service) -> None:
+    service, stand_in, project, _root = voice_service
+    stand_in.replies = [httpx.Response(200, content=wav_bytes(0.2), headers={
+        "content-type": "audio/wav", "X-Kira-Voice": "predefinita", "X-Kira-Input-Chars": "4",
+        "X-Kira-Audio-Seconds": "0.2", "X-Kira-Cost-EUR": "0.001", "X-Kira-Cost-USD": "0.0011",
+        "X-Kira-Quota-Month-Pct": "0.125", "X-Kira-Quota-Eco-Pct": "0.000",
+        "X-Kira-Quota-Month-Used-Pct": "40.1", "X-Kira-Quota-Eco-Used-Pct": "12.0", "X-Kira-AI-Generated": "1"})]
+    session = await chat(service, project, model="fish-audio-s2.1-pro")
+    done = await run(service, session, "Ciao", "quota")
+    # After the request the receipt carries the service's real share, not the estimate made before.
+    (answer,) = events(service, done["id"], "message.completed")
+    assert answer["audio"]["quota_month_pct"] == 0.125
+    usage = events(service, done["id"], "usage")[-1]
+    assert usage["quota_month_pct"] == 0.125 and usage["quota_month_used_pct"] == 40.1

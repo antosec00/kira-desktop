@@ -370,12 +370,12 @@ def test_the_line_under_the_composer_replaces_the_chats_cost(ui, qtbot):
 
 @pytest.mark.parametrize(("state", "model", "title", "buttons"), [
     ({"month": {"used_pct": 81.0, "warn": True}}, "kira-auto", "Hai usato l'80% della quota del mese", ["eco"]),
-    ({"month": {"used_pct": 100.0, "exhausted": True}}, "kira-auto", "La quota del mese è finita", ["eco", "local"]),
+    ({"month": {"used_pct": 100.0, "exhausted": True}}, "kira-auto", "La quota del mese è finita", ["eco"]),
     ({"protection": {"triggered": True}}, "kira-auto", "Oggi la protezione della quota ha fermato Kira Cloud",
      ["eco", "console"]),
     ({"eco": {"used_pct": 100.0, "exhausted": True}}, "kira-eco", "Kira Eco di oggi è finito", ["overflow", "wait"]),
     ({"eco": {"used_pct": 100.0, "exhausted": True}, "month": {"used_pct": 100.0, "exhausted": True}}, "kira-eco",
-     "Kira Eco di oggi è finito, e anche la quota del mese", ["local"]),
+     "Kira Eco di oggi è finito, e anche la quota del mese", []),
 ])
 def test_notices_over_the_composer(ui, qtbot, state, model, title, buttons):
     workspace, window, calls = ui
@@ -456,6 +456,8 @@ def test_model_cards_and_the_kira_cloud_pane(ui, qtbot):
     assert named(window, "kiraCloudPaneTitle").property("text") == "Kira Cloud · Account e quota del mese"
     assert named(window, "kiraCloudQuotaCard").isVisible()
     assert named(window, "kiraCloudTotalAvailable").property("text") == "37% usata"
+    # Beside «Gestisci il piano» it must not read as "raise the quota".
+    assert named(window, "kiraCloudRefreshBtn").property("text") == "Aggiorna i dati"
     assert named(window, "pageModelSort_price_low") is None or \
         named(window, "pageModelSort_price_low").property("text") == "Consumo più leggero"
     set_account(workspace, None, total_remaining=14.2)
@@ -520,3 +522,42 @@ def test_kira_eco_on_the_month_gets_the_months_notices(ui, qtbot, state, buttons
     shown = [item.objectName().removeprefix("quotaNoticeButton_") for item in walk(notice)
              if item.objectName().startswith("quotaNoticeButton_") and item.isVisible()]
     assert shown == buttons
+
+
+@pytest.mark.parametrize("ready", [False, True])
+def test_kira_local_is_offered_only_when_it_can_answer_here(ui, qtbot, ready):
+    workspace, window, calls = ui
+    if ready:
+        workspace._settings["kira_local_enabled"] = True
+        workspace._catalogs["kira_local"] = {"available": True, "models": [{"id": "qwen", "name": "qwen"}]}
+    notice = named(window, "quotaNotice")
+    for model, state in (("kira-auto", {"month": {"used_pct": 100.0, "exhausted": True}}),
+                         ("kira-eco", {"month": {"used_pct": 100.0, "exhausted": True},
+                                       "eco": {"used_pct": 100.0, "exhausted": True}})):
+        workspace._model = model
+        workspace._session = {**workspace._session, "model": model}
+        set_account(workspace, quota(**state))
+        qtbot.wait(60)
+        assert notice.isVisible()
+        shown = [item.objectName() for item in walk(notice)
+                 if item.objectName().startswith("quotaNoticeButton_") and item.isVisible()]
+        body = named(notice, "quotaNoticeBody").property("text")
+        assert ("quotaNoticeButton_local" in shown) is ready
+        assert ("Kira Local" in body) is ready, body
+    if not ready:
+        # Kira Local off: nothing to read. A Kira Local turned on but never read is read once.
+        assert not [call for call in calls if call[:1] == ("backend.discover",)]
+        assert not workspace.kiraLocalReady
+
+
+def test_kira_local_on_but_not_read_yet_is_read_once(account):
+    workspace, calls = account
+    workspace._settings["kira_local_enabled"] = True
+    workspace.checkKiraLocal()
+    workspace.checkKiraLocal()
+    assert [call[1].get("backend") for call in calls if "discover" in str(call[0])] == ["kira_local"]
+    assert not workspace.kiraLocalReady
+    workspace._catalogs["kira_local"] = {"available": True, "models": []}
+    assert not workspace.kiraLocalReady  # on, but no model on disk
+    workspace._catalogs["kira_local"] = {"available": True, "models": [{"id": "qwen"}]}
+    assert workspace.kiraLocalReady

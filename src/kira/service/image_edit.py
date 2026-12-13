@@ -828,13 +828,16 @@ class ImageEdits:
             charged: dict[str, float] = {}
             for (payload,) in db.execute("SELECT payload FROM events WHERE run_id=? AND type='usage'", (run_id,)):
                 usage: Any = json.loads(payload)
-                for currency in ("eur", "usd"):
-                    value = usage.get("charged_" + currency) if isinstance(usage, dict) else None
+                for currency, key in (("eur", "charged_eur"), ("usd", "charged_usd"), ("quota", "quota_month_pct")):
+                    value = usage.get(key) if isinstance(usage, dict) else None
                     if _number(value) and float(cast(float, value)) >= 0:
                         charged[currency] = charged.get(currency, 0.0) + float(cast(float, value))
-            # What the service charged for the turn, in each currency it reported.
+            # What the service charged for the turn, in each currency it reported; for an account
+            # counted by quota also the share of the month it took (usage.quota of the answer).
             costs[run_id] = {currency: round(charged[currency], 6) if currency in charged else None
                              for currency in ("eur", "usd")}
+            if "quota" in charged:
+                costs[run_id]["quota"] = round(charged["quota"], 4)
             row = db.execute("SELECT model FROM run_provider_bindings WHERE run_id=?", (run_id,)).fetchone()
             models[run_id] = str(row[0]) if row is not None else ""
             notes[run_id] = self.recorded(run_id) or {}

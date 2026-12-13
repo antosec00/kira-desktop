@@ -63,8 +63,17 @@ I provider si dividono in due famiglie:
   chiave API (`sk-or-v1-...`) verso l'endpoint unificato
   `/api/v1/chat/completions` con adattamento dinamico al catalogo
   `/api/v1/models`; Kira Cloud usa il token di collegamento del dispositivo
-  ottenuto con l'accesso all'account Kira e legge catalogo, prezzi e credito
-  dal servizio. I file delle credenziali sono configurazione privata e non
+  ottenuto con l'accesso all'account Kira e legge dal servizio il catalogo
+  (con la stima di consumo di ogni modello, `usage_estimate`) e la quota del
+  mese in percentuale con Kira Eco di oggi (oggetto `quota`; un servizio senza
+  quota manda ancora prezzi e credito, e Kira li mostra come prima). L'app
+  dichiara di saper mostrare la quota con `X-Kira-Features: quota`; dopo ogni
+  risposta il servizio riporta la parte di quota usata (`usage.quota`
+  nell'ultimo pezzo dello streaming, intestazioni `X-Kira-Quota-*` per le
+  voci), che Kira somma per la chat e usa per aggiornare la riga sotto il
+  campo. I rifiuti della quota (`quota_exhausted`, `eco_daily_exhausted`,
+  `quota_daily_protection`) arrivano all'interfaccia in `outcome.error_code`
+  e aprono l'avviso corrispondente. I file delle credenziali sono configurazione privata e non
   entrano nelle esportazioni.
 - **Codex e Claude Code** possiedono i propri strumenti nativi. Kira osserva le
   loro notifiche (una sola volta: una notifica osservata non viene mai rieseguita

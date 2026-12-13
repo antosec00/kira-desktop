@@ -1095,41 +1095,75 @@ the application (**Sign out**) or from the Console, which also lets you
 regenerate the token: in that case the application reports the session as
 expired and asks you to sign in again.
 
-### Plan, credit and limits
+### Plan, monthly quota and limits
 
-The **Kira Cloud** panel shows the active plan, the month's AI credit
-(available and used, in your account currency), the renewal date and the plan
-limits, that is how many requests you can have in progress at once and how
-many per minute. The balance updates at the end of each answer and is always
-visible in the account card at the bottom of the sidebar (name, plan and
-credit); a click on the card opens this panel. Under the composer, to the right
-of the permissions line, **This chat:** shows what the chat has cost so far, in
-euro, written in the interface language (for example **This chat: 0.02 €**;
-below a cent **< 0.01 €**); its tooltip and **Usage** also give the cost of the last
-request. Other pay-per-use providers show the cost in their own currency; for
-subscription plans and local models the line does not appear. The credit comes
-back under the composer only when it needs attention: account not linked or
-credit used up. **Manage your plan in the
-Console** takes you to your account page through a single-use link, without
-asking for your password again.
+With a Kira Cloud subscription you have a **monthly quota**, shown as a
+percentage: it covers all Kira Cloud models and each model uses a different
+part of it. On top of that **Kira Eco** has **free use every day**, up to a
+limit, which does not touch the monthly quota and starts again at midnight
+(Italian time). There are no euro amounts or per-token prices: you only see
+how much you have used.
 
-Each request uses credit according to the chosen model and the amount of text
-processed. When credit runs out, Kira Cloud requests stop with an explicit
-message until renewal: there are no automatic extra charges. In the meantime
-you can keep working with any other provider.
+The **Kira Cloud** panel (**Kira Cloud · Account and monthly quota**) shows
+the active plan, the **monthly quota** (how much you have used and the renewal
+date), **Kira Eco today** and the plan limits, that is how many requests you
+can have in progress at once and how many per minute. **Refresh** reads the
+account again; **Manage your plan in the Console** takes you to your account
+page through a single-use link, without asking for your password again. The
+account card at the bottom of the sidebar shows plan and quota (for example
+**Kira Start · quota 37%**); a click on the card opens this panel.
+
+Under the composer, to the right of the permissions line, a line reads
+**Monthly quota 37% · Kira Eco today 12%**: it turns amber from 80% and red
+when the quota is used up. Its tooltip explains what uses more (long texts,
+files, images and the agent); a click opens a panel with the two bars, the
+renewal date, the part used by **This chat** (for example **This chat: 0.4% of
+the quota**) and the quota protection. **Usage** also gives this chat's and
+the last request's share of the quota.
+
+A notice appears above the composer when needed:
+
+- **You have used 80% of the monthly quota**: it offers **Switch to Kira
+  Eco** for simple requests; the **×** closes it until next month.
+- **The monthly quota is used up**: the other Kira Cloud models stop until
+  renewal, with no automatic charges. Kira Eco remains with today's free use;
+  if Kira Local (preview) is on and has at least one model on disk, the notice
+  also offers **Use Kira Local (preview)**.
+- **Today's Kira Eco is used up**: Kira asks whether to **Continue with the
+  monthly quota** (Kira Eco goes on using the quota, until its free use starts
+  again) or **I'll wait until tomorrow** (nothing is sent).
+- **Today the quota protection stopped Kira Cloud**: the protection, on by
+  default, limits how much of the monthly quota can be used in one day; the
+  other models resume the next day. It can be turned off in the Console
+  (**Open the Console**).
+
+In the meantime you can keep working with any other provider.
+
+An app linked to a service that does not count by quota yet still sees the
+**credit** as before: the month's AI credit available and used in the account
+currency, **This chat: 0.02 €** under the composer (below a cent **< 0.01
+€**), and requests that stop when the credit runs out.
 
 ### Models
 
 The catalog is read from the service and may change over time. For each model
 the application shows the context window, capabilities (tools, images,
-reasoning, image creation, voice) and the cost: per million tokens, an
-indicative cost per image for the models that create images, or per minute or
+reasoning, image creation, voice) and **how much of the monthly quota it
+uses**: one to four dots (**light**, **medium**, **high**, **very high**) and
+the estimated messages in a month, from a new chat to an ongoing chat (for
+example **~300–1,100 messages a month**); for the models that create images
+**about N images a month**, for voice models **about N hours a month**. Kira
+Eco is shown in green with its free use every day. These are the service's
+estimates with a typical request: long texts, files, images and the agent use
+more. The **Lightest usage** and **Highest usage** sort orders follow the same
+measure. With a service that still counts in credit the price appears
+instead: per million tokens, an indicative cost per image, or per minute or
 per 1,000 characters for voice models. Descriptions follow the interface
 language. You can choose a different model
 for each chat, switch it mid-conversation and use several models in parallel
 in different chats, within the plan's simultaneous request limit. `kira-auto`
 and `kira-eco` are two quick choices: a balanced model for everyday work and a
-cheaper one.
+light one, with free use every day.
 
 For each model the catalog also says whether whoever runs it may keep the data
 after the answer: **Zero data retention** (Kira Cloud sends requests only to
@@ -1154,7 +1188,8 @@ accept runs at the nearest one it does.
 
 Some models in the catalog create and edit images. Their cards read **Creates
 and edits images** (or **Creates images from a description**, when the model
-does not accept images as input) and show an indicative cost per image. They
+does not accept images as input) and show about how many images the monthly
+quota allows. They
 are used like any other model: choose the model in the chat and describe the
 image you want.
 
@@ -1184,13 +1219,13 @@ needed to 2048 pixels on the long side.
 An image model receives only the request you have just written and the
 reference images: it does not receive the earlier messages of the chat, the
 agent instructions, the project context or the tools, and it neither reads
-nor changes files. Every image uses credit; the amount charged is the one the
-service reports at the end of the answer. Generation can take up to a few
-minutes. When the service reports that the image was not created, nothing is
-charged. Kira repeats on its own only the requests the service declares
-failed because it was overloaded; in every other case it **does not repeat
-the request**, to avoid the risk of a double charge: you decide whether to
-send it again.
+nor changes files. Every image uses part of the monthly quota; the part shown
+is the one the service reports at the end of the answer. Generation can take
+up to a few minutes. When the service reports that the image was not created,
+the quota is not touched. Kira repeats on its own only the requests the
+service declares failed because it was overloaded; in every other case it
+**does not repeat the request**, so as not to use the quota twice: you decide
+whether to send it again.
 
 ### The picture editor
 
@@ -1222,9 +1257,9 @@ area you have not sent yet, Kira asks before leaving it.
   - **Format**: choose the new format; the preview shows the areas the model
     fills.
 - **At the bottom**: **+** adds reference images, then the text field and
-  **Edit · about X €** with the indicative cost.
+  **Edit · about X% of the quota** with the estimate of the quota it will use.
 - **On the right, Versions**: the original and every edit, with its tool and
-  the amount charged. The chosen version is where the next edit starts from.
+  the share of the quota it really used. The chosen version is where the next edit starts from.
 
 The tools a model does not have stay visible but off, with the reason: **Not
 yet tested with this model**, **This model does not accept images** or **This
@@ -1265,12 +1300,15 @@ marked changes. If the model also redrew the rest, Kira keeps its picture and
 says so: "The model also changed the rest: I kept its picture". The original
 is never changed.
 
-The indicative cost is the price of the picture plus that of every image sent;
-the real one is the charge the service reports, and it appears in the
-versions. If the model refuses the request under its content rules, the credit
-is not enough or the model is not available, the editor says so in words. If
-the model does not deliver the picture nothing is charged and Kira does not
-retry on its own: **Try again** is a new request and is paid again.
+The estimate before sending ("about") counts the picture and every image
+sent; the real share is the one the service reports at the end of the answer,
+and it appears in the versions. If the model refuses the request under its
+content rules, the monthly quota is used up, the quota protection stopped it
+for today or the model is not available, the editor says so in words. If the
+model does not deliver the picture the quota is not touched and Kira does not
+retry on its own: **Try again** is a new request and uses the quota again.
+With a service that still counts in credit the editor shows euro amounts
+instead of the quota.
 
 With Kira Cloud off the editor still opens, but nothing is sent: the line
 **Kira Cloud is off** offers **Turn on Kira Cloud**.
@@ -1306,17 +1344,22 @@ the controls that model offers, as the catalog declares them:
   single line goes in brackets, for example "B (surprised): Is it you?".
 
 Under the bar you see the characters used against the model's maximum, the
-**estimated cost** and the approximate duration. The estimate appears at once;
-after a short pause in typing Kira asks Kira Cloud for its own estimate, which
-holds and charges nothing. For models priced by the length of the audio the
-estimate is approximate ("about"). Expressions and style directions **are paid
-as text**. Above 0.10 € per message Kira asks for confirmation before sending.
+**estimated quota** (for example **about 0.3% of the quota**) and the
+approximate duration. The estimate appears at once; after a short pause in
+typing Kira asks Kira Cloud for its own estimate, which holds nothing and does
+not use the quota. For models whose usage depends on the length of the audio
+the estimate is approximate ("about"). Expressions and style directions
+**count as text**. For a long audio Kira asks for confirmation before sending
+("This audio will use about … of the monthly quota"). With a service that
+still counts in credit the estimate and the confirmation are in euro
+(confirmation above 0.10 € per message).
 A text longer than the model's maximum is not sent: Kira asks you to split it
 into shorter messages.
 
 The answer is a **player** in the chat: play, pause and resume, **Save as…** to
 keep a copy wherever you want. Under the player there are the receipt (voice,
-characters, amount charged) and the label **AI-generated synthetic voice**.
+characters, share of the quota really used, as the service reports it) and the
+label **AI-generated synthetic voice**.
 When the project allows writing and the request runs in **Execute** mode, the
 file is saved in `generated_audio/` inside the project folder and registered
 among the artifacts, like pictures in `generated_images/`. Otherwise
@@ -1335,8 +1378,8 @@ choices of the **Voice** bar, not the earlier messages, the agent instructions,
 the project context or the tools. You can alternate it with text models in the
 same chat: a text model chosen afterwards knows that the text was read aloud.
 Voice cloning and reference audio are not available. If the catalog gives a
-model a **free lane**, when it is available the audio costs nothing and the
-receipt says so; the estimate always shows the full price. As with images, Kira repeats on its
+model a **free lane**, when it is available the audio does not use the quota
+and the receipt says so; the estimate always shows the full usage. As with images, Kira repeats on its
 own only the requests the service declares failed because it was overloaded.
 
 ### What is sent
@@ -1999,7 +2042,7 @@ it does not change the chat's provider.
 | Codex | Quota windows, percentages, reset, credits read from the Codex account (**Refresh**) | Tokens from the provider's last report |
 | Direct OpenAI | The chat's account and the **Plan usage ↗** link; no quota exposed | Tokens recorded in the last seven days for this profile |
 | Google Cloud · Vertex AI | Active account (isolated or WSL2 system), `project_id` and region (`global`) | Input/cached/output tokens and estimated API cost telemetry on Vertex AI rates |
-| Kira Cloud | Account and plan, **Monthly plan credit** and **Extra credits** with the available share, the remaining and total amounts and the renewal date, plus the overall credit, read from your Kira account (**Refresh**). The plan's request limits are in **Models → Kira Cloud** | Tokens recorded over the last seven days for this profile; no cost derived from list prices, because the real spend is the credit |
+| Kira Cloud | Account and plan, **Monthly quota** (percentage available and used, renewal date) and **Kira Eco today**, read from your Kira account (**Refresh**); with a service that still counts in credit, **Monthly plan credit** and **Extra credits** with the remaining and total amounts and the renewal date. The plan's request limits are in **Models → Kira Cloud** | Tokens recorded over the last seven days for this profile; no cost derived from list prices, because what counts is the monthly quota (or the credit) |
 | OpenRouter | API key label, total/daily usage, remaining budget and *Free tier* status from `/api/v1/key` | Input/cached/output tokens and real or estimated cost from the OpenRouter catalog's dynamic pricing |
 | Ollama | No account | Tokens, durations and context loaded from the last response; model RAM/VRAM if Ollama reports them |
 | Kira Local | No account | Tokens reported by llama-server in its answers |

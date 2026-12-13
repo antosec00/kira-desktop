@@ -1764,6 +1764,19 @@ class Workspace(QObject):
         return self._switch_on(self._backend)
 
     @qt_property(bool, notify=changed)
+    def kiraLocalReady(self) -> bool:
+        """Kira Local can answer on this computer: turned on, with at least one model on disk."""
+        catalog = self._catalogs.get("kira_local") or {}
+        return (self._switch_on("kira_local") and catalog.get("available") is True
+                and bool(catalog.get("models")))
+
+    @Slot()
+    def checkKiraLocal(self) -> None:
+        """Read Kira Local's models once when it is on and nothing asked yet (it is not read at start)."""
+        if self._switch_on("kira_local") and "kira_local" not in self._catalogs:
+            self.discover("kira_local")
+
+    @qt_property(bool, notify=changed)
     def firstStartPending(self) -> bool:
         """A new profile where nothing was turned on yet: the provider choice opens at start."""
         return (self.providersKnown and setup_state(self._settings.get(SETUP_KEY)) == SETUP_NEW

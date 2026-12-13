@@ -63,8 +63,17 @@ Providers fall into two families:
   Vertex AI / Gemini API; OpenRouter uses your API key (`sk-or-v1-...`) towards
   the unified `/api/v1/chat/completions` endpoint with dynamic adaptation to the
   `/api/v1/models` catalog; Kira Cloud uses the device link token obtained by
-  signing in to the Kira account and reads catalog, prices and credit from the
-  service. Credential files are private configuration and never enter exports.
+  signing in to the Kira account and reads from the service the catalog (with
+  each model's usage estimate, `usage_estimate`) and the monthly quota as a
+  percentage with today's Kira Eco (the `quota` object; a service without
+  quota still sends prices and credit, and Kira shows them as before). The app
+  declares that it can show the quota with `X-Kira-Features: quota`; after
+  each answer the service reports the share of the quota used (`usage.quota`
+  in the last chunk of the stream, `X-Kira-Quota-*` headers for voices), which
+  Kira adds up for the chat and uses to update the line under the composer.
+  Quota refusals (`quota_exhausted`, `eco_daily_exhausted`,
+  `quota_daily_protection`) reach the interface in `outcome.error_code` and
+  open the matching notice. Credential files are private configuration and never enter exports.
 - **Codex and Claude Code** own their native tools. Kira observes their
   notifications (exactly once: an observed notification is never re-executed by
   Kira) and additionally offers its own `kira` tools through MCP.

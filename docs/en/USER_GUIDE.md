@@ -262,13 +262,17 @@ the overview of all projects, the funnel filters the chats (**All**,
 (**Ctrl+N**, also from **File → New project…**).
 
 At the bottom is the **account card**: the initial of your name, the name, the
-Kira Cloud plan and available credit. The dot on the initial shows the
+Kira Cloud plan and the monthly quota used (for example **Kira Start · quota
+37%**; with a service that still counts in credit, the available credit). The dot on the initial shows the
 connection to Kira's local service (green connected, amber not; its tooltip
 gives the status, and when the connection is missing a warning line also
-appears above the card). A click on the card opens the account panel with
-balances and credits; without a Kira Cloud account the card says **Sign in to
-Kira**. The gear next to it opens **Settings**. The credit appears only here:
-neither the top bar nor the line under the composer repeats it.
+appears above the card). A click on the card opens the account panel with the
+monthly quota and today's Kira Eco; without a Kira Cloud account the card says
+**Sign in to Kira**. The gear next to it opens **Settings**. In Kira Cloud
+chats the line under the composer reads **Monthly quota X% · Kira Eco today
+Y%**; a click opens the panel with the two bars and the part used by this chat
+(see **Kira Cloud** in the Providers guide). With a service that still counts
+in credit the credit appears only on the card.
 
 The sidebar has three states: **Whole**, **Icons only** (the same entries
 remain, with the name shown on hover, plus the account initial and the gear)
@@ -495,7 +499,9 @@ it; with the keyboard, **Tab** and the arrow keys move between the tabs.
   level** and the **Model capabilities**; with Ollama also **Requested
   context** and **Model internal reasoning**. Then the **Context used** (with
   **Context and memory** and **Context supplied by Kira**), the **Costs** of
-  this chat and, with Kira Cloud, the plan balance (with **Usage and costs**),
+  this chat and, with Kira Cloud, the monthly quota and today's Kira Eco (or
+  the balance, with a service that still counts in credit; with **Usage and
+  costs**),
   the **Queued requests** and the chat's **Permissions** (with **Project
   queue** and **Project memory and permissions**), and finally the project
   folder with **Open folder**.
@@ -575,8 +581,10 @@ With **Kira Cloud** you can choose a **voice model** in the chat (**Audio**
 filter, wave icon): the message you write is read aloud and the answer is audio
 with a player. Under the message the **Voice** bar appears with the model's
 controls (voice, language, speed, style directions, **Expressions**,
-**Dialogue**), the number of characters, the estimated cost and the duration;
-above 0.10 € per message Kira asks for confirmation. In the player you can play,
+**Dialogue**), the number of characters, the estimated monthly quota and the
+duration; for a long audio Kira asks for confirmation (with a service that
+still counts in credit the estimate is in euro and the confirmation comes
+above 0.10 € per message). In the player you can play,
 pause, resume and **Save as**; if the project allows writing, the file also goes
 into `generated_audio/`. All the details are in
 [Providers](PROVIDERS.md#voice-text-read-aloud).
@@ -1090,7 +1098,9 @@ Kira Cloud** press **Sign in or sign up in the browser**, confirm in the
 browser and pick a model. If the browser does not open, below the button
 there is the sign-in link with **Copy link**: paste it into your browser and
 Kira Desktop connects by itself. No API keys are needed; you need a kiradesktop.com account with an
-active plan. The panel shows plan, remaining AI credit and limits. Models
+active plan. The panel shows plan, monthly quota as a percentage, **Kira Eco today** (Kira
+Eco has free use every day, up to a limit) and limits; in the model choice the
+dots say how much each model uses. Models
 marked **Creates and edits images** generate images from the chat: describe
 the image, or attach one to edit; the result appears in the answer and, when
 the project allows writing, is saved in `generated_images/`. **Edit**, under
@@ -1199,9 +1209,10 @@ copies its address (check that the browser is signed in to the same account).
 For **Google Cloud** and **OpenRouter**: the tokens recorded for input, output,
 cache and reasoning with the USD cost estimate (for OpenRouter also derived from
 dynamic model pricing and the credit/usage summary returned by `/api/v1/key` in
-the configuration panel). For **Kira Cloud**: the plan, the monthly credit and
-the extra credits with the remaining amounts and the renewal date, read from
-your Kira account; from a Kira Cloud chat the panel already opens on this
+the configuration panel). For **Kira Cloud**: the plan, the **Monthly quota**
+and **Kira Eco today** as percentages, with the renewal date, read from your
+Kira account (with a service that still counts in credit, the monthly credit
+and the extra credits with the remaining amounts); from a Kira Cloud chat the panel already opens on this
 entry.
 For **Claude Code**: the session window (5 hours) and the weekly one with the
 remaining percentage, reset time and extra usage, as Claude Code communicates
