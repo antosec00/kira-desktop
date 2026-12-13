@@ -69,8 +69,8 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
 - **Editor delle immagini** (Kira Cloud). Sotto un'immagine creata o una tua
   foto, **Modifica** apre una pagina sopra la chat: descrivi la modifica,
   cambia lo stile, colora la zona da cambiare o da cancellare, allarga il
-  formato. Ogni modifica diventa una versione nuova, con **Prima/Dopo**, e il
-  prezzo si vede prima di inviare.
+  formato. Ogni modifica diventa una versione nuova, con **Prima/Dopo**, e
+  prima di inviare vedi quanto userà della quota del mese.
 - **Conservazione dei dati in vista.** Con Kira Cloud ogni modello dice se chi
   lo esegue conserva i dati («Conservazione zero», «Senza conservazione zero»,
   «Non dichiarato») e il filtro **Conservazione zero** mostra solo quelli che

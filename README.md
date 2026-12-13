@@ -70,8 +70,8 @@ always see what really happened.
 - **Picture editor** (Kira Cloud). Under a picture Kira made or one of your
   photos, **Edit** opens a page over the chat: describe the change, change the
   style, paint the area to change or erase, widen the format. Every edit
-  becomes a new version, with **Before/After**, and you see the price before
-  sending.
+  becomes a new version, with **Before/After**, and before sending you see
+  how much of the monthly quota it will use.
 - **Data retention in sight.** With Kira Cloud every model says whether
   whoever runs it keeps your data ("Zero data retention", "No zero data
   retention", "Not declared"), and the **Zero data retention** filter shows
