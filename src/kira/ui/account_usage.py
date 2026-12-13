@@ -73,6 +73,10 @@ def _window_title(window: Json) -> str:
         return tr("Credito mensile del piano")
     if kind == "kira_extra_credit":
         return tr("Crediti extra")
+    if kind == "kira_quota_month":
+        return tr("Quota del mese")
+    if kind == "kira_quota_eco":
+        return tr("Kira Eco oggi")
     return _period(window.get("duration_minutes"))
 
 
@@ -136,6 +140,13 @@ def _window(window: Json, recorded: bool) -> Json:
         # The plan's credit renews; extra credits have no date at all.
         reset = (tr("Non scadono") if kind == "kira_extra_credit"
                  else tr("Rinnovo: {date}", date=_date(window.get("resets_at"))))
+    elif kind in {"kira_quota_month", "kira_quota_eco"}:
+        # Counted by quota: percentages only, never the budget behind them.
+        used = number(window.get("used_percent"), 100)
+        if used is not None and remaining is not None and not elapsed:
+            value += " · " + tr("{percent}% usata", percent=_percent_text(used))
+        if kind == "kira_quota_month":
+            reset = tr("Rinnovo: {date}", date=_date(window.get("resets_at")))
     known = remaining is not None and not elapsed
     return {"title": _window_title(window), "known": known,
             "remaining": remaining if known else 0, "value": value, "reset": reset}
@@ -196,7 +207,9 @@ def present_account_usage(data: Json, backend: str) -> Json:
         rows = group.get("windows")
         windows = [_window(mapping(item), backend == "claude_code")
                    for item in (rows[:8] if isinstance(rows, list) else [])]
-        credits_label, credit_text = _credits(mapping(group.get("credits")))
+        # A group without credits (Kira Cloud counted by quota) shows no credit row.
+        credits_label, credit_text = (_credits(mapping(group.get("credits"))) if group.get("credits")
+                                      or group.get("id") != "kira_cloud_quota" else ("", ""))
         name: str = (tr("Limiti del piano Claude") if group.get("id") == "claude_plan" and not group.get("name")
                      else label(group.get("name") or group.get("id"), "Limiti del piano"))
         groups.append({"name": name,
@@ -242,6 +255,8 @@ def present_account_usage(data: Json, backend: str) -> Json:
     available = data.get("available") is True
     if kira_cloud and not available:
         note = tr("Kira Cloud non è collegato: accedi in Modelli → Kira Cloud per consultare piano e credito AI.")
+    elif kira_cloud and data.get("quota") is True:
+        note = tr("Quota del mese e Kira Eco di oggi riportati dal tuo account Kira al momento dell'aggiornamento.")
     elif kira_cloud:
         note = tr("Piano e credito AI riportati dal tuo account Kira al momento dell'aggiornamento.")
     elif direct and data.get("reason") == "not_connected":

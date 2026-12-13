@@ -1138,10 +1138,12 @@ ApplicationWindow {
                         readonly property string displayName: kiraCloudAccount.connected
                             ? (kiraCloudAccount.userName || kiraCloudAccount.userEmail || qsTr("Account Kira"))
                             : qsTr("Accedi a Kira")
-                        readonly property string detail: kiraCloudAccount.connected
-                            ? kiraCloudAccount.planName + " · " + kiraCloudAccount.totalAvailableText
-                            : workspace.connectionText
-                        readonly property bool lowBalance: kiraCloudAccount.connected && kiraCloudAccount.totalAvailable <= 0
+                        // Counted by quota: the share of the month used, never an amount.
+                        readonly property string detail: !kiraCloudAccount.connected ? workspace.connectionText
+                            : kiraCloudAccount.quotaActive ? kiraCloudAccount.planName + " · " + qsTr("quota %1%").arg(Math.round(kiraCloudAccount.monthUsedPct))
+                            : kiraCloudAccount.planName + " · " + kiraCloudAccount.totalAvailableText
+                        readonly property bool lowBalance: kiraCloudAccount.connected
+                            && (kiraCloudAccount.quotaActive ? kiraCloudAccount.monthExhausted : kiraCloudAccount.totalAvailable <= 0)
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         implicitHeight: sidebar.rail ? sidebarColumn.navHeight : 46 + Math.max(0, appearance.uiFont.pixelSize - 13) * 2
                         subtle: true; leftAligned: true
@@ -1152,7 +1154,9 @@ ApplicationWindow {
                             }
                             kiraAccountDialog.open()
                         }
-                        toolTipText: (kiraCloudAccount.connected
+                        toolTipText: (kiraCloudAccount.connected && kiraCloudAccount.quotaActive
+                            ? qsTr("Account Kira Cloud (%1) · Quota del mese %2% · Kira Eco oggi %3%").arg(kiraCloudAccount.planName).arg(Math.round(kiraCloudAccount.monthUsedPct)).arg(Math.round(kiraCloudAccount.ecoUsedPct))
+                            : kiraCloudAccount.connected
                             ? qsTr("Account Kira Cloud (%1) · Totale residuo %2").arg(kiraCloudAccount.planName).arg(kiraCloudAccount.totalAvailableText)
                             : qsTr("Accedi o registrati su Kira Cloud")) + "\n" + workspace.connectionText
                         Accessible.name: kiraCloudAccount.connected
@@ -2216,6 +2220,16 @@ ApplicationWindow {
                                     }
                                 }
                             }
+                            // Kira Cloud's quota needs attention: 80%, over, protection, Kira Eco of today.
+                            QuotaNotice {
+                                id: quotaNotice
+                                active: workspace.backend === "kira_cloud" && kiraCloudAccount.quotaActive
+                                model: workspace.selectedModel
+                                modelName: workspace.selectedModelName
+                                Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 6
+                                Layout.maximumWidth: appearance.fullWidth ? Infinity : window.readingColumnWidth
+                                Layout.alignment: Qt.AlignHCenter
+                            }
                             Rectangle {
                                 id: composerCard
                                 objectName: "composerCard"
@@ -2827,6 +2841,19 @@ ApplicationWindow {
                                     mainEntries: visible ? window.composerPlusEntries(false) : []
                                     moreEntries: visible ? window.composerPlusEntries(true) : []
                                 }
+                                // Kira Cloud's quota of the month and Kira Eco today, from the line under the composer.
+                                Popup {
+                                    id: quotaPopover; objectName: "quotaPopover"
+                                    width: Math.min(parent.width, 440)
+                                    x: parent.width - width; y: -height - 8
+                                    padding: 16; modal: false; dim: false; focus: true
+                                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                                    background: Rectangle { color: appearance.colors.surfaceRaised; radius: 14; border.color: appearance.colors.border }
+                                    contentItem: QuotaPanelContent {
+                                        chatShare: workspace.sessionId.length > 0 && contextWindowGauge.gaugeData.cost_kind === "quota" ? (contextWindowGauge.gaugeData.cost_badge || "") : ""
+                                        onModelsRequested: { quotaPopover.close(); window.page = 1; modelsPage.show("kira_cloud") }
+                                    }
+                                }
                                 // Provider, model, effort and session live behind the composer's model chip.
                                 Popup {
                                     id: modelPopover; objectName: "modelPopover"
@@ -2873,6 +2900,9 @@ ApplicationWindow {
                                                 // Who makes each model and what it costs, beside its name.
                                                 iconFor: function(row) { const item = row && row.modelData !== undefined ? row.modelData : row; return item && item.capabilities && item.capabilities.audio_generation === true ? "wave" : item && item.capabilities && item.capabilities.image_generation === true ? "image" : "" }
                                                 detailFor: function(row) { return kformat.modelDetail(row && row.modelData !== undefined ? row.modelData : row) }
+                                                // Kira Cloud's quota: how much each model uses, and Kira Eco's free use in green.
+                                                dotsFor: function(row) { return kformat.usageDots(row && row.modelData !== undefined ? row.modelData : row) }
+                                                accentFor: function(row) { const item = row && row.modelData !== undefined ? row.modelData : row; return kformat.usageShown(item) && kformat.usageIsEco(item) }
                                                 // How long each model's data may be kept, in one column so the words line up;
                                                 // the list then takes the whole panel, to keep the names whole.
                                                 trailingFor: function(row) { const item = row && row.modelData !== undefined ? row.modelData : row; return item && item.data_retention ? item.data_retention : null }
@@ -2908,7 +2938,33 @@ ApplicationWindow {
                                                 Accessible.name: qsTr("Livello di ragionamento")
                                             }
                                         }
-                                        ModelFilterBar { objectName: "popoverModelFilters"; view: workspace.modelView; compact: true; prefix: "popover"; Layout.fillWidth: true; onSearchAccepted: if (modelBox.enabled) modelBox.popup.open() }
+                                        ModelFilterBar { objectName: "popoverModelFilters"; view: workspace.modelView; compact: true; prefix: "popover"; quota: workspace.backend === "kira_cloud" && kiraCloudAccount.quotaActive; Layout.fillWidth: true; onSearchAccepted: if (modelBox.enabled) modelBox.popup.open() }
+                                        // What the dots mean, under Kira Cloud's quota.
+                                        RowLayout {
+                                            objectName: "modelUsageLegend"
+                                            visible: workspace.backend === "kira_cloud" && kiraCloudAccount.quotaActive
+                                            Layout.fillWidth: true; spacing: 5
+                                            readonly property int legendSize: Math.max(9, appearance.uiFont.pixelSize - 2)
+                                            Text { text: qsTr("Consumo della quota del mese:"); textFormat: Text.PlainText; color: muted; font.family: appearance.uiFont.family; font.pixelSize: parent.legendSize }
+                                            Repeater {
+                                                model: [["leggero", 1], ["medio", 2], ["alto", 3], ["molto_alto", 4]]
+                                                RowLayout {
+                                                    required property var modelData
+                                                    spacing: 3
+                                                    UsageDots { filled: parent.modelData[1]; size: 6; emptyInk: muted }
+                                                    Text { text: kformat.usageLevelName(parent.modelData[0]); textFormat: Text.PlainText; color: muted; font.family: appearance.uiFont.family; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2) }
+                                                }
+                                            }
+                                            Item { Layout.fillWidth: true }
+                                        }
+                                        Text {
+                                            objectName: "modelUsageNote"
+                                            visible: workspace.backend === "kira_cloud" && kiraCloudAccount.quotaActive
+                                            Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                                            text: qsTr("I messaggi stimati vanno da una chat nuova a una chat che continua; testi lunghi, file, immagini e agente consumano di più. Kira Eco ha in più un uso libero ogni giorno.")
+                                            color: muted
+                                            font.family: appearance.uiFont.family; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2)
+                                        }
                                         RowLayout {
                                             Layout.fillWidth: true; spacing: 8
                                             Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("SESSIONE"); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 4); font.letterSpacing: 1 }
@@ -2995,6 +3051,51 @@ ApplicationWindow {
                                             Layout.minimumWidth: Math.min(implicitWidth, textSize * 6)
                                         }
                                         Text {
+                                            objectName: "chatQuotaSeparator"
+                                            visible: chatQuotaLine.visible && chatRetention.visible
+                                            text: "·"
+                                            textFormat: Text.PlainText
+                                            font.family: appearance.uiFont.family; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 3)
+                                            color: muted
+                                            Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                                        }
+                                        // Kira Cloud counted by quota: the month's share and today's Kira Eco, in place of
+                                        // the chat's cost. Hover explains it, a click opens the two bars.
+                                        Text {
+                                            id: chatQuotaLine
+                                            objectName: "chatQuotaLine"
+                                            readonly property real month: kiraCloudAccount.monthUsedPct
+                                            readonly property real eco: kiraCloudAccount.ecoUsedPct
+                                            readonly property string monthWords: kiraCloudAccount.monthExhausted ? qsTr("Quota del mese finita") : qsTr("Quota del mese %1%").arg(Math.round(month))
+                                            readonly property string ecoWords: kiraCloudAccount.ecoExhausted ? qsTr("Kira Eco oggi finito") : qsTr("Kira Eco oggi %1%").arg(Math.round(eco))
+                                            readonly property string share: workspace.sessionId.length > 0 && contextWindowGauge.gaugeData.cost_kind === "quota" ? (contextWindowGauge.gaugeData.cost_badge || "") : ""
+                                            visible: workspace.backend === "kira_cloud" && kiraCloudAccount.quotaActive
+                                            textFormat: Text.StyledText
+                                            text: '<font color="' + (kiraCloudAccount.monthExhausted ? appearance.colors.danger : kiraCloudAccount.monthWarn ? appearance.colors.warning : quotaLineHover.hovered ? appearance.colors.text : muted) + '">'
+                                                + (kiraCloudAccount.monthWarn || kiraCloudAccount.monthExhausted ? "<b>" + monthWords + "</b>" : monthWords) + "</font>"
+                                                + '<font color="' + muted + '"> · </font>'
+                                                + '<font color="' + (kiraCloudAccount.ecoExhausted ? appearance.colors.warning : quotaLineHover.hovered ? appearance.colors.text : muted) + '">' + ecoWords + "</font>"
+                                            font.family: appearance.uiFont.family; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 3)
+                                            Layout.alignment: Qt.AlignRight | Qt.AlignTop
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: monthWords + " · " + ecoWords
+                                            Accessible.description: quotaLineTip.text
+                                            Accessible.onPressAction: quotaPopover.open()
+                                            HoverHandler { id: quotaLineHover; cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: quotaPopover.visible ? quotaPopover.close() : quotaPopover.open() }
+                                            KToolTip {
+                                                id: quotaLineTip
+                                                objectName: "chatQuotaTip"
+                                                visible: quotaLineHover.hovered && !quotaPopover.visible
+                                                text: [kiraCloudAccount.renewsText.length > 0
+                                                          ? qsTr("Hai usato il %1% della quota del mese · si rinnova il %2.").arg(Math.round(chatQuotaLine.month)).arg(kiraCloudAccount.renewsText)
+                                                          : qsTr("Hai usato il %1% della quota del mese.").arg(Math.round(chatQuotaLine.month)),
+                                                       qsTr("Kira Eco ha un uso libero ogni giorno, che riparte a mezzanotte, ora italiana."),
+                                                       chatQuotaLine.share.length > 0 ? qsTr("Questa chat: %1.").arg(chatQuotaLine.share) : "",
+                                                       qsTr("Testi lunghi, file, immagini e agente consumano di più. Clicca per i dettagli.")].filter(function(part) { return part.length > 0 }).join(" ")
+                                            }
+                                        }
+                                        Text {
                                             objectName: "chatRetentionSeparator"
                                             visible: chatRetention.visible && chatCostSummary.visible
                                             text: "·"
@@ -3008,7 +3109,9 @@ ApplicationWindow {
                                             id: chatCostSummary
                                             objectName: "chatCostSummary"
                                             readonly property var gauge: contextWindowGauge.gaugeData
+                                            // Counted by quota, the line above takes its place; the chat's share is in its details.
                                             visible: workspace.sessionId.length > 0 && (gauge.cost_badge || "").length > 0 && gauge.billing_mode === "api"
+                                                && !chatQuotaLine.visible
                                             text: qsTr("Questa chat: %1").arg(gauge.cost_badge || "")
                                             font.family: appearance.uiFont.family; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 3)
                                             color: costHover.hovered ? appearance.colors.text : muted
@@ -3063,7 +3166,7 @@ ApplicationWindow {
                                     }
                                     RowLayout {
                                         // The balance lives in the account card; here only when it needs attention.
-                                        visible: workspace.backend === "kira_cloud" && (!kiraCloudAccount.connected || kiraCloudAccount.totalAvailable <= 0)
+                                        visible: workspace.backend === "kira_cloud" && (!kiraCloudAccount.connected || (kiraCloudAccount.totalAvailable <= 0 && !kiraCloudAccount.quotaActive))
                                         Layout.fillWidth: true; spacing: 6
                                         Text {
                                             objectName: "kiraCloudPlanIndicator"
@@ -3240,7 +3343,7 @@ ApplicationWindow {
                         ReadText { objectName: "endpointProviderNotice"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "openai_compatible"; text: qsTr("Modelli di un server locale compatibile OpenAI (llama-server, LM Studio, Jan, vLLM) all’indirizzo %1. Indirizzo, chiave e finestra di contesto si impostano in Impostazioni → Connessioni; Kira compatta le chat lunghe come con Ollama.").arg(endpointAccount.baseUrl); Layout.fillWidth: true; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin; color: appearance.colors.textSecondary }
                         OpenRouterPane { objectName: "openrouterPane"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "openrouter"; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
                         ReadText { objectName: "claudeCodePersonalNotice"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "claude_code"; text: qsTr("Claude Code usa l'accesso già fatto nel tuo Claude Code locale: Kira non legge né conserva le credenziali. Solo per uso personale: non distribuire Kira con questo provider. I permessi del progetto decidono gli strumenti di Claude Code; Kira blocca i percorsi fuori dal progetto e registra le azioni osservate."); Layout.fillWidth: true; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin; color: muted; wrapMode: Text.Wrap }
-                        ModelFilterBar { objectName: "pageModelFilters"; view: modelsPage.shownView; prefix: "page"; visible: modelsPage.shownProviderEnabled && modelsPage.shownView.useful === true; Layout.fillWidth: true; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
+                        ModelFilterBar { objectName: "pageModelFilters"; view: modelsPage.shownView; prefix: "page"; quota: modelsPage.shownBackend === "kira_cloud" && kiraCloudAccount.quotaActive; visible: modelsPage.shownProviderEnabled && modelsPage.shownView.useful === true; Layout.fillWidth: true; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
                         // What the labels on the cards mean, in the words of the legend published on the site.
                         RowLayout {
                             id: retentionLegend
@@ -3326,7 +3429,30 @@ ApplicationWindow {
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelDescription_" + modelCard.modelData.id; text: String(modelCard.modelData.description || ""); visible: text.length > 0; color: appearance.colors.text; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelCapability_" + modelCard.modelData.id; text: modelsPage.shownBackend === "claude_code" ? qsTr("Agente Claude Code · azioni native osservate da Kira") : modelsPage.shownBackend === "deepseek_web" ? qsTr("Strumenti mediati da Kira · protocollo sperimentale") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.audio_generation === true ? qsTr("Legge ad alta voce il testo del messaggio · nessuno strumento, nessuna cronologia inviata") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.image_generation === true ? (modelCard.modelData.capabilities.images === true ? qsTr("Crea e modifica immagini · descrivi l'immagine o allegane una da modificare") : qsTr("Crea immagini da una descrizione")) : modelCard.modelData.tools_verified ? qsTr("Strumenti verificati") : modelCard.modelData.tools_metadata ? qsTr("Supporto strumenti dichiarato · verifica al primo uso") : modelsPage.shownBackend === "codex" ? qsTr("Agente Codex · l'accesso va confermato con un turno reale") : ["kira_cloud", "openai_chatgpt", "deepseek_account", "google_cloud", "openrouter"].indexOf(modelsPage.shownBackend) >= 0 ? qsTr("Strumenti gestiti da Kira · verifica al primo uso") : qsTr("Conversazione"); color: appearance.colors.textSecondary; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelSize_" + modelCard.modelData.id; visible: !!modelCard.modelData.size_bytes || modelsPage.shownBackend === "ollama"; text: modelCard.modelData.size_bytes ? qsTr("Dimensione modello: %1 GiB").arg(Number(modelCard.modelData.size_bytes / 1073741824).toLocaleString(Qt.locale(localization.language), "f", 2)) : qsTr("Dimensione / VRAM: consulta i dati disponibili sotto"); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true; wrapMode: Text.Wrap }
-                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelPrice_" + modelCard.modelData.id; readonly property var pricing: modelCard.modelData.pricing || null; readonly property string unit: pricing && pricing.currency === "USD" ? "$" : "€"; readonly property bool perImage: !!pricing && pricing.per_image > 0; readonly property bool spoken: !!modelCard.modelData.capabilities && modelCard.modelData.capabilities.audio_generation === true; readonly property string voicePrice: spoken && pricing ? kformat.voicePrice(pricing) : ""; visible: !!pricing && (perImage || voicePrice.length > 0 || pricing.input_per_1m > 0 || pricing.output_per_1m > 0); text: !visible ? "" : spoken ? qsTr("Costo indicativo: %1").arg(voicePrice) + (modelCard.modelData.premium === true ? " · " + qsTr("Premium") : "") + (modelCard.modelData.audio && modelCard.modelData.audio.free_lane === true ? " · " + qsTr("gratis quando disponibile") : "") : perImage ? qsTr("Costo indicativo: da %1 per immagine").arg(Number(pricing.per_image).toLocaleString(kformat.uiLocale(), "f", pricing.per_image < 0.1 ? 3 : 2) + " " + unit) : qsTr("Costo per 1M di token: %1 in ingresso · %2 in uscita").arg(Number(pricing.input_per_1m).toLocaleString(kformat.uiLocale(), "f", 2) + " " + unit).arg(Number(pricing.output_per_1m).toLocaleString(kformat.uiLocale(), "f", 2) + " " + unit); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); wrapMode: Text.Wrap; Layout.fillWidth: true }
+                                        // Kira Cloud's quota: how much of it the model uses, in place of its price.
+                                        ColumnLayout {
+                                            objectName: "modelUsage_" + modelCard.modelData.id
+                                            readonly property bool eco: kformat.usageIsEco(modelCard.modelData)
+                                            readonly property int dots: kformat.usageDots(modelCard.modelData)
+                                            visible: modelsPage.shownBackend === "kira_cloud" && kformat.usageShown(modelCard.modelData) && usageCardLine.text.length > 0
+                                            Layout.fillWidth: true; spacing: 2
+                                            RowLayout {
+                                                visible: parent.dots > 0
+                                                spacing: 6
+                                                Text { text: qsTr("Consumo"); textFormat: Text.PlainText; color: appearance.colors.text; font.family: appearance.uiFont.family; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1) }
+                                                UsageDots { objectName: "modelUsageDots_" + modelCard.modelData.id; filled: parent.parent.dots }
+                                                Text { text: kformat.usageLevelName((modelCard.modelData.usage_estimate || {}).level); textFormat: Text.PlainText; color: appearance.colors.text; font.family: appearance.uiFont.family; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1) }
+                                            }
+                                            Text {
+                                                id: usageCardLine
+                                                objectName: "modelUsageText_" + modelCard.modelData.id
+                                                text: kformat.usageCardText(modelCard.modelData)
+                                                textFormat: Text.PlainText; wrapMode: Text.Wrap; Layout.fillWidth: true
+                                                color: parent.eco ? appearance.colors.success : parent.dots > 0 ? muted : appearance.colors.text
+                                                font.family: appearance.uiFont.family; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1)
+                                            }
+                                        }
+                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelPrice_" + modelCard.modelData.id; readonly property var pricing: modelCard.modelData.pricing || null; readonly property string unit: pricing && pricing.currency === "USD" ? "$" : "€"; readonly property bool perImage: !!pricing && pricing.per_image > 0; readonly property bool spoken: !!modelCard.modelData.capabilities && modelCard.modelData.capabilities.audio_generation === true; readonly property string voicePrice: spoken && pricing ? kformat.voicePrice(pricing) : ""; visible: !(modelsPage.shownBackend === "kira_cloud" && kformat.usageShown(modelCard.modelData)) && !!pricing && (perImage || voicePrice.length > 0 || pricing.input_per_1m > 0 || pricing.output_per_1m > 0); text: !visible ? "" : spoken ? qsTr("Costo indicativo: %1").arg(voicePrice) + (modelCard.modelData.premium === true ? " · " + qsTr("Premium") : "") + (modelCard.modelData.audio && modelCard.modelData.audio.free_lane === true ? " · " + qsTr("gratis quando disponibile") : "") : perImage ? qsTr("Costo indicativo: da %1 per immagine").arg(Number(pricing.per_image).toLocaleString(kformat.uiLocale(), "f", pricing.per_image < 0.1 ? 3 : 2) + " " + unit) : qsTr("Costo per 1M di token: %1 in ingresso · %2 in uscita").arg(Number(pricing.input_per_1m).toLocaleString(kformat.uiLocale(), "f", 2) + " " + unit).arg(Number(pricing.output_per_1m).toLocaleString(kformat.uiLocale(), "f", 2) + " " + unit); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); wrapMode: Text.Wrap; Layout.fillWidth: true }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelScore_" + modelCard.modelData.id; readonly property real score: kformat.modelScore(modelCard.modelData); visible: score > 0; text: visible ? qsTr("Indice di capacità: %1 · da test indipendenti").arg(Number(score).toLocaleString(kformat.uiLocale(), "f", 0)) : ""; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); wrapMode: Text.Wrap; Layout.fillWidth: true }
                                         Flow {
                                             visible: modelCard.efforts.length > 0

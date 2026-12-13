@@ -1,20 +1,38 @@
-"""Kira Cloud account in the interface: browser sign-in, plan and remaining credit."""
+"""Kira Cloud account in the interface: browser sign-in, plan and remaining credit or quota.
+
+An account the service counts by quota has a ``quota`` object in its status: the share of the
+month used, today's free use of Kira Eco, the quota's protection. Then the interface shows those
+percentages and never an amount. Without the object everything stays in credit, as before.
+"""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QDateTime, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 
-from kira.backends.kira_cloud import BACKEND
+from kira.backends.kira_cloud import BACKEND, ECO_MODEL, QUOTA_ERRORS
 from kira.domain.contracts import Json
+from kira.ui.i18n import locale
 from kira.ui.metrics import money_text
 from kira.ui.presentation import refresh_ui, tr
 from kira.ui.qt_properties import qt_property
 
 if TYPE_CHECKING:
     from kira.ui.controller import Workspace
+
+
+def _passed(moment: str) -> bool:
+    """True once an ISO time is in the past; a value that is not a time counts as past."""
+    try:
+        when = datetime.fromisoformat(moment.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when <= datetime.now(timezone.utc)
 
 
 class KiraCloudAccountController(QObject):
@@ -155,6 +173,226 @@ class KiraCloudAccountController(QObject):
         if self.totalAvailable <= 0:
             return tr("{plan} · credito esaurito", plan=self.planName)
         return tr("{plan} · {amount} disponibili", plan=self.planName, amount=self.totalAvailableText)
+
+    # ------------------------------------------------------------------ quota
+    def _quota(self) -> Json:
+        quota = self._status.get("quota")
+        return quota if isinstance(quota, dict) and self.connected else {}
+
+    def _part(self, key: str) -> Json:
+        part = self._quota().get(key)
+        return part if isinstance(part, dict) else {}
+
+    @staticmethod
+    def _share(value: Any) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+            return 0.0
+        return max(0.0, min(100.0, float(value)))
+
+    @qt_property(bool, notify=changed)
+    def quotaActive(self) -> bool:
+        """The service counts this account by quota: percentages instead of credit."""
+        return bool(self._quota())
+
+    @qt_property(float, notify=changed)
+    def monthUsedPct(self) -> float:
+        return self._share(self._part("month").get("used_pct"))
+
+    @qt_property(float, notify=changed)
+    def ecoUsedPct(self) -> float:
+        return self._share(self._part("eco").get("used_pct"))
+
+    @qt_property(bool, notify=changed)
+    def monthExhausted(self) -> bool:
+        return self.quotaActive and (self._part("month").get("exhausted") is True or self.monthUsedPct >= 100)
+
+    @qt_property(bool, notify=changed)
+    def ecoExhausted(self) -> bool:
+        return self.quotaActive and (self._part("eco").get("exhausted") is True or self.ecoUsedPct >= 100)
+
+    @qt_property(float, notify=changed)
+    def warnAtPct(self) -> float:
+        value = self._share(self._quota().get("warn_at_pct"))
+        return value if value > 0 else 80.0
+
+    @qt_property(bool, notify=changed)
+    def monthWarn(self) -> bool:
+        """At the warning threshold (80%) and not yet over."""
+        return (self.quotaActive and not self.monthExhausted
+                and (self._part("month").get("warn") is True or self.monthUsedPct >= self.warnAtPct))
+
+    @qt_property(str, notify=changed)
+    def ecoModel(self) -> str:
+        model = self._part("eco").get("model")
+        return model if isinstance(model, str) and model else ECO_MODEL
+
+    @qt_property(int, notify=changed)
+    def ecoNewChats(self) -> int:
+        value = self._part("eco").get("daily_new_chat")
+        return value if type(value) is int and value > 0 else 0
+
+    @qt_property(int, notify=changed)
+    def ecoOngoingChats(self) -> int:
+        value = self._part("eco").get("daily_ongoing_chat")
+        return value if type(value) is int and value > 0 else 0
+
+    @staticmethod
+    def _day(moment: str) -> str:
+        """A day as the interface writes it, in the computer's time zone: "20 gennaio"."""
+        try:
+            parsed = datetime.fromisoformat(moment.replace("Z", "+00:00"))
+        except ValueError:
+            return ""
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        when = QDateTime.fromSecsSinceEpoch(int(parsed.timestamp())).toLocalTime()
+        return str(locale().toString(when.date(), "d MMMM"))
+
+    @qt_property(str, notify=changed)
+    def renewsText(self) -> str:
+        """When the month's quota renews: "20 gennaio"; "" when the service does not say."""
+        return self._day(str(self._part("month").get("renews_at") or ""))
+
+    @qt_property(str, notify=changed)
+    def renewsAt(self) -> str:
+        return str(self._part("month").get("renews_at") or "")
+
+    @qt_property(bool, notify=changed)
+    def protectionEnabled(self) -> bool:
+        return self._part("protection").get("enabled") is True
+
+    @qt_property(int, notify=changed)
+    def protectionPct(self) -> int:
+        return round(self._share(self._part("protection").get("daily_max_pct")))
+
+    @qt_property(bool, notify=changed)
+    def protectionTriggered(self) -> bool:
+        return self.protectionEnabled and self._part("protection").get("triggered") is True
+
+    @qt_property(bool, notify=changed)
+    def ecoOverflowActive(self) -> bool:
+        """The user agreed that Kira Eco goes on with the month's quota until it starts again."""
+        until = str(self._status.get("eco_overflow_until") or "")
+        return bool(until) and not _passed(until)
+
+    def _preference(self, key: str) -> str:
+        value = self.workspace._preferences.get(key)
+        return value if isinstance(value, str) else ""
+
+    @qt_property(bool, notify=changed)
+    def warningDismissed(self) -> bool:
+        """The 80% notice was closed for this month (until the quota renews)."""
+        renews = self.renewsAt or "-"
+        return self._preference("quota_warning_dismissed") == renews
+
+    @qt_property(bool, notify=changed)
+    def ecoWaitChosen(self) -> bool:
+        """«Aspetto domani»: today's Kira Eco is over and the user waits for it to start again."""
+        until = self._preference("quota_eco_wait")
+        return bool(until) and not _passed(until)
+
+    @qt_property(int, notify=changed)
+    def quotaRevision(self) -> int:
+        """Changes with the account: bindings that ask ``noticeFor`` read it to follow the quota."""
+        return self._generation
+
+    @Slot(str, result=str)
+    def noticeFor(self, model: str) -> str:
+        """The quota's notice over the composer for a chat with ``model``, or "".
+
+        ``warn`` (80% of the month), ``month`` (the month's quota is over), ``protection``
+        (today's share of the month reached the protection), ``eco`` (today's Kira Eco is over
+        and the month's quota is left: Kira asks), ``eco_month`` (both over).
+        """
+        if not self.quotaActive:
+            return ""
+        if model == self.ecoModel:
+            if self.ecoExhausted and self.monthExhausted:
+                return "eco_month"
+            if self.ecoExhausted and not self.ecoOverflowActive:
+                return "" if self.ecoWaitChosen else "eco"
+            if not self.ecoExhausted:
+                return ""
+            # Going on with the month's quota: its own notices apply.
+        if self.monthExhausted:
+            return "month"
+        if self.protectionTriggered:
+            return "protection"
+        if self.monthWarn and not self.warningDismissed:
+            return "warn"
+        return ""
+
+    @Slot()
+    def dismissWarning(self) -> None:
+        """Close the 80% notice for this month: it comes back with the next month's quota."""
+        self.workspace._save_preferences({"quota_warning_dismissed": self.renewsAt or "-"}, emit=False)
+        self.changed.emit()
+
+    @Slot()
+    def waitForEco(self) -> None:
+        """«Aspetto domani»: nothing is sent; the notice rests until Kira Eco starts again."""
+        until = str(self._part("eco").get("resets_at") or "")
+        if until:
+            self.workspace._save_preferences({"quota_eco_wait": until}, emit=False)
+        self.changed.emit()
+
+    @Slot()
+    def allowEcoOverflow(self) -> None:
+        """«Continua con la quota del mese»: Kira Eco requests use the month's quota until it starts again."""
+        self._run("eco_overflow")
+
+    @Slot()
+    def useEco(self) -> None:
+        """Move this chat to Kira Eco."""
+        if self.workspace.backend == BACKEND:
+            self.workspace.setModel(self.ecoModel)
+
+    @Slot()
+    def useKiraLocal(self) -> None:
+        """Move to Kira Local, which works on this computer; turned on first when it is off."""
+        self.workspace.turn_on_then("kira_local", lambda: self.workspace.setBackend("kira_local"))
+
+    @Slot("QVariantMap")
+    def noteRefusal(self, outcome: Json) -> None:
+        """A request refused by the quota: its notice shows now, before the account is read again."""
+        code = outcome.get("error_code") if isinstance(outcome, dict) else None
+        if code not in QUOTA_ERRORS or not self.quotaActive:
+            return
+        quota = {key: dict(value) if isinstance(value, dict) else value for key, value in self._quota().items()}
+        month, eco, protection = quota.setdefault("month", {}), quota.setdefault("eco", {}), quota.setdefault("protection", {})
+        if code == "quota_exhausted":
+            month.update(exhausted=True, used_pct=100.0)
+            if isinstance(outcome.get("renews_at"), str):
+                month["renews_at"] = outcome["renews_at"]
+        elif code == "eco_daily_exhausted":
+            eco.update(exhausted=True, used_pct=100.0)
+            if isinstance(outcome.get("resets_at"), str):
+                eco["resets_at"] = outcome["resets_at"]
+            if outcome.get("month_available") is False:
+                month.update(exhausted=True, used_pct=100.0)
+            # Asked again: a choice to wait made earlier gives way to the question.
+            if self._preference("quota_eco_wait"):
+                self.workspace._save_preferences({"quota_eco_wait": ""}, emit=False)
+        else:
+            protection.update(enabled=True, triggered=True)
+        self._status = {**self._status, "quota": quota}
+        self.changed.emit()
+
+    @Slot("QVariantMap")
+    def observeUsage(self, usage: Json) -> None:
+        """Follow the quota's totals a request reports, until the account is read again."""
+        if not self.quotaActive or not isinstance(usage, dict):
+            return
+        quota = {key: dict(value) if isinstance(value, dict) else value for key, value in self._quota().items()}
+        changed = False
+        for field, part in (("quota_month_used_pct", "month"), ("quota_eco_used_pct", "eco")):
+            value = usage.get(field)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100:
+                quota.setdefault(part, {})["used_pct"] = round(float(value), 1)
+                changed = True
+        if changed:
+            self._status = {**self._status, "quota": quota}
+            self.changed.emit()
 
     @qt_property(bool, notify=changed)
     def browserLoginPending(self) -> bool:

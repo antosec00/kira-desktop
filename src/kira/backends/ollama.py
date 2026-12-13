@@ -862,7 +862,12 @@ class OllamaBackend:
             label = "Kira Cloud" if provider == "kira_cloud" else provider
             if provider == "ollama" and isinstance(detail, str) and _OUTDATED_OLLAMA.search(detail):
                 suffix += await self._outdated_hint()
-            return {"state": "failed", "error": f"{label} HTTP {exc.response.status_code}{suffix}"}
+            failed: Json = {"state": "failed", "error": f"{label} HTTP {exc.response.status_code}{suffix}"}
+            outcome = getattr(exc, "outcome", None)
+            if callable(outcome):
+                # A refusal with a stable code (Kira Cloud's quota): the interface reacts to it.
+                failed["outcome"] = outcome()
+            return failed
         except (httpx.HTTPError, ValueError, StreamError, ClientToolError) as exc:
             return {"state": "interrupted", "error": f"{type(exc).__name__}: {str(exc)[:1000]}"}
         finally:
@@ -1104,6 +1109,12 @@ class OllamaBackend:
                                    ("total_tokens", "total_tokens"),
                                    ("charged_usd", "charged_usd"),
                                    ("charged_eur", "charged_eur"),
+                                   # Kira Cloud accounts counted by quota: the share of the
+                                   # month (and of today's Kira Eco) this request took, and after it.
+                                   ("quota_month_pct", "quota_month_pct"),
+                                   ("quota_eco_pct", "quota_eco_pct"),
+                                   ("quota_month_used_pct", "quota_month_used_pct"),
+                                   ("quota_eco_used_pct", "quota_eco_used_pct"),
                                    # When the request started, and how long Claude was asked
                                    # to keep Kira's cache entries ("5m" or "1h").
                                    ("request_started_at", "request_started_at"),

@@ -242,6 +242,35 @@ class AccountUsage:
                     "reason": "not_connected",
                     "local_usage": self.local(backend, None, observed_at),
                 }
+            quota = status.get("quota")
+            if isinstance(quota, dict):
+                # Counted by quota: the month and today's Kira Eco, in percent, never an amount.
+                month, eco = quota.get("month") or {}, quota.get("eco") or {}
+
+                def share(part: Json, kind: str, reset: str) -> Json:
+                    used = max(0.0, min(100.0, float(part.get("used_pct") or 0.0)))
+                    return {"kind": kind, "used_percent": round(used, 1), "remaining_percent": round(100.0 - used, 1),
+                            "resets_at": _iso_seconds(reset),
+                            **({"status": "rejected"} if part.get("exhausted") is True else {})}
+
+                return {
+                    "available": True,
+                    "source": backend,
+                    "scope": "provider_account",
+                    "observed_at": observed_at,
+                    "account": account,
+                    "quota": True,
+                    "limits": [{
+                        "id": "kira_cloud_quota",
+                        "name": "Kira Cloud",
+                        "plan_type": plan_label,
+                        "status": "allowed",
+                        "credits": {},
+                        "windows": [share(month, "kira_quota_month", str(month.get("renews_at") or "")),
+                                    share(eco, "kira_quota_eco", str(eco.get("resets_at") or ""))],
+                    }],
+                    "local_usage": self.local(backend, None, observed_at),
+                }
             # Amounts travel as numbers: the interface writes them in its own language.
             currency = "USD" if status.get("currency") == "USD" else "EUR"
 

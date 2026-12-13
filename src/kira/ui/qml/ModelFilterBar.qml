@@ -12,6 +12,8 @@ ColumnLayout {
     property bool compact: false
     // Distinguishes the controls of the two places this bar appears in.
     property string prefix: ""
+    // Kira Cloud's quota: the orders by price read as orders by how much of it a model uses.
+    property bool quota: false
     readonly property int chipHeight: (compact ? 26 : 30) + Math.max(0, appearance.uiFont.pixelSize - 13)
     readonly property int chipFont: Math.max(10, appearance.uiFont.pixelSize - 1)
     readonly property bool filtered: view.kind !== "all" || String(view.group || "").length > 0 || String(view.query || "").length > 0
@@ -125,12 +127,13 @@ ColumnLayout {
                 required property string modelData
                 objectName: bar.prefix + "ModelSort_" + modelData
                 implicitHeight: bar.chipHeight; cornerRadius: height / 2; font.pixelSize: bar.chipFont
-                text: kformat.modelSortLabel(modelData)
+                text: kformat.modelSortLabel(modelData, bar.quota)
                 checked: bar.view.sort === modelData
                 onClicked: workspace.setModelSort(modelData)
                 Accessible.name: qsTr("Ordina: %1").arg(text)
                 toolTipText: modelData === "capability" ? qsTr("Dal punteggio più alto nei test indipendenti di capacità; i modelli senza punteggio sono in fondo.")
                            : modelData === "recommended" ? qsTr("L'ordine proposto dal provider, casa per casa.")
+                           : bar.quota ? qsTr("Secondo quanto consuma ogni modello della quota del mese, con una richiesta tipica.")
                            : qsTr("Per il testo conta il costo di tre parti lette e una scritta; per le immagini il costo di un'immagine.")
             }
         }

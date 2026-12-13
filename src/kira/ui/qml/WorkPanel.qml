@@ -352,7 +352,7 @@ FocusScope {
                 Card {
                     id: costCard
                     objectName: "workPanelCostCard"
-                    heading: qsTr("Costi")
+                    heading: kiraCloudAccount.quotaActive && workspace.backend === "kira_cloud" ? qsTr("Consumo") : qsTr("Costi")
                     Layout.leftMargin: panel.gap; Layout.rightMargin: panel.gap
                     readonly property string cost: panel.gauge.cost_badge || ""
                     Fact {
@@ -367,9 +367,14 @@ FocusScope {
                     Fact {
                         objectName: "workPanelBalance"
                         visible: kiraCloudAccount.connected
-                        label: qsTr("Saldo %1").arg(kiraCloudAccount.planName || qsTr("Kira Cloud"))
-                        value: kiraCloudAccount.totalAvailableText || ""
-                        valueColor: kiraCloudAccount.totalAvailable <= 0 ? appearance.colors.warning : appearance.colors.text
+                        // Counted by quota: the month's share and today's Kira Eco, never an amount.
+                        label: kiraCloudAccount.quotaActive ? qsTr("Quota %1").arg(kiraCloudAccount.planName || qsTr("Kira Cloud"))
+                                                            : qsTr("Saldo %1").arg(kiraCloudAccount.planName || qsTr("Kira Cloud"))
+                        value: kiraCloudAccount.quotaActive
+                            ? qsTr("Mese %1% · Kira Eco oggi %2%").arg(Math.round(kiraCloudAccount.monthUsedPct)).arg(Math.round(kiraCloudAccount.ecoUsedPct))
+                            : kiraCloudAccount.totalAvailableText || ""
+                        valueColor: (kiraCloudAccount.quotaActive ? kiraCloudAccount.monthExhausted || kiraCloudAccount.monthWarn
+                                                                  : kiraCloudAccount.totalAvailable <= 0) ? appearance.colors.warning : appearance.colors.text
                     }
                     CardAction { objectName: "workPanelOpenUsage"; text: qsTr("Uso e costi"); iconName: "usage"; iconSize: 15; onClicked: panel.usageRequested() }
                 }

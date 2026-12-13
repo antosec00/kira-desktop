@@ -246,7 +246,7 @@ async def test_voice_models_are_listed_without_tools_and_with_their_controls(tmp
     try:
         rows = {row["id"]: row for row in (await backend.discover())["models"]}
         headers = stand_in.catalog_headers[-1]
-        assert headers["X-Kira-Features"] == "image-output, audio-output" and headers["X-Kira-Lang"] == "en"
+        assert headers["X-Kira-Features"] == "image-output, audio-output, quota" and headers["X-Kira-Lang"] == "en"
         gemini = rows["gemini-3.8-flash-tts"]
         assert gemini["capabilities"]["audio_generation"] is True and gemini["capabilities"]["tools"] is False
         assert gemini["tools_verified"] is False and gemini["capabilities"]["images"] is False
@@ -321,7 +321,7 @@ async def test_message_is_read_aloud_saved_in_the_project_and_played_from_the_ch
                     "voice": "ara", "speed": 1.2, "options": {"language": "en"}, "response_format": "wav",
                     "lang": "it"}
     headers = stand_in.headers[0]
-    assert headers["X-Kira-Features"] == "image-output, audio-output" and headers["X-Kira-Lang"] == "it"
+    assert headers["X-Kira-Features"] == "image-output, audio-output, quota" and headers["X-Kira-Lang"] == "it"
     (saved,) = list((root / FOLDER).iterdir())
     assert saved.suffix == ".wav" and saved.read_bytes().startswith(b"RIFF")
     started, completed = events(service, done["id"], "tool.started")[0], events(service, done["id"], "tool.completed")[0]

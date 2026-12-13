@@ -152,6 +152,7 @@ Rectangle {
                 }
                 RowLayout {
                     Layout.fillWidth: true
+                    visible: !!modelData.credits_label
                     ReadText { Layout.fillWidth: true; text: modelData.credits_label }
                     ReadText { text: modelData.credits; font.bold: true }
                 }

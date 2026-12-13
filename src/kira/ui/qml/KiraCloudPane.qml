@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // Kira Cloud account: browser sign-in when disconnected, plan and credit when connected.
+// An account the service counts by quota sees the quota's percentages instead of credit.
 Rectangle {
     id: root
     property bool compact: false
@@ -102,7 +103,8 @@ Rectangle {
 
                 ReadText {
                     Layout.fillWidth: true
-                    text: qsTr("Kira Cloud · Account e credito AI")
+                    objectName: "kiraCloudPaneTitle"
+                    text: kiraCloudAccount.quotaActive ? qsTr("Kira Cloud · Account e quota del mese") : qsTr("Kira Cloud · Account e credito AI")
                     color: appearance.colors.text
                     font.bold: true
                 }
@@ -116,10 +118,11 @@ Rectangle {
 
             Rectangle {
                 visible: kiraCloudAccount.connected
+                readonly property bool fine: kiraCloudAccount.quotaActive ? !kiraCloudAccount.monthExhausted : kiraCloudAccount.totalAvailable > 0
                 radius: 8
-                color: kiraCloudAccount.totalAvailable > 0 ? Qt.rgba(0.18, 0.72, 0.45, 0.16) : Qt.rgba(0.92, 0.62, 0.18, 0.18)
+                color: fine ? Qt.rgba(0.18, 0.72, 0.45, 0.16) : Qt.rgba(0.92, 0.62, 0.18, 0.18)
                 border.width: 1
-                border.color: kiraCloudAccount.totalAvailable > 0 ? Qt.rgba(0.18, 0.72, 0.45, 0.45) : Qt.rgba(0.92, 0.62, 0.18, 0.45)
+                border.color: fine ? Qt.rgba(0.18, 0.72, 0.45, 0.45) : Qt.rgba(0.92, 0.62, 0.18, 0.45)
                 implicitWidth: badgeLabel.implicitWidth + 18
                 implicitHeight: badgeLabel.implicitHeight + 10
 
@@ -321,7 +324,7 @@ Rectangle {
 
                         Text {
                             Layout.alignment: Qt.AlignRight
-                            text: qsTr("CREDITO DISPONIBILE")
+                            text: kiraCloudAccount.quotaActive ? qsTr("QUOTA DEL MESE") : qsTr("CREDITO DISPONIBILE")
                             color: appearance.colors.muted
                             font.family: appearance.uiFont.family
                             font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 3)
@@ -331,8 +334,10 @@ Rectangle {
                         Text {
                             objectName: "kiraCloudTotalAvailable"
                             Layout.alignment: Qt.AlignRight
-                            text: kiraCloudAccount.totalAvailableText
-                            color: kiraCloudAccount.totalAvailable > 0 ? appearance.colors.text : appearance.colors.danger
+                            text: kiraCloudAccount.quotaActive ? qsTr("%1% usata").arg(Math.round(kiraCloudAccount.monthUsedPct)) : kiraCloudAccount.totalAvailableText
+                            color: kiraCloudAccount.quotaActive
+                                ? (kiraCloudAccount.monthExhausted ? appearance.colors.danger : kiraCloudAccount.monthWarn ? appearance.colors.warning : appearance.colors.text)
+                                : kiraCloudAccount.totalAvailable > 0 ? appearance.colors.text : appearance.colors.danger
                             font.family: appearance.codeFont.family
                             font.pixelSize: appearance.uiFont.pixelSize + 3
                             font.bold: true
@@ -341,8 +346,27 @@ Rectangle {
                 }
             }
 
+            // Counted by quota: the month and today's Kira Eco as two bars, in place of the credit.
+            Rectangle {
+                objectName: "kiraCloudQuotaCard"
+                Layout.fillWidth: true
+                visible: kiraCloudAccount.quotaActive
+                implicitHeight: quotaInPane.implicitHeight + 28
+                radius: 10
+                color: appearance.colors.surface
+                border.width: 1
+                border.color: appearance.colors.border
+                QuotaPanelContent {
+                    id: quotaInPane
+                    inPane: true
+                    anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
+                    anchors.margins: 14
+                }
+            }
+
             GridLayout {
                 Layout.fillWidth: true
+                visible: !kiraCloudAccount.quotaActive
                 columns: root.compact || !kiraCloudAccount.hasExtraCredits ? 1 : 2
                 rowSpacing: 10
                 columnSpacing: 10
@@ -366,7 +390,7 @@ Rectangle {
 
             Rectangle {
                 Layout.fillWidth: true
-                visible: kiraCloudAccount.totalAvailable <= 0.0
+                visible: kiraCloudAccount.totalAvailable <= 0.0 && !kiraCloudAccount.quotaActive
                 implicitHeight: zeroWarnText.implicitHeight + 18
                 radius: 8
                 color: Qt.rgba(0.92, 0.62, 0.18, 0.14)
@@ -390,7 +414,7 @@ Rectangle {
                     objectName: "kiraCloudRefreshBtn"
                     primary: true
                     enabled: !kiraCloudAccount.busy
-                    text: kiraCloudAccount.busy ? qsTr("Aggiornamento…") : qsTr("Aggiorna credito")
+                    text: kiraCloudAccount.busy ? qsTr("Aggiornamento…") : kiraCloudAccount.quotaActive ? qsTr("Aggiorna quota") : qsTr("Aggiorna credito")
                     onClicked: {
                         kiraCloudAccount.refresh()
                         workspace.refreshModels()

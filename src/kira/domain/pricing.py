@@ -282,6 +282,9 @@ def calculate_cost_telemetry(usage: Json, backend: str = "", model: str = "") ->
     # cache-write surcharges, tiered rates or rounding.
     charged = _valid_number(usage.get("charged_usd"))
     charged_eur = _valid_number(usage.get("charged_eur"))
+    # An account counted by quota: the share of the monthly quota (and of today's Kira Eco).
+    quota_month = _valid_number(usage.get("quota_month_pct"))
+    quota_eco = _valid_number(usage.get("quota_eco_pct"))
     if charged is not None:
         total_cost = float(charged)
 
@@ -317,6 +320,8 @@ def calculate_cost_telemetry(usage: Json, backend: str = "", model: str = "") ->
         "total_cost_usd": round(total_cost, 6),
         # Kira Cloud also reports the charge in euro, the currency of its balance.
         "charged_eur": round(float(charged_eur), 6) if charged_eur is not None else None,
+        "quota_month_pct": round(float(quota_month), 4) if quota_month is not None else None,
+        "quota_eco_pct": round(float(quota_eco), 4) if quota_eco is not None else None,
         "baseline_cost_usd": round(baseline_total_cost, 6),
         "cache_savings_usd": round(cache_savings_usd, 6),
         "cache_hit_percent": round(cache_hit_percent, 2),

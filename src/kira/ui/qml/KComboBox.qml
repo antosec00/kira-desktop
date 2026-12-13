@@ -8,6 +8,11 @@ ComboBox {
     property bool chip: false
     // Optional: a function giving one line of muted detail for a row (shown at its right).
     property var detailFor: null
+    // Optional: a function giving how many of four dots to draw before a row's detail
+    // (Kira Cloud's quota: how much a model uses); 0 draws none.
+    property var dotsFor: null
+    // Optional: a function telling which rows show their detail in the success colour (Kira Eco).
+    property var accentFor: null
     // Optional: a function giving the name of a small icon drawn before a row (for example "wave").
     property var iconFor: null
     // Optional: a function giving a value for the end of a row, drawn by the `trailing` component
@@ -75,7 +80,9 @@ ComboBox {
         readonly property string rowIcon: control.iconFor ? String(control.iconFor(entry.model) || "") : ""
         readonly property bool hasTrailing: control.trailing !== null && control.trailingWidth > 0
         readonly property real trailingSpace: hasTrailing ? control.trailingWidth + 14 : 0
-        leftPadding: rowIcon.length > 0 ? 34 : 12; rightPadding: (rowDetail.visible ? rowDetail.width + 24 : 12) + trailingSpace
+        readonly property int rowDots: control.dotsFor ? Number(control.dotsFor(entry.model) || 0) : 0
+        readonly property real dotsSpace: rowDots > 0 ? rowDotsItem.width + 7 : 0
+        leftPadding: rowIcon.length > 0 ? 34 : 12; rightPadding: (rowDetail.visible ? rowDetail.width + 24 : 12) + trailingSpace + dotsSpace
         text: model[control.textRole]
         Accessible.name: rowTrailing.item && String(rowTrailing.item.Accessible.name || "").length > 0
             ? text + ", " + rowTrailing.item.Accessible.name : text
@@ -108,20 +115,32 @@ ComboBox {
             anchors.right: parent.right; anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter
         }
+        UsageDots {
+            id: rowDotsItem
+            objectName: "comboRowDots"
+            filled: entry.rowDots
+            anchors.right: rowDetail.visible ? rowDetail.left : parent.right
+            anchors.rightMargin: rowDetail.visible ? 7 : 12 + entry.trailingSpace
+            anchors.verticalCenter: parent.verticalCenter
+            // On a highlighted row the empty dots stay rings in the row's own ink.
+            ink: entry.emphasized ? entry.palette.highlightedText : appearance.colors.text
+            emptyInk: entry.emphasized ? entry.palette.highlightedText : appearance.colors.muted
+        }
         Text {
             id: rowDetail
             objectName: "comboRowDetail"
             visible: text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 12 + entry.trailingSpace
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, Math.max(0, (parent.width - entry.trailingSpace) * 0.6))
+            width: Math.min(implicitWidth, Math.max(0, (parent.width - entry.trailingSpace - entry.dotsSpace) * 0.6))
             text: control.detailFor ? String(control.detailFor(entry.model) || "") : ""
             textFormat: Text.PlainText
             elide: Text.ElideLeft
             horizontalAlignment: Text.AlignRight
             font.family: appearance.uiFont.family
             font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2)
-            color: entry.emphasized ? entry.palette.highlightedText : appearance.colors.muted
+            color: entry.emphasized ? entry.palette.highlightedText
+                : control.accentFor && control.accentFor(entry.model) ? appearance.colors.success : appearance.colors.muted
         }
         contentItem: Text {
             text: entry.text

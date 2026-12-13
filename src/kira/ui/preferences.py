@@ -101,6 +101,10 @@ DEFAULTS = {
     "check_updates": True,
     "anonymous_telemetry": True,
     "skipped_update_version": "",
+    # Kira Cloud's quota: the month whose 80% notice was closed (its renewal time), and until
+    # when the user chose to wait for Kira Eco to start again.
+    "quota_warning_dismissed": "",
+    "quota_eco_wait": "",
     "selected_sessions": {},
     # Kira 0.41 and earlier kept the Hub's off providers here. The service reads it once,
     # when it upgrades a profile; the interface keeps the value but no longer uses it.
@@ -117,6 +121,8 @@ def valid_preference(key: str, value: object) -> bool:
         return type(value) is bool
     if key == "skipped_update_version":
         return isinstance(value, str) and (value == "" or re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", value) is not None)
+    if key in {"quota_warning_dismissed", "quota_eco_wait"}:
+        return isinstance(value, str) and len(value) <= 40
     if key == "language":
         return supported_language(value)
     if key == "appearance":

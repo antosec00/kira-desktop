@@ -22,6 +22,7 @@ import re
 import stat
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import urlparse
@@ -79,6 +80,24 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 #: Service answers worth retrying after a short pause.
 _RETRYABLE_CODES = frozenset({"overloaded", "rate_limited", "timeout", "too_many_concurrent"})
 
+#: The monthly quota. An account the service counts by quota gets a ``quota`` object in its
+#: configuration and percentages, never amounts: the budget behind them stays on the service.
+QUOTA_VERSION = 1
+ECO_MODEL = "kira-eco"
+#: Sent with a Kira Eco request once the user agreed to go on with the month's quota after
+#: today's free use of Kira Eco is over (until it starts again).
+ECO_OVERFLOW_HEADER = "X-Kira-Eco-Overflow"
+QUOTA_ERRORS = frozenset({"quota_exhausted", "eco_daily_exhausted", "quota_daily_protection"})
+#: What one request took from the quota, and the totals after it, as headers and as fields of
+#: the stream's final usage record.
+QUOTA_HEADERS: tuple[tuple[str, str], ...] = (
+    ("x-kira-quota-month-pct", "quota_month_pct"),
+    ("x-kira-quota-eco-pct", "quota_eco_pct"),
+    ("x-kira-quota-month-used-pct", "quota_month_used_pct"),
+    ("x-kira-quota-eco-used-pct", "quota_eco_used_pct"),
+)
+USAGE_LEVELS = ("leggero", "medio", "alto", "molto_alto")
+
 #: Image models. A picture arrives whole, in one stream record, after a wait that can last minutes.
 IMAGE_TOOL = "kira_cloud.image_generation"
 MAX_GENERATED_IMAGES = 4
@@ -97,8 +116,9 @@ AUDIO_TOOL = "kira_cloud.audio_generation"
 #: The service waits up to its own audio timeout (150-300 s by model), plus up to 45 s on a free lane.
 AUDIO_READ_TIMEOUT = 400.0
 ESTIMATE_TIMEOUT = 15.0
-#: What this app can show. The service offers image and voice models only to apps that declare it.
-FEATURES = "image-output, audio-output"
+#: What this app can show. The service offers image and voice models only to apps that declare them,
+#: and counts by quota (the `quota` object, `usage.quota`) only for apps that declare `quota`.
+FEATURES = "image-output, audio-output, quota"
 LANGUAGES = frozenset({"it", "en"})
 
 KIRA_CLOUD_CAPABILITIES: Json = {
@@ -122,7 +142,7 @@ class KiraCloudContextOverflow(StreamError):
 class KiraCloudHTTPError(httpx.HTTPStatusError):
     """A service rejection carrying the user-facing message chosen by Kira Cloud."""
 
-    def __init__(self, response: httpx.Response, code: str, message: str) -> None:
+    def __init__(self, response: httpx.Response, code: str, message: str, extra: Json | None = None) -> None:
         super().__init__(
             f"Kira Cloud HTTP {response.status_code}",
             request=response.request,
@@ -130,6 +150,12 @@ class KiraCloudHTTPError(httpx.HTTPStatusError):
         )
         self.code = code
         self.safe_detail = message
+        #: For the quota's refusals: when the quota renews, when Kira Eco starts again.
+        self.extra: Json = dict(extra or {})
+
+    def outcome(self) -> Json:
+        """What the run's outcome records of this refusal: its code and the quota's details."""
+        return {"error_code": self.code, "provider": BACKEND, **self.extra}
 
 
 class _FirstTokenStall(StreamError):
@@ -182,18 +208,152 @@ def _count(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
-def _service_error(response: httpx.Response, body: bytes) -> tuple[str, str]:
-    """Extract Kira Cloud's stable error code and its user-facing message."""
-    code, message = "", ""
+def _service_error(response: httpx.Response, body: bytes) -> tuple[str, str, Json]:
+    """Extract Kira Cloud's stable error code, its user-facing message and the quota's details."""
+    code, message, extra = "", "", {}
     with contextlib.suppress(ValueError, UnicodeError):
         error = _mapping(_mapping(json.loads(body)).get("error"))
         if isinstance(error.get("code"), str):
             code = error["code"][:64]
         if isinstance(error.get("message"), str):
             message = " ".join(error["message"].split())[:400]
+        extra = _quota_error_details(error)
     if not message:
         message = "Kira Cloud non è riuscito a completare la richiesta. Riprova tra poco."
-    return code or f"http_{response.status_code}", message
+    return code or f"http_{response.status_code}", message, extra
+
+
+def _moment(value: Any) -> str:
+    """An ISO 8601 time from the service, kept as written; "" when it is not one."""
+    if not isinstance(value, str) or not 10 <= len(value) <= 40:
+        return ""
+    try:
+        datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    return value
+
+
+def _passed(moment: str) -> bool:
+    """True once an ISO time is in the past (a time without a zone counts as UTC)."""
+    try:
+        when = datetime.fromisoformat(moment.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when <= datetime.now(timezone.utc)
+
+
+def _share(value: Any, *, places: int = 1) -> float | None:
+    """A percentage from the service, 0 to 100; None when it is not one."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        return None
+    return round(min(100.0, max(0.0, float(value))), places)
+
+
+def _quota_error_details(error: Json) -> Json:
+    """The quota's fields of a refusal: when the quota renews, when Kira Eco starts again."""
+    details: Json = {}
+    for key in ("renews_at", "resets_at"):
+        moment = _moment(error.get(key))
+        if moment:
+            details[key] = moment
+    if isinstance(error.get("month_available"), bool):
+        details["month_available"] = error["month_available"]
+    return details
+
+
+def _quota(value: Any) -> Json | None:
+    """The account's monthly quota as percentages, or None when the service counts in credit.
+
+    Only version 1 is read; a value that breaks its shape counts as missing, and the app then
+    shows the account as it always has.
+    """
+    if not isinstance(value, dict) or value.get("version") != QUOTA_VERSION:
+        return None
+    month, eco, protection = (_mapping(value.get(key)) for key in ("month", "eco", "protection"))
+    month_used = _share(month.get("used_pct"))
+    if month_used is None:
+        return None
+    eco_used = _share(eco.get("used_pct"))
+    warn_at = _share(value.get("warn_at_pct"))
+    daily_max = _share(protection.get("daily_max_pct"))
+    eco_model = eco.get("model")
+    return {
+        "month": {
+            "used_pct": month_used,
+            "renews_at": _moment(month.get("renews_at")),
+            "exhausted": month.get("exhausted") is True,
+            "warn": month.get("warn") is True,
+        },
+        "eco": {
+            "model": eco_model[:64] if isinstance(eco_model, str) and eco_model.strip() else ECO_MODEL,
+            "used_pct": eco_used if eco_used is not None else 0.0,
+            "resets_at": _moment(eco.get("resets_at")),
+            "exhausted": eco.get("exhausted") is True,
+            "daily_new_chat": _count(eco.get("daily_new_chat")),
+            "daily_ongoing_chat": _count(eco.get("daily_ongoing_chat")),
+        },
+        "protection": {
+            "enabled": protection.get("enabled") is True,
+            "daily_max_pct": daily_max if daily_max is not None else 0.0,
+            "today_pct": _share(protection.get("today_pct")) or 0.0,
+            "triggered": protection.get("triggered") is True,
+        },
+        "warn_at_pct": warn_at if warn_at is not None and warn_at > 0 else 80.0,
+    }
+
+
+def _estimate_count(value: Any) -> int | float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value < 1e9 or value != value:
+        return None
+    return int(value) if float(value).is_integer() else round(float(value), 2)
+
+
+def _usage_estimate(value: Any) -> Json | None:
+    """How much of the monthly quota a model uses, as the catalog estimates it (version 1).
+
+    Numbers arrive already rounded by the service and are shown as they come.
+    """
+    if not isinstance(value, dict) or value.get("version") != QUOTA_VERSION:
+        return None
+    level = value.get("level") if value.get("level") in USAGE_LEVELS else None
+    dots = value.get("dots") if type(value.get("dots")) is int and 1 <= value["dots"] <= 4 else None
+    if (level is None) != (dots is None):
+        level, dots = None, None
+    estimate: Json = {"level": level, "dots": dots}
+    for key in ("month_new_chat", "month_ongoing_chat", "month_images", "month_audio_hours",
+                "eco_daily_new_chat", "eco_daily_ongoing_chat"):
+        estimate[key] = _estimate_count(value.get(key))
+    if not any(estimate[key] for key in ("month_new_chat", "month_ongoing_chat", "month_images",
+                                         "month_audio_hours", "eco_daily_new_chat")):
+        return None
+    return estimate
+
+
+def _quota_fields(source: Any, *, headers: bool) -> Json:
+    """What a request took from the quota: from the ``X-Kira-Quota-*`` response headers, or from
+    ``usage.quota`` (version 1) of the stream's last record and of answers sent whole."""
+    found: Json = {}
+    if headers:
+        pairs = [(key, source.get(name, "")) for name, key in QUOTA_HEADERS]
+    else:
+        nested = _mapping(source.get("quota"))
+        if nested.get("version", QUOTA_VERSION) != QUOTA_VERSION:
+            return found
+        pairs = [(key, nested.get(key.removeprefix("quota_"))) for _name, key in QUOTA_HEADERS]
+    for key, raw in pairs:
+        value: Any = raw
+        if isinstance(raw, str):
+            try:
+                value = float(raw) if raw.strip() else None
+            except ValueError:
+                value = None
+        share = _share(value, places=4)
+        if share is not None:
+            found[key] = share
+    return found
 
 
 async def _cancelable_sleep(seconds: float, ctx: RunContext | None) -> bool:
@@ -235,6 +395,8 @@ class KiraCloudAccount:
         )
         self.token: str = ""
         self.config: Json = {}
+        #: Until when Kira Eco may go on with the month's quota (ISO time), as the user agreed.
+        self.eco_overflow_until = ""
         self.session_expired = False
         #: The interface language, sent so the service answers in it (catalog texts, default voice).
         self.language = ""
@@ -267,6 +429,7 @@ class KiraCloudAccount:
             if data.get("version") == 2:
                 token = data.get("token", "")
                 self.config = dict(_mapping(data.get("config")))
+                self.eco_overflow_until = _moment(data.get("eco_overflow_until"))
             else:
                 # An earlier layout kept other material next to the token. Only the token is
                 # carried over; the file is rewritten below so nothing else stays on disk.
@@ -285,6 +448,8 @@ class KiraCloudAccount:
 
     def _save(self) -> None:
         payload: Json = {"version": 2, "token": self.token, "config": self.config}
+        if self.eco_overflow_until:
+            payload["eco_overflow_until"] = self.eco_overflow_until
         encoded = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
         tmp_path = self.directory / f"account.json.tmp.{os.getpid()}"
         fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
@@ -354,13 +519,31 @@ class KiraCloudAccount:
             "max_concurrent": _count(limits.get("max_concurrent")),
             "max_rpm": _count(limits.get("max_rpm")),
             "max_output_tokens": _count(limits.get("max_output_tokens")),
+            # Only for an account counted by quota: percentages, never the budget behind them.
+            "quota": _quota(self.config.get("quota")) if connected else None,
+            "eco_overflow_until": self.eco_overflow_until if connected and self.eco_overflow_active() else "",
         }
+
+    def eco_overflow_active(self) -> bool:
+        """True while Kira Eco requests may use the month's quota, as the user agreed."""
+        return bool(self.eco_overflow_until) and not _passed(self.eco_overflow_until)
+
+    def allow_eco_overflow(self) -> Json:
+        """The user's choice: once today's Kira Eco is over, go on with the month's quota until it restarts."""
+        quota = _quota(self.config.get("quota"))
+        until = quota["eco"]["resets_at"] if quota else ""
+        if not until or _passed(until):
+            raise KiraError("INVALID_ARGUMENT", "Kira Eco non ha un orario di ripartenza: aggiorna l'account e riprova.")
+        self.eco_overflow_until = until
+        self._save()
+        return self.status()
 
     def expire(self) -> None:
         """Forget a token the service no longer accepts."""
         if self.token:
             self.token = ""
             self.config = {}
+            self.eco_overflow_until = ""
             self.session_expired = True
             self._save()
 
@@ -368,9 +551,11 @@ class KiraCloudAccount:
         if token:
             self.token = token
         self.config = {
-            key: config[key] for key in ("gateway", "user", "plan", "limits", "balance")
+            key: config[key] for key in ("gateway", "user", "plan", "limits", "balance", "quota")
             if isinstance(config.get(key), dict)
         }
+        if self.eco_overflow_until and not self.eco_overflow_active():
+            self.eco_overflow_until = ""
         self.session_expired = False
         self._refreshed_at = time.monotonic()
         self._save()
@@ -485,6 +670,7 @@ class KiraCloudAccount:
     def logout(self) -> Json:
         self.token = ""
         self.config = {}
+        self.eco_overflow_until = ""
         self.session_expired = False
         self._save()
         return self.status()
@@ -540,6 +726,8 @@ class KiraCloudAccounts:
                 return await self.auth.refresh()
             if action == "start_browser_login":
                 return await self.auth.start_browser_login()
+            if action == "eco_overflow":
+                return self.auth.allow_eco_overflow()
             if action == "connect_token":
                 result = await self.auth.connect_with_token(str(params.get("token") or ""))
                 await self._drop_backend()
@@ -714,6 +902,8 @@ def _model_detail(row: Json) -> Json:
         "max_reference_images": reference_limit if type(reference_limit) is int and reference_limit >= 0 else None,
         "image_edit_tools": edit_tools,
         "data_retention": _data_retention(row.get("data_retention")),
+        # How much of the monthly quota the model uses; shown only to accounts counted by quota.
+        "usage_estimate": _usage_estimate(row.get("usage_estimate")),
         "description": str(row.get("description") or "")[:240],
         "descriptions": descriptions,
         "audio": audio,
@@ -1172,6 +1362,8 @@ class KiraCloudBackend(OllamaBackend):
                 **({"data_retention": {**detail["data_retention"],
                                        "labels": dict(detail["data_retention"]["labels"])}}
                    if isinstance(detail.get("data_retention"), dict) else {}),
+                **({"usage_estimate": dict(detail["usage_estimate"])}
+                   if isinstance(detail.get("usage_estimate"), dict) else {}),
                 "supported_reasoning_efforts": list(detail.get("supported_reasoning_efforts", [])),
                 **({"default_reasoning_effort": detail["reasoning"]["default_effort"]}
                    if isinstance(detail.get("reasoning"), dict) and detail["reasoning"].get("default_effort")
@@ -1418,6 +1610,9 @@ class KiraCloudBackend(OllamaBackend):
             clip["cost_usd"] = round(cost_usd, 6)
         if status_headers.get("x-kira-free-lane", "") == "1" or (spec.get("free_lane") and cost_eur == 0):
             clip["free_lane"] = True
+        quota_used = _quota_fields(status_headers, headers=True)
+        if "quota_month_pct" in quota_used:
+            clip["quota_month_pct"] = quota_used["quota_month_pct"]
         await completed({"ok": True, **clip})
         refresh = asyncio.get_running_loop().create_task(self.account.refresh_if_stale())
         refresh.add_done_callback(lambda task: task.cancelled() or task.exception())
@@ -1428,6 +1623,7 @@ class KiraCloudBackend(OllamaBackend):
             terminal["charged_usd"] = cost_usd
         if cost_eur is not None and self._account_currency() == "EUR":
             terminal["charged_eur"] = round(cost_eur, 6)
+        terminal.update(quota_used)
         return {"role": "assistant", "content": "", "audio": clip}, terminal
 
     def _account_currency(self) -> str:
@@ -1454,8 +1650,8 @@ class KiraCloudBackend(OllamaBackend):
                 kept = {key.lower(): value for key, value in response.headers.items()
                         if key.lower().startswith("x-kira-") or key.lower() == "content-type"}
                 if response.status_code >= 400:
-                    code, message = _service_error(response, bytes(received[:65_536]))
-                    raise KiraCloudHTTPError(response, code, message)
+                    code, message, extra = _service_error(response, bytes(received[:65_536]))
+                    raise KiraCloudHTTPError(response, code, message, extra)
                 return response.status_code, kept, bytes(received)
 
         while True:
@@ -1525,7 +1721,7 @@ class KiraCloudBackend(OllamaBackend):
             self.account.expire()
             raise KiraCloudAuthError("Sessione Kira Cloud scaduta. Accedi di nuovo dal pannello Modelli.")
         if response.status_code != 200 or len(response.content) > 65_536:
-            code, message = _service_error(response, response.content[:65_536])
+            code, message, _extra = _service_error(response, response.content[:65_536])
             return {"error": {"code": code, "message": message}}
         payload = _mapping(response.json())
         if payload.get("object") != "audio.estimate":
@@ -1659,6 +1855,13 @@ class KiraCloudBackend(OllamaBackend):
                 request["temperature"] = temperature
             return request
 
+        def request_headers() -> dict[str, str]:
+            headers = self.account.headers()
+            if model_id == ECO_MODEL and self.account.eco_overflow_active():
+                # The user agreed: once today's Kira Eco is over, it goes on with the month's quota.
+                headers[ECO_OVERFLOW_HEADER] = "1"
+            return headers
+
         summary_item_id = f"{item_id}:summary" if item_id else None
         summary_status_emitted = False
         retries = 0
@@ -1681,6 +1884,7 @@ class KiraCloudBackend(OllamaBackend):
         reasoning_output_tokens: int | None = None
         charged_usd: float | None = None
         charged_eur: float | None = None
+        quota_used: Json = {}
         total_tokens: int | None = None
         finish_reason = ""
         request_started_at = clock()
@@ -1698,6 +1902,7 @@ class KiraCloudBackend(OllamaBackend):
             total_bytes = 0
             received = False
             accepted = False
+            quota_used = {}
             if image is not None:
                 image.received = []
                 image.error_code = ""
@@ -1708,7 +1913,7 @@ class KiraCloudBackend(OllamaBackend):
                     "POST",
                     f"{base}/chat/completions",
                     json=build_request(messages, max_tokens),
-                    headers=self.account.headers(),
+                    headers=request_headers(),
                     timeout=httpx.Timeout(300.0, connect=20.0, read=max(30.0, first_token_deadline + 15.0)),
                 ) as response:
                     if response.status_code >= 400:
@@ -1717,7 +1922,7 @@ class KiraCloudBackend(OllamaBackend):
                             error_body.extend(chunk[: max(0, 65_537 - len(error_body))])
                             if len(error_body) > 65_536:
                                 break
-                        code, detail_message = _service_error(response, bytes(error_body[:65_536]))
+                        code, detail_message, error_extra = _service_error(response, bytes(error_body[:65_536]))
                         if code == "invalid_token":
                             self.account.expire()
                             raise KiraCloudAuthError(detail_message)
@@ -1745,9 +1950,12 @@ class KiraCloudBackend(OllamaBackend):
                                 await ctx.emit("backend.notice", {"message": detail_message, "model": model_id})
                             if await _cancelable_sleep(delay, ctx):
                                 continue
-                        raise KiraCloudHTTPError(response, code, detail_message)
+                        raise KiraCloudHTTPError(response, code, detail_message, error_extra)
 
                     accepted = True
+                    # What this request took from the quota; the stream's last usage record,
+                    # written once the answer is complete, has the final word.
+                    quota_used = _quota_fields(response.headers, headers=True)
                     stream_started_at = time.monotonic()
                     data_lines: list[str] = []
                     async for line in response.aiter_lines():
@@ -1803,6 +2011,7 @@ class KiraCloudBackend(OllamaBackend):
                             if (isinstance(reported_eur, (int, float)) and not isinstance(reported_eur, bool)
                                     and reported_eur >= 0):
                                 charged_eur = float(reported_eur)
+                            quota_used.update(_quota_fields(usage, headers=False))
                             prompt_details = usage.get("prompt_tokens_details")
                             if isinstance(prompt_details, dict) and isinstance(prompt_details.get("cached_tokens"), int):
                                 cached_input_tokens = prompt_details["cached_tokens"]
@@ -1978,4 +2187,6 @@ class KiraCloudBackend(OllamaBackend):
         if charged_eur is not None and self._account_currency() == "EUR":
             # Shown as the chat's cost in euro, the currency of the account's balance.
             terminal["charged_eur"] = charged_eur
+        # An account counted by quota: what the request took, in percent, shown instead of euro.
+        terminal.update(quota_used)
         return message, terminal

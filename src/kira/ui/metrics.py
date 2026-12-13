@@ -359,8 +359,35 @@ def eur_text(value: Any) -> str:
     return money_text(float(valid))
 
 
+def share_text(value: Any) -> str:
+    """A share of the quota as the interface writes it: "0,4%", "12%", "< 0,1%" for a sliver."""
+    valid = number(value)
+    if valid is None:
+        return tr(UNKNOWN)
+    if valid == 0:
+        return "0%"
+    if valid < 0.05:
+        return "< " + decimal(0.1, 1) + "%"
+    return decimal(float(valid), 1 if valid < 10 else 0) + "%"
+
+
+def quota_text(month: Any, eco: Any = None) -> str:
+    """What a request, or a chat, took from Kira Cloud's quota: "0,4% della quota", with the
+    share of Kira Eco's free use beside it when there is one."""
+    month_valid, eco_valid = number(month), number(eco)
+    parts = []
+    if month_valid is not None and (month_valid > 0 or not eco_valid):
+        parts.append(tr("{share} della quota", share=share_text(month_valid)))
+    if eco_valid:
+        parts.append(tr("{share} di Kira Eco", share=share_text(eco_valid)))
+    return " · ".join(parts) if parts else tr(UNKNOWN)
+
+
 def charge_text(cost: dict[str, Any], *, with_mode: bool = True) -> str:
-    """What a request cost: the euro charge Kira Cloud reports, otherwise the dollar figure."""
+    """What a request cost: the share of Kira Cloud's quota for an account counted by quota,
+    the euro charge Kira Cloud reports, otherwise the dollar figure."""
+    if cost.get("quota_month_pct") is not None or cost.get("quota_eco_pct") is not None:
+        return quota_text(cost.get("quota_month_pct"), cost.get("quota_eco_pct"))
     if cost.get("charged_eur") is not None:
         return eur_text(cost["charged_eur"])
     return usd_text(cost["total_cost_usd"], cost["billing_mode"], with_mode=with_mode)
@@ -427,6 +454,8 @@ def present_context_gauge(
                 "total_tokens": thread.get("totalTokens"),
                 "charged_usd": thread.get("chargedUsd"),
                 "charged_eur": thread.get("chargedEur"),
+                "quota_month_pct": thread.get("quotaMonthPct"),
+                "quota_eco_pct": thread.get("quotaEcoPct"),
             },
             backend=gauge["backend"],
             model=gauge["model"],
@@ -448,6 +477,8 @@ def present_context_gauge(
         short_label = f"{used_compact} · {pct_str}" if (gauge["used_tokens"] > 0 and u) else pct_str
 
     cost_badge = charge_text(active_cost, with_mode=False) if active_cost["measured"] else ""
+    quota_measured = active_cost["measured"] and (active_cost.get("quota_month_pct") is not None
+                                                  or active_cost.get("quota_eco_pct") is not None)
     cache_pct = active_cost["cache_hit_percent"]
     cache_badge = f"Cache {decimal(cache_pct, 0)}%" if active_cost["measured"] and cache_pct > 0 else ""
 
@@ -493,6 +524,8 @@ def present_context_gauge(
         "label": full_label,
         "short_label": short_label,
         "cost_badge": cost_badge,
+        # "quota" when the badge is a share of Kira Cloud's quota rather than an amount.
+        "cost_kind": "quota" if quota_measured else "amount" if cost_badge else "",
         # "api" when the cost is a real charge or list price; "subscription" and "local" are estimates.
         "billing_mode": active_cost["billing_mode"] if active_cost["measured"] else "",
         "cache_badge": cache_badge,
@@ -528,6 +561,8 @@ def present_telemetry(
                 "total_tokens": thread.get("totalTokens"),
                 "charged_usd": thread.get("chargedUsd"),
                 "charged_eur": thread.get("chargedEur"),
+                "quota_month_pct": thread.get("quotaMonthPct"),
+                "quota_eco_pct": thread.get("quotaEcoPct"),
             },
             backend=resolved_backend,
             model=resolved_model,

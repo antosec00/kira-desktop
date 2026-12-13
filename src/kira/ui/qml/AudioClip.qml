@@ -31,7 +31,9 @@ Rectangle {
         const parts = [qsTr("Voce sintetica generata con AI")]
         if (audio.voice) parts.push(qsTr("voce %1").arg(audio.voice))
         if (audio.chars > 0) parts.push(qsTr("%1 caratteri").arg(Number(audio.chars).toLocaleString(kformat.uiLocale(), "f", 0)))
-        if (audio.free_lane === true) parts.push(qsTr("0 € · corsia gratuita"))
+        // Counted by quota: the share of the month this audio used, never an amount.
+        if (audio.quota_month_pct !== undefined && audio.free_lane !== true) parts.push(qsTr("%1 della quota").arg(kformat.share(audio.quota_month_pct)))
+        else if (audio.free_lane === true) parts.push(audio.quota_month_pct !== undefined ? qsTr("corsia gratuita") : qsTr("0 € · corsia gratuita"))
         else if (audio.cost_eur !== undefined) parts.push(kformat.money(audio.cost_eur, "EUR", audio.cost_eur < 0.1 ? 3 : 2))
         return parts.join(" · ")
     }

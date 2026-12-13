@@ -46,7 +46,7 @@ from kira.service.image_attachments import byte_target as image_byte_target
 from kira.service.image_edit import strokes as checked_strokes
 from kira.ui import model_catalog
 from kira.ui.browser_frames import BrowserFrameStore
-from kira.ui.metrics import money_text
+from kira.ui.metrics import money_text, share_text
 from kira.ui.presentation import tr
 from kira.ui.qt_properties import qt_property
 from kira.ui.service_errors import attachment_error_text
@@ -72,10 +72,12 @@ MAX_NOTE = 120
 MAX_MESSAGE_BYTES = 16 * 1024 * 1024
 BRUSH_SIZES = (6, 160)
 CREDIT = frozenset({"insufficient_credit", "daily_cap", "no_active_plan", "payment_required"})
+#: Kira Cloud's quota refusals: the month's quota is over, or its protection stopped today.
+QUOTA = frozenset({"quota_exhausted", "quota_daily_protection"})
 UNAVAILABLE = frozenset({"model_unavailable", "model_not_found"})
 #: Refusals that another identical request cannot change.
 FINAL = frozenset({"content_blocked", "INVALID_ARGUMENT", "INVALID_ATTACHMENT", "NOT_FOUND",
-                   "UNSUPPORTED_IMAGES", "CONFLICT", "blocked"}) | CREDIT
+                   "UNSUPPORTED_IMAGES", "CONFLICT", "blocked"}) | CREDIT | QUOTA
 
 
 def tool_label(tool: str) -> str:
@@ -954,8 +956,29 @@ class ImageEditor(QObject):
         return price_estimate(pricing.get("per_image"), pricing.get("per_reference_image"),
                               self._editor_images() + len(self._references))
 
+    def _quota_share(self) -> float | None:
+        """Counted by quota: about how much of the month one edit uses, from the catalog's estimate
+        of pictures per month; the pictures sent with it weigh as their price does."""
+        if not self.workspace.kiraCloudAccount.quotaActive:
+            return None
+        row = self._row()
+        usage = row.get("usage_estimate")
+        pictures = usage.get("month_images") if isinstance(usage, dict) else None
+        if isinstance(pictures, bool) or not isinstance(pictures, (int, float)) or pictures <= 0:
+            return None
+        pricing = row.get("pricing")
+        per_image = pricing.get("per_image") if isinstance(pricing, dict) else None
+        estimate = self._estimate()
+        weight = (estimate / per_image if estimate is not None and isinstance(per_image, (int, float))
+                  and not isinstance(per_image, bool) and per_image > 0 else 1.0)
+        return 100.0 / pictures * max(1.0, weight)
+
     @qt_property(str, notify=changed)
     def priceText(self) -> str:
+        if self.workspace.kiraCloudAccount.quotaActive:
+            # Counted by quota: a share of the month, never an amount.
+            share = self._quota_share()
+            return tr("circa {share} della quota", share=share_text(share)) if share is not None else ""
         estimate = self._estimate()
         return tr("circa {amount}", amount=amount_text(estimate, self._currency())) if estimate is not None else ""
 
@@ -1261,6 +1284,11 @@ class ImageEditor(QObject):
         elif code == "image_failed":
             text = tr("Il modello non ha consegnato l'immagine e non è stato addebitato niente. "
                       "Kira non riprova da sola.")
+        elif code == "quota_exhausted":
+            text = tr("La quota del mese di Kira Cloud è finita: le modifiche riprendono con il rinnovo della quota.")
+        elif code == "quota_daily_protection":
+            text = tr("Oggi la protezione della quota ha fermato Kira Cloud: le modifiche riprendono domani. "
+                      "La protezione si disattiva dalla Console.")
         elif code in CREDIT:
             text = tr("Il credito di Kira Cloud non basta per questa modifica. Ricaricalo dalla Console "
                       "di Kira Cloud, poi riprova.")
@@ -1272,7 +1300,9 @@ class ImageEditor(QObject):
         price = str(self._last.get("price") or "")
         self._error = {"code": code, "text": text, "retry": bool(self._last) and code not in FINAL,
                        "retryText": tr("Riprova · {price}", price=price) if price else tr("Riprova"),
-                       "retryNote": tr("Ogni tentativo è una richiesta nuova e si paga di nuovo.")}
+                       "retryNote": tr("Ogni tentativo è una richiesta nuova e usa di nuovo la quota.")
+                       if self.workspace.kiraCloudAccount.quotaActive
+                       else tr("Ogni tentativo è una richiesta nuova e si paga di nuovo.")}
         self.changed.emit()
 
     @Slot()

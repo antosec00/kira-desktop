@@ -17,7 +17,7 @@ from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from kira.domain import voice
 from kira.ui.i18n import current_language
 from kira.ui.presentation import tr
-from kira.ui.metrics import count, decimal
+from kira.ui.metrics import count, decimal, share_text
 from kira.ui.qt_properties import qt_property
 
 if TYPE_CHECKING:
@@ -416,6 +416,17 @@ class VoiceController(QObject):
             return float(remote.get("cost_usd_est" if usd else "cost_eur_est") or 0.0)
         return float(planned["estimate"])
 
+    def _quota_share(self, seconds: float) -> float | None:
+        """Counted by quota: about how much of the month this audio uses, from the catalog's
+        estimate of hours of audio per month."""
+        if not self.workspace.kiraCloudAccount.quotaActive:
+            return None
+        usage = self._row().get("usage_estimate")
+        hours = usage.get("month_audio_hours") if isinstance(usage, dict) else None
+        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or hours <= 0 or seconds <= 0:
+            return None
+        return seconds / (hours * 3600.0) * 100.0
+
     def money(self, value: float) -> str:
         digits = 3 if value < 0.1 else 2
         return decimal(value, digits) + " " + self._currency()[1]
@@ -463,16 +474,26 @@ class VoiceController(QObject):
         if remote.get("over_request_cap"):
             result["warning"] = tr("Questo testo supera il tetto per singola richiesta della protezione del credito: "
                                    "accorcialo o dividilo in più messaggi.")
-        amount = self.money(value)
-        if planned["upper_bound"]:
-            result["cost"] = tr("fino a {amount}", amount=amount)
-        elif planned["approximate"]:
-            result["cost"] = tr("circa {amount}", amount=amount)
-        else:
-            result["cost"] = amount
-        if self.freeLane and planned["estimate"] > 0:
-            result["cost"] += " · " + tr("gratis quando disponibile")
         seconds = float(remote.get("seconds_est") or 0.0) or planned["seconds"]
+        share = self._quota_share(seconds)
+        if self.workspace.kiraCloudAccount.quotaActive:
+            # Counted by quota: a share of the month, never an amount.
+            if share is None:
+                result["cost"] = ""
+            elif planned["upper_bound"]:
+                result["cost"] = tr("fino a {share} della quota", share=share_text(share))
+            else:
+                result["cost"] = tr("circa {share} della quota", share=share_text(share))
+        else:
+            amount = self.money(value)
+            if planned["upper_bound"]:
+                result["cost"] = tr("fino a {amount}", amount=amount)
+            elif planned["approximate"]:
+                result["cost"] = tr("circa {amount}", amount=amount)
+            else:
+                result["cost"] = amount
+        if self.freeLane and planned["estimate"] > 0 and result["cost"]:
+            result["cost"] += " · " + tr("gratis quando disponibile")
         result["duration"] = tr("circa {duration}", duration=duration_label(seconds))
         return result
 
@@ -492,6 +513,15 @@ class VoiceController(QObject):
         value = self._amount(planned, self.remote(prompt))
         if value > voice.CONFIRM_ABOVE and self._confirmed != key:
             self._pending = (prompt, mode)
+            remote = self.remote(prompt)
+            share = self._quota_share(float(remote.get("seconds_est") or 0.0) or planned["seconds"])
+            if self.workspace.kiraCloudAccount.quotaActive and share is not None:
+                self.confirmationRequested.emit(
+                    tr("Questo audio userà fino a {share} della quota del mese. Vuoi inviarlo?", share=share_text(share))
+                    if planned["upper_bound"]
+                    else tr("Questo audio userà circa {share} della quota del mese. Vuoi inviarlo?",
+                            share=share_text(share)))
+                return False
             amount = self.money(value)
             self.confirmationRequested.emit(
                 tr("Questo audio costerà fino a {amount}. Vuoi inviarlo?", amount=amount) if planned["upper_bound"]

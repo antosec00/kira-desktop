@@ -3,6 +3,10 @@ import QtQuick
 // Shared presentation rules for views that show provider identifiers or
 // service timestamps. Unknown values stay literal; nothing here changes state.
 QtObject {
+    // Kira Cloud counts this account by quota: models show how much of it they use, not prices.
+    property bool quotaActive: typeof kiraCloudAccount !== "undefined" && kiraCloudAccount !== null && kiraCloudAccount.quotaActive
+    property string ecoModel: typeof kiraCloudAccount !== "undefined" && kiraCloudAccount !== null ? kiraCloudAccount.ecoModel : "kira-eco"
+
     // The same names the provider selectors show.
     function providerLabel(backend) {
         switch (String(backend || "")) {
@@ -72,10 +76,10 @@ QtObject {
         }
         return qsTr("Tutti")
     }
-    function modelSortLabel(sort) {
+    function modelSortLabel(sort, quota) {
         switch (String(sort || "")) {
-        case "price_low": return qsTr("Più economici")
-        case "price_high": return qsTr("Più costosi")
+        case "price_low": return quota ? qsTr("Consumo più leggero") : qsTr("Più economici")
+        case "price_high": return quota ? qsTr("Consumo più alto") : qsTr("Più costosi")
         case "capability": return qsTr("Più capaci")
         }
         return qsTr("Consigliati")
@@ -92,6 +96,14 @@ QtObject {
     // Numbers follow the interface language, like the amounts the account panel shows.
     function uiLocale() {
         return Qt.locale(typeof localization !== "undefined" ? localization.language : "")
+    }
+    // A share of Kira Cloud's quota: "0,4%", "12%", "< 0,1%" for a sliver.
+    function share(value) {
+        const n = Number(value)
+        if (!(n >= 0)) return ""
+        if (n === 0) return "0%"
+        if (n < 0.05) return "< " + Number(0.1).toLocaleString(uiLocale(), "f", 1) + "%"
+        return Number(n).toLocaleString(uiLocale(), "f", n < 10 ? 1 : 0) + "%"
     }
     function money(value, currency, digits) {
         return Number(value).toLocaleString(uiLocale(), "f", digits) + " " + (currency === "USD" ? "$" : "€")
@@ -118,16 +130,98 @@ QtObject {
         return value > 0 ? value : 0
     }
     // One line beside a model's name in a list: who makes it, how capable, what it costs.
+    // With Kira Cloud's quota: how much of it the model uses instead of its price.
     function modelDetail(row) {
         if (!row) return ""
         const parts = []
+        const usage = usageShown(row)
         const group = modelGroupLabel(row.group)
-        if (group.length > 0) parts.push(group)
+        if (group.length > 0 && !usage) parts.push(group)
         const score = modelScore(row)
         if (score > 0) parts.push(qsTr("indice %1").arg(Number(score).toLocaleString(uiLocale(), "f", 0)))
-        const price = modelPrice(row)
+        const price = usage ? usageDetail(row) : modelPrice(row)
         if (price.length > 0) parts.push(price)
         return parts.join("  ·  ")
+    }
+
+    // Kira Cloud's quota. Each model's estimate comes from the catalog (`usage_estimate`),
+    // already rounded by the service: the numbers are shown as they arrive.
+    function usageShown(row) {
+        return quotaActive && !!(row && row.usage_estimate)
+    }
+    function usageIsEco(row) {
+        const u = row && row.usage_estimate
+        // Kira Eco is the model the account names; its daily estimate may still be missing.
+        return !!u && (Number(u.eco_daily_new_chat) > 0 || (ecoModel.length > 0 && row.id === ecoModel))
+    }
+    // Dots out of four (1 light … 4 very high); 0 for Kira Eco, pictures and voices.
+    function usageDots(row) {
+        const u = row && row.usage_estimate
+        return usageShown(row) && !usageIsEco(row) && Number(u.dots) >= 1 ? Math.min(4, Math.round(Number(u.dots))) : 0
+    }
+    function usageLevelName(level) {
+        switch (String(level || "")) {
+        case "leggero": return qsTr("leggero")
+        case "medio": return qsTr("medio")
+        case "alto": return qsTr("alto")
+        case "molto_alto": return qsTr("molto alto")
+        }
+        return ""
+    }
+    // A count with the interface's thousands separator: "1.100" in Italian, "1,100" in English.
+    function usageCount(value) {
+        const n = Number(value)
+        if (!(n >= 0)) return ""
+        const whole = Math.floor(n)
+        const digits = String(whole)
+        const grouped = digits.length <= 3 ? digits : digits.replace(/\B(?=(\d{3})+(?!\d))/g, uiLocale().groupSeparator)
+        // Under 10 the service may send up to two decimals (0,84 · 5,3 hours): they are kept.
+        if (n >= 10 || n === whole) return grouped
+        const decimals = n.toFixed(2).split(".")[1].replace(/0+$/, "")
+        return decimals.length > 0 ? grouped + uiLocale().decimalPoint + decimals : grouped
+    }
+    function usageMessages(u) {
+        const first = Number(u.month_new_chat) || 0, second = Number(u.month_ongoing_chat) || 0
+        if (first > 0 && second > 0 && first !== second)
+            return qsTr("~%1–%2 messaggi al mese").arg(usageCount(first)).arg(usageCount(second))
+        return qsTr("~%1 messaggi al mese").arg(usageCount(Math.max(first, second)))
+    }
+    function usageHours(hours) {
+        return Number(hours) > 100 ? qsTr("oltre 100 ore al mese") : qsTr("circa %1 ore al mese").arg(usageCount(hours))
+    }
+    // In the list of the model choice, after the dots: "medio · ~300–1.100 messaggi al mese".
+    function usageDetail(row) {
+        const u = row && row.usage_estimate
+        if (!u) return ""
+        if (usageIsEco(row))
+            return Number(u.eco_daily_new_chat) > 0 ? qsTr("uso libero ogni giorno, fino a circa %1 chat nuove").arg(usageCount(u.eco_daily_new_chat))
+                                                    : qsTr("uso libero ogni giorno")
+        if (Number(u.month_images) > 0) return qsTr("circa %1 immagini al mese").arg(usageCount(u.month_images))
+        if (Number(u.month_audio_hours) > 0) return usageHours(u.month_audio_hours)
+        if (!(Number(u.month_new_chat) > 0) && !(Number(u.month_ongoing_chat) > 0)) return ""
+        const level = usageLevelName(u.level)
+        return (level.length > 0 ? level + " · " : "") + usageMessages(u)
+    }
+    // On the cards of the Models page, after "Consumo" and the dots.
+    function usageCardText(row) {
+        const u = row && row.usage_estimate
+        if (!u) return ""
+        if (usageIsEco(row)) {
+            if (!(Number(u.eco_daily_new_chat) > 0))
+                return qsTr("Uso libero ogni giorno, fino a un limite. Poi, se lo scegli, continua con la quota del mese.")
+            return Number(u.eco_daily_ongoing_chat) > 0
+                ? qsTr("Uso libero ogni giorno: fino a circa %1 chat nuove oppure %2 messaggi in una chat che continua. Poi, se lo scegli, continua con la quota del mese.").arg(usageCount(u.eco_daily_new_chat)).arg(usageCount(u.eco_daily_ongoing_chat))
+                : qsTr("Uso libero ogni giorno: fino a circa %1 chat nuove. Poi, se lo scegli, continua con la quota del mese.").arg(usageCount(u.eco_daily_new_chat))
+        }
+        if (Number(u.month_images) > 0) return qsTr("Con la quota del mese circa %1 immagini").arg(usageCount(u.month_images))
+        if (Number(u.month_audio_hours) > 0)
+            return Number(u.month_audio_hours) > 100 ? qsTr("Con la quota del mese oltre 100 ore di audio")
+                                                     : qsTr("Con la quota del mese circa %1 ore di audio").arg(usageCount(u.month_audio_hours))
+        const first = Number(u.month_new_chat) || 0, second = Number(u.month_ongoing_chat) || 0
+        if (first > 0 && second > 0 && first !== second)
+            return qsTr("Con la quota del mese ~%1 messaggi in una chat nuova, ~%2 in una chat che continua").arg(usageCount(first)).arg(usageCount(second))
+        if (first > 0 || second > 0) return qsTr("Con la quota del mese ~%1 messaggi").arg(usageCount(Math.max(first, second)))
+        return ""
     }
 
     // A message row records an internal state word (or a service state); its

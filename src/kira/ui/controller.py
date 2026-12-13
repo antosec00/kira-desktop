@@ -4449,6 +4449,10 @@ class Workspace(QObject):
                 self._local_progress.pop(run_id, None)
                 self._approval = {}
                 if self._backend == "kira_cloud":
+                    outcome = payload.get("outcome")
+                    if isinstance(outcome, dict) and outcome.get("provider") == "kira_cloud" and not batch:
+                        # The quota refused the request: its notice shows at once, then the account is read again.
+                        self.kiraCloudAccount.noteRefusal(outcome)
                     self.kiraCloudAccount.refreshSoon()
                 for index, item in enumerate(self.transcript.rows):
                     if item["runId"] == run_id and item["status"] == "streaming":
@@ -4477,6 +4481,9 @@ class Workspace(QObject):
             if payload.get("scope") == "account":
                 self.accountUsage.observed(payload)  # Plan limits are not a request measure.
             else:
+                if payload.get("source") == "kira_cloud" and not batch:
+                    # The quota's totals after this request: the indicator follows them at once.
+                    self.kiraCloudAccount.observeUsage(payload)
                 merged = dict(payload)
                 in_tok = merged.get("input_tokens")
                 out_tok = merged.get("output_tokens")
@@ -4504,6 +4511,9 @@ class Workspace(QObject):
                     charged_rounds = 0
                     tot_charged_eur = 0.0
                     charged_eur_rounds = 0
+                    tot_quota_month = 0.0
+                    tot_quota_eco = 0.0
+                    quota_rounds = 0
                     for r_usage in self._session_usage_rounds.values():
                         r_in = r_usage.get("input_tokens")
                         r_out = r_usage.get("output_tokens")
@@ -4526,6 +4536,18 @@ class Workspace(QObject):
                                     and r_charged_eur >= 0):
                                 tot_charged_eur += float(r_charged_eur)
                                 charged_eur_rounds += 1
+                            r_month = r_usage.get("quota_month_pct")
+                            r_eco = r_usage.get("quota_eco_pct")
+                            if any(isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+                                   for value in (r_month, r_eco)):
+                                quota_rounds += 1
+                                for value, share in ((r_month, "month"), (r_eco, "eco")):
+                                    if (isinstance(value, (int, float)) and not isinstance(value, bool)
+                                            and 0 <= value <= 100):
+                                        if share == "month":
+                                            tot_quota_month += float(value)
+                                        else:
+                                            tot_quota_eco += float(value)
                             r_tot = r_usage.get("total_tokens")
                             tot_all += r_tot if type(r_tot) is int else (r_in + r_out)
                     if valid_rounds > 0:
@@ -4542,6 +4564,10 @@ class Workspace(QObject):
                             merged["thread_total"]["chargedUsd"] = round(tot_charged, 6)
                         if charged_eur_rounds == valid_rounds:
                             merged["thread_total"]["chargedEur"] = round(tot_charged_eur, 6)
+                        if quota_rounds:
+                            # Counted by quota: the chat's share of it, never an amount.
+                            merged["thread_total"]["quotaMonthPct"] = round(tot_quota_month, 4)
+                            merged["thread_total"]["quotaEcoPct"] = round(tot_quota_eco, 4)
                         if "requests" not in merged:
                             merged["requests"] = valid_rounds
                 self._usage = merged
