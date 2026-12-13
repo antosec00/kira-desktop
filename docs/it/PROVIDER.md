@@ -935,12 +935,18 @@ gira con il tuo utente e può raggiungere il resto del sistema, senza il blocco
 delle scritture che Kira applica ai propri comandi.
 
 Le operazioni di Claude Code compaiono nella chat come ricevute con le stesse
-etichette italiane degli altri provider (**Lettura del file**, **Esecuzione del
-comando**, **Ricerca nel testo**…) con il percorso, il comando, il pattern,
-l'URL o la ricerca; uno strumento nativo sconosciuto resta letterale come
-**Claude Code · <Tool>** e il nome nativo è sempre nei dati originali della
-riga. Kira registra le operazioni e gli artefatti dei file scritti, senza
-rieseguire nulla.
+etichette italiane degli altri provider (**Lettura del file**, **Scrittura del
+file**, **Ricerca nel testo**…) con il percorso, il pattern, l'URL o la
+ricerca; uno strumento nativo sconosciuto resta letterale come **Claude Code ·
+<Tool>** e il nome nativo è sempre nei dati originali della riga. Un comando di
+`Bash` si vede com'è davvero, senza l'involucro della shell, come per gli altri
+provider. Quando Claude Code scrive la breve `description` del comando, Kira la
+conserva accanto al comando (fino a 512 caratteri) e la ricevuta la mostra come
+etichetta, ridotta a una riga di al massimo 80 caratteri, con il comando vero
+sempre sotto; vale anche per le chat registrate prima, dove la descrizione è
+nei dati originali dello strumento. Kira registra le operazioni e gli artefatti
+dei file scritti, senza rieseguire nulla. I dettagli sono in [Chat e
+strumenti](CHAT_E_STRUMENTI.md#comandi).
 
 I comandi in background non sono disponibili: Claude Code termina con
 l'esecuzione di Kira, quindi un comando deve finire entro il tempo limite di

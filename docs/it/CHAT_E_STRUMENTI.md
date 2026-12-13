@@ -574,26 +574,79 @@ conserva anche la cartella dei dati (vedi [Installazione](INSTALLAZIONE.md)).
 Ogni operazione che il modello esegue (lettura di un file, comando, ricerca nel
 testo, pagina del browser…) compare nella chat come una **ricevuta**: una riga
 con un filo nel colore d'accento del tema a sinistra, l'etichetta
-dell'operazione, il percorso o il comando letterale e l'esito. Le etichette sono
-le stesse per tutti i provider (**Lettura del file**, **Esecuzione del
-comando**, **Ricerca nel testo**…); il nome nativo dello strumento resta nei
-dati originali della riga. Uno strumento sconosciuto mantiene il suo nome
-letterale.
+dell'operazione, il percorso o l'oggetto e l'esito; un'operazione confermata
+mostra solo il segno di spunta. Le etichette sono le stesse per tutti i
+provider (**Lettura del file**, **Scrittura del file**, **Ricerca nel
+testo**…); il nome nativo dello strumento resta nei dati originali della riga.
+Uno strumento sconosciuto mantiene il suo nome letterale.
 
-### Ricevute compatte
+### Comandi
 
-Le operazioni consecutive della stessa richiesta vengono raccolte in una
-**ricevuta compatta** che riassume che cosa ha fatto Kira, per esempio «Ha
-letto 2 file · eseguito 1 comando». Le operazioni sono contate per tipo
-(lettura, modifica, ricerca nei file, comando, web, altro). Accanto c'è il
-segno di spunta quando l'esito è positivo; qualunque altro esito è scritto per
-esteso (**errore**, **esito non confermato**, **in corso**, **in attesa del
-browser**…). Un clic sulla ricevuta (a destra c'è **Dettagli**) apre le singole
-ricevute e **Nascondi** le richiude. Il raggruppamento non attraversa messaggi
-dell'utente o dell'assistente, avvisi, voci del Team o richieste diverse; è
-solo presentazione: ordine, contenuti e dati originali delle singole righe
-restano intatti. Errori ed esiti non confermati restano evidenti anche a
-ricevuta chiusa.
+Un comando non ha un'etichetta generica: la ricevuta mostra il comando vero,
+in carattere a spaziatura fissa, su al massimo due righe. Kira toglie solo
+l'involucro della shell (`bash -lc` e le altre shell POSIX con `-c`, `cmd /c`,
+`powershell -Command`) e di uno script su più righe mostra la prima riga con
+«(+N righe)»; non interpreta e non riassume il comando. Vale per i comandi di
+Kira, di Codex e di Claude Code, anche nel pannello di lavoro. Il comando
+completo, involucro compreso, resta nel corpo della ricevuta, in **Copia
+comando** e in **Dati**.
+
+Con i provider che usano gli strumenti di Kira, il modello può accompagnare il
+comando con una breve **descrizione**, che Kira gli chiede nella lingua
+dell'utente (una riga, al massimo 80 caratteri), per esempio «Esegue i test»:
+la ricevuta la mostra come etichetta e mette sempre sotto il comando vero. La
+descrizione è parola del modello, non una prova di che cosa fa il
+comando: conta il comando. Se il modello non la scrive, l'etichetta è il
+comando. Quando Claude Code scrive la descrizione di un suo comando (la
+`description` dello strumento `Bash`), Kira la mostra allo stesso modo, anche
+nelle chat registrate prima.
+
+Le parti che il servizio ha già nascosto (`[REDACTED]`, per esempio una chiave
+dentro un comando) si vedono come «••••» nell'etichetta, nel comando,
+nell'anteprima dell'errore, nel pannello di lavoro e nella riga di attività.
+Cambia solo la visualizzazione: **Dati**, **Copia comando**, il corpo della
+ricevuta, l'esportazione e la cronologia salvata riportano il segno del
+servizio.
+
+### Un riquadro per turno
+
+Tutte le operazioni di un turno stanno in un solo **riquadro**, sopra la
+risposta. Le frasi che Kira scrive tra un'operazione e l'altra entrano nel
+riquadro come titoletti, nell'ordine, prima dei passi a cui portano; le frasi
+dopo l'ultima operazione, cioè la risposta finale, restano fuori, sotto il
+riquadro. Restano fuori anche i messaggi con immagini o audio. Le tue
+indicazioni durante il turno, le voci del Team, gli avvisi, le approvazioni e
+le richieste diverse chiudono il riquadro, così restano visibili dove sono
+arrivati; il turno continua in un riquadro nuovo.
+
+La riga del riquadro dice:
+
+- mentre Kira lavora, da quanto tempo e che cosa ha fatto, per esempio «Al
+  lavoro da 1 h 12 min · 32 comandi · 3 file letti · in corso». Sotto
+  compaiono l'operazione in corso («Sta eseguendo: …», «Sta leggendo: …»,
+  «Sta scrivendo: …», «Sta cercando: …» o «In corso: …») e, a riquadro chiuso,
+  l'ultima frase di Kira in corsivo;
+- a fine turno, quanto ha lavorato, per esempio «Ha lavorato 1 h 15 min · 37
+  comandi · 5 file letti · 2 file scritti»;
+- per le parti precedenti di un turno diviso, o quando la durata non è nota,
+  che cosa ha fatto Kira, per esempio «Ha letto 2 file · eseguito 1 comando».
+
+Le operazioni sono contate per tipo: comandi, file letti, file scritti,
+ricerche, operazioni sul web e altre operazioni. I conteggi comprendono anche
+le operazioni del turno già uscite dalla vista limitata della chat, che lì non
+si possono più aprire.
+
+Gli errori non aprono il riquadro: la riga li conta in rosso («1 errore», «N
+errori», «1 esito non confermato») e un clic apre il riquadro al primo passo
+non riuscito o non confermato. Negli altri casi un clic sul riquadro (a destra
+c'è **Dettagli**) mostra tutti i passi e **Nascondi** lo richiude; la scelta
+resta anche quando arrivano nuovi risultati. Il riquadro è solo
+presentazione: ordine, contenuti e dati originali delle singole righe restano
+intatti.
+
+Una risposta di Kira senza testo, immagini né audio, come quella che
+accompagna soltanto la chiamata a uno strumento, non diventa una riga: né dal
+vivo, né nelle chat riaperte dalla cronologia, né nei Team.
 
 ### Anteprima e corpo completo
 

@@ -476,15 +476,18 @@ the view.
 
 While Kira works, between the conversation and the composer a line shows the
 mascot, the work status (**Thinking…**, **Responding…**, **Running tools…**,
-**Compacting…**), the elapsed time, **Details** and **Stop**. The line also
-stays when something needs attention (a wait, an error, failed operations) and
-disappears when the work is over: the final state and the duration stay in the
-header of Kira's response ("Kira · 00:04 · complete"), and the **Details** icon
-among the response's actions, or a click on the state, opens the recorded data
-of that run. **Thinking…** is a conventional waiting label, not a trace of the
-reasoning. The time runs from the recording of the request and is not an
-estimate of the time needed to finish it; the counter stops when the window is
-hidden or minimized.
+**Compacting…**), the elapsed time, **Details** and **Stop**. While an
+operation is in progress the line names it as the chat shows it: "Running:
+pytest -q", "Reading: …", "Writing: …", "Searching: …" or "In progress: …";
+**Running tools…** remains for operations with no command or object to name.
+The line also stays when something needs attention (a wait, an error, failed
+operations) and disappears when the work is over: the final state and the
+duration stay in the header of Kira's response ("Kira · 00:04 · complete"), and
+the **Details** icon among the response's actions, or a click on the state,
+opens the recorded data of that run. **Thinking…** is a conventional waiting
+label, not a trace of the reasoning. The time runs from the recording of the
+request and is not an estimate of the time needed to finish it; the counter
+stops when the window is hidden or minimized.
 
 ### The work panel
 
@@ -509,8 +512,10 @@ it; with the keyboard, **Tab** and the arrow keys move between the tabs.
   operation in the conversation, the icon beside it opens the file. Below you
   find the project artifacts and **All project artifacts**.
 - **Activity**: the summary and Kira's latest actions in this chat, each with
-  its outcome. A click shows the operation in the conversation with its details
-  open; **Recorded project activity** opens the [Activity](#activity) page.
+  its outcome; commands are shown as in the chat, the real command with the
+  model's description above it when there is one. A click shows the operation
+  in the conversation with its details open; **Recorded project activity**
+  opens the [Activity](#activity) page.
 
 The panel only shows what Kira has recorded: closing it interrupts nothing and
 does not change the chat.
@@ -705,39 +710,67 @@ Tool results remain literal text. With **Smart punctuation** (in Appearance)
 only the display of prose changes: the text copied with **Copy**, the source
 view and the export remain original.
 
-### Receipts and tool groups
+### Receipts and the turn's block
 
 Operations appear as rows connected by a colored thread. Each row shows the
-name (**Reading the file**, **Running the command**, **Searching text**…), the
-path or the command, the recorded outcome and a limited preview of any error.
-A successful row can also carry a notice: for example, with **Trusted host**,
-**Ran without the write block: this system does not offer it.** when the
-command started with no restriction at all (see
+name (**Reading the file**, **Writing the file**, **Searching text**…) with the
+path or object, the recorded outcome and a limited preview of any error; a
+confirmed operation shows only its tick. A command is shown as it really is, in
+the monospaced font: its first line, without the shell wrapper (`bash -lc`,
+`sh -c`, `cmd /c`, `powershell -Command`), and "(+N lines)" for a script on
+more lines. This holds for Kira's, Codex's and Claude Code's commands. When the
+model writes a short description of the command (for example "Runs the tests"),
+the row shows it as the title, with the real command always beneath it: the
+description is written by the model and is no proof of what the command does.
+The full command, wrapper included, stays in the output, in **Copy command**
+and in **Data**. A successful row can also carry a notice: for example, with
+**Trusted host**, **Ran without the write block: this system does not offer
+it.** when the command started with no restriction at all (see
 [Permissions and security](PERMISSIONS_AND_SECURITY.md#what-trusted-host-really-restricts)).
 Unknown tools keep their literal name. Press the row to open the original
 output, **Copy** and **Data**.
 
-Consecutive operations of the same request are gathered in a **compact
-receipt** that says what Kira did, for example "Read 2 files · ran 1 command",
-with a tick when the outcome is positive or the outcome written beside it
-(**error**, **unconfirmed outcome**, **in progress**…) and **Details** on the
-right. Press the receipt to see the individual rows; **Hide** closes it again.
-Errors and unconfirmed outcomes remain visible even when collapsed. Inside a
-row, a long output first shows a few lines: **Show all** opens the available
-text and **Collapse** closes it again; **Copy** always copies the complete
-content. For very large outputs use **Export** or the artifacts. **Data** opens
-the event details; the files recorded as results are in **Files** (**Project
-artifacts**). Not every file created by Codex commands automatically becomes an
-artifact: you can also inspect the folder with **Open folder** in the
-**Session** tab of the work panel.
+Parts the service already hid for safety, for example a key inside a command,
+are shown as "••••" in the row, in the error preview, in the work panel and in
+the activity line. Only the display changes: **Data**, **Copy command**, the
+output, the export and the saved history keep the service's marker
+(`[REDACTED]`).
+
+Kira's work in a turn sits in a single **block**, above the answer. While Kira
+works, the block's line says for how long and what it has done so far, for
+example "Working for 12 min · 32 commands · 3 files read · in progress";
+beneath it come the operation in progress ("Running: pytest -q") and, in
+italics, the last sentence Kira wrote. At the end of the turn the line says how
+long it worked, for example "Worked for 15 min · 37 commands · 5 files read ·
+2 files written". The sentences Kira writes between one operation and the next
+do not become separate messages: inside the block they are headings, before
+the steps they lead to. The final answer stays outside, below the block, and so
+do pictures and audio. Your guidance during the turn, Team entries, notices and
+approvals stay where they arrived and split the block: the earlier parts only
+say what Kira did, for example "Read 2 files · ran 1 command". A Kira reply with
+no text, pictures or audio leaves no empty row, not even in reopened chats or
+in Teams.
+
+An error does not open the block: the line counts it in red ("1 error",
+"2 errors", "1 unconfirmed outcome") and a click opens the block at the first
+step that failed. **Details** on the right opens the block, **Hide** closes it
+again. Inside a row, a long output first shows a few lines: **Show all** opens
+the available text and **Collapse** closes it again; **Copy** always copies the
+complete content. For very large outputs use **Export** or the artifacts.
+**Data** opens the event details; the files recorded as results are in
+**Files** (**Project artifacts**). Not every file created by Codex commands
+automatically becomes an artifact: you can also inspect the folder with **Open
+folder** in the **Session** tab of the work panel.
 
 Opening a row keeps the reading position and suspends automatic scrolling;
 **Latest updates** goes back to the bottom and re-enables it. While you read
 earlier messages, new results do not move the view. The chat view is limited to
 the last 60 runs and 600 rows (the **History is limited to the latest 60 runs**
 notice concerns only the displayed portion, not a deletion): **Export chat as
-Markdown** saves everything. When you open a chat, Kira shows "Loading chat…"
-and then directly presents the latest messages.
+Markdown** saves everything. The block's counts also include the turn's
+operations that already left the view, which can no longer be opened there.
+When you open a chat, Kira shows "Loading chat…" and then directly presents the
+latest messages.
 
 ### Activity
 
@@ -1783,8 +1816,9 @@ read the tool receipts, the artifacts and the files; if a tool failed, the
 activity line says so (**Request finished** with the number of failed
 operations).
 
-**The model says it ran a command but I do not see the receipt.**
-Then it did not run it through Kira: the text is a narrative. Check
+**The model says it ran a command but I do not see the receipt.** A turn's
+receipts sit in its block, above the answer: open it with a click. If it is not
+there, it did not run it through Kira: the text is a narrative. Check
 **Activity** and the tool rows; if they are missing, explicitly ask for the
 operation to be performed or verify it yourself.
 

@@ -560,24 +560,76 @@ bytes: keep the data folder as well (see [Installation](INSTALLATION.md)).
 
 Every operation the model performs (reading a file, a command, a text search, a
 browser page…) appears in the chat as a **receipt**: a row with a thread in the
-theme's accent color on the left, the operation label, the literal path or
-command and the outcome. The labels are the same for all providers (**Reading
-the file**, **Running the command**, **Searching text**…); the tool's native
-name stays in the row's original data. An unknown tool keeps its literal name.
+theme's accent color on the left, the operation label, the path or object and
+the outcome; a confirmed operation shows only its tick. The labels are the same
+for all providers (**Reading the file**, **Writing the file**, **Searching
+text**…); the tool's native name stays in the row's original data. An unknown
+tool keeps its literal name.
 
-### Compact receipts
+### Commands
 
-Consecutive operations of the same request are gathered in a **compact
-receipt** that sums up what Kira did, for example "Read 2 files · ran 1
-command". Operations are counted by kind (read, change, file search, command,
-web, other). Beside it there is a tick when the outcome is positive; any other
-outcome is written out (**error**, **unconfirmed outcome**, **in progress**,
-**waiting for browser**…). A click on the receipt (**Details** is on the
-right) opens the individual receipts and **Hide** closes them again. The
-grouping does not cross user or assistant messages, notices, Team entries or
-different requests; it is presentation only: order, contents and original
-data of the individual rows stay intact. Errors and unconfirmed outcomes remain
-visible even with the receipt closed.
+A command has no generic label: the receipt shows the real command, in the
+monospaced font, on at most two lines. Kira only removes the shell wrapper
+(`bash -lc` and the other POSIX shells with `-c`, `cmd /c`,
+`powershell -Command`) and shows the first line of a script on more lines with
+"(+N lines)"; it does not interpret or summarize the command. This holds for
+Kira's, Codex's and Claude Code's commands, in the work panel too. The full
+command, wrapper included, stays in the receipt's body, in **Copy command** and
+in **Data**.
+
+With the providers that use Kira's tools, the model can add a short
+**description** to the command, which Kira asks for in the user's language
+(one line, at most 80 characters), for example "Runs the tests": the receipt
+shows it as the label and always puts the real command beneath it. The
+description is the model's word, not proof of what the command does: the
+command is what counts. If the model does not write one, the label is the
+command. When Claude Code writes the description of one of its commands (the
+`description` of the `Bash` tool), Kira shows it the same way, also in chats
+recorded earlier.
+
+Parts the service already hid (`[REDACTED]`, for example a key inside a
+command) are shown as "••••" in the label, in the command, in the error
+preview, in the work panel and in the activity line. Only the display changes:
+**Data**, **Copy command**, the receipt's body, the export and the saved
+history keep the service's marker.
+
+### One block per turn
+
+All the operations of a turn sit in a single **block**, above the answer. The
+sentences Kira writes between one operation and the next enter the block as
+headings, in order, before the steps they lead to; the sentences after the
+last operation, that is the final answer, stay outside, below the block.
+Messages with pictures or audio stay outside too. Your guidance during the
+turn, Team entries, notices, approvals and different requests close the block,
+so they stay visible where they arrived; the turn continues in a new block.
+
+The block's line says:
+
+- while Kira works, for how long and what it has done, for example "Working
+  for 1 h 12 min · 32 commands · 3 files read · in progress". Beneath it come
+  the operation in progress ("Running: …", "Reading: …", "Writing: …",
+  "Searching: …" or "In progress: …") and, with the block closed, Kira's last
+  sentence in italics;
+- at the end of the turn, how long it worked, for example "Worked for 1 h 15
+  min · 37 commands · 5 files read · 2 files written";
+- for the earlier parts of a split turn, or when the duration is not known,
+  what Kira did, for example "Read 2 files · ran 1 command".
+
+Operations are counted by kind: commands, files read, files written, searches,
+web operations and other operations. The counts also include the turn's
+operations that already left the chat's limited view, which can no longer be
+opened there.
+
+Errors do not open the block: the line counts them in red ("1 error",
+"N errors", "1 unconfirmed outcome") and a click opens the block at the first
+step that failed or was not confirmed. Otherwise a click on the block
+(**Details** is on the right) shows all the steps and **Hide** closes it again;
+the choice holds when new results arrive. The block is presentation only:
+order, contents and original data of the individual rows stay intact.
+
+A Kira reply with no text, pictures or audio, such as one that only comes with
+a tool call, does not become a row: not live, not in chats reopened from the
+history, not in Teams.
 
 ### Preview and full body
 

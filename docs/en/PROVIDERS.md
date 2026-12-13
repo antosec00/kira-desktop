@@ -896,11 +896,18 @@ tools: a command launched with `Bash` runs as your user and can reach the rest
 of the system, without the write block Kira applies to its own commands.
 
 Claude Code's operations appear in the chat as receipts with the same localized
-labels as the other providers (**Reading the file**, **Running the command**,
-**Searching text**…) with the path, command, pattern, URL or search; an unknown
-native tool stays literal as **Claude Code · <Tool>** and the native name is
-always in the row's original data. Kira records the operations and the
-artifacts of written files, without re-running anything.
+labels as the other providers (**Reading the file**, **Writing the file**,
+**Searching text**…) with the path, pattern, URL or search; an unknown native
+tool stays literal as **Claude Code · <Tool>** and the native name is always in
+the row's original data. A `Bash` command is shown as it really is, without the
+shell wrapper, as with the other providers. When Claude Code writes the
+command's short `description`, Kira keeps it beside the command (up to 512
+characters) and the receipt shows it as the label, reduced to one line of at
+most 80 characters, with the real command always beneath it; this also holds
+for chats recorded earlier, where the description is in the tool's original
+data. Kira records the operations and the artifacts of written files, without
+re-running anything. Details are in
+[Chat and tools](CHAT_AND_TOOLS.md#commands).
 
 Background commands are not available: Claude Code terminates with the Kira
 run, so a command must finish within the `Bash` time limit. Claude Code's

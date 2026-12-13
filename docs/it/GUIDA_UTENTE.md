@@ -491,16 +491,19 @@ Aspetto**) o quando la riga esce dalla vista.
 
 Mentre Kira lavora, tra la conversazione e il campo di scrittura una riga
 mostra la mascotte, lo stato del lavoro (**Sto pensando…**, **Sto
-rispondendo…**, **Eseguo strumenti…**, **Compattazione…**), il tempo
-trascorso, **Dettagli** e **Ferma**. La riga resta anche quando qualcosa
-chiede attenzione (un'attesa, un errore, operazioni non riuscite) e sparisce a
-lavoro concluso: lo stato finale e la durata restano nell'intestazione della
-risposta di Kira («Kira · 00:04 · completo»), e l'icona **Dettagli** fra le
-azioni della risposta, o un clic sullo stato, apre i dati registrati di
-quell'esecuzione. **Sto pensando…** è un'etichetta convenzionale di attesa,
-non una traccia del ragionamento. Il tempo decorre dalla registrazione della
-richiesta e non è una stima del tempo necessario a finirla; il contatore si
-ferma quando la finestra è nascosta o minimizzata.
+rispondendo…**, **Eseguo strumenti…**, **Compattazione…**), il tempo trascorso,
+**Dettagli** e **Ferma**. Mentre un'operazione è in corso la riga la nomina
+come la mostra la chat: «Sta eseguendo: pytest -q», «Sta leggendo: …», «Sta
+scrivendo: …», «Sta cercando: …» o «In corso: …»; **Eseguo strumenti…** resta
+per le operazioni senza un comando o un oggetto da nominare. La riga resta
+anche quando qualcosa chiede attenzione (un'attesa, un errore, operazioni non
+riuscite) e sparisce a lavoro concluso: lo stato finale e la durata restano
+nell'intestazione della risposta di Kira («Kira · 00:04 · completo»), e l'icona
+**Dettagli** fra le azioni della risposta, o un clic sullo stato, apre i dati
+registrati di quell'esecuzione. **Sto pensando…** è un'etichetta convenzionale
+di attesa, non una traccia del ragionamento. Il tempo decorre dalla
+registrazione della richiesta e non è una stima del tempo necessario a finirla;
+il contatore si ferma quando la finestra è nascosta o minimizzata.
 
 ### Il pannello di lavoro
 
@@ -525,9 +528,10 @@ una scheda all'altra.
   mostra l'operazione nella conversazione, l'icona accanto apre il file. Sotto
   trovi gli artefatti del progetto e **Tutti gli artefatti del progetto**.
 - **Attività**: il riepilogo e le ultime azioni di Kira in questa chat, ognuna
-  con il suo esito. Un clic mostra l'operazione nella conversazione con i
-  dettagli aperti; **Attività registrate del progetto** apre la pagina
-  [Attività](#attività).
+  con il suo esito; i comandi si vedono come nella chat, il comando vero con
+  sopra la descrizione del modello quando c'è. Un clic mostra l'operazione
+  nella conversazione con i dettagli aperti; **Attività registrate del
+  progetto** apre la pagina [Attività](#attività).
 
 Il pannello mostra solo ciò che Kira ha registrato: chiuderlo non interrompe
 nulla e non cambia la chat.
@@ -728,27 +732,54 @@ I risultati degli strumenti restano testo letterale. Con **Punteggiatura
 tipografica** (in Aspetto) cambia solo la visualizzazione della prosa: il testo
 copiato con **Copia**, la vista sorgente e l'esportazione restano originali.
 
-### Ricevute e gruppi di strumenti
+### Ricevute e riquadro del turno
 
 Le operazioni compaiono come righe collegate da un filo colorato. Ogni riga
-mostra il nome (**Lettura del file**, **Esecuzione del comando**, **Ricerca nel
-testo**…), il percorso o il comando, l'esito registrato e un'anteprima limitata
-di un eventuale errore. Una riga riuscita può portare anche un avviso: per
-esempio, con **Host fidato**, **Eseguito senza blocco delle scritture: questo
-sistema non lo offre.** quando il comando è partito senza alcuna limitazione
-(vedi [Permessi e sicurezza](PERMESSI_E_SICUREZZA.md#che-cosa-limita-davvero-host-fidato)).
+mostra il nome (**Lettura del file**, **Scrittura del file**, **Ricerca nel
+testo**…) con il percorso o l'oggetto, l'esito registrato e un'anteprima
+limitata di un eventuale errore; un'operazione confermata mostra solo il segno
+di spunta. Un comando si vede com'è davvero, in carattere a spaziatura fissa:
+la sua prima riga, senza l'involucro della shell (`bash -lc`, `sh -c`,
+`cmd /c`, `powershell -Command`), e per uno script su più righe «(+N righe)».
+Vale per i comandi di Kira, di Codex e di Claude Code. Quando il modello scrive
+una breve descrizione del comando (per esempio «Esegue i test»), la riga la
+mostra come titolo, con il comando vero sempre sotto: la descrizione è scritta
+dal modello e non prova che cosa fa il comando. Il comando completo, involucro
+compreso, resta nell'output, in **Copia comando** e in **Dati**. Una riga
+riuscita può portare anche un avviso: per esempio, con **Host fidato**,
+**Eseguito senza blocco delle scritture: questo sistema non lo offre.** quando
+il comando è partito senza alcuna limitazione (vedi
+[Permessi e sicurezza](PERMESSI_E_SICUREZZA.md#che-cosa-limita-davvero-host-fidato)).
 Gli strumenti sconosciuti mantengono il loro nome letterale. Premi la riga per
 aprire l'output originale, **Copia** e **Dati**.
 
-Le operazioni consecutive della stessa richiesta sono raccolte in una
-**ricevuta compatta** che dice che cosa ha fatto Kira, per esempio «Ha letto 2
-file · eseguito 1 comando», con il segno di spunta quando l'esito è positivo o
-l'esito scritto accanto (**errore**, **esito non confermato**, **in corso**…) e
-**Dettagli** a destra. Premi la ricevuta per vedere le singole righe;
-**Nascondi** la richiude. Errori ed esiti non confermati restano evidenti anche
-da chiusa. Dentro una riga, un output lungo mostra prima poche righe: **Mostra
-tutto** apre il testo disponibile e **Riduci** lo richiude; **Copia** copia
-sempre il contenuto completo. Per gli output molto grandi usa **Esporta** o gli
+Le parti che il servizio ha già nascosto per sicurezza, per esempio una chiave
+dentro un comando, si vedono come «••••» nella riga, nell'anteprima
+dell'errore, nel pannello di lavoro e nella riga di attività. Cambia solo la
+visualizzazione: **Dati**, **Copia comando**, l'output, l'esportazione e la
+cronologia salvata riportano il segno del servizio (`[REDACTED]`).
+
+Il lavoro di Kira in un turno sta in un solo **riquadro**, sopra la risposta.
+Mentre Kira lavora, la riga del riquadro dice da quanto tempo e che cosa ha
+fatto finora, per esempio «Al lavoro da 12 min · 32 comandi · 3 file letti · in
+corso»; sotto compaiono l'operazione in corso («Sta eseguendo: pytest -q») e,
+in corsivo, l'ultima frase che Kira ha scritto. A fine turno la riga dice
+quanto ha lavorato, per esempio «Ha lavorato 15 min · 37 comandi · 5 file letti
+· 2 file scritti». Le frasi che Kira scrive tra un'operazione e l'altra non
+diventano messaggi a parte: dentro il riquadro sono titoletti, prima dei passi
+a cui portano. La risposta finale resta fuori, sotto il riquadro, e così le
+immagini e l'audio. Le tue indicazioni durante il turno, le voci del Team, gli
+avvisi e le approvazioni restano dove sono arrivati e dividono il riquadro: le
+parti precedenti dicono solo che cosa ha fatto Kira, per esempio «Ha letto 2
+file · eseguito 1 comando». Una risposta di Kira senza testo, immagini né
+audio non lascia righe vuote, nemmeno nelle chat riaperte o nei Team.
+
+Un errore non apre il riquadro: la riga lo conta in rosso («1 errore», «2
+errori», «1 esito non confermato») e un clic apre il riquadro al primo passo
+non riuscito. **Dettagli** a destra apre il riquadro, **Nascondi** lo richiude.
+Dentro una riga, un output lungo mostra prima poche righe: **Mostra tutto**
+apre il testo disponibile e **Riduci** lo richiude; **Copia** copia sempre il
+contenuto completo. Per gli output molto grandi usa **Esporta** o gli
 artefatti. **Dati** apre i dettagli dell'evento; i file registrati come
 risultati sono in **File** (**Artefatti del progetto**). Non tutti i file
 creati da comandi Codex diventano automaticamente un artefatto: puoi anche
@@ -759,10 +790,11 @@ Aprire una riga mantiene la posizione di lettura e sospende lo scorrimento
 automatico; **Ultimi aggiornamenti** torna in fondo e lo riattiva. Mentre leggi
 messaggi precedenti, i nuovi risultati non spostano la vista. La vista della
 chat è limitata alle ultime 60 esecuzioni e 600 righe (l'avviso **Cronologia
-limitata alle ultime 60 esecuzioni** riguarda solo la porzione mostrata, non una
-cancellazione): **Esporta chat in Markdown** salva tutto. Quando apri una chat,
-Kira mostra «Caricamento della chat…» e poi presenta direttamente gli ultimi
-messaggi.
+limitata alle ultime 60 esecuzioni** riguarda solo la porzione mostrata, non
+una cancellazione): **Esporta chat in Markdown** salva tutto. I conteggi del
+riquadro comprendono anche le operazioni del turno già uscite dalla vista, che
+lì non si possono più aprire. Quando apri una chat, Kira mostra «Caricamento
+della chat…» e poi presenta direttamente gli ultimi messaggi.
 
 ### Attività
 
@@ -1830,10 +1862,11 @@ stato fatto leggi le ricevute degli strumenti, gli artefatti e i file; se uno
 strumento ha fallito, la riga di attività lo dice (**Richiesta terminata** con il
 numero di operazioni non riuscite).
 
-**Il modello dice di aver eseguito un comando ma non vedo la ricevuta.**
-Allora non l'ha eseguito tramite Kira: il testo è una narrazione. Controlla
-**Attività** e le righe degli strumenti; se mancano, chiedi esplicitamente di
-eseguire l'operazione o verifica tu stesso.
+**Il modello dice di aver eseguito un comando ma non vedo la ricevuta.** Le
+ricevute di un turno stanno nel suo riquadro, sopra la risposta: aprilo con un
+clic. Se lì non c'è, non l'ha eseguito tramite Kira: il testo è una narrazione.
+Controlla **Attività** e le righe degli strumenti; se mancano, chiedi
+esplicitamente di eseguire l'operazione o verifica tu stesso.
 
 **La richiesta è fallita con HTTP 503 (o un altro errore). Devo rimandarla?**
 Il riquadro di errore mostra ciò che il provider ha riportato; Kira non reinvia
