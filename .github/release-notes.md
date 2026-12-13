@@ -1,3 +1,10 @@
+## Novità in Kira Desktop 0.45.1
+
+- **Le chat molto lunghe si aprono di nuovo**: in alcuni casi, dopo «Caricamento chat», una chat lunga restava vuota. Ora si apre e va in fondo, all'ultimo messaggio.
+- **Chat lunghissime veloci**: le chat con decine di migliaia di passaggi si aprono in circa un secondo, e aprire un riquadro con centinaia di passi è immediato.
+- **Ogni passo resta consultabile**: la chat tiene fino a 10.000 righe invece di 600, e un riquadro chiuso conta come una riga sola.
+- **Lavoro dal vivo leggero**: mentre Kira lavora per ore la finestra non rallenta più, la memoria resta contenuta e la chat rimane in fondo se ci sei.
+
 ## Novità in Kira Desktop 0.45.0
 
 - **Un riquadro per turno nella chat**: tutto il lavoro di Kira in un turno sta in un solo riquadro, invece di un riquadro per ogni comando.
@@ -11,6 +18,13 @@
 - **Uguale per tutti i provider**: Kira Cloud, Claude API, Google Cloud, Ollama, Kira Local (anteprima), Codex, Claude Code e gli altri. Con Claude Code compare anche la descrizione che scrive per ogni comando.
 
 ---
+
+## What's New in Kira Desktop 0.45.1
+
+- **Very long chats open again**: in some cases, after "Loading chat", a long chat stayed empty. Now it opens and goes to the bottom, at the last message.
+- **Fast very long chats**: chats with tens of thousands of steps open in about a second, and opening a block with hundreds of steps is immediate.
+- **Every step stays reviewable**: the chat keeps up to 10,000 rows instead of 600, and a closed block counts as a single row.
+- **Light live work**: while Kira works for hours the window no longer slows down, memory stays contained and the chat stays at the bottom if you are there.
 
 ## What's New in Kira Desktop 0.45.0
 
