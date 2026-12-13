@@ -140,14 +140,28 @@ def test_named_message_remains_distinct_from_legacy_message(workspace, item_id):
         ("", "Legacy message", "completo"), (item_id, "Named message", "completo")]
 
 
-@pytest.mark.parametrize("final_text", ["", "Authoritative final text"])
-def test_completed_body_replaces_streamed_preview_including_empty_text(workspace, final_text):
+@pytest.mark.parametrize("flushed", [False, True])
+def test_completed_body_replaces_streamed_preview(workspace, flushed):
     workspace._runs = {"fixture-run": {"id": "fixture-run", "state": "running"}}
     workspace._event(event(1, "message.delta", {"item_id": "answer", "content": "Preview text"}))
-    workspace._event(event(2, "message.completed", {"item_id": "answer", "content": final_text}))
+    if flushed:
+        workspace._flush()
+    workspace._event(event(2, "message.completed", {"item_id": "answer", "content": "Authoritative final text"}))
     assert len(workspace.transcript.rows) == 1
     row = workspace.transcript.rows[0]
-    assert row["body"] == final_text and row["status"] == "completo"
+    assert row["body"] == "Authoritative final text" and row["status"] == "completo"
+    assert workspace._cursors["fixture-run"] == 2
+
+
+@pytest.mark.parametrize("flushed", [False, True])
+def test_empty_completed_body_removes_the_streamed_preview(workspace, flushed):
+    # A reply whose final text is empty (and has no pictures or audio) leaves no empty Kira row.
+    workspace._runs = {"fixture-run": {"id": "fixture-run", "state": "running"}}
+    workspace._event(event(1, "message.delta", {"item_id": "answer", "content": "Preview text"}))
+    if flushed:
+        workspace._flush()
+    workspace._event(event(2, "message.completed", {"item_id": "answer", "content": ""}))
+    assert workspace.transcript.rows == []
     assert workspace._cursors["fixture-run"] == 2
 
 
