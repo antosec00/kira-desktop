@@ -55,7 +55,8 @@ def test_group_counts_kinds_in_summary_order_and_follows_later_identification(qa
     # The Codex call names the Kira tool only in a later update.
     model.update(3, toolArguments={"namespace": "browser", "tool": "navigate", "arguments": {}})
     assert list(model.rows[0]["toolGroupKinds"].items()) == [("read", 2), ("command", 1), ("web", 1)]
-    assert all(row["toolGroupKinds"] == model.rows[0]["toolGroupKinds"] for row in model.rows)
+    # Only the header carries the counts: the other rows of the block keep neutral values.
+    assert all(row["toolGroupKinds"] == {} for row in model.rows[1:])
     # Non-tool rows keep neutral values.
     model.append(kind="assistant", runId="run-a", body="Fatto.")
     assert model.rows[-1]["toolGroupKinds"] == {} and model.rows[-1]["receiptKind"] == ""

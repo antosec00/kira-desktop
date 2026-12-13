@@ -67,10 +67,10 @@ class TranscriptModel(QAbstractListModel):
         "toolGroupHidden": False,
         "toolGroupAttention": False,
         "toolGroupStatus": "",
-        # How many of the group's operations are of each kind (see receiptKind), counting
+        # The following are set on the block's first row only (its header).
+        # How many of the block's operations are of each kind (see receiptKind), counting
         # those of the turn that already left the bounded window.
         "toolGroupKinds": {},
-        # The following are set on the block's first row only (its header).
         # The operation in progress: its command, path or label, kind and state.
         "toolGroupCurrent": "",
         "toolGroupCurrentKind": "",
@@ -87,7 +87,7 @@ class TranscriptModel(QAbstractListModel):
         "stepHeading": False,
     }
     # Fields only the header row of a block carries; the other rows keep the defaults.
-    HEADER_FIELDS = ("toolGroupCurrent", "toolGroupCurrentKind", "toolGroupCurrentState", "toolGroupNote",
+    HEADER_FIELDS = ("toolGroupKinds", "toolGroupCurrent", "toolGroupCurrentKind", "toolGroupCurrentState", "toolGroupNote",
                      "toolGroupIssues", "toolGroupIssueOffset", "toolGroupLatest")
     # Claude Code and Codex report native tools under their provider prefixes;
     # backends record these literal summary keys beside the provider input.
@@ -119,11 +119,13 @@ class TranscriptModel(QAbstractListModel):
         self._latest_assistant = -1
         # Row of Kira's first reply to each run: it carries the run's reasoning.
         self._first_replies: dict[str, int] = {}
-        for change in (self.rowsInserted, self.rowsRemoved, self.modelReset, self.dataChanged):
+        for change in (self.rowsInserted, self.rowsRemoved, self.modelReset):
             change.connect(self._refresh_latest_assistant)
-        # A sentence that becomes a heading inside a block changes only derived roles.
-        for change in (self.rowsInserted, self.rowsRemoved, self.modelReset, self.dataChanged):
+        for change in (self.rowsInserted, self.rowsRemoved, self.modelReset):
             change.connect(self._refresh_first_replies)
+        # A block's refresh can change hundreds of rows; only a change of what a row is (or a
+        # sentence becoming a heading inside a block) moves Kira's latest or first reply.
+        self.dataChanged.connect(self._rows_changed)
         self.rows: list[dict[str, Any]] = []
         self.omitted = 0
         self._batch_depth = 0
@@ -204,6 +206,16 @@ class TranscriptModel(QAbstractListModel):
         if latest != self._latest_assistant:
             self._latest_assistant = latest
             self.latestAssistantChanged.emit()
+
+    REPLY_ROLES = frozenset({"kind", "runId", "stepHeading"})
+
+    @Slot(QModelIndex, QModelIndex, "QList<int>")
+    def _rows_changed(self, _first: QModelIndex, _last: QModelIndex, roles: list[int]) -> None:
+        user = int(Qt.ItemDataRole.UserRole)
+        if not roles or any(0 <= role - user < len(self.FIELDS) and self.FIELDS[role - user] in self.REPLY_ROLES
+                            for role in roles):
+            self._refresh_latest_assistant()
+            self._refresh_first_replies()
 
     @qt_property(int, notify=latestAssistantChanged)
     def latestAssistantRow(self) -> int:
@@ -950,11 +962,12 @@ class TranscriptModel(QAbstractListModel):
             sentences = [str(member["body"]).strip() for member in members if member["kind"] == "assistant"]
             shared = dict(self.GROUP_DEFAULTS)
             shared.update(toolGroupCount=end - start, toolGroupExpanded=expanded,
-                          toolGroupAttention=attention, toolGroupStatus=status,
-                          toolGroupKinds={kind: kinds[kind] for kind in self.TOOL_KIND_ORDER
-                                          if kind in kinds})
+                          toolGroupAttention=attention, toolGroupStatus=status)
             header = dict(shared)
-            header.update(toolGroupStart=True, toolGroupCurrent=current, toolGroupCurrentKind=current_kind,
+            # The counts change with every operation: only the header shows them, so only it changes.
+            header.update(toolGroupStart=True, toolGroupKinds={kind: kinds[kind] for kind in self.TOOL_KIND_ORDER
+                                                               if kind in kinds},
+                          toolGroupCurrent=current, toolGroupCurrentKind=current_kind,
                           toolGroupCurrentState=current_state,
                           toolGroupNote=self._receipt_literal(sentences[-1], 400) if sentences else "",
                           toolGroupIssues={key: issues[key] for key in ("error", "unconfirmed") if key in issues},

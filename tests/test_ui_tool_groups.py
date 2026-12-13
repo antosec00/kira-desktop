@@ -125,7 +125,8 @@ def test_append_announces_existing_header_changes_and_publishes_new_row_roles(qa
                           role(model, "toolGroupKinds"), role(model, "toolGroupCurrent"),
                           role(model, "toolGroupCurrentKind"), role(model, "toolGroupCurrentState")}
     assert groups(model, "toolGroupStatus") == ["running", "running"]
-    assert groups(model, "toolGroupKinds") == [{"other": 2}, {"other": 2}]
+    # Only the header carries the counts: they change with every operation.
+    assert groups(model, "toolGroupKinds") == [{"other": 2}, {}]
     assert value(model, 0, "toolGroupCurrent") == "Synthetic tool" and value(model, 1, "toolGroupCurrent") == ""
     changed = QSignalSpy(model.dataChanged)
     model.update(1, status="confermato", body="Completed result")
