@@ -260,7 +260,8 @@ def test_tabs_show_the_session_the_files_and_the_activity(work_ui, qtbot):
     click(window, panel_item(window, "workPanelTab_activity"))
     qtbot.waitUntil(lambda: item(window.findChild(QObject, "workPanel"), "workPanelAction_2") is not None)
     first = panel_item(window, "workPanelAction_0")
-    assert evaluate(first, "Accessible.name").startswith("Esecuzione del comando · echo · Non riuscita")
+    # The command itself names the operation, without its shell wrapper.
+    assert evaluate(first, "Accessible.name").startswith("echo prova · Non riuscita")
     assert panel_item(window, "workPanelActivitySummary").property("text") == "Ha letto 2 file · eseguito 1 comando"
     # A listed operation is shown in the chat with its details open.
     evaluate(window, "transcriptModel.setToolGroupExpanded(1, false)")

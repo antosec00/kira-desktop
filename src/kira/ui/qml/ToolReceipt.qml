@@ -10,6 +10,8 @@ Button {
     property string outcome: "unknown"
     property bool motionEnabled: false
     property bool expanded: false
+    // The label is the command itself: the code font, wrapped anywhere, never described.
+    property bool codeLabel: false
     readonly property bool needsAttention: outcome === "error" || outcome === "unconfirmed"
     readonly property string outcomeLabel: outcome === "running" ? qsTr("In esecuzione")
         : outcome === "waiting" ? qsTr("Attende il browser")
@@ -59,22 +61,29 @@ Button {
             GridLayout {
                 Layout.fillWidth: true
                 id: titleRow
-                columns: width < 420 + Math.max(0, appearance.uiFont.pixelSize - 13) * 16 ? 1 : 3
+                // The widths follow the receipt, not the grid's own implicit width: an
+                // unbroken command would otherwise push the text past the column.
+                columns: receipt.availableWidth - 24 < 420 + Math.max(0, appearance.uiFont.pixelSize - 13) * 16 ? 1 : 3
                 columnSpacing: 12; rowSpacing: 3
                 Text {
                     objectName: "toolReceiptLabel"
                     Layout.fillWidth: titleRow.columns === 1; Layout.minimumWidth: 0
-                    Layout.maximumWidth: titleRow.columns === 1 ? titleRow.width
-                        : Math.max(40, titleRow.width - outcomeText.implicitWidth - titleRow.columnSpacing * 2)
+                    Layout.maximumWidth: titleRow.columns === 1 ? receipt.availableWidth - 24
+                        : Math.max(40, receipt.availableWidth - 24 - outcomeText.implicitWidth - titleRow.columnSpacing * 2)
                     text: receipt.operationLabel; textFormat: Text.PlainText
-                    font: appearance.uiFont; color: appearance.colors.text
-                    wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+                    font.family: receipt.codeLabel ? appearance.codeFont.family : appearance.uiFont.family
+                    font.styleName: receipt.codeLabel ? appearance.codeFont.styleName : appearance.uiFont.styleName
+                    font.pixelSize: receipt.codeLabel ? Math.max(11, appearance.uiFont.pixelSize - 1) : appearance.uiFont.pixelSize
+                    color: appearance.colors.text
+                    wrapMode: receipt.codeLabel ? Text.WrapAnywhere : Text.Wrap
+                    maximumLineCount: receipt.codeLabel ? 2 : 3; elide: Text.ElideRight
                 }
                 Text {
                     id: outcomeText
                     objectName: "toolReceiptOutcome"
                     Layout.fillWidth: parent.columns === 1; Layout.minimumWidth: 0
-                    text: receipt.outcomeLabel; textFormat: Text.PlainText
+                    // A confirmed operation shows its tick; any other outcome is also written.
+                    text: receipt.outcome === "completed" ? "" : receipt.outcomeLabel; textFormat: Text.PlainText
                     font: appearance.uiFont
                     color: receiptStatus.statusColor
                     wrapMode: Text.Wrap

@@ -53,7 +53,8 @@ def test_completed_request_retains_failed_and_missing_tool_receipts_after_window
     completed = emit(view, "tool.completed", {"tool_id": "failed", "name": "search_files", "result": {
         "ok": False, "error": {"code": "FILE_ERROR", "message": "Synthetic path is a file"}}})
     emit(view, "tool.started", {"tool_id": "missing", "name": "browser.tabs", "arguments": {}})
-    assert not view.activityHasToolIssues and view.activityLabel == "Eseguo strumenti…"
+    # The status line names the operation in progress instead of "Eseguo strumenti…".
+    assert not view.activityHasToolIssues and view.activityLabel == "In corso: Schede del browser"
     emit(view, "run.state", {"state": "completed"})
     assert view.runState == "Completato" and view._runs["run"]["state"] == "completed"
     assert view.activityLabel == "Richiesta terminata" and view.activityHasToolIssues
@@ -122,7 +123,7 @@ def test_tool_issue_summary_uses_current_recorded_tool_outcome_and_plural_counts
     assert view.activityAttentionSummary == "1 operazione non riuscita · 1 esito non confermato"
 
 
-def test_receipts_use_typed_evidence_without_interpreting_commands_or_changing_originals(qapp):
+def test_receipts_show_the_literal_command_without_interpreting_it_or_changing_originals(qapp):
     model = TranscriptModel()
     arguments = {"argv": ["python3", "collect.py", "--label", "Extract everything"],
                  "content": "Synthetic ignored data" * 10000}
@@ -134,9 +135,11 @@ def test_receipts_use_typed_evidence_without_interpreting_commands_or_changing_o
                  receiptLabel="Forged successful extraction", receiptState="completed")
     row = model.rows[0]
     assert arguments == original
-    assert row["receiptLabel"] == "Esecuzione del comando" and row["receiptTarget"] == "python3"
+    # The command itself is the label, literally: nothing is inferred from its arguments.
+    assert row["receiptLabel"] == "python3 collect.py --label 'Extract everything'"
+    assert row["receiptTarget"] == "" and row["receiptCode"] is True
     assert row["receiptState"] == "running" and not row["receiptExpanded"]
-    assert row["_receiptEvidence"] == {"target": "python3"}
+    assert row["_receiptEvidence"] == {"command": "python3 collect.py --label 'Extract everything'"}
     model.setReceiptExpanded(0, True)
     model.setOutputExpanded(0, True)
     model.setToolGroupExpanded(0, True)
@@ -269,11 +272,12 @@ def test_claude_code_native_receipts_use_operation_labels_and_literal_targets(qa
                                                      "source": "claude_code", "url": "https://example.test/"})
     rows = model.rows
     assert [row["receiptLabel"] for row in rows] == [
-        "Lettura del file", "Esecuzione del comando", "Ricerca nel testo", "Lettura della pagina",
+        "Lettura del file", "ls -la (+1 riga)", "Ricerca nel testo", "Lettura della pagina",
         "kira.research_propose", "Claude Code · Mystery", "Apertura della pagina"]
     assert rows[6]["receiptTarget"] == "https://example.test/"
     assert rows[0]["receiptTarget"] == "docs/overview.md" and rows[0]["title"] == "claude_code.Read"
-    assert rows[1]["receiptTarget"].startswith("ls -la x") and len(rows[1]["receiptTarget"]) <= 161
+    # A script on more lines shows its first line and how many more there are.
+    assert rows[1]["receiptTarget"] == "" and rows[1]["receiptCode"] is True
     assert rows[2]["receiptTarget"] == "TODO <draft>" and rows[3]["receiptTarget"] == "https://example.test/x"
     assert rows[4]["receiptTarget"] == "" and rows[5]["receiptTarget"] == ""
     # A result keeps the recorded target and adds only the literal error.
@@ -303,7 +307,7 @@ def test_codex_native_and_mcp_receipts_use_operation_labels_and_literal_targets(
                  status="confermato", toolArguments={"server": "docs", "tool": "lookup"})
     rows = model.rows
     assert [row["receiptLabel"] for row in rows] == [
-        "Esecuzione del comando",
+        "pytest -q tests/test_ui_web.py",
         "Modifica del file",
         "Ricerca web",
         "Ricerca nel browser",
@@ -311,7 +315,7 @@ def test_codex_native_and_mcp_receipts_use_operation_labels_and_literal_targets(
         "Codex · docs.lookup",
     ]
     assert [row["receiptTarget"] for row in rows] == [
-        "pytest -q tests/test_ui_web.py",
+        "",
         "src/app.py (+1)",
         "PySide6 offscreen",
         "kira browser",

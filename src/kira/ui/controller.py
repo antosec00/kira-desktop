@@ -2275,6 +2275,27 @@ class Workspace(QObject):
         state = str(run.get("state", ""))
         return tr(STATE_LABELS[state]) if state in STATE_LABELS else state
 
+    def _current_action(self, run_id: str) -> str:
+        """The operation in progress, as its receipt shows it: "Sta eseguendo: pytest -q"."""
+        for row in reversed(self.transcript.rows):
+            if (row.get("runId") != run_id or row.get("kind") != "tool"
+                    or row.get("receiptState") not in {"running", "waiting"}):
+                continue
+            action = TranscriptModel.receipt_action(row)
+            if not action:
+                return ""
+            kind = row.get("receiptKind")
+            if kind == "command":
+                return tr("Sta eseguendo: {action}", action=action)
+            if kind == "read":
+                return tr("Sta leggendo: {action}", action=action)
+            if kind == "write":
+                return tr("Sta scrivendo: {action}", action=action)
+            if kind == "search":
+                return tr("Sta cercando: {action}", action=action)
+            return tr("In corso: {action}", action=action)
+        return ""
+
     @qt_property(str, notify=changed)
     def activityLabel(self) -> str:
         if not self.connected:
@@ -2298,7 +2319,7 @@ class Workspace(QObject):
         if self.browserControlWaiting:
             return tr("In attesa del browser · controllo tuo")
         if self._active_tools.get(run_id):
-            return tr("Eseguo strumenti…")
+            return self._current_action(run_id) or tr("Eseguo strumenti…")
         if self._local_progress.get(run_id):
             return local_progress_text(self._local_progress[run_id])
         if self._streaming_items.get(run_id):
@@ -4364,10 +4385,22 @@ class Workspace(QObject):
             # Audio a voice model read aloud: the saved file, played in the conversation.
             spoken = payload.get("audio")
             spoken = dict(spoken) if isinstance(spoken, dict) else {}
-            if row is None:
-                self.transcript.append(kind="assistant", title="KIRA", body=text or "",
+            # Text held back while it was only blank (see _flush) is no longer needed.
+            pending = self._deltas.pop((run_id, item_id), "")
+            if row is None and not str(text if text is not None else pending).strip() and not produced and not spoken:
+                # A request that only asked for tools leaves no empty reply in the chat:
+                # live, in a chat opened again from the history and in a team's runs.
+                pass
+            elif row is None:
+                self.transcript.append(kind="assistant", title="KIRA",
+                                       body=text if text is not None else pending,
                                        status="completo", runId=run_id, toolId=item_id,
                                        attachments=produced, audio=spoken)
+            elif (not str(text if text is not None else self.transcript.rows[row]["body"]).strip()
+                  and not produced and not spoken and not self.transcript.rows[row]["attachments"]
+                  and not self.transcript.rows[row]["audio"]):
+                # Only blank text was streamed (a line break before a tool call): nothing to show.
+                self.transcript.remove(row)
             else:
                 fields = {"status": "completo"}
                 if text is not None:
@@ -4453,6 +4486,9 @@ class Workspace(QObject):
             else:
                 self._runs[run_id]["updated_at"] = event.get("timestamp")
             if state in TERMINAL_STATES:
+                for key in [key for key in self._deltas if key[0] == run_id]:
+                    # Only blank text can still wait here (see _flush): it never becomes a reply.
+                    del self._deltas[key]
                 issues = self._tool_issues.setdefault(run_id, {})
                 for tool_id in self._active_tools.get(run_id, ()):
                     issues[tool_id] = "unconfirmed"
@@ -4630,17 +4666,24 @@ class Workspace(QObject):
         if not self._deltas:
             return
         deltas, self._deltas = self._deltas, {}
+        written = False
         for (run_id, item_id), content in deltas.items():
             if not self._is_selected_run(self._runs.get(run_id, {})):
                 continue
             row = self.transcript.find(run_id, "assistant", item_id)
+            if row is None and not content.strip():
+                # Blank text (a line break before a tool call) waits for real text before it
+                # becomes a reply; message.completed or the end of the run drops it.
+                self._deltas[(run_id, item_id)] = content
+                continue
+            written = True
             if row is None:
                 self.transcript.append(kind="assistant", title="KIRA", body=content,
                                        status="streaming", runId=run_id, toolId=item_id)
             else:
                 self.transcript.update(row, body=self.transcript.rows[row]["body"] + content,
                                        status="streaming")
-        if not self._chat_loading:
+        if written and not self._chat_loading:
             self.transcriptChanged.emit()
 
     @Slot()

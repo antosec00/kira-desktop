@@ -1,5 +1,7 @@
 """Bounded presentation data; streaming changes update only the affected row."""
 
+import json
+import shlex
 from collections.abc import Callable
 from typing import Any
 
@@ -15,6 +17,7 @@ from PySide6.QtCore import (
     Slot,
 )
 
+from kira.domain.command_description import clean_command_description
 from kira.ui.presentation import limit_ui, refresh_ui, tr
 from kira.ui.qt_properties import qt_property
 from kira.ui.service_errors import tool_error_summary
@@ -54,6 +57,8 @@ class TranscriptModel(QAbstractListModel):
         "receiptLabel": "", "receiptTarget": "", "receiptError": "", "receiptState": "",
         # What the operation did, for compact summaries: read, write, search, command, web or other.
         "receiptKind": "",
+        # The label is the command itself (shown in the code font), not a name for the operation.
+        "receiptCode": False,
     }
     GROUP_DEFAULTS: dict[str, Any] = {
         "toolGroupStart": False,
@@ -225,6 +230,7 @@ class TranscriptModel(QAbstractListModel):
             actions.append({"row": index, "kind": kind, "state": state,
                             "label": str(row.get("receiptLabel") or row.get("title") or ""),
                             "target": str(row.get("receiptTarget") or ""),
+                            "code": bool(row.get("receiptCode")),
                             "error": str(row.get("receiptError") or "")})
             evidence = row.get("_receiptEvidence") or {}
             path = evidence.get("file", "") if isinstance(evidence, dict) else ""
@@ -362,6 +368,107 @@ class TranscriptModel(QAbstractListModel):
         preview = value[:limit + 1].replace("\r", " ").replace("\n", " ")
         return preview[:limit] + ("…" if len(preview) > limit else "")
 
+    # How the service writes a secret it masked, and how the views show it. Only the
+    # presentation changes: recorded data and copied commands keep the service's marker.
+    MASKED = "[REDACTED]"
+    MASKED_SHOWN = "••••"
+
+    @classmethod
+    def _shown(cls, value: str) -> str:
+        return value.replace(cls.MASKED, cls.MASKED_SHOWN) if cls.MASKED in value else value
+
+    # Shells whose script is the command a person would read; the wrapper is left out.
+    POSIX_SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "ash", "fish"})
+    # Shell options that take a value ("bash -o pipefail -c …").
+    POSIX_VALUE_OPTIONS = frozenset({"-o", "+o", "-O", "+O"})
+    POWERSHELL_VALUE_OPTIONS = frozenset({
+        "-executionpolicy", "-ep", "-ex", "-windowstyle", "-w", "-version", "-v", "-inputformat",
+        "-if", "-outputformat", "-of", "-o", "-workingdirectory", "-wd", "-configurationname", "-psconsolefile"})
+
+    @classmethod
+    def _shell_script(cls, argv: list[str]) -> str | None:
+        """The script a shell wrapper runs (bash -lc, sh -c, cmd /c, powershell -Command), or None."""
+        base = argv[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+        base = base[:-4] if base.endswith(".exe") else base
+        index = 1
+        if base in cls.POSIX_SHELLS:
+            while index < len(argv):
+                option = argv[index]
+                if option in cls.POSIX_VALUE_OPTIONS:
+                    index += 2
+                    continue
+                if option.startswith("--"):
+                    index += 1
+                    continue
+                if option[:1] in {"-", "+"} and len(option) > 1:
+                    if option[0] == "-" and "c" in option[1:]:
+                        return argv[index + 1] if index + 1 < len(argv) else None
+                    index += 1
+                    continue
+                return None
+        elif base == "cmd":
+            while index < len(argv):
+                option = argv[index].lower()
+                if option in {"/c", "/k"}:
+                    return " ".join(argv[index + 1:]) or None
+                if not option.startswith("/"):
+                    return None
+                index += 1
+        elif base in {"powershell", "pwsh"}:
+            while index < len(argv):
+                option = argv[index].lower()
+                if option in {"-command", "-c", "/command", "/c"}:
+                    return " ".join(argv[index + 1:]) or None
+                if option in cls.POWERSHELL_VALUE_OPTIONS:
+                    index += 2
+                    continue
+                if not option.startswith(("-", "/")) or option in {"-file", "-f", "-encodedcommand", "-ec", "-e"}:
+                    return None
+                index += 1
+        return None
+
+    @classmethod
+    def _readable_command(cls, value: Any) -> tuple[str, int]:
+        """The command as a person would type it, and how many more lines its script has.
+
+        Only the shell wrapper is removed: the script is shown literally, never described.
+        """
+        argv: list[str] = []
+        literal = ""
+        if isinstance(value, list) and value and all(isinstance(part, str) for part in value):
+            argv = list(value)
+            literal = shlex.join(argv)
+        elif isinstance(value, str):
+            literal = value
+            try:
+                argv = shlex.split(value)
+            except ValueError:
+                argv = []
+            if "\\" in value and not (argv and cls._shell_script(argv) is not None):
+                # A Windows path keeps its backslashes only outside POSIX quoting rules.
+                try:
+                    argv = [part[1:-1] if len(part) > 1 and part[0] == part[-1] and part[0] in "\"'" else part
+                            for part in shlex.split(value, posix=False)]
+                except ValueError:
+                    argv = []
+        script = (cls._shell_script(argv) if argv and argv[0] else None)
+        if script is None or not script.strip():
+            script = literal
+        lines = [line.strip() for line in script.strip().splitlines() if line.strip()]
+        if not lines:
+            return "", 0
+        return cls._receipt_literal(lines[0], 160), len(lines) - 1
+
+    @classmethod
+    def _command_evidence(cls, evidence: dict[str, str], command: Any, description: Any) -> None:
+        first, more = cls._readable_command(command)
+        if first:
+            evidence["command"] = first
+            if more:
+                evidence["more_lines"] = str(more)
+        if text := clean_command_description(description):
+            evidence["description"] = text
+
     @classmethod
     def _receipt_evidence(cls, name: str, values: Any, *, result: bool) -> dict[str, str]:
         # Retain only the small fields actually displayed, never a second copy
@@ -376,7 +483,8 @@ class TranscriptModel(QAbstractListModel):
                 evidence["file"] = file
         elif name == "run_command":
             argv = values.get("argv")
-            target = argv[0] if isinstance(argv, list) and argv else values.get("command")
+            cls._command_evidence(evidence, argv if isinstance(argv, list) else values.get("command"),
+                                  values.get("description"))
         elif name == "browser.search":
             target = values.get("query") or values.get("url")
         elif name == "browser.find":
@@ -402,11 +510,20 @@ class TranscriptModel(QAbstractListModel):
             if tool in cls.NATIVE_FILE_TOOLS and (file := cls._receipt_literal(target, 400)):
                 evidence["file"] = file
             if key == "command":
-                target = cls._receipt_literal(target, 160)
+                description = values.get("description")
+                if description is None and isinstance(values.get("input"), str) and '"description"' in values["input"]:
+                    # Chats recorded before the description was kept beside the command.
+                    try:
+                        native = json.loads(values["input"])
+                    except ValueError:
+                        native = None
+                    description = native.get("description") if isinstance(native, dict) else None
+                cls._command_evidence(evidence, target, description)
+                target = None
         elif name.startswith(cls.CODEX_PREFIX):
             tool = name[len(cls.CODEX_PREFIX):]
             if tool == "commandExecution":
-                target = cls._receipt_literal(values.get("command"), 160)
+                cls._command_evidence(evidence, values.get("command"), None)
             elif tool == "fileChange":
                 changes = values.get("changes")
                 if isinstance(changes, list) and changes and isinstance(changes[0], dict):
@@ -567,6 +684,11 @@ class TranscriptModel(QAbstractListModel):
         name = str(row["title"])
         # Known tool identities are labels, not inferred descriptions of shell
         # commands or natural-language output. Unknown identities stay literal.
+        # A command is shown literally instead of "Esecuzione del comando": only the
+        # shell wrapper (bash -lc, sh -c, cmd /c, powershell -Command) is left out and a
+        # longer script shows its first line. Nothing is inferred from the command; the
+        # full argv stays in the details and in "Copia comando". A description the model
+        # wrote becomes the label only with the literal command beneath it.
         labels = cls.TOOL_LABELS
         # Claude Code's native tools keep their recorded identity in the row
         # title and original data; the receipt shows the same operation labels
@@ -606,9 +728,29 @@ class TranscriptModel(QAbstractListModel):
             preview = tool_error_summary(name, evidence.get("error_code")) or evidence.get("error", "")
         else:
             preview = tool_error_summary(name, evidence.get("notice_code")) or ""
-        return {"receiptLabel": label, "receiptTarget": evidence.get("target", ""),
-                "receiptError": preview, "receiptState": state,
-                "receiptKind": cls._tool_kind(name, evidence)}
+        target = cls._shown(evidence.get("target", ""))
+        code = False
+        if command := evidence.get("command", ""):
+            command = cls._shown(command)
+            more = int(evidence.get("more_lines") or 0)
+            if more == 1:
+                command = tr("{command} (+1 riga)", command=command)
+            elif more > 1:
+                command = tr("{command} (+{count} righe)", command=command, count=more)
+            if description := evidence.get("description", ""):
+                label, target = cls._shown(description), command
+            else:
+                label, target, code = command, "", True
+        return {"receiptLabel": label, "receiptTarget": target, "receiptCode": code,
+                "receiptError": cls._shown(preview) if isinstance(preview, str) else preview,
+                "receiptState": state, "receiptKind": cls._tool_kind(name, evidence)}
+
+    @staticmethod
+    def receipt_action(row: dict[str, Any]) -> str:
+        """What an operation acts on, as its receipt shows it: the command, the path or the label."""
+        if row.get("receiptCode"):
+            return str(row.get("receiptLabel") or "")
+        return str(row.get("receiptTarget") or row.get("receiptLabel") or "")
 
     @staticmethod
     def _tool_group_run(row: dict[str, Any]) -> str:
@@ -818,6 +960,19 @@ class TranscriptModel(QAbstractListModel):
         changes = self._refresh_tool_groups() if group_changed else {}
         if fields and not self._batch_depth:
             changes[index] = [*fields, *changes.get(index, [])]
+        self._emit_role_changes(changes)
+
+    def remove(self, index: int) -> None:
+        """Drop one row that turned out to show nothing (a reply with no text at all)."""
+        if not 0 <= index < len(self.rows):
+            return
+        if not self._batch_depth:
+            self.beginRemoveRows(QModelIndex(), index, index)
+        self.rows.pop(index)
+        self._rebuild_find_index()
+        changes = {} if self._batch_depth else self._refresh_tool_groups()
+        if not self._batch_depth:
+            self.endRemoveRows()
         self._emit_role_changes(changes)
 
     @Slot(int, bool)

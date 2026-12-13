@@ -580,9 +580,12 @@ FocusScope {
                                 spacing: 1
                                 Layout.fillWidth: true; Layout.minimumWidth: 0
                                 Text {
+                                    objectName: "workPanelActionLabel"
                                     text: actionRow.operation.label || ""
                                     textFormat: Text.PlainText; elide: Text.ElideRight
-                                    font.family: appearance.uiFont.family; font.pixelSize: panel.smallSize
+                                    // A command names itself: the code font, like the chat's receipt.
+                                    font.family: actionRow.operation.code ? appearance.codeFont.family : appearance.uiFont.family
+                                    font.pixelSize: actionRow.operation.code ? Math.max(9, panel.smallSize - 1) : panel.smallSize
                                     color: appearance.colors.text
                                     Layout.fillWidth: true; Layout.minimumWidth: 0
                                 }

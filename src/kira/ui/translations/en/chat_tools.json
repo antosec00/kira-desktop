@@ -1,0 +1,9 @@
+{
+  "Sta eseguendo: {action}": "Running: {action}",
+  "Sta leggendo: {action}": "Reading: {action}",
+  "Sta scrivendo: {action}": "Writing: {action}",
+  "Sta cercando: {action}": "Searching: {action}",
+  "In corso: {action}": "In progress: {action}",
+  "{command} (+1 riga)": "{command} (+1 line)",
+  "{command} (+{count} righe)": "{command} (+{count} lines)"
+}

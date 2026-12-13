@@ -1839,6 +1839,7 @@ ApplicationWindow {
                                         required property string receiptError
                                         required property string receiptState
                                         required property bool receiptExpanded
+                                        required property bool receiptCode
                                         required property int index
                                         property bool showSource: false
                                         property bool pooled: false
@@ -1955,6 +1956,7 @@ ApplicationWindow {
                                                     visible: entry.kind === "tool"
                                                     Layout.fillWidth: true
                                                     operationLabel: entry.receiptLabel || entry.title
+                                                    codeLabel: entry.receiptCode
                                                     target: entry.receiptTarget
                                                     errorPreview: entry.receiptError
                                                     outcome: entry.receiptState
