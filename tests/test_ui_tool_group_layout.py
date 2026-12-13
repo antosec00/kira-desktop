@@ -160,7 +160,8 @@ def test_pointer_keyboard_group_toggle_preserves_individual_output_and_original_
     assert not window.property("followOutput")
 
 
-def test_new_error_opens_group_and_collapsed_header_keeps_the_problem_visible(group_ui, qtbot):
+def test_new_error_is_counted_on_the_closed_header_and_a_click_opens_it_at_that_step(group_ui, qtbot):
+    # A block may hold hundreds of steps: a failure no longer opens all of it.
     workspace, window, _ = group_ui
     append_tool(workspace, "first", body="Confirmed result")
     append_tool(workspace, "second", status="in esecuzione", body="Pending result")
@@ -168,8 +169,14 @@ def test_new_error_opens_group_and_collapsed_header_keeps_the_problem_visible(gr
     workspace.transcript.update(1, status="errore", body="Recorded failure", raw='{"ok": false}')
     qtbot.wait(60)
     header = control(window, "toolGroupToggle", 0)
-    assert header.property("expanded") and header.property("needsAttention")
+    assert not header.property("expanded") and header.property("needsAttention")
     assert header.property("outcome") == "error" and header.property("destructive")
+    assert header.property("issueText") == "1 errore"
+    assert "1 errore" in evaluate(header, "Accessible.name")
+    assert control(window, "messageEntry", 1).height() == 0
+    click(window, header)
+    qtbot.wait(60)
+    assert header.property("expanded")
     receipt = control(window, "toolReceipt", 1)
     assert receipt.isVisible() and receipt.property("outcome") == "error"
     assert not control(window, "messageStatus", 1).isVisible()
@@ -180,19 +187,33 @@ def test_new_error_opens_group_and_collapsed_header_keeps_the_problem_visible(gr
     click(window, header)
     qtbot.wait(40)
     assert header.isVisible() and not header.property("expanded")
-    assert header.property("needsAttention") and "errore" in header.property("text")
+    assert header.property("needsAttention") and header.property("issueText") == "1 errore"
     assert control(window, "messageEntry", 1).height() == 0
     workspace.transcript.update(1, status="errore", body="More detail for the same failure")
     append_tool(workspace, "third", status="in esecuzione", body="Another pending result")
     qtbot.wait(40)
-    assert not header.property("expanded") and header.property("needsAttention")
     workspace.transcript.update(2, status="esito non confermato", body="No confirmation received")
     qtbot.wait(60)
-    assert header.property("expanded") and header.property("operationCount") == 3
-    receipt = control(window, "toolReceipt", 2)
-    assert receipt.isVisible() and receipt.property("outcome") == "unconfirmed"
-    assert receipt.property("outcomeLabel") == "Esito non confermato"
-    assert not control(window, "messageStatus", 2).isVisible()
+    assert not header.property("expanded") and header.property("operationCount") == 3
+    assert header.property("issueText") == "1 errore · 1 esito non confermato"
+
+
+def test_a_click_on_a_long_block_with_a_failure_shows_the_failed_step(group_ui, qtbot):
+    workspace, window, _ = group_ui
+    conversation = control(window, "conversation")
+    for number in range(40):
+        append_tool(workspace, f"tool-{number}", body=f"Result {number}\n" * 4)
+    workspace.transcript.update(30, status="errore", body="Recorded failure")
+    qtbot.wait(80)
+    header = control(window, "toolGroupToggle", 0)
+    assert header.property("issueText") == "1 errore"
+    assert workspace.transcript.rows[0]["toolGroupIssueOffset"] == 30
+    click(window, header)
+    qtbot.wait(150)
+    failed = control(window, "toolReceipt", 30)
+    assert failed is not None and failed.isVisible()
+    top = failed.mapToItem(conversation, 0, 0).y()
+    assert 0 <= top <= conversation.height()
 
 
 def test_many_collapsed_tools_take_one_header_without_accumulating_empty_spacing(group_ui, qtbot):

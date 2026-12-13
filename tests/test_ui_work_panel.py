@@ -122,9 +122,11 @@ def test_failed_receipt_writes_its_outcome(work_ui, qtbot):
     project_check(workspace, status="errore")
     qtbot.wait(80)
     receipt = control(window, "toolGroupToggle_1")
-    # A new error opens the receipt once and its line says so.
-    assert receipt.property("expanded") and receipt.property("needsAttention")
-    assert receipt.property("text") == "Ha letto 2 file · eseguito 1 comando · errore"
+    # A new error no longer opens the whole block: its line counts it, in the danger colour.
+    assert not receipt.property("expanded") and receipt.property("needsAttention")
+    assert receipt.property("text") == "Ha letto 2 file · eseguito 1 comando"
+    assert receipt.property("issueText") == "1 errore"
+    assert "1 errore" in item(receipt, "toolGroupSummary").property("text")
 
 
 def header_bounds(window, name):

@@ -67,9 +67,28 @@ class TranscriptModel(QAbstractListModel):
         "toolGroupHidden": False,
         "toolGroupAttention": False,
         "toolGroupStatus": "",
-        # How many of the group's operations are of each kind (see receiptKind).
+        # How many of the group's operations are of each kind (see receiptKind), counting
+        # those of the turn that already left the bounded window.
         "toolGroupKinds": {},
+        # The following are set on the block's first row only (its header).
+        # The operation in progress: its command, path or label, kind and state.
+        "toolGroupCurrent": "",
+        "toolGroupCurrentKind": "",
+        "toolGroupCurrentState": "",
+        # Kira's latest sentence inside the block, shown under the closed header.
+        "toolGroupNote": "",
+        # Operations that failed or whose outcome is unconfirmed: {"error": n, "unconfirmed": n}.
+        "toolGroupIssues": {},
+        # Rows from the header to the first failed or unconfirmed operation, or -1.
+        "toolGroupIssueOffset": -1,
+        # The run's latest block: it is the one still at work while the run is active.
+        "toolGroupLatest": False,
+        # Set on every row: Kira's sentence inside a block, shown there as a heading.
+        "stepHeading": False,
     }
+    # Fields only the header row of a block carries; the other rows keep the defaults.
+    HEADER_FIELDS = ("toolGroupCurrent", "toolGroupCurrentKind", "toolGroupCurrentState", "toolGroupNote",
+                     "toolGroupIssues", "toolGroupIssueOffset", "toolGroupLatest")
     # Claude Code and Codex report native tools under their provider prefixes;
     # backends record these literal summary keys beside the provider input.
     CLAUDE_CODE_PREFIX = "claude_code."
@@ -102,7 +121,8 @@ class TranscriptModel(QAbstractListModel):
         self._first_replies: dict[str, int] = {}
         for change in (self.rowsInserted, self.rowsRemoved, self.modelReset, self.dataChanged):
             change.connect(self._refresh_latest_assistant)
-        for change in (self.rowsInserted, self.rowsRemoved, self.modelReset):
+        # A sentence that becomes a heading inside a block changes only derived roles.
+        for change in (self.rowsInserted, self.rowsRemoved, self.modelReset, self.dataChanged):
             change.connect(self._refresh_first_replies)
         self.rows: list[dict[str, Any]] = []
         self.omitted = 0
@@ -113,6 +133,10 @@ class TranscriptModel(QAbstractListModel):
         # A retained tool keeps its choice when earlier rows are removed. Tokens
         # are a fallback only for tools without a durable tool identifier.
         self._tool_group_token = 0
+        # Operations of each run that left the bounded window: their kinds and issues still
+        # count in the run's block ({run: {kind or "issue:error": count}}).
+        self._evicted_work: dict[str, dict[str, int]] = {}
+        self._published_evicted_work: dict[str, dict[str, int]] | None = None
         self._tool_group_states: dict[tuple[str, str] | int, tuple[bool, str]] = {}
         self._published_tool_group_states: dict[
             tuple[str, str] | int, tuple[bool, str]
@@ -142,20 +166,33 @@ class TranscriptModel(QAbstractListModel):
         omitted = self.omitted if self._published_rows is None else self._published_omitted
         states = (self._tool_group_states if self._published_tool_group_states is None
                   else self._published_tool_group_states)
+        evicted = (self._evicted_work if self._published_evicted_work is None
+                   else self._published_evicted_work)
         return {
             "rows": [dict(row) for row in rows],
             "omitted": omitted,
             "tool_group_states": dict(states),
             "tool_group_token": self._tool_group_token,
+            "evicted_work": {run: dict(counts) for run, counts in evicted.items()},
         }
 
     def restore_state(self, state: dict[str, Any]) -> None:
         self.abort_batch()
         self.beginResetModel()
-        self.rows = [dict(row) for row in state.get("rows", [])]
+        # Rows kept by an earlier version lack the newer derived fields: they get the
+        # defaults, then the blocks are derived again.
+        self.rows = [{**self.RECEIPT_DEFAULTS, **self.GROUP_DEFAULTS, **dict(row)}
+                     for row in state.get("rows", [])]
         self.omitted = int(state.get("omitted", 0))
         self._tool_group_states = dict(state.get("tool_group_states", {}))
         self._tool_group_token = max(self._tool_group_token, int(state.get("tool_group_token", 0)))
+        self._evicted_work = {str(run): dict(counts) for run, counts in state.get("evicted_work", {}).items()}
+        for row in self.rows:
+            if row["kind"] == "tool" and "_toolGroupToken" not in row:
+                self._tool_group_token += 1
+                row["_toolGroupToken"] = self._tool_group_token
+            row.update(self._receipt_fields(row))
+        self._refresh_tool_groups()
         self._rebuild_find_index()
         self.endResetModel()
 
@@ -178,7 +215,10 @@ class TranscriptModel(QAbstractListModel):
         first: dict[str, int] = {}
         for row, value in enumerate(rows):
             run_id = value.get("runId")
-            if value.get("kind") == "assistant" and run_id and run_id not in first:
+            # A sentence inside the turn's block is a heading there: the reasoning goes
+            # with the first reply shown outside it.
+            if (value.get("kind") == "assistant" and run_id and run_id not in first
+                    and not value.get("stepHeading")):
                 first[str(run_id)] = row
         if first != self._first_replies:
             self._first_replies = first
@@ -280,6 +320,7 @@ class TranscriptModel(QAbstractListModel):
             self._published_rows = self.rows
             self._published_omitted = self.omitted
             self._published_tool_group_states = dict(self._tool_group_states)
+            self._published_evicted_work = {run: dict(counts) for run, counts in self._evicted_work.items()}
             self.rows = [dict(row) for row in self.rows]
             self._rebuild_find_index()
         self._batch_depth += 1
@@ -303,6 +344,7 @@ class TranscriptModel(QAbstractListModel):
         self.beginResetModel()
         self._published_rows = None
         self._published_tool_group_states = None
+        self._published_evicted_work = None
         self._rebuilding_batch = False
         self._prune_tool_group_states()
         self.endResetModel()
@@ -317,12 +359,16 @@ class TranscriptModel(QAbstractListModel):
         assert self._published_tool_group_states is not None
         self._tool_group_states = self._published_tool_group_states
         self._published_tool_group_states = None
+        if self._published_evicted_work is not None:
+            self._evicted_work = self._published_evicted_work
+        self._published_evicted_work = None
         self._published_rows = None
         self._batch_depth = 0
         self._rebuilding_batch = False
         self._rebuild_find_index()
 
     def clear(self) -> None:
+        self._evicted_work = {}
         if self._batch_depth:
             self.rows.clear()
             self.omitted = 0
@@ -569,7 +615,8 @@ class TranscriptModel(QAbstractListModel):
                     evidence["error_code"] = code
             else:
                 evidence["error"] = cls._receipt_literal(error, 400)
-                exit_code = values.get("exitCode")
+                # Codex reports exitCode; Kira's own commands report exit_code.
+                exit_code = values.get("exitCode", values.get("exit_code"))
                 if not evidence["error"] and type(exit_code) is int and exit_code != 0:
                     evidence["error"] = f"exit {exit_code}"
             # A completed call can still report a page that did not load, a
@@ -795,58 +842,133 @@ class TranscriptModel(QAbstractListModel):
         self._tool_group_states = {key: value for key, value in self._tool_group_states.items()
                                    if key in retained}
 
-    def _refresh_tool_groups(self) -> dict[int, list[str]]:
-        """Derive groups without replacing source rows or emitting model resets."""
-        changes: dict[int, list[str]] = {}
+    def _count_evicted(self, row: dict[str, Any]) -> None:
+        """An operation leaving the bounded window still counts in its run's block."""
+        run_id = self._tool_group_run(row)
+        if not run_id:
+            return
+        counts = self._evicted_work.setdefault(run_id, {})
+        kind = row.get("receiptKind") or self._tool_kind(str(row["title"]), row.get("_receiptEvidence") or {})
+        counts[kind] = counts.get(kind, 0) + 1
+        status = self._tool_group_status(row["status"])
+        if status in {"error", "unconfirmed"}:
+            counts["issue:" + status] = counts.get("issue:" + status, 0) + 1
+
+    def _block_sentence(self, row: dict[str, Any], run_id: str) -> bool:
+        """Kira's text in the turn: it joins the turn's block when an operation follows it.
+
+        Pictures, audio and anything else stay outside, where they are always seen.
+        """
+        return (row["kind"] == "assistant" and row["runId"] == run_id
+                and not row.get("attachments") and not row.get("audio"))
+
+    def _blocks(self) -> list[tuple[int, int, str]]:
+        """One block per stretch of a turn's work: (first row, end, run).
+
+        A block holds the run's operations and Kira's sentences between them. Anything
+        else (the user's guidance during the turn, Team cards, notices, approvals) ends
+        it, so it stays visible where it arrived. Sentences after the last operation stay
+        outside: one of them is the final answer.
+        """
+        blocks: list[tuple[int, int, str]] = []
         index = 0
-        while index < len(self.rows):
+        count = len(self.rows)
+        while index < count:
             row = self.rows[index]
-            run_id = self._tool_group_run(row)
-            end = index + 1
-            fields = dict(self.GROUP_DEFAULTS)
-            if run_id:
-                while end < len(self.rows) and self._tool_group_run(self.rows[end]) == run_id:
-                    end += 1
-                members = self.rows[index:end]
-                states = [(self._tool_group_key(member),
-                           self._tool_group_status(member["status"])) for member in members]
-                statuses = {status for _, status in states}
-                # A new adverse outcome opens the group once. An explicit user
-                # collapse survives later output deltas and unchanged statuses.
-                attention = bool(statuses & {"error", "unconfirmed"})
-                new_attention = any(status in {"error", "unconfirmed"}
-                                    and self._tool_group_states.get(key, (False, ""))[1] != status
-                                    and not (self._rebuilding_batch
-                                             and (self._published_tool_group_states or {}).get(
-                                                 key, (False, ""))[1] == status)
-                                    for key, status in states)
-                expanded = new_attention or any(self._tool_group_states.get(key, (False, ""))[0]
-                                                for key, _ in states)
-                for key, status in states:
-                    self._tool_group_states[key] = expanded, status
-                status = next(candidate for candidate in
-                              ("error", "unconfirmed", "waiting", "running", "paused", "queued",
-                               "unknown", "cancelled", "completed")
-                              if candidate in statuses)
-                kinds: dict[str, int] = {}
-                for member in members:
-                    if kind := member.get("receiptKind"):
-                        kinds[kind] = kinds.get(kind, 0) + 1
-                fields.update(toolGroupCount=end - index, toolGroupExpanded=expanded,
-                              toolGroupAttention=attention, toolGroupStatus=status,
-                              toolGroupKinds={kind: kinds[kind] for kind in self.TOOL_KIND_ORDER
-                                              if kind in kinds})
-            for position in range(index, end):
-                derived = dict(fields)
-                derived["toolGroupStart"] = bool(run_id) and position == index
-                derived["toolGroupHidden"] = (bool(run_id) and position > index
-                                              and not derived["toolGroupExpanded"])
-                changed = [key for key, value in derived.items()
-                           if value != self.rows[position][key]]
-                self.rows[position].update(derived)
-                if changed:
-                    changes[position] = changed
-            index = end
+            run_id = row["runId"] if isinstance(row["runId"], str) and row["runId"] else ""
+            if not run_id or not (row["kind"] == "tool" or self._block_sentence(row, run_id)):
+                index += 1
+                continue
+            end = index
+            last_tool = -1
+            while end < count and (self._tool_group_run(self.rows[end]) == run_id
+                                   or self._block_sentence(self.rows[end], run_id)):
+                if self.rows[end]["kind"] == "tool":
+                    last_tool = end
+                end += 1
+            if last_tool >= 0:
+                blocks.append((index, last_tool + 1, run_id))
+                # Sentences after the last operation may still open the next block.
+                index = last_tool + 1
+            else:
+                index = end
+        return blocks
+
+    def _refresh_tool_groups(self) -> dict[int, list[str]]:
+        """Derive one block per turn without replacing source rows or emitting model resets."""
+        changes: dict[int, list[str]] = {}
+        derived_rows: list[dict[str, Any] | None] = [None] * len(self.rows)
+        blocks = self._blocks()
+        latest = {run_id: start for start, _end, run_id in blocks}
+        counted: set[str] = set()
+        for start, end, run_id in blocks:
+            members = self.rows[start:end]
+            tools = [member for member in members if member["kind"] == "tool"]
+            states = [(self._tool_group_key(member),
+                       self._tool_group_status(member["status"])) for member in tools]
+            statuses = {status for _, status in states}
+            attention = bool(statuses & {"error", "unconfirmed"})
+            # A failed operation no longer opens the whole block (it may hold hundreds of
+            # steps): the header counts it and a click opens the block at that step. An
+            # explicit choice survives later output deltas and unchanged statuses.
+            expanded = any(self._tool_group_states.get(key, (False, ""))[0] for key, _ in states)
+            for key, status in states:
+                self._tool_group_states[key] = expanded, status
+            status = next(candidate for candidate in
+                          ("error", "unconfirmed", "waiting", "running", "paused", "queued",
+                           "unknown", "cancelled", "completed")
+                          if candidate in statuses)
+            kinds: dict[str, int] = {}
+            issues: dict[str, int] = {}
+            issue_offset = -1
+            for offset, member in enumerate(members):
+                if member["kind"] != "tool":
+                    continue
+                if kind := member.get("receiptKind"):
+                    kinds[kind] = kinds.get(kind, 0) + 1
+                member_status = self._tool_group_status(member["status"])
+                if member_status in {"error", "unconfirmed"}:
+                    issues[member_status] = issues.get(member_status, 0) + 1
+                    if issue_offset < 0:
+                        issue_offset = offset
+            if run_id not in counted:
+                # The run's operations that left the window belong to its first block shown.
+                counted.add(run_id)
+                for key, value in self._evicted_work.get(run_id, {}).items():
+                    if key.startswith("issue:"):
+                        issues[key[6:]] = issues.get(key[6:], 0) + value
+                    else:
+                        kinds[key] = kinds.get(key, 0) + value
+            current = current_kind = current_state = ""
+            for member in reversed(tools):
+                member_status = self._tool_group_status(member["status"])
+                if member_status in {"running", "waiting"}:
+                    current = self.receipt_action(member)
+                    current_kind = str(member.get("receiptKind") or "other")
+                    current_state = member_status
+                    break
+            sentences = [str(member["body"]).strip() for member in members if member["kind"] == "assistant"]
+            shared = dict(self.GROUP_DEFAULTS)
+            shared.update(toolGroupCount=end - start, toolGroupExpanded=expanded,
+                          toolGroupAttention=attention, toolGroupStatus=status,
+                          toolGroupKinds={kind: kinds[kind] for kind in self.TOOL_KIND_ORDER
+                                          if kind in kinds})
+            header = dict(shared)
+            header.update(toolGroupStart=True, toolGroupCurrent=current, toolGroupCurrentKind=current_kind,
+                          toolGroupCurrentState=current_state,
+                          toolGroupNote=self._receipt_literal(sentences[-1], 400) if sentences else "",
+                          toolGroupIssues={key: issues[key] for key in ("error", "unconfirmed") if key in issues},
+                          toolGroupIssueOffset=issue_offset, toolGroupLatest=latest[run_id] == start)
+            for position in range(start, end):
+                derived = header if position == start else dict(shared, toolGroupHidden=not expanded)
+                derived = dict(derived, stepHeading=self.rows[position]["kind"] == "assistant")
+                derived_rows[position] = derived
+        for position, row in enumerate(self.rows):
+            derived = derived_rows[position] or self.GROUP_DEFAULTS
+            changed = [key for key, value in derived.items() if value != row.get(key)]
+            if changed:
+                row.update({key: derived[key] for key in changed})
+                changes[position] = changed
         self._prune_tool_group_states()
         return changes
 
@@ -864,7 +986,7 @@ class TranscriptModel(QAbstractListModel):
         if len(self.rows) >= self.MAX_ROWS:
             if not self._batch_depth:
                 self.beginRemoveRows(QModelIndex(), 0, 0)
-            self.rows.pop(0)
+            self._count_evicted(self.rows.pop(0))
             self.omitted += 1
             if not self._batch_depth:
                 self.endRemoveRows()
@@ -949,6 +1071,11 @@ class TranscriptModel(QAbstractListModel):
             # A tool identified later (a Codex call naming a Kira tool) changes its group's summary.
             group_changed = group_changed or (self.rows[index]["kind"] == "tool"
                                               and receipt["receiptKind"] != self.rows[index]["receiptKind"])
+            # What the block shows as in progress follows the operation's own receipt.
+            group_changed = group_changed or (self.rows[index]["kind"] == "tool"
+                                              and self.rows[index]["toolGroupCount"] > 0
+                                              and any(receipt[key] != self.rows[index][key]
+                                                      for key in ("receiptLabel", "receiptTarget", "receiptCode")))
             fields.update({key: value for key, value in receipt.items()
                            if value != self.rows[index][key]})
             self.rows[index].update(receipt)
@@ -957,6 +1084,11 @@ class TranscriptModel(QAbstractListModel):
                 fields.update({key: value for key, value in preview.items()
                                if value != self.rows[index][key]})
                 self.rows[index].update(preview)
+        # A sentence inside a block is its note; pictures or audio take it out of the block.
+        group_changed = group_changed or (not self._batch_depth and self.rows[index]["kind"] == "assistant"
+                                          and (self.rows[index]["toolGroupCount"] > 0
+                                               and "body" in fields
+                                               or "attachments" in fields or "audio" in fields))
         changes = self._refresh_tool_groups() if group_changed else {}
         if fields and not self._batch_depth:
             changes[index] = [*fields, *changes.get(index, [])]
@@ -987,8 +1119,9 @@ class TranscriptModel(QAbstractListModel):
         while not self.rows[start]["toolGroupStart"]:
             start -= 1
         for row in self.rows[start:start + self.rows[start]["toolGroupCount"]]:
-            self._tool_group_states[self._tool_group_key(row)] = (
-                expanded, self._tool_group_status(row["status"]))
+            if row["kind"] == "tool":
+                self._tool_group_states[self._tool_group_key(row)] = (
+                    expanded, self._tool_group_status(row["status"]))
         self._emit_role_changes(self._refresh_tool_groups())
 
     @Slot(int, bool)

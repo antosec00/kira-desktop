@@ -112,7 +112,8 @@ def test_the_status_line_follows_what_the_local_model_does(workspace):
                                         path="giochi/index.html", chars=12345))
     assert view.activityLabel == "Il modello sta scrivendo con write_file (giochi/index.html) · 12.345 caratteri"
     emit(view, "tool.started", {"tool_id": "tool", "name": "write_file", "arguments": {"path": "index.html"}})
-    assert view.activityLabel == "Eseguo strumenti…"
+    # The operation in progress is named, as in every provider's turn.
+    assert view.activityLabel == "Sta scrivendo: index.html"
     emit(view, "tool.completed", {"tool_id": "tool", "result": {"ok": True}})
     emit(view, "backend.notice", notice("silent", seconds=61, tool_calls_buffered=False))
     assert view.activityLabel == "Il modello sta lavorando senza mandare testo · 1 min"

@@ -27,7 +27,9 @@ def groups(model, name):
     return [row[name] for row in model.rows]
 
 
-@pytest.mark.parametrize("separator", ["assistant", "user", "notice", "approval", "team", "event"])
+# Kira's own sentences between operations join the turn's block instead (see
+# test_kiras_sentences_between_operations_join_the_turns_block).
+@pytest.mark.parametrize("separator", ["user", "notice", "approval", "team", "event"])
 def test_only_consecutive_tools_from_the_same_run_share_a_header(qapp, separator):
     model = TranscriptModel()
     tool(model, "first")
@@ -118,16 +120,19 @@ def test_append_announces_existing_header_changes_and_publishes_new_row_roles(qa
     assert changed.count() == 1
     first, last, roles = changed.at(0)
     assert first == last == model.index(0)
-    # The header's summary counts the new operation too.
+    # The header's summary counts the new operation too and names it as in progress.
     assert set(roles) == {role(model, "toolGroupCount"), role(model, "toolGroupStatus"),
-                          role(model, "toolGroupKinds")}
+                          role(model, "toolGroupKinds"), role(model, "toolGroupCurrent"),
+                          role(model, "toolGroupCurrentKind"), role(model, "toolGroupCurrentState")}
     assert groups(model, "toolGroupStatus") == ["running", "running"]
     assert groups(model, "toolGroupKinds") == [{"other": 2}, {"other": 2}]
+    assert value(model, 0, "toolGroupCurrent") == "Synthetic tool" and value(model, 1, "toolGroupCurrent") == ""
     changed = QSignalSpy(model.dataChanged)
     model.update(1, status="confermato", body="Completed result")
     assert groups(model, "toolGroupStatus") == ["completed", "completed"]
     assert changed.count() == 2
-    assert changed.at(0)[2] == [role(model, "toolGroupStatus")]
+    assert set(changed.at(0)[2]) == {role(model, "toolGroupStatus"), role(model, "toolGroupCurrent"),
+                                     role(model, "toolGroupCurrentKind"), role(model, "toolGroupCurrentState")}
     assert {role(model, name) for name in ("body", "status", "toolGroupStatus")} <= set(
         changed.at(1)[2])
 
@@ -137,28 +142,29 @@ def test_append_announces_existing_header_changes_and_publishes_new_row_roles(qa
     ("esito non confermato", "unconfirmed"), ("interrupted", "unconfirmed"),
     ("incompleto", "unconfirmed"), ("unknown", "unconfirmed"),
 ])
-def test_new_adverse_outcomes_open_once_and_remain_flagged_after_manual_collapse(
+def test_adverse_outcomes_are_counted_on_the_header_without_opening_the_block(
         qapp, adverse_status, expected):
+    # A block may hold hundreds of steps: a failure flags and counts, a click opens it there.
     model = TranscriptModel()
     tool(model, "one")
     tool(model, "two", status="in esecuzione")
     model.update(1, status=adverse_status, body="Recorded problem")
     assert groups(model, "toolGroupAttention") == [True, True]
-    assert groups(model, "toolGroupExpanded") == [True, True]
+    assert groups(model, "toolGroupExpanded") == [False, False]
     assert groups(model, "toolGroupStatus") == [expected, expected]
-    model.setToolGroupExpanded(0, False)
+    assert value(model, 0, "toolGroupIssues") == {expected: 1}
+    assert value(model, 0, "toolGroupIssueOffset") == 1 and value(model, 1, "toolGroupIssueOffset") == -1
+    model.setToolGroupExpanded(0, True)
     model.update(1, status=adverse_status, body="More detail, same outcome")
-    model.update(0, body="Unrelated completed output update")
     tool(model, "three", status="in esecuzione")
-    assert groups(model, "toolGroupExpanded") == [False] * 3
-    assert groups(model, "toolGroupAttention") == [True] * 3
-    assert groups(model, "toolGroupStatus") == [expected] * 3
     model.update(2, status=adverse_status)
     assert groups(model, "toolGroupExpanded") == [True] * 3
+    assert value(model, 0, "toolGroupIssues") == {expected: 2}
     model.setToolGroupExpanded(0, False)
     model.update(2, status="in esecuzione")
     model.update(2, status=adverse_status)
-    assert groups(model, "toolGroupExpanded") == [True] * 3
+    assert groups(model, "toolGroupExpanded") == [False] * 3
+    assert groups(model, "toolGroupAttention") == [True] * 3
 
 
 def test_error_header_wins_over_other_states_without_claiming_unknown_success(qapp):

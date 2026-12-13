@@ -53,8 +53,7 @@ def test_completed_request_retains_failed_and_missing_tool_receipts_after_window
     completed = emit(view, "tool.completed", {"tool_id": "failed", "name": "search_files", "result": {
         "ok": False, "error": {"code": "FILE_ERROR", "message": "Synthetic path is a file"}}})
     emit(view, "tool.started", {"tool_id": "missing", "name": "browser.tabs", "arguments": {}})
-    # The status line names the operation in progress instead of "Eseguo strumenti…".
-    assert not view.activityHasToolIssues and view.activityLabel == "In corso: Schede del browser"
+    assert not view.activityHasToolIssues and view.activityLabel == "Eseguo strumenti…"
     emit(view, "run.state", {"state": "completed"})
     assert view.runState == "Completato" and view._runs["run"]["state"] == "completed"
     assert view.activityLabel == "Richiesta terminata" and view.activityHasToolIssues

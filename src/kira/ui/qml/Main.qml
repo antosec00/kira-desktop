@@ -1799,10 +1799,17 @@ ApplicationWindow {
                                         window.followOutput = false
                                         var row = item.index
                                         var offset = item.y - contentY
+                                        // A block with a failed step opens at that step.
+                                        var issue = !item.toolGroupExpanded && item.toolGroupIssueOffset > 0 ? row + item.toolGroupIssueOffset : -1
                                         transcriptModel.setToolGroupExpanded(row, !item.toolGroupExpanded)
                                         function restoreAnchor() {
                                             if (item.index !== row) return
                                             conversation.forceLayout()
+                                            if (issue >= 0) {
+                                                conversation.positionViewAtIndex(issue, ListView.Center)
+                                                conversation.rememberReadingAnchor()
+                                                return
+                                            }
                                             var minimum = conversation.originY
                                             var maximum = Math.max(minimum, minimum + conversation.contentHeight - conversation.height)
                                             conversation.contentY = Math.max(minimum, Math.min(maximum, item.y - offset))
@@ -1840,11 +1847,19 @@ ApplicationWindow {
                                         required property string receiptState
                                         required property bool receiptExpanded
                                         required property bool receiptCode
+                                        required property string toolGroupCurrent
+                                        required property string toolGroupCurrentKind
+                                        required property string toolGroupCurrentState
+                                        required property string toolGroupNote
+                                        required property var toolGroupIssues
+                                        required property int toolGroupIssueOffset
+                                        required property bool toolGroupLatest
+                                        required property bool stepHeading
                                         required property int index
                                         property bool showSource: false
                                         property bool pooled: false
                                         // Cached and pooled delegates must never animate offscreen.
-                                        readonly property bool motionAvailable: kind === "tool" && window.chatMotionEnabled && !pooled
+                                        readonly property bool motionAvailable: (kind === "tool" || toolGroupStart) && window.chatMotionEnabled && !pooled
                                             && visible && conversation.opacity > 0 && conversation.height > 0
                                             && workspace.selectedActiveRunId === runId && runId.length > 0
                                         property bool viewportUpdatePending: false
@@ -1909,9 +1924,12 @@ ApplicationWindow {
                                         onTargetXChanged: x = targetX
                                         onXChanged: if (!pooled && x !== targetX) x = targetX
                                         visible: !toolGroupHidden && !pooled
+                                        // Kira's sentence inside a block is a heading there; its message card stays hidden.
+                                        readonly property bool blockSentence: kind === "assistant" && toolGroupCount > 0
                                         height: toolGroupHidden ? 0 : (groupHeader.visible ? groupHeader.height : 0)
                                             + (card.visible ? card.implicitHeight + (groupHeader.visible ? 6 : 0) : 0)
-                                            + (entry.kind === "tool" ? 3 : window.compact ? 12 : 22)
+                                            + (stepHeadingText.visible ? stepHeadingText.implicitHeight + 14 : 0)
+                                            + (entry.kind === "tool" || entry.blockSentence ? 3 : window.compact ? 12 : 22)
                                         ToolGroupHeader {
                                             id: groupHeader
                                             objectName: "toolGroupToggle_" + entry.index
@@ -1920,10 +1938,37 @@ ApplicationWindow {
                                             operationCount: entry.toolGroupCount
                                             expanded: entry.toolGroupExpanded
                                             needsAttention: entry.toolGroupAttention
-                                            outcome: entry.toolGroupStatus
-                                            summaryText: { localization.revision; return entry.toolGroupStart ? kformat.workSummary(entry.toolGroupKinds) : "" }
+                                            // The run's latest block while the run is active: Kira is still at work in it.
+                                            readonly property bool live: entry.toolGroupStart && entry.toolGroupLatest
+                                                && entry.runId.length > 0 && entry.runId === workspace.selectedActiveRunId
+                                            outcome: entry.toolGroupCurrentState || (live ? "running" : entry.toolGroupStatus)
+                                            summaryText: {
+                                                localization.revision; workspace.revision
+                                                if (!entry.toolGroupStart) return ""
+                                                if (!entry.toolGroupLatest) return kformat.workSummary(entry.toolGroupKinds)
+                                                return kformat.turnSummary(entry.toolGroupKinds, live, kformat.humanDuration(
+                                                    live ? (activityIndicator.clockRunning ? activityIndicator.elapsedText : "")
+                                                         : workspace.runDurationText(entry.runId)))
+                                            }
+                                            issueText: { localization.revision; return entry.toolGroupStart ? kformat.issueSummary(entry.toolGroupIssues) : "" }
+                                            currentText: { localization.revision; return live ? kformat.currentAction(entry.toolGroupCurrentKind, entry.toolGroupCurrent) : "" }
+                                            noteText: entry.toolGroupStart && !entry.toolGroupExpanded ? entry.toolGroupNote : ""
                                             motionEnabled: entry.motionAvailable && entry.groupInViewport
                                             onClicked: conversation.toggleToolGroup(entry)
+                                        }
+                                        Text {
+                                            // Kira's sentence inside the turn's block, as a heading before the steps it led to.
+                                            id: stepHeadingText
+                                            objectName: "stepHeading_" + entry.index
+                                            visible: entry.stepHeading && entry.toolGroupExpanded && !entry.toolGroupHidden
+                                            x: 12; width: parent.width - 24
+                                            y: groupHeader.visible ? groupHeader.height + 12 : 10
+                                            text: entry.stepHeading ? entry.body : ""; textFormat: Text.PlainText
+                                            wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight
+                                            font.family: appearance.contentFont.family
+                                            font.pixelSize: appearance.uiFont.pixelSize
+                                            font.weight: Font.DemiBold
+                                            color: appearance.colors.text
                                         }
                                         Rectangle {
                                             id: card
@@ -1933,7 +1978,7 @@ ApplicationWindow {
                                                 headerRow.visible ? messageStatus.implicitWidth : 0)
                                             width: entry.kind === "user" ? Math.min(parent.width * 0.75, Math.max(48, userContentWidth + 28)) : parent.width
                                             x: entry.kind === "user" ? parent.width - width : 0
-                                            visible: entry.toolGroupCount === 0 || entry.toolGroupExpanded
+                                            visible: (entry.toolGroupCount === 0 || entry.toolGroupExpanded) && !entry.blockSentence
                                             y: groupHeader.visible ? groupHeader.height + 6 : 0
                                             implicitHeight: messageColumn.implicitHeight + (entry.kind === "tool" ? 0 : entry.kind === "state" ? 20 : entry.kind === "user" ? 18 : 26)
                                             radius: entry.kind === "user" ? 16 : 14

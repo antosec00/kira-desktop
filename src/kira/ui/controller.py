@@ -2281,7 +2281,10 @@ class Workspace(QObject):
             if (row.get("runId") != run_id or row.get("kind") != "tool"
                     or row.get("receiptState") not in {"running", "waiting"}):
                 continue
-            action = TranscriptModel.receipt_action(row)
+            # The command, or what the operation acts on (a path, a page); an operation with
+            # nothing more specific than its name keeps the general "Eseguo strumenti…".
+            action = (str(row.get("receiptLabel") or "") if row.get("receiptCode")
+                      else str(row.get("receiptTarget") or ""))
             if not action:
                 return ""
             kind = row.get("receiptKind")

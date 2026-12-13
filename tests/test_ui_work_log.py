@@ -91,7 +91,9 @@ def test_work_log_lists_newest_operations_and_files_read_or_changed(qapp, qtbot)
     actions = model.workActions
     assert [action["row"] for action in actions] == [5, 4, 3, 2, 1]
     assert [action["kind"] for action in actions] == ["search", "write", "command", "read", "read"]
-    assert actions[2]["state"] == "error" and actions[2]["target"] == "echo" and actions[2]["error"]
+    # A command names itself (code font), without a separate target.
+    assert actions[2]["state"] == "error" and actions[2]["label"] == "echo prova" and actions[2]["code"]
+    assert actions[2]["target"] == "" and actions[2]["error"]
     # One entry per file, newest first; list_files names a folder, not a file.
     assert model.workFiles == [
         {"path": "README.md", "reads": 1, "writes": 1, "row": 4, "state": "completed"},

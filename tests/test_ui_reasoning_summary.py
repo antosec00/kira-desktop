@@ -275,19 +275,22 @@ def test_reasoning_and_outcome_move_into_kiras_reply(ui, qtbot):
     workspace.transcript.append(kind="tool", title="read_file", body="ok", runId="run", toolId="t1")
     workspace.transcript.append(kind="assistant", title="KIRA", body="Second part", runId="run", status="completo")
     qtbot.wait(180)
-    assert workspace.transcript.firstReplyRows == {"run": 1}
-    # The reasoning is a closed line inside the first reply to its run, not above the composer.
+    # "First part" leads to an operation: it is a heading inside the turn's block, so the
+    # reasoning goes with the first reply shown outside it.
+    assert workspace.transcript.rows[1]["stepHeading"]
+    assert workspace.transcript.firstReplyRows == {"run": 3}
+    # The reasoning is a closed line inside that reply, not above the composer.
     assert not item(root, "reasoningSummaryPanel").property("visible")
-    line = item(root, "messageReasoning_1")
+    line = item(root, "messageReasoning_3")
     assert line.isVisible() and not line.property("expanded")
-    assert not item(root, "messageReasoning_3").isVisible()
-    toggle = item(root, "messageReasoningToggle_1")
+    assert not item(root, "messageReasoning_1").isVisible()
+    toggle = item(root, "messageReasoningToggle_3")
     assert "Ragionamento · Controllo i file" in evaluate(toggle, "contentItem.children[2].text")
-    assert not item(root, "messageReasoningBody_1").isVisible()
+    assert not item(root, "messageReasoningBody_3").isVisible()
     toggle.forceActiveFocus()
     QTest.keyClick(window, Qt.Key.Key_Space)
-    qtbot.waitUntil(lambda: item(root, "messageReasoningBody_1").isVisible())
-    assert item(root, "messageReasoningText_1").property("text").endswith("confronto le fonti.")
+    qtbot.waitUntil(lambda: item(root, "messageReasoningBody_3").isVisible())
+    assert item(root, "messageReasoningText_3").property("text").endswith("confronto le fonti.")
     # A finished run leaves no status row above the composer; its details open from the reply.
     summary(workspace, "**Controllo i file**\n\nLeggo il capitolo e confronto le fonti.", seq=2,
             kind="completed", complete=True)
@@ -295,7 +298,7 @@ def test_reasoning_and_outcome_move_into_kiras_reply(ui, qtbot):
     workspace.changed.emit()
     qtbot.wait(180)
     assert not item(root, "activityStatusRow").isVisible()
-    assert "Ricevuto dal provider" in item(root, "messageReasoningProvenance_1").property("text")
+    assert "Ricevuto dal provider" in item(root, "messageReasoningProvenance_3").property("text")
     assert item(root, "messageDuration_3").property("text") == "00:04"
     details = item(root, "messageRunDetails_3")
     assert evaluate(details, "Accessible.name") == "Apri dettagli esecuzione"

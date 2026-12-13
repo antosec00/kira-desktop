@@ -51,6 +51,61 @@ QtObject {
         if (alone) return n === 1 ? qsTr("svolto 1 operazione") : qsTr("svolto %1 operazioni").arg(n)
         return n === 1 ? qsTr("svolto 1 altra operazione") : qsTr("svolto %1 altre operazioni").arg(n)
     }
+    // The block of a turn's work: "Al lavoro da 1 h 12 min · 32 comandi · 3 file letti".
+    function workCountPhrase(kind, count) {
+        const n = Number(count) || 0
+        switch (String(kind || "")) {
+        case "read": return n === 1 ? qsTr("1 file letto") : qsTr("%1 file letti").arg(n)
+        case "write": return n === 1 ? qsTr("1 file scritto") : qsTr("%1 file scritti").arg(n)
+        case "search": return n === 1 ? qsTr("1 ricerca") : qsTr("%1 ricerche").arg(n)
+        case "command": return n === 1 ? qsTr("1 comando") : qsTr("%1 comandi").arg(n)
+        case "web": return n === 1 ? qsTr("1 operazione sul web") : qsTr("%1 operazioni sul web").arg(n)
+        }
+        return n === 1 ? qsTr("1 altra operazione") : qsTr("%1 altre operazioni").arg(n)
+    }
+    function workCounts(kinds) {
+        const counts = kinds || ({})
+        // Commands first: in a long piece of work they are most of what happens.
+        return ["command", "read", "write", "search", "web", "other"].filter(function(kind) { return Number(counts[kind]) > 0 })
+            .map(function(kind) { return workCountPhrase(kind, counts[kind]) }).join(" · ")
+    }
+    // A run's clock ("01:12:05", "04:09") in words: "1 h 12 min", "4 min", "35 s".
+    function humanDuration(clock) {
+        const parts = String(clock || "").split(":").map(Number)
+        if (parts.length < 2 || parts.length > 3 || parts.some(isNaN)) return ""
+        const hours = parts.length === 3 ? parts[0] : 0
+        const minutes = parts[parts.length - 2]
+        if (hours > 0) return qsTr("%1 h %2 min").arg(hours).arg(minutes)
+        return minutes > 0 ? qsTr("%1 min").arg(minutes) : qsTr("%1 s").arg(parts[parts.length - 1])
+    }
+    function turnSummary(kinds, live, duration) {
+        // Without a recorded duration a finished block says what Kira did, as before.
+        if (!live && !duration) return workSummary(kinds)
+        const counts = workCounts(kinds)
+        const head = live ? (duration ? qsTr("Al lavoro da %1").arg(duration) : qsTr("Al lavoro"))
+            : qsTr("Ha lavorato %1").arg(duration)
+        return counts ? head + " · " + counts : head
+    }
+    function issueSummary(issues) {
+        const counts = issues || ({})
+        const parts = []
+        const errors = Number(counts.error) || 0
+        const unconfirmed = Number(counts.unconfirmed) || 0
+        if (errors) parts.push(errors === 1 ? qsTr("1 errore") : qsTr("%1 errori").arg(errors))
+        if (unconfirmed) parts.push(unconfirmed === 1 ? qsTr("1 esito non confermato") : qsTr("%1 esiti non confermati").arg(unconfirmed))
+        return parts.join(" · ")
+    }
+    // The operation in progress, as the status line names it.
+    function currentAction(kind, text) {
+        if (!text) return ""
+        switch (String(kind || "")) {
+        case "command": return qsTr("Sta eseguendo: %1").arg(text)
+        case "read": return qsTr("Sta leggendo: %1").arg(text)
+        case "write": return qsTr("Sta scrivendo: %1").arg(text)
+        case "search": return qsTr("Sta cercando: %1").arg(text)
+        }
+        return qsTr("In corso: %1").arg(text)
+    }
     function workSummary(kinds) {
         const counts = kinds || ({})
         const present = workKinds.filter(function(kind) { return Number(counts[kind]) > 0 })
