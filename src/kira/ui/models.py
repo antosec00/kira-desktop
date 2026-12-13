@@ -946,11 +946,11 @@ class TranscriptModel(QAbstractListModel):
             if run_id not in counted:
                 # The run's operations that left the window belong to its first block shown.
                 counted.add(run_id)
-                for key, value in self._evicted_work.get(run_id, {}).items():
-                    if key.startswith("issue:"):
-                        issues[key[6:]] = issues.get(key[6:], 0) + value
+                for entry, value in self._evicted_work.get(run_id, {}).items():
+                    if entry.startswith("issue:"):
+                        issues[entry[6:]] = issues.get(entry[6:], 0) + value
                     else:
-                        kinds[key] = kinds.get(key, 0) + value
+                        kinds[entry] = kinds.get(entry, 0) + value
             current = current_kind = current_state = ""
             for member in reversed(tools):
                 member_status = self._tool_group_status(member["status"])
