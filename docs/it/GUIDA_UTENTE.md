@@ -130,7 +130,8 @@ l'ultima e quando l'hai usata.
 Mentre Kira lavora, la riga di stato dice cosa sta facendo (legge, esegue,
 scrive), da quanti secondi e, con Kira Cloud, la quota del mese. A riposo mostra
 il permesso del progetto con un pallino: verde **Sola lettura**, giallo
-**Scrittura nel progetto**, rosso **Host fidato** e **Accesso completo**. Gli
+**Scrittura nel progetto**, arancione **Host fidato**, rosso **Accesso
+completo**. Gli
 strumenti di un turno hanno una riga ciascuno, con il risultato in breve; le
 modifiche ai file mostrano le prime righe cambiate, con i numeri di riga.
 **Ctrl+O** apre i dettagli: durante una decisione quelli della decisione, negli
@@ -139,13 +140,17 @@ e tutte le modifiche.
 
 La scheda del terminale segue Kira: «Kira · lavora», «Kira · aspetta te»,
 «Kira · finito»; in Windows Terminal gira anche il cerchio di avanzamento.
-Quando chiudi Kira Terminal la scheda riprende il titolo di prima, dove il
-terminale lo permette. Se un lavoro dura più di 30 secondi, alla fine il
-terminale suona: `/suono` spegne o riaccende il suono. `/animazioni` spegne o
+Quando chiudi Kira Terminal, anche dall'esterno, la scheda riprende il titolo di
+prima, dove il terminale lo permette; altrimenti resta senza titolo. Dopo più di
+30 secondi di lavoro il terminale suona quando Kira finisce o si ferma ad
+aspettare una tua decisione; non suona se l'hai fermata tu (Esc, Ctrl+C).
+`/suono` spegne o riaccende il suono. `/animazioni` spegne o
 riaccende le animazioni; restano spente anche con **Riduci le animazioni**
 della finestra o avviando Kira Terminal con `KIRA_TERMINAL_ANIMATIONS=0`. Le
 due scelte restano per i prossimi avvii. Con `NO_COLOR` Kira Terminal non usa
-colori; con meno colori (256 o 16) usa quelli che il terminale mostra.
+colori; con meno colori (256 o 16) usa quelli che il terminale mostra. Nella
+vecchia console di Windows (fuori da Windows Terminal) usa solo simboli che il
+suo carattere ha: per esempio `›` invece di `❯`.
 
 In `/provider`, **Ctrl+A** apre l'account del provider scelto. Kira Cloud e
 Codex si collegano dal browser; per Codex c'è anche l'accesso con un codice da
@@ -156,8 +161,9 @@ Quando Kira chiede una decisione, niente di quello che scrivi la prende: le
 scelte si attivano dopo un secondo senza scrivere, e serve la lettera (**s**
 consenti una volta, **a** sempre, dove la finestra lo offre, **n** rifiuta) o
 **↑↓**, poi **Invio**; una lettera seguita da altro testo resta nel campo. Il
-riquadro della decisione riassume la richiesta (comando, perché, cartella);
-**Ctrl+O** mostra tutti i dettagli.
+riquadro della decisione riassume la richiesta (comando, perché, cartella): un
+percorso lungo va a capo, e se il comando supera tre righe il riquadro dice
+quante ne mancano; **Ctrl+O** mostra tutti i dettagli.
 
 `kira -p "richiesta"` manda una sola richiesta e stampa la risposta, per gli
 script; con `--json` stampa un oggetto JSON. In questa modalità le decisioni
