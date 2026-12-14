@@ -182,7 +182,7 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
         await connection.open()
     except ServiceProblem as exc:
         return fail("SERVICE_UNAVAILABLE", str(exc))
-    for notice in connection.notices:
+    for notice in connection.take_notices():
         err.write(notice + "\n")
     try:
         await workspace.load_projects()

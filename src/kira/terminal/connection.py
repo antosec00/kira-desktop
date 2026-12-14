@@ -127,6 +127,11 @@ class Connection:
         #: What happened while starting that the person must read (shown once).
         self.notices: list[str] = []
 
+    def take_notices(self) -> list[str]:
+        """The notices not shown yet: each one is shown once, at the start or after reconnecting."""
+        notices, self.notices = self.notices, []
+        return notices
+
     async def open(self, *, start: bool = True) -> Json:
         try:
             if start:

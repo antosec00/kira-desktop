@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
@@ -444,3 +445,54 @@ def test_json_names_kira_cloud_models_by_kiras_ids_only():
     workspace.model = "supplier/glm-5.4"
     data = summary(workspace, None, ok=True, error=None)  # type: ignore[arg-type]
     assert "supplier" not in json.dumps(data)
+
+
+async def test_a_service_replaced_while_reconnecting_is_said(monkeypatch):
+    from kira.terminal import start
+    from kira.terminal.connection import replaced_text
+
+    said = []
+
+    class Connection:
+        alive = False
+        notices: list = []
+
+        def take_notices(self):
+            notices, self.notices = self.notices, []
+            return notices
+
+        async def close(self):
+            pass
+
+        async def open(self):
+            self.alive = True
+            self.notices = [replaced_text("0.45.1")]
+
+    class Workspace:
+        _pump = None
+        active_turn = None
+        problem = ""
+        connection = Connection()
+
+        def start_pump(self):
+            pass
+
+        def say(self, text, level="info"):
+            said.append((level, text))
+
+    class UI:
+        workspace = Workspace()
+
+        def changed(self):
+            pass
+
+    monkeypatch.setattr(start, "RECONNECT_SECONDS", 0)
+    watcher = asyncio.create_task(start.keep_connected(UI()))  # type: ignore[arg-type]
+    for _ in range(100):
+        await asyncio.sleep(0.01)
+        if len(said) >= 2:
+            break
+    watcher.cancel()
+    assert said[0][1] == "Di nuovo collegato al servizio di Kira."
+    assert said[1] == ("warning", replaced_text("0.45.1"))
+    assert "0.45.1" in said[1][1]

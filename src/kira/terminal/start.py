@@ -96,6 +96,9 @@ async def keep_connected(ui: TerminalUI) -> None:
                 await workspace.request("run.subscribe", {"run_id": turn.id, "after_seq": turn.cursor})
                 await workspace._catch_up(turn)
         workspace.say(tr("Di nuovo collegato al servizio di Kira."))
+        # A service of another version, idle, may have been replaced while reconnecting: say so.
+        for notice in connection.take_notices():
+            workspace.say(notice, "warning")
 
 
 async def run_interactive(*, continue_last: bool) -> int:
@@ -142,7 +145,7 @@ async def run_interactive(*, continue_last: bool) -> int:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(workspace.refresh_kira_cloud(), 8)
         ui.commit(header(workspace))
-        for notice in connection.notices:
+        for notice in connection.take_notices():
             workspace.say(notice, "warning")
         if workspace.parent_notice():
             host = str(workspace.project.get("permission")) in {"trusted_host", "full_access"}
