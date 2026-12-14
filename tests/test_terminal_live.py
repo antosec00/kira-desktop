@@ -7,23 +7,30 @@ on Linux and macOS.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import re
 import select
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 import pytest
 
 from kira.client import Client
+from kira.terminal.app import SPINNER
 from kira.domain.paths import Paths
 from test_ui_support import isolated_service_environment, start_service, stop_service
 
 FIXTURE = Path(__file__).parent / "fixtures/terminal_service.py"
 PAGE = '<a href="/contatto">Contatti</a>\n<a href="/">Home</a>\n'
+#: The empty composer, drawn in full above the status line whenever the conversation is redrawn.
+COMPOSER = "Scrivi a Kira…"
+#: Part of the status line's hint while Kira works.
+BUSY = "Esc interrompe"
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()][0-9A-Za-z]|\x1b[=>]|\r")
 
 
@@ -166,11 +173,47 @@ class Screen:
     def text(self):
         return ANSI.sub("", self.raw.decode("utf-8", "replace"))
 
-    def until(self, needle, timeout=20):
+    def mark(self):
+        """A point in the output: ``until(…, after=mark)`` looks only at what came after it."""
+        return len(self.text)
+
+    def until(self, needle, timeout=20, after=0):
         end = time.monotonic() + timeout
-        while needle not in self.text and time.monotonic() < end:
+        while needle not in self.text[after:] and time.monotonic() < end:
             self.read(0.2)
-        assert needle in self.text, self.text[-3000:]
+        assert needle in self.text[after:], self.failure(f"never saw {needle!r}")
+
+    def idle(self, after=0, timeout=20):
+        """Kira is not working and the conversation is on screen: the idle status line is the last one."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            text = self.text
+            start = text.rfind(COMPOSER)
+            status = text[start + len(COMPOSER):].strip() if start >= after else ""
+            # The idle status line (the project's permission, and the hints when they fit) is drawn
+            # in full after the composer; while Kira works it has a spinner and «Esc interrompe».
+            if len(status) > 4 and BUSY not in status and not any(frame in status for frame in SPINNER):
+                return
+            self.read(0.2)
+        raise AssertionError(self.failure("Kira never went back to idle"))
+
+    def exits(self, timeout=10):
+        """The process ends by itself within ``timeout`` seconds."""
+        end = time.monotonic() + timeout
+        while self.process.poll() is None and time.monotonic() < end:
+            self.read(0.1)
+        assert self.process.poll() is not None, self.failure("still running")
+        return self.process.returncode
+
+    def failure(self, what):
+        """What the screen showed last (about 4000 characters), kept for whoever reads the failure."""
+        tail = self.text[-4000:]
+        folder = Path(os.environ.get("KIRA_TERMINAL_SCREENS") or tempfile.gettempdir())
+        with contextlib.suppress(OSError):
+            folder.mkdir(parents=True, exist_ok=True)
+            name = re.sub(r"[^\w.-]+", "_", os.environ.get("PYTEST_CURRENT_TEST", "screen").split(" ")[0])
+            (folder / f"kira-terminal-{name}-{os.getpid()}.txt").write_text(tail, encoding="utf-8")
+        return f"{what}; last screen:\n{tail}"
 
     def send(self, keys):
         for key in re.findall(r"<[a-z-]+>|.", keys, re.S):
@@ -212,28 +255,33 @@ def test_interactive_conversation_with_tools_approval_and_stop(service):
         screen.read(0.3)
         assert "Decisione ricevuta" not in screen.text  # a letter chooses, Enter decides
         screen.send("<enter>")
+        mark = screen.mark()
         screen.until("Decisione ricevuta: accept.")
-        screen.read(1.5)  # the turn ends after the receipt; a message sent before would be guidance
+        screen.idle(after=mark)  # the turn has ended: a message sent before would be guidance
         screen.send("domanda<enter>")
         screen.until("Che colore preferisci")
         screen.read(1.2)  # a question too counts keys only after a moment
         screen.send("2<enter>")
+        mark = screen.mark()
         screen.until("'Blu'")
-        screen.read(1.5)  # as above: the next request starts a turn only once this one ended
+        screen.idle(after=mark)
         screen.send("lento<enter>")
         screen.until("parola3")
         screen.send("<esc>")
         screen.until("Annullato")
+        mark = screen.mark()
         screen.send("riga uno<alt-enter>riga due<enter>")
-        screen.until("› riga uno")
-        screen.until("riga due")
-        screen.read(2.5)  # let that answer finish: leaving during a turn only warns
+        screen.until("› riga uno", after=mark)
+        screen.until("riga due", after=mark)
+        screen.until("corretto", after=mark)  # the answer to it
+        screen.idle(after=mark)  # leaving while Kira works only warns
         screen.send("/chat<enter>")
         screen.until("Chat di «sito»")
+        mark = screen.mark()
         screen.send("<esc>")
-        screen.read(0.5)
+        screen.idle(after=mark)  # the conversation is back on screen
         screen.send("<c-d>")
-        assert screen.process.wait(timeout=10) == 0
+        assert screen.exits() == 0
     finally:
         screen.close()
 
@@ -380,6 +428,32 @@ def test_writing_after_a_pause_during_a_decision_loses_no_letter(service):
         screen.close()
 
 
+def test_a_message_sent_right_after_stopping_is_a_new_turn_that_ends(service):
+    """Esc, «Annullato», and at once a new message: it starts its own turn, which ends normally."""
+    call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                              "model": "modello-di-prova", "settings": {"tools": True},
+                                              "handoff": "New session"})
+    screen = Screen(service)
+    try:
+        screen.until("Scrivi a Kira")
+        for _round in range(3):
+            mark = screen.mark()
+            screen.send("lento<enter>")
+            screen.until("parola3", after=mark)
+            screen.send("<esc>")
+            screen.until("Annullato", after=mark)
+            mark = screen.mark()
+            screen.send("subito dopo<enter>")
+            screen.until("corretto", after=mark)  # the fixture's answer to a new request
+            screen.idle(after=mark)
+            for lost in ("In coda", "Indicazioni", "non riuscito", "Ho ricevuto le indicazioni"):
+                assert lost not in screen.text[mark:], screen.failure(lost)
+        screen.send("<c-d>")
+        assert screen.exits() == 0
+    finally:
+        screen.close()
+
+
 def test_text_written_before_a_question_is_not_its_answer_unless_confirmed(service):
     """Guidance being written when Kira asks something: Enter does not silently make it the answer."""
     call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
@@ -441,7 +515,7 @@ def test_leaving_while_kira_works_warns_first(service):
         assert screen.process.poll() is None  # only a warning
         assert "Exception" not in screen.text
         screen.send("<c-d>")
-        assert screen.process.wait(timeout=10) == 0
+        assert screen.exits() == 0
         screen.read(0.5)
         assert "Kira continua a lavorare" in screen.text
     finally:
@@ -457,6 +531,6 @@ def test_ctrl_c_twice_quits_with_a_warning_in_between(service):
         screen.read(0.8)
         assert screen.process.poll() is None and "Exception" not in screen.text
         screen.send("\x03")
-        assert screen.process.wait(timeout=10) == 0
+        assert screen.exits() == 0
     finally:
         screen.close()
