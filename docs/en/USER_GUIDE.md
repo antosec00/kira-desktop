@@ -121,8 +121,29 @@ The conversation stays in the terminal's history; below are the text field and
 a status line. **Enter** sends, **Alt+Enter** or **Ctrl+J** (or `\` and
 **Enter**) starts a new line, **Esc** stops Kira, **/** opens the commands
 (`/chat`, `/new`, `/projects`, `/model`, `/usage`, `/permissions`, `/providers`,
-`/help`, `/exit`) and **@** suggests the project's files and folders.
-`kira -c` continues the project's latest chat, even one started in the window.
+`/sound`, `/animations`, `/help`, `/exit`) and **@** suggests the project's
+files and folders. `kira -c` continues the project's latest chat, even one
+started in the window: at start, in a project that already has chats, Kira
+Terminal names the last one and when you used it.
+
+While Kira works, the status line says what it is doing (reading, running,
+writing), for how many seconds and, with Kira Cloud, the month's quota. At rest
+it shows the project's permission with a dot: green **Read only**, yellow
+**Project write**, red **Trusted host** and **Full access**. A turn's tools
+take one line each, with the result in short; changes to files show the first
+changed lines, with their line numbers. **Ctrl+O** opens the details: during a
+decision, the decision's; otherwise the tools of the last turn, with the whole
+commands, their output and every change.
+
+The terminal tab follows Kira: «Kira · working», «Kira · waiting for you»,
+«Kira · done»; in Windows Terminal the progress ring turns too. When Kira
+Terminal closes, the tab gets back its previous title where the terminal
+allows it. When a job takes more than 30 seconds, the terminal sounds at the
+end: `/sound` turns the sound off or on again. `/animations` turns the
+animations off or on; they also stay off with the window's **Reduce
+motion** or when Kira Terminal starts with `KIRA_TERMINAL_ANIMATIONS=0`.
+Both choices are kept for the next starts. With `NO_COLOR` Kira Terminal uses
+no colors; with fewer colors (256 or 16) it uses those the terminal shows.
 
 In `/providers`, **Ctrl+A** opens the chosen provider's account. Kira Cloud and
 Codex sign in from the browser; Codex can also sign in with a code entered on
@@ -132,7 +153,8 @@ Kira says so and how to sign in again.
 When Kira asks for a decision, nothing you type takes it: the choices become
 active after a second without typing, and they need their letter (**y** allow
 once, **a** always, where the window offers it, **n** decline) or **↑↓**, then
-**Enter**; a letter followed by more text stays in the field. **Ctrl+O** shows all the details.
+**Enter**; a letter followed by more text stays in the field. The decision's box
+sums up the request (command, why, folder); **Ctrl+O** shows all the details.
 
 `kira -p "request"` sends one request and prints the answer, for scripts; with
 `--json` it prints one JSON object. In this mode the decisions Kira asks for
