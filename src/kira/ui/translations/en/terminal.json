@@ -45,6 +45,7 @@
   "Il provider {provider} è spento: accendilo con /provider.": "The {provider} provider is off: turn it on with /providers.",
   "Il servizio di Kira acceso è la versione {service}, Kira Terminal è la {terminal}. Quando Kira ha finito il lavoro in corso, fermalo con «kira-desktop stop-service» e riprova.": "The running Kira service is version {service}, Kira Terminal is {terminal}. When Kira has finished its current work, stop it with “kira-desktop stop-service” and try again.",
   "Il servizio di Kira non ha risposto in tempo. Riprova.": "The Kira service did not answer in time. Try again.",
+  "Il servizio di Kira {old} era acceso ma non lavorava: Kira lo ha fermato e ha avviato la {new}. Se la finestra di Kira {old} è aperta, chiudila e riaprila.": "The Kira {old} service was running but idle: Kira stopped it and started {new}. If the Kira {old} window is open, close it and open it again.",
   "Il testo ricevuto è troppo lungo (oltre {count} caratteri).": "The text received is too long (over {count} characters).",
   "Il token resta nascosto mentre lo incolli.": "The token stays hidden while you paste it.",
   "Immagine allegata: {name}. Parte con il prossimo messaggio.": "Image attached: {name}. It goes with the next message.",

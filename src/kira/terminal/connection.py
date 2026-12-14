@@ -61,13 +61,27 @@ async def _reachable(paths: Paths) -> Json | None:
         await client.close()
 
 
-async def start_service(paths: Paths) -> None:
-    """Make sure a service answers on ``paths``; start it the way this Kira is installed."""
+def replaced_text(old_version: Any) -> str:
+    return tr("Il servizio di Kira {old} era acceso ma non lavorava: Kira lo ha fermato e ha avviato la {new}. "
+              "Se la finestra di Kira {old} è aperta, chiudila e riaprila.", old=str(old_version or "?"),
+              new=__version__)
+
+
+async def start_service(paths: Paths) -> str:
+    """Make sure a service answers on ``paths``; start it the way this Kira is installed.
+
+    Returns what the person must know about it: an idle service of another version that
+    was stopped and replaced (the window does the same, but the terminal says it).
+    """
     if not installed_unit_applies():
+        before = await _reachable(paths)
         await ensure_service(paths)
-        return
+        version = (before or {}).get("app_version")
+        if before is not None and version and version != __version__:
+            return replaced_text(version)
+        return ""
     if await _reachable(paths) is not None:
-        return
+        return ""
     started = False
     with contextlib.suppress(OSError, TimeoutError):
         process = await asyncio.create_subprocess_exec(
@@ -80,7 +94,7 @@ async def start_service(paths: Paths) -> None:
         _start_installed_detached(paths)
     for _ in range(150):
         if await _reachable(paths) is not None:
-            return
+            return ""
         await asyncio.sleep(0.1)
     raise ConnectionError("Kira service did not start")
 
@@ -108,11 +122,15 @@ class Connection:
         self.client: Client | None = None
         self.hello: Json = {}
         self.settings: Json = {}
+        #: What happened while starting that the person must read (shown once).
+        self.notices: list[str] = []
 
     async def open(self, *, start: bool = True) -> Json:
         try:
             if start:
-                await asyncio.wait_for(start_service(self.paths), START_SECONDS)
+                notice = await asyncio.wait_for(start_service(self.paths), START_SECONDS)
+                if notice:
+                    self.notices.append(notice)
             client = Client(self.paths)
             self.hello = await asyncio.wait_for(client.connect(), 15)
         except KiraError as exc:

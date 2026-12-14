@@ -371,3 +371,21 @@ def test_the_installed_service_starts_in_its_own_folder(monkeypatch, tmp_path):
     connection._start_installed_detached(paths)
     assert seen["command"][:2] == ["/usr/bin/python3", "-I"]
     assert seen["cwd"] == str(paths.state)
+
+
+async def test_an_idle_service_of_another_version_is_replaced_and_said(monkeypatch, tmp_path):
+    from kira.domain.paths import Paths
+    from kira.terminal import connection
+
+    monkeypatch.setenv("KIRA_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(connection, "installed_unit_applies", lambda: False)
+    found = [{"app_version": "0.45.1"}]
+    monkeypatch.setattr(connection, "_reachable", lambda paths: _value(found.pop() if found else None))
+    monkeypatch.setattr(connection, "ensure_service", lambda paths: _value(None))
+    notice = await connection.start_service(Paths.from_env())
+    assert "0.45.1" in notice and connection.__version__ in notice and "fermato" in notice
+    assert await connection.start_service(Paths.from_env()) == ""  # none before: nothing to say
+
+
+async def _value(value):
+    return value

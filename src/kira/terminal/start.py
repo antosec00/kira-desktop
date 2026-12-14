@@ -142,6 +142,8 @@ async def run_interactive(*, continue_last: bool) -> int:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(workspace.refresh_kira_cloud(), 8)
         ui.commit(header(workspace))
+        for notice in connection.notices:
+            workspace.say(notice, "warning")
         if workspace.parent_notice():
             host = str(workspace.project.get("permission")) in {"trusted_host", "full_access"}
             workspace.say(workspace.parent_notice(), "warning" if host else "info")
