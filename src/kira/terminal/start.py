@@ -14,7 +14,7 @@ from pathlib import Path
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import ANSI
-from rich.console import Group, RenderableType
+from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
 from rich.text import Text
 
 from kira.domain.contracts import KiraError
@@ -224,9 +224,31 @@ def welcome(session: dict) -> RenderableType:
     when = ago(str(session.get("updated_at") or session.get("created_at") or ""))
     if when:
         line.append("  ·  " + when, style=rd.MUTED)
-    line.append("  ·  " + tr("per continuarla:") + " ", style=rd.MUTED)
-    line.append("kira -c", style=f"bold {rd.ACCENT}")
-    return Group(line, Text(""))
+    hint = Text.assemble((tr("per continuarla:") + " ", rd.MUTED), ("kira -c", f"bold {rd.ACCENT}"))
+    return Group(Welcome(line, hint), Text(""))
+
+
+class Welcome:
+    """The last chat, then «per continuarla: kira -c» on the same line when it fits, else on its own.
+
+    The command is never split: a copied «kira» without its «-c» would open a new chat.
+    """
+
+    def __init__(self, line: Text, hint: Text):
+        self.line, self.hint = line, hint
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        together = Text.assemble(self.line, ("  ·  ", rd.MUTED), self.hint)
+        if together.cell_len <= options.max_width:
+            yield together
+            return
+        yield self.line
+        if self.hint.cell_len <= options.max_width:
+            yield self.hint
+        else:
+            command = self.hint.plain.rsplit(" ", 2)
+            yield Text(" ".join(command[:-2]), style=rd.MUTED)
+            yield Text(" ".join(command[-2:]), style=f"bold {rd.ACCENT}", no_wrap=True)
 
 
 def main(*, continue_last: bool = False) -> int:

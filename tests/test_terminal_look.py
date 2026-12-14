@@ -367,6 +367,14 @@ def test_the_last_chat_is_said_with_when():
     line = strip_ansi(render.Renderer(width=100, color=False).ansi(welcome({"title": "Il sito",
                                                                            "updated_at": now.isoformat()})))
     assert line.startswith("Ultima chat: «Il sito»") and line.rstrip().endswith("per continuarla: kira -c")
+    # Narrower: «kira -c» is never split; the hint goes on a line of its own.
+    for width in (20, 30, 40, 50, 60, 70, 80):
+        for title in ("Il sito", "Sistema il link nella pagina dei contatti 漢字テスト 🐕",
+                      *("Chat " + "x" * length for length in range(0, 40, 3))):
+            shown = strip_ansi(render.Renderer(width=width, color=False).ansi(
+                welcome({"title": title, "updated_at": now.isoformat()}))).splitlines()
+            assert any(row.strip().endswith("kira -c") for row in shown), (width, shown)
+            assert not any(row.rstrip().endswith("kira") for row in shown), (width, shown)
 
 
 LONG_PATH = "/home/utente/progetti/siti/" + "un-percorso-molto-lungo-" * 2 + "fino-al-file-finale.xhtml"
