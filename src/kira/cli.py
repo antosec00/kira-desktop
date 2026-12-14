@@ -125,10 +125,11 @@ def main(argv: list[str] | None = None, entry: str = "desktop") -> int:
     sub.add_parser("browser-install", help="Download Kira's isolated Chromium engine for the selected profile")
     sub.add_parser("service-stopped", help="Record why the service stopped (run by the systemd unit after a stop)")
     args = parser.parse_args(arguments)
+    if (args.as_json or args.allow or args.model) and args.prompt is None:
+        # Script options never open a window or a terminal by themselves, with either name.
+        parser.error("--json, --consenti and --modello work with -p")
     if args.command is None and not args.spotlight and not args.background and not args.window and (
             terminal or args.terminal or args.continue_last or args.prompt is not None):
-        if (args.as_json or args.allow or args.model) and args.prompt is None:
-            parser.error("--json, --consenti and --modello work with -p")
         from kira.terminal import libraries_missing, main as terminal_run
 
         missing = libraries_missing()

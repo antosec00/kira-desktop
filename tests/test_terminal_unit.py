@@ -76,8 +76,11 @@ def test_kira_is_the_terminal_and_kira_desktop_the_window(monkeypatch, capsys):
         {"window": {"background": False}},
         {"window": {"background": False}},
     ]
-    with pytest.raises(SystemExit):
-        cli.terminal_main(["--json"])
+    for options in (["--json"], ["--consenti"], ["--modello", "m"], ["--finestra", "--json"]):
+        for start in (cli.terminal_main, cli.main):  # kira and kira-desktop: never a window or a terminal
+            with pytest.raises(SystemExit):
+                start(options)
+    assert len(calls) == 5
     with pytest.raises(SystemExit):
         cli.terminal_main(["--version"])
     assert capsys.readouterr().out.strip().startswith("Kira Terminal ")
@@ -385,10 +388,6 @@ async def test_an_idle_service_of_another_version_is_replaced_and_said(monkeypat
     notice = await connection.start_service(Paths.from_env())
     assert "0.45.1" in notice and connection.__version__ in notice and "fermato" in notice
     assert await connection.start_service(Paths.from_env()) == ""  # none before: nothing to say
-
-
-async def _value(value):
-    return value
 
 
 def test_script_output_never_shows_the_profiles_paths(tmp_path, monkeypatch):
