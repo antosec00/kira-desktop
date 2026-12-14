@@ -121,10 +121,34 @@ The conversation stays in the terminal's history; below are the text field and
 a status line. **Enter** sends, **Alt+Enter** or **Ctrl+J** (or `\` and
 **Enter**) starts a new line, **Esc** stops Kira, **/** opens the commands
 (`/chat`, `/new`, `/projects`, `/model`, `/usage`, `/permissions`, `/providers`,
-`/sound`, `/animations`, `/help`, `/exit`) and **@** suggests the project's
-files and folders. `kira -c` continues the project's latest chat, even one
-started in the window: at start, in a project that already has chats, Kira
-Terminal names the last one and when you used it.
+`/sound`, `/animations`, `/mouse`, `/help`, `/exit`) and **@** suggests the
+project's files and folders. `kira -c` continues the project's latest chat, even
+one started in the window: at start, in a project that already has chats, Kira
+Terminal names the last one and when you used it. Kira Terminal starts on a
+clean screen: what was there goes up into the terminal's history, nothing is
+erased (not with `kira -p` or `TERM=dumb`).
+
+The text field works like an ordinary text field. **Shift+arrows** select, with
+**Ctrl+Shift+←/→** by words and **Shift+Home/End** to the edge; with the mouse a
+click moves the cursor, dragging selects and a double click selects a word. With
+text selected, typing or pasting (the terminal's **Ctrl+V**) replaces it,
+**Backspace** and **Del** delete it, **Ctrl+C** copies it and **Ctrl+X** cuts it
+(**Ctrl+Y** puts it back); without a selection **Ctrl+C** works as before.
+**Esc** clears the selection and, while Kira works, stops it: **Esc** always
+stops Kira. Copies go to the clipboard through OSC 52, which Windows Terminal
+understands; on a Linux desktop also through `wl-copy`, `xclip` or `xsel`, when
+they are there. Kira says «Copied» only when it knows (Windows Terminal, or the
+system's tool succeeded); otherwise it says the text is on the clipboard only if
+the terminal handles it.
+
+The wheel always scrolls the terminal's history: Kira leaves it the mouse, and so
+does a click on the conversation, so you select and copy it by dragging as
+usual; the first key you press brings the mouse back to the field. Windows
+Terminal's **Shift+drag** and **Shift+wheel** always work. The first right click
+(which pastes in Windows Terminal) also leaves the mouse to the terminal: the
+second one pastes, and **Ctrl+V** always does. `/mouse no` always leaves the
+mouse to the terminal (**Shift+arrows** still select in the field); `/mouse yes`
+turns it back on, and it is on by default.
 
 While Kira works, the status line says what it is doing (reading, running,
 writing), for how many seconds and, with Kira Cloud, the month's quota. At rest
@@ -144,8 +168,8 @@ your decision; not when you stopped it (Esc, Ctrl+C). `/sound` turns the sound
 off or on again. `/animations` turns the
 animations off or on; they also stay off with the window's **Reduce
 motion** or when Kira Terminal starts with `KIRA_TERMINAL_ANIMATIONS=0`.
-Both choices are kept for the next starts. With `NO_COLOR` Kira Terminal uses
-no colors; with fewer colors (256 or 16) it uses those the terminal shows. In
+The choices of `/sound`, `/animations` and `/mouse` are kept for the next
+starts. With `NO_COLOR` Kira Terminal uses no colors; with fewer colors (256 or 16) it uses those the terminal shows. In
 the old Windows console (outside Windows Terminal) it uses only signs its font
 has: for example `›` instead of `❯`.
 

@@ -122,10 +122,34 @@ La conversazione resta nella cronologia del terminale; sotto ci sono il campo di
 scrittura e una riga di stato. **Invio** invia, **Alt+Invio** o **Ctrl+J** (oppure
 `\` e **Invio**) va a capo, **Esc** ferma Kira, **/** apre i comandi (`/chat`,
 `/nuova`, `/progetti`, `/modello`, `/quota`, `/permessi`, `/provider`, `/suono`,
-`/animazioni`, `/aiuto`, `/esci`) e **@** suggerisce file e cartelle del
+`/animazioni`, `/mouse`, `/aiuto`, `/esci`) e **@** suggerisce file e cartelle del
 progetto. `kira -c` riprende l'ultima chat del progetto, anche se iniziata nella
 finestra: all'avvio, in un progetto che ha già delle chat, Kira Terminal ricorda
-l'ultima e quando l'hai usata.
+l'ultima e quando l'hai usata. All'avvio Kira Terminal parte a schermo pulito:
+quello che c'era sale nella cronologia del terminale, senza cancellare niente
+(non con `kira -p` né con `TERM=dumb`).
+
+Il campo di scrittura funziona come un normale campo di testo. **Maiusc+frecce**
+selezionano, con **Ctrl+Maiusc+←/→** per parole e **Maiusc+Home/Fine** fino al
+bordo; col mouse un clic sposta il cursore, trascinare seleziona e un doppio
+clic seleziona una parola. Con del testo selezionato, scrivere o incollare
+(**Ctrl+V** del terminale) lo sostituisce, **Backspace** e **Canc** lo
+cancellano, **Ctrl+C** lo copia e **Ctrl+X** lo taglia (**Ctrl+Y** lo rimette);
+senza selezione **Ctrl+C** fa come prima. **Esc** toglie la selezione e, mentre
+Kira lavora, la ferma: per fermarla c'è sempre **Esc**. La copia va negli
+appunti con OSC 52, che Windows Terminal capisce; su un desktop Linux anche con
+`wl-copy`, `xclip` o `xsel`, se ci sono. Kira dice «Copiato» solo quando lo sa
+(Windows Terminal, o lo strumento del sistema riuscito); altrimenti dice che il
+testo è negli appunti solo se il terminale li gestisce.
+
+La rotellina scorre sempre la cronologia del terminale: Kira gli lascia il
+mouse, e lo stesso fa un clic sulla conversazione, così la selezioni e la copi
+trascinando come al solito; il primo tasto che premi riporta il mouse al campo.
+**Maiusc+trascina** e **Maiusc+rotellina** di Windows Terminal funzionano
+sempre. Il primo clic destro (che in Windows Terminal incolla) lascia anch'esso
+il mouse al terminale: il secondo incolla, e **Ctrl+V** incolla sempre. `/mouse
+no` lascia il mouse sempre al terminale (nel campo restano le **Maiusc+frecce**);
+`/mouse sì` lo riaccende, ed è acceso di serie.
 
 Mentre Kira lavora, la riga di stato dice cosa sta facendo (legge, esegue,
 scrive), da quanti secondi e, con Kira Cloud, la quota del mese. A riposo mostra
@@ -147,7 +171,7 @@ aspettare una tua decisione; non suona se l'hai fermata tu (Esc, Ctrl+C).
 `/suono` spegne o riaccende il suono. `/animazioni` spegne o
 riaccende le animazioni; restano spente anche con **Riduci le animazioni**
 della finestra o avviando Kira Terminal con `KIRA_TERMINAL_ANIMATIONS=0`. Le
-due scelte restano per i prossimi avvii. Con `NO_COLOR` Kira Terminal non usa
+scelte di `/suono`, `/animazioni` e `/mouse` restano per i prossimi avvii. Con `NO_COLOR` Kira Terminal non usa
 colori; con meno colori (256 o 16) usa quelli che il terminale mostra. Nella
 vecchia console di Windows (fuori da Windows Terminal) usa solo simboli che il
 suo carattere ha: per esempio `›` invece di `❯`.
