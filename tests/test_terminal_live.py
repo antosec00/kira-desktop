@@ -607,3 +607,23 @@ def test_nothing_is_redrawn_at_rest_and_little_without_animations(service, anima
         assert len(screen.raw) == before, screen.failure("redrawn at rest after a turn")
     finally:
         screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+@pytest.mark.parametrize("env", [{"TERM": "dumb"}, {"NO_COLOR": "1"}])
+def test_plain_terminals_get_no_colors_and_dumb_ones_no_signals(service, env):
+    _new_chat(service)
+    screen = Screen(service, env=env)
+    try:
+        screen.until("Scrivi a Kira")
+        screen.send("Sistema il link con gli strumenti<enter>")
+        screen.until("Fatto in")
+        screen.idle()
+        screen.send("<c-d>")
+        assert screen.exits() == 0
+        raw = screen.raw.decode("utf-8", "replace")
+        assert not re.findall(r"\x1b\[[0-9;]*(?:38|48);[0-9;]*m", raw)
+        if env.get("TERM") == "dumb":  # no title, progress ring, sound or sparks either
+            assert "\x1b]" not in raw and "\a" not in raw and "✦" not in raw
+    finally:
+        screen.close()

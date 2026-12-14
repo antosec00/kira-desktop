@@ -105,7 +105,7 @@ async def keep_connected(ui: TerminalUI) -> None:
 
 
 async def run_interactive(*, continue_last: bool) -> int:
-    renderer = rd.Renderer(width=80, color=not rd.no_color())
+    renderer = rd.Renderer(width=80)  # no colors with NO_COLOR or TERM=dumb
     connection = Connection()
     ui: TerminalUI | None = None
     holder: dict[str, TerminalUI] = {}
