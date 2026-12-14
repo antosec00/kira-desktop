@@ -721,7 +721,7 @@ async def test_local_answer_limits_are_validated_and_reach_ollama_runs(runtime):
     assert (await settle(service, run["id"]))["state"] == "completed"
 
 
-async def test_codex_sign_in_with_a_code_and_waiting_for_its_end(runtime, monkeypatch):
+async def test_codex_sign_in_with_a_code_and_asking_where_it_is(runtime, monkeypatch):
     service, backend, project, session = runtime
     calls = []
 
@@ -730,19 +730,30 @@ async def test_codex_sign_in_with_a_code_and_waiting_for_its_end(runtime, monkey
         return {"type": "chatgptDeviceCode", "loginId": "l", "userCode": "ABCD-1234",
                 "verificationUrl": "https://example.invalid/device"}
 
-    async def wait_login():
-        calls.append(("wait", None))
-        return {"success": True}
+    async def poll_login(login_id):
+        calls.append(("poll", login_id))
+        return {"poll_status": "approved"}
+
+    async def cancel_login(login_id):
+        calls.append(("cancel", login_id))
+        return {"cancelled": True}
 
     monkeypatch.setattr(backend, "login", login, raising=False)
-    monkeypatch.setattr(backend, "wait_login", wait_login, raising=False)
+    monkeypatch.setattr(backend, "poll_login", poll_login, raising=False)
+    monkeypatch.setattr(backend, "cancel_login", cancel_login, raising=False)
     started = await service.dispatch("backend.login", {"backend": "codex", "flow": "device_code"})
     assert started["userCode"] == "ABCD-1234"
-    assert await service.dispatch("backend.login", {"backend": "codex", "wait": True}) == {"success": True}
-    assert calls == [("login", True), ("wait", None)]
-    for wrong in ({"flow": "telepathy"}, {"wait": "yes"}):
+    assert await service.dispatch("backend.account", {"backend": "codex", "action": "poll_login",
+                                                      "login_id": "l"}) == {"poll_status": "approved"}
+    assert await service.dispatch("backend.account", {"backend": "codex", "action": "cancel_login",
+                                                      "login_id": "l"}) == {"cancelled": True}
+    assert calls == [("login", True), ("poll", "l"), ("cancel", "l")]
+    # No request waits for the sign-in to end any more: the old long wait is refused.
+    for method, wrong in (("backend.login", {"flow": "telepathy"}), ("backend.login", {"wait": True}),
+                          ("backend.account", {"action": "logout"}), ("backend.account", {"action": "status"}),
+                          ("backend.account", {"action": "poll_login", "api_key": "x"})):
         with pytest.raises(KiraError) as failure:
-            await service.dispatch("backend.login", {"backend": "codex", **wrong})
+            await service.dispatch(method, {"backend": "codex", **wrong})
         assert failure.value.code == "INVALID_ARGUMENT"
     with pytest.raises(KiraError):
         await service.dispatch("backend.login", {"backend": "ollama", "flow": "device_code"})

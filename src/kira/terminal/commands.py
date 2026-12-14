@@ -724,11 +724,12 @@ async def codex_account(ui: TerminalUI) -> None:
         return
     url = str((started.get("verificationUrl") if device else started.get("authUrl")) or "")
     code = str(started.get("userCode") or "")
+    login_id = str(started.get("loginId") or "")
     if not url or (device and not code):
         workspace.say(tr("Accesso a Codex non avviato."), "error")
         return
-    waiting = asyncio.ensure_future(workspace.request("backend.login", {"backend": "codex", "wait": True},
-                                                      timeout=620))
+    # Short questions every 2 s, as for Kira Cloud: no request waits on the service for the sign-in.
+    waiting = asyncio.ensure_future(_poll_codex_login(workspace, login_id))
     if device:
         text = Group(Text(tr("Apri questo indirizzo, accedi con il tuo account ChatGPT e scrivi il codice:"),
                           style="bold"), Text(""), Text(url, style=rd.ACCENT), Text(""),
@@ -746,9 +747,15 @@ async def codex_account(ui: TerminalUI) -> None:
                      Text(tr("Kira Terminal aspetta la conferma; quando arriva, questa pagina si chiude."),
                           style=rd.MUTED))
     result = await _wait_on_page(ui, tr("Accedi a Codex"), text, waiting)
+    if result != "approved":
+        # Esc, or no confirmation in time: Codex closes this sign-in, so it cannot end later on its own.
+        with contextlib.suppress(KiraError, OSError, ConnectionError, TimeoutError):
+            await workspace.request("backend.account", {"backend": "codex", "action": "cancel_login",
+                                                        **({"login_id": login_id} if login_id else {})},
+                                    timeout=10)
     if result is None:
         return
-    if isinstance(result, dict) and result.get("success") is True:
+    if result == "approved":
         workspace.say(tr("Codex collegato."))
         with contextlib.suppress(KiraError, OSError, ConnectionError, TimeoutError):
             await workspace.discover("codex")
@@ -762,6 +769,20 @@ async def _poll_login(workspace: Any, code: str) -> str:
         try:
             result = await workspace.request("backend.account", {"backend": "kira_cloud",
                                                                  "action": "poll_browser_login", "code": code})
+        except (KiraError, OSError, ConnectionError, TimeoutError):
+            continue
+        state = str(result.get("poll_status") or "")
+        if state != "pending":
+            return state
+    return "expired"
+
+
+async def _poll_codex_login(workspace: Any, login_id: str) -> str:
+    params = {"backend": "codex", "action": "poll_login", **({"login_id": login_id} if login_id else {})}
+    for _ in range(300):
+        await asyncio.sleep(2)
+        try:
+            result = await workspace.request("backend.account", params, timeout=15)
         except (KiraError, OSError, ConnectionError, TimeoutError):
             continue
         state = str(result.get("poll_status") or "")

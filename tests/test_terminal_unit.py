@@ -531,8 +531,8 @@ async def test_ctrl_a_on_codex_signs_in_like_the_window(monkeypatch, flow):
     class Workspace:
         async def request(self, method, params, **options):
             requests.append((method, params))
-            if params.get("wait"):
-                return {"success": True}
+            if params.get("action") == "poll_login":
+                return {"poll_status": "approved"}
             if params.get("flow") == "device_code":
                 return {"type": "chatgptDeviceCode", "loginId": "l", "userCode": "ABCD-1234",
                         "verificationUrl": "https://auth.example.invalid/codex/device"}
@@ -554,16 +554,66 @@ async def test_ctrl_a_on_codex_signs_in_like_the_window(monkeypatch, flow):
     monkeypatch.setattr(commands.panels, "choose", choose)
     monkeypatch.setattr(commands.panels, "show", show)
     monkeypatch.setattr(commands, "_open_browser", lambda url: False)
+    monkeypatch.setattr(commands.asyncio, "sleep", fast_sleep)
     ui = SimpleNamespace(workspace=Workspace(), renderer=render.Renderer(width=80, color=False), width=lambda: 80)
     await commands.codex_account(ui)  # type: ignore[arg-type]
     start = {"backend": "codex", **({"flow": "device_code"} if flow == "device_code" else {})}
-    assert requests == [("backend.login", start), ("backend.login", {"backend": "codex", "wait": True}),
+    assert requests == [("backend.login", start),
+                        ("backend.account", {"backend": "codex", "action": "poll_login", "login_id": "l"}),
                         ("discover", {"backend": "codex"})]
     if flow == "device_code":
         assert "https://auth.example.invalid/codex/device" in shown[0] and "ABCD-1234" in shown[0]
     else:
         assert "https://auth.example.invalid/oauth" in shown[0] and "Accedi con un codice" in shown[0]
     assert said == [("info", "Codex collegato.")]
+
+
+_real_sleep = asyncio.sleep
+
+
+async def fast_sleep(seconds, *args):
+    await _real_sleep(min(seconds, 0.001), *args)
+
+
+async def test_esc_on_the_codex_page_gives_the_sign_in_up_in_the_service(monkeypatch):
+    """Esc closes the page, stops asking and tells Codex: nothing keeps waiting in the service."""
+    from types import SimpleNamespace
+
+    requests, said = [], []
+
+    class Workspace:
+        async def request(self, method, params, **options):
+            requests.append((method, params, options.get("timeout")))
+            if params.get("action") == "poll_login":
+                return {"poll_status": "pending"}
+            if params.get("action") == "cancel_login":
+                return {"cancelled": True}
+            return {"type": "chatgptDeviceCode", "loginId": "l7", "userCode": "ABCD-1234",
+                    "verificationUrl": "https://auth.example.invalid/codex/device"}
+
+        def say(self, text, level="info"):
+            said.append((level, text))
+
+    async def choose(title, items, **options):
+        return ("device_code", next(item for item in items if item.key == "device_code"))
+
+    async def show(title, page, **options):
+        await _real_sleep(0.05)  # a few questions, then Esc
+        return None
+
+    monkeypatch.setattr(commands.panels, "choose", choose)
+    monkeypatch.setattr(commands.panels, "show", show)
+    monkeypatch.setattr(commands.asyncio, "sleep", fast_sleep)
+    ui = SimpleNamespace(workspace=Workspace(), renderer=render.Renderer(width=80, color=False), width=lambda: 80)
+    await commands.codex_account(ui)  # type: ignore[arg-type]
+    polls = [entry for entry in requests if entry[1].get("action") == "poll_login"]
+    assert polls and all(timeout is not None and timeout <= 15 for _, _, timeout in polls)
+    assert requests[-1] == ("backend.account", {"backend": "codex", "action": "cancel_login", "login_id": "l7"}, 10)
+    assert not any(params.get("wait") for _, params, _ in requests)
+    assert said == []
+    count = len(requests)
+    await _real_sleep(0.05)
+    assert len(requests) == count  # no question left running after the page closed
 
 
 async def test_codex_without_an_account_is_said_before_the_first_message():

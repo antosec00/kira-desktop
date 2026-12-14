@@ -11,6 +11,10 @@ The provider never contacts anything. What it does depends on the request:
 * "pausa N" / "pause N": works for N seconds without writing (3 when N is missing), then answers;
 * "errore" / "fail": fails like a provider that refused the request;
 * anything else: a short Markdown answer with a list, a code block and a table.
+
+Signing in to Codex is scripted too: each sign-in gets its own id, a cancelled or replaced
+one ends as failed, and the current one is confirmed once the file ``codex-login-ok`` is
+in ``KIRA_HOME``. Sign-ins and cancellations are written to ``codex-login.log`` there.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ import asyncio
 import hashlib
 import os
 import signal
+from pathlib import Path
 
 from kira.backends.guidance import BoundaryGuidance
 from kira.domain import provider_choice
@@ -48,6 +53,42 @@ def saluta(nome: str) -> str:
 
 
 class TerminalFixtureBackend:
+    def __init__(self) -> None:
+        self._logins: dict[str, str] = {}
+        self._current: str | None = None
+
+    @staticmethod
+    def _note(text: str) -> None:
+        with (Path(os.environ["KIRA_HOME"]) / "codex-login.log").open("a", encoding="utf-8") as log:
+            log.write(text + "\n")
+
+    async def login(self, *, device: bool = False):
+        if self._current and self._logins.get(self._current) == "pending":
+            self._logins[self._current] = "failed"  # a new sign-in replaces the one before
+        self._current = f"login-{len(self._logins) + 1}"
+        self._logins[self._current] = "pending"
+        self._note(f"start {self._current}")
+        if device:
+            return {"type": "chatgptDeviceCode", "loginId": self._current, "userCode": "ABCD-1234",
+                    "verificationUrl": "https://auth.example.invalid/codex/device"}
+        return {"type": "chatgpt", "loginId": self._current, "authUrl": "https://auth.example.invalid/oauth"}
+
+    async def poll_login(self, login_id=None):
+        login_id = login_id or self._current
+        state = self._logins.get(login_id or "", "failed")
+        if state == "pending" and login_id == self._current and (
+                Path(os.environ["KIRA_HOME"]) / "codex-login-ok").exists():
+            state = self._logins[login_id] = "approved"
+        return {"poll_status": state}
+
+    async def cancel_login(self, login_id=None):
+        login_id = login_id or self._current
+        self._note(f"cancel {login_id}")
+        if self._logins.get(login_id or "") == "pending":
+            self._logins[login_id] = "failed"
+            return {"cancelled": True}
+        return {"cancelled": False}
+
     async def discover(self):
         return {"available": True, "fixture": True, "capabilities": {"tools": True},
                 "models": [{"id": "modello-di-prova", "name": "Modello di prova", "capabilities": {"tools": True},

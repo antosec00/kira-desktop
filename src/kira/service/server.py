@@ -1335,8 +1335,12 @@ class Service:
                 allowed.add("account_id")
             if method == "backend.login" and params.get("backend") == "codex":
                 # Sign-in with a one-time code (where the browser cannot come back to this
-                # computer, as over SSH), and waiting for the sign-in to end.
-                allowed |= {"flow", "wait"}
+                # computer, as over SSH).
+                allowed |= {"flow"}
+            elif method == "backend.account" and params.get("backend") == "codex":
+                # Where a sign-in is, and giving it up: each answer comes at once, so no
+                # request waits on the connection for the sign-in to end.
+                allowed |= {"action", "login_id"}
             elif method == "backend.account":
                 allowed |= {"action", "account_id", "url", "api_key", "enabled", "token", "code",
                             "auth_mode", "project_id", "location", "custom_models", "strict_model"}
@@ -1494,7 +1498,12 @@ class Service:
                 action = "login" if method == "backend.login" else string(params, "action", maximum=30)
                 account_id = string(params, "account_id", maximum=128) if "account_id" in params else None
                 return await self.direct_accounts.dispatch(action, account_id)
-            if method == "backend.account" or (method == "backend.login" and name != "codex") or ("account_id" in params and name != DIRECT_BACKEND):
+            codex_login_action = None
+            if method == "backend.account" and name == "codex":
+                codex_login_action = string(params, "action", maximum=30)
+                if codex_login_action not in {"poll_login", "cancel_login"}:
+                    raise KiraError("INVALID_ARGUMENT", "Unsupported backend operation")
+            elif method == "backend.account" or (method == "backend.login" and name != "codex") or ("account_id" in params and name != DIRECT_BACKEND):
                 raise KiraError("INVALID_ARGUMENT", "Unsupported backend operation")
             provider = self._control_backends.get(name)
             if provider is None:
@@ -1506,17 +1515,18 @@ class Service:
                     result = await getattr(provider, "discover")(account_id=account_id)
                 else:
                     result = await provider.discover()
+            elif codex_login_action is not None:
+                login_id = string(params, "login_id", maximum=200) if "login_id" in params else None
+                # Codex's own callback ends the sign-in; no credential is returned here.
+                result = await getattr(provider, codex_login_action)(login_id)
             else:
                 login = getattr(provider, "login", None)
                 if login is None:
                     raise KiraError("UNAVAILABLE", "Provider does not support login")
                 flow = params.get("flow", "browser")
-                if flow not in {"browser", "device_code"} or not isinstance(params.get("wait", False), bool):
+                if flow not in {"browser", "device_code"}:
                     raise KiraError("INVALID_ARGUMENT", "Unknown sign-in flow")
-                if params.get("wait"):
-                    # Codex's own callback ends the sign-in; no credential is returned here.
-                    result = await getattr(provider, "wait_login")()
-                elif flow == "device_code":
+                if flow == "device_code":
                     result = await login(device=True)
                 else:
                     result = await login()

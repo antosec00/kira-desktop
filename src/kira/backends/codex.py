@@ -433,6 +433,10 @@ class CodexBackend:
         self._control_lock = asyncio.Lock()
         self._active: set[AppServer] = set()
         self._login_id: str | None = None
+        # Each sign-in is followed by its own id: a result reaches only that sign-in,
+        # and a new sign-in ends the one before (never a shared queue of waiters).
+        self._login_rpc: AppServer | None = None
+        self._login_results: dict[str, Json] = {}
         self._delivered_threads: dict[tuple[str, str], tuple[str, bool, bool]] = {}
 
     async def _get_control(self) -> AppServer:
@@ -515,15 +519,85 @@ class CodexBackend:
 
     async def login(self, *, device: bool = False) -> Json:
         rpc = await self._get_control()
+        await self._end_previous_login(rpc)
         # Codex owns browser flow and credential persistence. Kira never receives OAuth tokens.
         if device:
             # A one-time code entered on any device: nothing has to reach this computer's localhost.
             result = await rpc.request("account/login/start", {"type": "chatgptDeviceCode"})
-            self._login_id = result.get("loginId")
-            return {key: result[key] for key in ("type", "loginId", "verificationUrl", "userCode") if key in result}
-        result = await rpc.request("account/login/start", {"type": "chatgpt"})
-        self._login_id = result.get("loginId")
-        return {key: result[key] for key in ("type", "loginId", "authUrl") if key in result}
+            keys: tuple[str, ...] = ("type", "loginId", "verificationUrl", "userCode")
+        else:
+            result = await rpc.request("account/login/start", {"type": "chatgpt"})
+            keys = ("type", "loginId", "authUrl")
+        login_id = result.get("loginId")
+        self._login_id = login_id if isinstance(login_id, str) and login_id else None
+        self._login_rpc = rpc
+        return {key: result[key] for key in keys if key in result}
+
+    async def _end_previous_login(self, rpc: AppServer) -> None:
+        """A new sign-in closes the one before: its result can no longer reach the new one."""
+        self._collect_logins()
+        previous = self._login_id
+        if previous and previous not in self._login_results:
+            self._finish_login(previous, {"success": False, "error": "Codex sign-in replaced by a new one"})
+            if self._login_rpc is rpc and not rpc.closed:
+                with contextlib.suppress(OSError, ProtocolError, TimeoutError):
+                    await rpc.request("account/login/cancel", {"loginId": previous})
+        self._login_id = None
+
+    def _finish_login(self, login_id: str, result: Json) -> None:
+        self._login_results.setdefault(login_id, result)
+        while len(self._login_results) > 16:
+            self._login_results.pop(next(iter(self._login_results)))
+
+    def _collect_logins(self) -> None:
+        """Read the sign-in notifications that arrived, keeping each result under its own id."""
+        rpc = self._login_rpc
+        if rpc is None:
+            return
+        while not rpc.notifications.empty():
+            event = rpc.notifications.get_nowait()
+            method = event.get("method")
+            if method == "kira/disconnected":
+                if self._login_id:
+                    self._finish_login(self._login_id, {"success": False, "error": "Codex login connection closed"})
+                continue
+            if method != "account/login/completed":
+                continue
+            params = event.get("params", {})
+            login_id = params.get("loginId") or self._login_id
+            if not isinstance(login_id, str) or not login_id:
+                continue
+            # Only whether it worked: no other field of the notification leaves Codex.
+            self._finish_login(login_id, {"success": True} if params.get("success") is True else
+                               {"success": False, "error": "Codex browser login did not complete"})
+        if rpc.closed and self._login_id:
+            self._finish_login(self._login_id, {"success": False, "error": "Codex login connection closed"})
+
+    async def poll_login(self, login_id: str | None = None) -> Json:
+        """Where a sign-in is, at once: ``pending``, ``approved`` or ``failed``. Nothing waits here."""
+        self._collect_logins()
+        login_id = login_id or self._login_id
+        result = self._login_results.get(login_id) if login_id else None
+        if result is None:
+            if login_id and login_id == self._login_id:
+                return {"poll_status": "pending"}
+            return {"poll_status": "failed"}
+        return {"poll_status": "approved" if result.get("success") is True else "failed"}
+
+    async def cancel_login(self, login_id: str | None = None) -> Json:
+        """Give up a sign-in (Esc on its page): Codex closes its own sign-in, the id gets no result."""
+        self._collect_logins()
+        login_id = login_id or self._login_id
+        if not login_id or login_id in self._login_results:
+            return {"cancelled": False}
+        self._finish_login(login_id, {"success": False, "error": "Codex sign-in cancelled"})
+        rpc = self._login_rpc
+        if login_id == self._login_id:
+            self._login_id = None
+        if rpc is not None and not rpc.closed:
+            with contextlib.suppress(OSError, ProtocolError, TimeoutError):
+                await rpc.request("account/login/cancel", {"loginId": login_id})
+        return {"cancelled": True}
 
     async def account_usage(self) -> Json:
         """Read the authenticated Codex account's quota without creating a turn.
@@ -554,26 +628,6 @@ class CodexBackend:
             # Provider diagnostics can contain sensitive data. A failed read
             # returns no previous snapshot or raw exception text.
             return unavailable_codex_usage("unavailable")
-
-    async def wait_login(self, timeout: float = 600) -> Json:
-        """Keep the official browser callback server alive, returning no auth payloads."""
-        rpc = await self._get_control()
-        try:
-            async with asyncio.timeout(timeout):
-                while True:
-                    event = await rpc.notifications.get()
-                    if event.get("method") == "kira/disconnected":
-                        return {"success": False, "error": "Codex login connection closed"}
-                    if event.get("method") != "account/login/completed":
-                        continue
-                    params = event.get("params", {})
-                    if params.get("loginId") not in (None, self._login_id):
-                        continue
-                    if params.get("success"):
-                        return {"success": True}
-                    return {"success": False, "error": "Codex browser login did not complete"}
-        except TimeoutError:
-            return {"success": False, "error": f"Codex browser login timed out after {timeout:g}s"}
 
     async def run(self, ctx: RunContext) -> Json:
         rpc = AppServer(self.binary)

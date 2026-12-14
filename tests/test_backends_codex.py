@@ -271,17 +271,88 @@ async def test_cancel_during_approval_replies_cancel_and_confirms_interrupt(tmp_
     assert fake.instances[0].responses == [(88, {"decision": "cancel"})]
 
 
-async def test_login_wait_is_correlated_and_never_returns_auth_payload(tmp_path, fake):
-    rpc = fake("fixture")
+class SignInServer:
+    """Codex's control process for sign-ins: each start gets its own id; nothing waits here."""
+
+    def __init__(self):
+        self.notifications = asyncio.Queue()
+        self.requests = []
+        self.closed = False
+
+    async def request(self, method, params, timeout=30):
+        self.requests.append((method, params))
+        if method == "account/login/start":
+            login_id = f"login-{sum(m == method for m, _ in self.requests)}"
+            if params["type"] == "chatgptDeviceCode":
+                return {"type": "chatgptDeviceCode", "loginId": login_id, "userCode": "ABCD-1234",
+                        "verificationUrl": "https://auth.example.invalid/device", "fakeToken": "fixture-canary"}
+            return {"type": "chatgpt", "loginId": login_id, "authUrl": "https://auth.example.invalid/oauth"}
+        if method == "account/login/cancel":
+            return {"status": "canceled"}
+        raise AssertionError(method)
+
+    def completed(self, login_id, success=True, **extra):
+        self.notifications.put_nowait({"method": "account/login/completed", "params": {
+            "loginId": login_id, "success": success, **extra}})
+
+
+async def test_each_sign_in_gets_only_its_own_result_and_never_an_auth_payload():
+    rpc = SignInServer()
     backend = codex.CodexBackend()
     backend._control = rpc
-    backend._login_id = "expected-login"
-    await rpc.notifications.put({"method": "account/login/completed", "params": {
-        "loginId": "unrelated-login", "success": True}})
-    await rpc.notifications.put({"method": "account/login/completed", "params": {
-        "loginId": "expected-login", "success": True, "fakeToken": "fixture-canary"}})
-    assert await backend.wait_login(timeout=1) == {"success": True}
+    first = await backend.login(device=True)
+    assert first == {"type": "chatgptDeviceCode", "loginId": "login-1", "userCode": "ABCD-1234",
+                     "verificationUrl": "https://auth.example.invalid/device"}
+    assert await backend.poll_login("login-1") == {"poll_status": "pending"}
+    rpc.completed("unrelated-login")
+    assert await backend.poll_login("login-1") == {"poll_status": "pending"}
+    rpc.completed("login-1", fakeToken="fixture-canary")
+    assert await backend.poll_login("login-1") == {"poll_status": "approved"}
+    assert "fixture-canary" not in repr(backend._login_results)
+    # Asked again (a second terminal, a repeated question), the answer stays the same.
+    assert await backend.poll_login("login-1") == {"poll_status": "approved"}
     assert not rpc.closed
+
+
+async def test_a_sign_in_given_up_never_takes_the_next_ones_confirmation():
+    """Esc on the page, then a new sign-in: Codex's confirmation reaches the new one only."""
+    rpc = SignInServer()
+    backend = codex.CodexBackend()
+    backend._control = rpc
+    await backend.login(device=True)
+    assert await backend.cancel_login("login-1") == {"cancelled": True}
+    assert ("account/login/cancel", {"loginId": "login-1"}) in rpc.requests
+    assert await backend.poll_login("login-1") == {"poll_status": "failed"}
+    await backend.login()
+    rpc.completed("login-2")
+    assert await backend.poll_login("login-1") == {"poll_status": "failed"}
+    assert await backend.poll_login("login-2") == {"poll_status": "approved"}
+    assert await backend.cancel_login("login-2") == {"cancelled": False}  # already ended: nothing to cancel
+
+
+async def test_a_new_sign_in_ends_the_one_before():
+    rpc = SignInServer()
+    backend = codex.CodexBackend()
+    backend._control = rpc
+    await backend.login()
+    await backend.login(device=True)  # nobody gave up the first: the second replaces it
+    assert ("account/login/cancel", {"loginId": "login-1"}) in rpc.requests
+    rpc.completed("login-1")  # Codex's late word about the first one changes nothing
+    assert await backend.poll_login("login-1") == {"poll_status": "failed"}
+    assert await backend.poll_login("login-2") == {"poll_status": "pending"}
+    rpc.completed(None)  # no id: Codex speaks of the sign-in in progress
+    assert await backend.poll_login("login-2") == {"poll_status": "approved"}
+
+
+async def test_a_sign_in_whose_codex_closed_ends_as_failed():
+    rpc = SignInServer()
+    backend = codex.CodexBackend()
+    backend._control = rpc
+    await backend.login()
+    rpc.notifications.put_nowait({"method": "kira/disconnected", "params": {"error": "gone"}})
+    rpc.closed = True
+    assert await backend.poll_login("login-1") == {"poll_status": "failed"}
+    assert await backend.poll_login("unknown") == {"poll_status": "failed"}
 
 
 async def test_absolute_wrapper_finds_sibling_interpreter_with_desktop_path(tmp_path, monkeypatch):
@@ -665,6 +736,8 @@ async def test_codex_sign_in_with_a_one_time_code_returns_only_what_to_show(tmp_
     class LoginServer(FakeServer):
         async def request(self, method, params, timeout=30):
             self.requests.append((method, params))
+            if method == "account/login/cancel":
+                return {"status": "canceled"}
             assert method == "account/login/start"
             if params["type"] == "chatgptDeviceCode":
                 return {"type": "chatgptDeviceCode", "loginId": "device-login", "userCode": "ABCD-1234",
@@ -678,4 +751,7 @@ async def test_codex_sign_in_with_a_one_time_code_returns_only_what_to_show(tmp_
                       "verificationUrl": "https://auth.example.invalid/codex/device"}
     assert backend._login_id == "device-login"
     assert (await backend.login())["authUrl"] == "https://auth.example.invalid/oauth"
-    assert [params["type"] for _method, params in backend._control.requests] == ["chatgptDeviceCode", "chatgpt"]
+    # The second sign-in ends the first, which never finished.
+    assert backend._control.requests == [("account/login/start", {"type": "chatgptDeviceCode"}),
+                                         ("account/login/cancel", {"loginId": "device-login"}),
+                                         ("account/login/start", {"type": "chatgpt"})]

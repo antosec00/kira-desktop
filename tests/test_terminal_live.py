@@ -221,7 +221,7 @@ class Screen:
     def send(self, keys):
         for key in re.findall(r"<[a-z-]+>|.", keys, re.S):
             os.write(self.fd, {"<enter>": b"\r", "<esc>": b"\x1b", "<c-d>": b"\x04", "<down>": b"\x1b[B",
-                               "<alt-enter>": b"\x1b\r", "<c-o>": b"\x0f"}.get(key, key.encode()))
+                               "<alt-enter>": b"\x1b\r", "<c-o>": b"\x0f", "<c-a>": b"\x01"}.get(key, key.encode()))
             self.read(0.02)
 
     def close(self):
@@ -627,3 +627,82 @@ def test_plain_terminals_get_no_colors_and_dumb_ones_no_signals(service, env):
             assert "\x1b]" not in raw and "\a" not in raw and "✦" not in raw
     finally:
         screen.close()
+
+
+def _codex_sign_in_page(screen):
+    """/provider → Codex → Ctrl+A → «Accedi con un codice»: the page with the code."""
+    screen.send("/provider<enter>")
+    screen.until("Provider e account")
+    screen.read(0.5)
+    screen.send("Codex")
+    screen.read(0.5)
+    screen.send("<c-a>")
+    screen.until("Accedi con un codice")
+    screen.send("<down>")
+    screen.read(0.3)
+    mark = screen.mark()
+    screen.send("<enter>")
+    screen.until("ABCD-1234", after=mark)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_esc_on_the_codex_sign_in_leaves_the_terminal_free_and_the_next_sign_in_works(service):
+    """Esc on Codex's page: a message right after arrives, and a second sign-in ends as signed in."""
+    call(service["paths"], "settings.update", {"codex_enabled": True})
+    call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                              "model": "modello-di-prova", "settings": {"tools": True},
+                                              "handoff": "New session"})
+    log = Path(service["env"]["KIRA_HOME"]) / "codex-login.log"
+    screen = Screen(service, "-c")
+    try:
+        screen.until("Scrivi a Kira")
+        _codex_sign_in_page(screen)
+        screen.read(2.5)  # at least one question about the sign-in
+        screen.send("<esc>")
+        screen.read(0.5)
+        screen.send("<esc>")  # the providers' page too
+        mark = screen.mark()
+        started = time.monotonic()
+        screen.send("ciao<enter>")
+        screen.until("corretto", after=mark, timeout=15)
+        screen.idle(after=mark)
+        assert time.monotonic() - started < 15
+        assert log.read_text().splitlines() == ["start login-1", "cancel login-1"]
+        _codex_sign_in_page(screen)
+        mark = screen.mark()
+        (Path(service["env"]["KIRA_HOME"]) / "codex-login-ok").write_text("")
+        screen.until("Ctrl+A account", after=mark, timeout=15)  # the page has closed by itself
+        screen.send("<esc>")
+        screen.until("Codex collegato.", after=mark, timeout=15)
+        assert "non riuscito" not in screen.text[mark:]
+        assert log.read_text().splitlines() == ["start login-1", "cancel login-1", "start login-2"]
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_a_codex_sign_in_in_one_terminal_leaves_another_free(service):
+    call(service["paths"], "settings.update", {"codex_enabled": True})
+    call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                              "model": "modello-di-prova", "settings": {"tools": True},
+                                              "handoff": "New session"})
+    first, second = Screen(service, "-c"), Screen(service, "-c")
+    try:
+        first.until("Scrivi a Kira")
+        second.until("Scrivi a Kira")
+        _codex_sign_in_page(first)
+        first.read(2.5)
+        mark = second.mark()
+        second.send("ciao<enter>")
+        second.until("corretto", after=mark, timeout=15)
+        mark = first.mark()
+        (Path(service["env"]["KIRA_HOME"]) / "codex-login-ok").write_text("")
+        first.until("Ctrl+A account", after=mark, timeout=15)  # the page has closed by itself
+        first.send("<esc>")
+        first.until("Codex collegato.", after=mark, timeout=15)
+        mark = first.mark()
+        first.send("ciao<enter>")  # and the first one, its page closed, talks too
+        first.until("corretto", after=mark, timeout=15)
+    finally:
+        first.close()
+        second.close()
