@@ -55,7 +55,9 @@ from kira.ui.text import current_language, tr
 BARS = look.BARS
 MUTED_FG = "#808080"
 #: The permission's dot: green read only, yellow writing, red commands as the user.
-PERMISSION_DOTS = {"read_only": "#6cc070", "project_write": "#e0b341", "trusted_host": "#e0605a",
+#: The permission's dot: green read only, yellow writing in the project, orange trusted host
+#: (commands without a fence), red full access.
+PERMISSION_DOTS = {"read_only": "#6cc070", "project_write": "#e0b341", "trusted_host": "#ee8a3c",
                    "full_access": "#e0605a"}
 STYLE = Style.from_dict({
     "prompt": f"bold {rd.ACCENT}",

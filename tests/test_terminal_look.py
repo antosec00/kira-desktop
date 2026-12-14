@@ -204,6 +204,12 @@ def test_the_status_line_says_what_kira_does_for_how_long_and_the_quota(tmp_path
     workspace.project["permission"] = "full_access"
     assert status(ui).startswith("● Accesso completo")
     assert ui.status_text()[0][0] == "#e0605a"
+    # Four colors, one per permission: green, yellow, orange, red.
+    dots = []
+    for permission in ("read_only", "project_write", "trusted_host", "full_access"):
+        workspace.project["permission"] = permission
+        dots.append(ui.status_text()[0][0])
+    assert dots == ["#6cc070", "#e0b341", "#ee8a3c", "#e0605a"]
 
 
 def test_fit_status_drops_the_hints_then_shortens_the_activity():
