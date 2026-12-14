@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src"
-PLANTED = ("sqlite3", "rich", "prompt_toolkit", "json", "httpx")
+PLANTED = ("sqlite3", "rich", "json", "httpx")
 
 
 def plant(folder: Path) -> None:
@@ -47,14 +47,14 @@ def test_the_service_started_from_a_project_folder_ignores_its_modules(tmp_path)
 
 
 def test_python_m_kira_from_a_project_folder_ignores_its_modules(tmp_path):
-    """`python -m kira.terminal` (the WSL script, a manual start) and `python -m kira`."""
+    """`python -m kira` and `python -m kira.cli` (a manual start, a source checkout)."""
     project = tmp_path / "progetto"
     project.mkdir()
     plant(project)
     env = environment(tmp_path)
     (tmp_path / "home").write_text("not a folder: the service cannot start, Kira only explains")
-    for module in ("kira.terminal", "kira.cli"):
-        result = subprocess.run([sys.executable, "-m", module, "-p", "ciao", "--json"], cwd=project, env=env,
+    for module in ("kira", "kira.cli"):
+        result = subprocess.run([sys.executable, "-m", module, "doctor"], cwd=project, env=env,
                                 capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
         assert "planted" not in result.stderr, result.stderr[-2000:]
         assert loaded(project) == [], module
