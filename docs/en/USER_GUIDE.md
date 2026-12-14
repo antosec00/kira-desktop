@@ -158,13 +158,26 @@ When Kira asks for a decision, nothing you type takes it: the choices become
 active after a second without typing, and they need their letter (**y** allow
 once, **a** always, where the window offers it, **n** decline) or **↑↓**, then
 **Enter**; a letter followed by more text stays in the field. The decision's box
-sums up the request (command, why, folder): a long path goes on the next line,
-and when the command takes more than three lines the box says how many are
-left out; **Ctrl+O** shows all the details.
+sums up the request (command, why, folder): a long path goes on the next line;
+the command takes at most three lines, the reason four and the folder two, and
+the box says how many are left out. In a low terminal the rows get shorter
+still, so the choices are always on screen; **Ctrl+O** shows all the details.
+
+Only Kira sets colors. Control sequences that come from outside (from a model,
+a command's output, a file or a title) are removed before they are shown, so
+they cannot change the title or the clipboard, or hide a part of a command.
+When the decision's box removes any, it says so: **Ctrl+O** shows the request
+as it is.
 
 `kira -p "request"` sends one request and prints the answer, for scripts; with
 `--json` it prints one JSON object. In this mode the decisions Kira asks for
-are declined, unless `--allow` is given.
+are declined, unless `--allow` is given. When the output goes to a pipe or a
+file, the answer arrives unchanged, byte for byte; when it goes straight to the
+terminal, Kira removes control sequences and control characters (but newline
+and tab), and does the same with error messages. To get the exact bytes on
+screen, go through a pipe, for example `kira -p "request" | cat`. With
+`--json` control characters are written as `\u…`: whoever reads the JSON gets
+the same characters.
 
 ### Choosing providers at the first start
 

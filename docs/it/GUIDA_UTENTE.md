@@ -162,12 +162,26 @@ scelte si attivano dopo un secondo senza scrivere, e serve la lettera (**s**
 consenti una volta, **a** sempre, dove la finestra lo offre, **n** rifiuta) o
 **↑↓**, poi **Invio**; una lettera seguita da altro testo resta nel campo. Il
 riquadro della decisione riassume la richiesta (comando, perché, cartella): un
-percorso lungo va a capo, e se il comando supera tre righe il riquadro dice
-quante ne mancano; **Ctrl+O** mostra tutti i dettagli.
+percorso lungo va a capo; il comando ha al massimo tre righe, il perché quattro
+e la cartella due, e il riquadro dice quante ne mancano. In un terminale basso
+le righe si accorciano ancora, così le scelte restano sempre visibili;
+**Ctrl+O** mostra tutti i dettagli.
+
+I colori li mette solo Kira. Le sequenze di controllo che arrivano da fuori (da
+un modello, dall'uscita di un comando, da un file o da un titolo) vengono tolte
+prima di mostrarle, così non possono cambiare il titolo o gli appunti né
+nascondere una parte di un comando. Se il riquadro di una decisione ne toglie
+qualcuna, lo dice: **Ctrl+O** mostra la richiesta com'è.
 
 `kira -p "richiesta"` manda una sola richiesta e stampa la risposta, per gli
 script; con `--json` stampa un oggetto JSON. In questa modalità le decisioni
-che Kira chiede vengono rifiutate, a meno di `--consenti`.
+che Kira chiede vengono rifiutate, a meno di `--consenti`. Quando l'uscita va
+in una pipe o in un file, la risposta arriva identica, byte per byte; quando va
+direttamente al terminale, Kira toglie le sequenze di controllo e i caratteri
+di controllo (tranne a capo e tabulazione), e lo stesso fa con i messaggi
+d'errore. Per avere i byte esatti a schermo passa da una pipe, per esempio
+`kira -p "richiesta" | cat`. Con `--json` i caratteri di controllo sono
+scritti come `\u…`: chi legge il JSON riceve gli stessi caratteri.
 
 ### Scegliere i provider al primo avvio
 
