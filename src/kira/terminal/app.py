@@ -68,7 +68,7 @@ ARM_SECONDS = 1.0
 #: The letters of a decision's choices, in the app's language (digits 1, 2, 3 work in both).
 DECISION_LETTERS = {"it": {"accept": "s", "accept_always": "a", "decline": "n"},
                     "en": {"accept": "y", "accept_always": "a", "decline": "n"}}
-#: Lines of a decision's details shown under the composer; d shows all of them.
+#: Lines of a decision's details shown under the composer; Ctrl+O shows all of them.
 DETAIL_LINES = 14
 
 #: Mentions of features that Kira Terminal does not have yet (Team, Kira's souls).
@@ -117,6 +117,8 @@ class TerminalUI:
         self.asked = ""
         self.armed_at = 0.0
         self.choice: str | None = None
+        # Letters pressed as a choice: if writing follows, they were writing, and go into the field.
+        self.choice_keys = ""
         # Text that was already in the field when a question arrived: written for something else.
         self.written_before = False
         self.attachments: list[Json] = []
@@ -208,6 +210,7 @@ class TerminalUI:
             self.asked = current
             self.armed_at = time.monotonic() + ARM_SECONDS
             self.choice = None
+            self._release_choice_keys()
             self.written_before = current.startswith("question:") and bool(self.buffer.text.strip())
         return current
 
@@ -224,6 +227,12 @@ class TerminalUI:
         self.armed_at = max(self.armed_at, time.monotonic() + ARM_SECONDS)
         self.choice = None
         self.changed()
+
+    def _release_choice_keys(self) -> None:
+        """Choice letters followed by writing were writing: they go into the field, none is lost."""
+        keys, self.choice_keys = self.choice_keys, ""
+        if keys:
+            self.buffer.insert_text(keys)
 
     def decision_options(self) -> list[tuple[str, str, str]]:
         """(decision, letter, label) in the window's order; «always» only where the window has it."""
@@ -246,7 +255,7 @@ class TerminalUI:
             out.append(("class:approval", tr("Decisione richiesta") + "\n"))
             out.append(("", description.rstrip() + "\n"))
             if cut:
-                out.append(("class:status", tr("Altre {count} righe: d le mostra tutte.", count=cut) + "\n"))
+                out.append(("class:status", tr("Altre {count} righe: Ctrl+O le mostra tutte.", count=cut) + "\n"))
             for decision, letter, label in self.decision_options():
                 chosen = decision == self.choice
                 out.append(("class:choice" if chosen else "", ("› " if chosen else "  ") + label))
@@ -425,38 +434,51 @@ class TerminalUI:
         # While a decision is on screen the composer is hidden and nothing typed decides it:
         # writing goes on in the field, a choice needs its key (or ↑↓) and then Enter, and keys
         # count only once the decision has been visible, without typing, for ARM_SECONDS.
+        # A choice letter typed as the start of a word is not lost: the next key that writes puts it
+        # into the field first. The details are behind Ctrl+O, not a letter.
         @keys.add("<any>", filter=deciding)
         def _writing(event: KeyPressEvent) -> None:
             if event.data and event.data.isprintable():
+                self._release_choice_keys()
                 self.buffer.insert_text(event.data)
             self._typed()
 
         @keys.add("c-h", filter=deciding)
         @keys.add("backspace", filter=deciding)
         def _erase(event: KeyPressEvent) -> None:
+            if self.choice_keys:
+                # Taking back a choice letter: the choice goes back to the one before, if any.
+                self.choice_keys = self.choice_keys[:-1]
+                self.choice = _chosen(self.choice_keys[-1:]) if self.choice_keys else None
+                self.changed()
+                return
             self.buffer.delete_before_cursor(1)
             self._typed()
 
+        def _chosen(key: str) -> str | None:
+            for index, (decision, letter, _label) in enumerate(self.decision_options(), start=1):
+                if key.lower() in {letter, str(index)}:
+                    return decision
+            return None
+
         def _choose(event: KeyPressEvent) -> None:
-            key = event.data.lower()
-            options = self.decision_options()
-            if not self.armed():
+            decision = _chosen(event.data) if self.armed() else None
+            if decision is None:
                 _writing(event)
                 return
-            if key == "d":
-                self.open_panel("decision")
-                return
-            for index, (decision, letter, _label) in enumerate(options, start=1):
-                if key in {letter, str(index)}:
-                    self.choice = decision
-                    self.changed()
-                    return
-            _writing(event)
+            self.choice = decision
+            self.choice_keys += event.data
+            self.changed()
 
-        for key in sorted({"s", "y", "a", "n", "d", "1", "2", "3", "S", "Y", "A", "N", "D"}):
+        for key in sorted({"s", "y", "a", "n", "1", "2", "3", "S", "Y", "A", "N"}):
             keys.add(key, filter=deciding)(_choose)
 
+        @keys.add("c-o", filter=deciding)
+        def _details(event: KeyPressEvent) -> None:
+            self.open_panel("decision")
+
         def _move(step: int) -> None:
+            self.choice_keys = ""
             if not self.armed():
                 self._typed()
                 return
@@ -477,7 +499,7 @@ class TerminalUI:
                     workspace.problem = tr("Prima scegli con la lettera o con ↑↓, poi premi Invio.")
                 self._typed()
                 return
-            decision, self.choice = self.choice, None
+            decision, self.choice, self.choice_keys = self.choice, None, ""
             workspace.problem = ""
             workspace.spawn(workspace.approve(decision))
         return keys

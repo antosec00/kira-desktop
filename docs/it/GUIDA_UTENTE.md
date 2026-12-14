@@ -128,7 +128,7 @@ l'ultima chat del progetto, anche se iniziata nella finestra.
 Quando Kira chiede una decisione, niente di quello che scrivi la prende: le
 scelte si attivano dopo un secondo senza scrivere, e serve la lettera (**s**
 consenti una volta, **a** sempre, dove la finestra lo offre, **n** rifiuta) o
-**↑↓**, poi **Invio**. **d** mostra tutti i dettagli.
+**↑↓**, poi **Invio**; una lettera seguita da altro testo resta nel campo. **Ctrl+O** mostra tutti i dettagli.
 
 `kira -p "richiesta"` manda una sola richiesta e stampa la risposta, per gli
 script; con `--json` stampa un oggetto JSON. In questa modalità le decisioni

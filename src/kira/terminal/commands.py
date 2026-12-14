@@ -681,7 +681,8 @@ async def help_panel(ui: TerminalUI) -> None:
                       ("Tab", tr("completa comandi e @file")),
                       ("Ctrl+C", tr("cancella il testo; mentre Kira lavora la ferma; due volte esce")),
                       ("Ctrl+D", tr("esce, con il campo vuoto")),
-                      (_decision_letters(), tr("nelle decisioni: consenti una volta, sempre, rifiuta; poi Invio"))):
+                      (_decision_letters(), tr("nelle decisioni: consenti una volta, sempre, rifiuta; poi Invio")),
+                      ("Ctrl+O", tr("nelle decisioni: mostra tutti i dettagli"))):
         rows.append(Text.assemble((f"  {key:<20}", "bold"), what))
     rows.append(Text(""))
     rows.append(Text(tr("Menzioni"), style=f"bold {rd.ACCENT}"))

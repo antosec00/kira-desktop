@@ -127,7 +127,7 @@ a status line. **Enter** sends, **Alt+Enter** or **Ctrl+J** (or `\` and
 When Kira asks for a decision, nothing you type takes it: the choices become
 active after a second without typing, and they need their letter (**y** allow
 once, **a** always, where the window offers it, **n** decline) or **↑↓**, then
-**Enter**. **d** shows all the details.
+**Enter**; a letter followed by more text stays in the field. **Ctrl+O** shows all the details.
 
 `kira -p "request"` sends one request and prints the answer, for scripts; with
 `--json` it prints one JSON object. In this mode the decisions Kira asks for

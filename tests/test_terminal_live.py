@@ -175,7 +175,7 @@ class Screen:
     def send(self, keys):
         for key in re.findall(r"<[a-z-]+>|.", keys, re.S):
             os.write(self.fd, {"<enter>": b"\r", "<esc>": b"\x1b", "<c-d>": b"\x04", "<down>": b"\x1b[B",
-                               "<alt-enter>": b"\x1b\r"}.get(key, key.encode()))
+                               "<alt-enter>": b"\x1b\r", "<c-o>": b"\x0f"}.get(key, key.encode()))
             self.read(0.02)
 
     def close(self):
@@ -345,6 +345,37 @@ def test_typing_while_a_decision_arrives_never_decides_it(service):
         screen.send("<enter>")
         screen.until("Decisione ricevuta: decline.")
         screen.until("sistema anche il css")
+    finally:
+        screen.close()
+
+
+def test_writing_after_a_pause_during_a_decision_loses_no_letter(service):
+    """A choice letter that starts a word stays in the word; details open with Ctrl+O, not a letter."""
+    call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                              "model": "modello-di-prova", "settings": {"tools": True},
+                                              "handoff": "New session"})
+    screen = Screen(service)
+    try:
+        screen.until("Scrivi a Kira")
+        screen.send("decisione<enter>")
+        screen.until("Decisione richiesta")
+        screen.read(1.5)
+        screen.send("s")  # looks like a choice…
+        screen.read(0.3)
+        screen.send("i,")  # …until writing follows: then it was the start of «si,»
+        screen.read(1.5)
+        screen.send(" dopo")  # «d» after a pause writes, it opens nothing
+        screen.read(1.5)
+        assert "Decisione ricevuta" not in screen.text and "Esc torna alla decisione" not in screen.text
+        screen.send("<c-o>")
+        screen.until("Esc torna alla decisione")
+        screen.send("<esc>")
+        screen.read(1.5)
+        screen.send("n")
+        screen.read(0.3)
+        screen.send("<enter>")
+        screen.until("Decisione ricevuta: decline.")
+        screen.until("si, dopo")
     finally:
         screen.close()
 
