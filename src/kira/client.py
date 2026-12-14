@@ -268,7 +268,7 @@ async def ensure_service(paths: Paths | None = None) -> None:
         try:
             command = (["/usr/bin/python3", "-I", str(INSTALLED_LAUNCHER), "service"]
                        if INSTALLED_LAUNCHER.exists() and running_installed_package()
-                       else [sys.executable, "-m", "kira.service.server"])
+                       else [sys.executable, "-P", "-m", "kira.service.server"])
             child_env = dict(os.environ)
             src_root = str(Path(__file__).resolve().parents[1])
             existing_pp = child_env.get("PYTHONPATH", "")
@@ -280,6 +280,9 @@ async def ensure_service(paths: Paths | None = None) -> None:
                 "start_new_session": True,
                 "close_fds": sys.platform != "win32",
                 "env": child_env,
+                # Never the caller's folder (often a project): -P keeps it off sys.path, and the
+                # service does not hold it open (on Windows it could not be renamed or deleted).
+                "cwd": str(paths.state),
             }
             if sys.platform == "win32":
                 popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
