@@ -111,7 +111,10 @@ in while the rest finishes loading. With **Reduce motion** the screen stays stil
 `kira` opens Kira in the terminal, in the folder you are in: the same projects,
 chats, accounts and permissions as the window, because both talk to the same
 service. If the folder (or a folder that contains it) is already a project,
-Kira Terminal opens it; otherwise it asks once whether to create it, and in the
+Kira Terminal opens it and, when it is a parent folder's project, says so; a
+project on the home folder or on the root of a drive counts only for that
+folder. Otherwise it asks once whether to create it: a project created from the
+terminal always starts **Read only**, and `/permissions` changes that. In the
 home folder or the root of a drive it asks for an explicit confirmation.
 
 The conversation stays in the terminal's history; below are the text field and
@@ -120,6 +123,11 @@ a status line. **Enter** sends, **Alt+Enter** or **Ctrl+J** (or `\` and
 (`/chat`, `/new`, `/projects`, `/model`, `/usage`, `/permissions`, `/providers`,
 `/help`, `/exit`) and **@** suggests the project's files and folders.
 `kira -c` continues the project's latest chat, even one started in the window.
+
+When Kira asks for a decision, nothing you type takes it: the choices become
+active after a second without typing, and they need their letter (**y** allow
+once, **a** always, where the window offers it, **n** decline) or **↑↓**, then
+**Enter**. **d** shows all the details.
 
 `kira -p "request"` sends one request and prints the answer, for scripts; with
 `--json` it prints one JSON object. In this mode the decisions Kira asks for

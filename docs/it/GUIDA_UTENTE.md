@@ -112,8 +112,11 @@ animazioni** la schermata resta ferma.
 `kira` apre Kira nel terminale, nella cartella in cui ti trovi: gli stessi
 progetti, chat, account e permessi della finestra, perché parlano con lo stesso
 servizio. Se la cartella (o una cartella che la contiene) è già un progetto,
-Kira Terminal lo apre; altrimenti chiede una volta se crearlo, e nella cartella
-personale o nella radice del disco chiede una conferma esplicita.
+Kira Terminal lo apre e, se è quello di una cartella superiore, lo dice; un
+progetto sulla cartella personale o sulla radice del disco vale solo per quella
+cartella. Altrimenti chiede una volta se crearlo: un progetto creato dal
+terminale parte sempre in **Sola lettura**, e si cambia con `/permessi`. Nella
+cartella personale o nella radice del disco chiede una conferma esplicita.
 
 La conversazione resta nella cronologia del terminale; sotto ci sono il campo di
 scrittura e una riga di stato. **Invio** invia, **Alt+Invio** o **Ctrl+J** (oppure
@@ -121,6 +124,11 @@ scrittura e una riga di stato. **Invio** invia, **Alt+Invio** o **Ctrl+J** (oppu
 `/nuova`, `/progetti`, `/modello`, `/quota`, `/permessi`, `/provider`, `/aiuto`,
 `/esci`) e **@** suggerisce file e cartelle del progetto. `kira -c` riprende
 l'ultima chat del progetto, anche se iniziata nella finestra.
+
+Quando Kira chiede una decisione, niente di quello che scrivi la prende: le
+scelte si attivano dopo un secondo senza scrivere, e serve la lettera (**s**
+consenti una volta, **a** sempre, dove la finestra lo offre, **n** rifiuta) o
+**↑↓**, poi **Invio**. **d** mostra tutti i dettagli.
 
 `kira -p "richiesta"` manda una sola richiesta e stampa la risposta, per gli
 script; con `--json` stampa un oggetto JSON. In questa modalità le decisioni
