@@ -100,3 +100,28 @@ def test_override_does_not_repurpose_home(monkeypatch, tmp_path):
     paths = Paths.from_env()
     assert paths.data == tmp_path / "data"
     assert os.environ.get("HOME") == original_home
+
+
+def test_detached_service_keeps_pythonpath_with_the_platform_separator(tmp_path, monkeypatch):
+    """On Windows the separator is ';': a ':' would break a PYTHONPATH that names a drive."""
+    from pathlib import Path
+
+    import kira.client as client_module
+
+    monkeypatch.setenv("KIRA_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PYTHONPATH", r"C:\prova\src")
+    monkeypatch.setattr(os, "pathsep", ";")
+    monkeypatch.setattr(client_module, "START_POLLS", 0)
+    monkeypatch.setattr(client_module, "running_installed_package", lambda: False)
+
+    async def refuse(self, *args, **kwargs):
+        raise ConnectionError("no service")
+
+    monkeypatch.setattr(client_module.Client, "connect", refuse)
+    started = {}
+    monkeypatch.setattr(client_module.subprocess, "Popen",
+                        lambda command, **kwargs: started.update(env=kwargs["env"]))
+    with pytest.raises(ConnectionError):
+        asyncio.run(client_module.ensure_service(Paths.from_env()))
+    source = str(Path(client_module.__file__).resolve().parents[1])
+    assert started["env"]["PYTHONPATH"] == source + r";C:\prova\src"

@@ -272,7 +272,7 @@ async def ensure_service(paths: Paths | None = None) -> None:
             child_env = dict(os.environ)
             src_root = str(Path(__file__).resolve().parents[1])
             existing_pp = child_env.get("PYTHONPATH", "")
-            child_env["PYTHONPATH"] = f"{src_root}:{existing_pp}" if existing_pp else src_root
+            child_env["PYTHONPATH"] = f"{src_root}{os.pathsep}{existing_pp}" if existing_pp else src_root
             popen_kwargs: dict[str, Any] = {
                 "stdin": subprocess.DEVNULL,
                 "stdout": log_fd,
