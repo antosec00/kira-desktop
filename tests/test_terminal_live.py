@@ -252,11 +252,16 @@ def test_continue_shows_the_chat_started_elsewhere(service):
 def test_a_new_folder_becomes_a_project_after_one_question(service, tmp_path):
     folder = tmp_path / "nuovo"
     folder.mkdir()
+    # Whatever the window's default for new projects, one made here starts read only.
+    config = service["paths"].config
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "ui.json").write_text(json.dumps({"default_permission": "full_access"}))
     screen = Screen({**service, "project": folder})
     try:
-        screen.until("Creo il progetto «nuovo»?")
+        screen.until("sola lettura?")
         screen.send("<enter>")
         screen.until("Progetto «nuovo» creato")
+        screen.until("/permessi")
     finally:
         screen.close()
     projects = call(service["paths"], "project.list")["projects"]

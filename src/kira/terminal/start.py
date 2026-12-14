@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import shutil
 import sys
+import textwrap
 from pathlib import Path
 
 from prompt_toolkit import PromptSession
@@ -23,8 +25,11 @@ RECONNECT_SECONDS = 2.0
 
 async def _yes_no(question: str, *, default: bool) -> bool:
     hint = tr("[S/n]") if default else tr("[s/N]")
+    # The question wraps at words; only the short hint stays on the prompt's line.
+    width = max(30, shutil.get_terminal_size((80, 24)).columns - 1)
+    print("\n".join(textwrap.wrap(question, width)), flush=True)
     try:
-        answer: str = await PromptSession().prompt_async(ANSI(f"{question} {hint} "))
+        answer: str = await PromptSession().prompt_async(ANSI(f"{hint} "))
     except (EOFError, KeyboardInterrupt):
         return False
     answer = answer.strip().casefold()
@@ -49,25 +54,19 @@ async def choose_project(ui: TerminalUI, folder: Path) -> bool:
                folder=str(folder.resolve())), "warning"))))
         create = await _yes_no(tr("Vuoi davvero creare un progetto in questa cartella?"), default=False)
     else:
-        create = await _yes_no(tr("Questa cartella non è ancora un progetto di Kira. Creo il progetto «{name}»?",
-                                  name=name), default=True)
+        create = await _yes_no(tr("Questa cartella non è ancora un progetto di Kira. Creo il progetto «{name}» "
+                                  "in sola lettura?", name=name), default=True)
     if create:
         created = await workspace.create_project(folder.resolve(), name)
         await workspace.open_project(created)
-        workspace.say(tr("Progetto «{name}» creato. Permessi: {permission}.", name=name,
-                         permission=_permission(created)))
+        workspace.say(tr("Progetto «{name}» creato in sola lettura: Kira legge i file ma non li cambia e non "
+                         "esegue comandi. Per darle di più usa /permessi.", name=name))
         return True
     if not workspace.projects:
         print(tr("Nessun progetto aperto. Apri Kira Terminal nella cartella di un progetto."))
         return False
     await commands.projects(ui)
     return bool(workspace.project)
-
-
-def _permission(project: dict) -> str:
-    from kira.terminal.texts import permission_label
-
-    return permission_label(str(project.get("permission") or ""))
 
 
 async def keep_connected(ui: TerminalUI) -> None:

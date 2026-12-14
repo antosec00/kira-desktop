@@ -167,7 +167,9 @@ class Workspace:
         return self.projects
 
     async def create_project(self, folder: Path, name: str) -> Json:
-        permission = str(self.preferences.get("default_permission") or "read_only")
+        # Always read only, whatever the window's default: more access is a choice made with
+        # /permessi, which asks for confirmation (the window shows it while creating).
+        permission = "read_only"
         result = await self.request("project.create", {"name": name, "root": str(folder),
                                                        "instructions": "", "permission": permission})
         project = result["project"]
