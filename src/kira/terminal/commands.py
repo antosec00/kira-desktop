@@ -645,7 +645,9 @@ async def _wait_on_page(ui: TerminalUI, title: str, text: RenderableType, waitin
     app = get_app_or_none()
     if app is not None and app.is_running:
         app.exit(result=None)
-    with __import__("contextlib").suppress(BaseException):
+    else:
+        viewer.cancel()  # the page has not started yet: nothing to close
+    with contextlib.suppress(BaseException):
         await viewer
     try:
         return waiting.result()
