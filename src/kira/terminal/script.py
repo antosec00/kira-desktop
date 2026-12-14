@@ -15,9 +15,14 @@ identifiers.
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
+import io
 import json
+import os
+import queue
 import sys
+import threading
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -34,18 +39,64 @@ Json = dict[str, Any]
 MAX_INPUT = 150_000
 EXIT_FAILED = 1
 EXIT_USAGE = 2
+#: How long a request given as text waits for standard input to start arriving.
+STDIN_WAIT = 2.0
 
 
-def read_prompt(text: str | None, stdin: TextIO) -> str:
-    """The request: the text after -p, then what arrives on standard input when it is a pipe."""
+def read_prompt(text: str | None, stdin: TextIO, *, wait: float = STDIN_WAIT) -> str:
+    """The request: the text after -p, then what arrives on standard input when it is a pipe.
+
+    With a text, standard input is added only when it starts arriving within ``wait``
+    seconds: a shell or a tool that leaves it open without writing must not hold the
+    request. Without a text (``kira -p`` or ``kira -p -``) Kira waits for all of it.
+    """
     parts = [text] if text and text != "-" else []
     if not stdin.isatty():
-        data = stdin.read(MAX_INPUT + 1)
+        data = _read_if_soon(stdin, wait) if parts else stdin.read(MAX_INPUT + 1)
         if len(data) > MAX_INPUT:
             raise ValueError(tr("Il testo ricevuto è troppo lungo (oltre {count} caratteri).", count=MAX_INPUT))
         if data.strip():
             parts.append(data.rstrip("\n"))
     return "\n\n".join(parts).strip()
+
+
+def _read_if_soon(stdin: TextIO, wait: float) -> str:
+    lines: queue.Queue[str | None] = queue.Queue()
+
+    try:
+        descriptor: int | None = stdin.fileno()
+    except (OSError, ValueError, io.UnsupportedOperation):
+        descriptor = None
+
+    def pump() -> None:
+        try:
+            if descriptor is None:
+                for line in iter(stdin.readline, ""):
+                    lines.put(line)
+                return
+            # The file descriptor, not sys.stdin: a thread left waiting holds no lock of
+            # Python's, so the interpreter can still close sys.stdin when Kira exits.
+            decoder = codecs.getincrementaldecoder(getattr(stdin, "encoding", None) or "utf-8")("replace")
+            while chunk := os.read(descriptor, 65536):
+                lines.put(decoder.decode(chunk))
+            lines.put(decoder.decode(b"", final=True))
+        except (OSError, ValueError):
+            pass
+        finally:
+            lines.put(None)
+
+    threading.Thread(target=pump, name="kira-stdin", daemon=True).start()
+    try:
+        line = lines.get(timeout=wait)
+    except queue.Empty:
+        return ""
+    data: list[str] = []
+    size = 0
+    while line is not None and size <= MAX_INPUT:
+        data.append(line)
+        size += len(line)
+        line = lines.get()
+    return "".join(data)
 
 
 def summary(workspace: Workspace, turn: Any, *, ok: bool, error: Json | None) -> Json:

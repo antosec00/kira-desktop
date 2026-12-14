@@ -273,6 +273,25 @@ def test_script_prompt_joins_the_text_and_standard_input():
     assert read_prompt("Solo testo", Terminal("")) == "Solo testo"
     with pytest.raises(ValueError):
         read_prompt(None, Pipe("x" * 200_000))
+    with pytest.raises(ValueError):
+        read_prompt("Spiega", Pipe("x" * 200_000))
+
+
+def test_a_script_request_does_not_wait_for_a_silent_standard_input():
+    """A tool that leaves standard input open without writing must not hold `kira -p "testo"`."""
+    import os
+    import time
+
+    reader, writer = os.pipe()
+    silent = os.fdopen(reader, encoding="utf-8")
+    try:
+        started = time.monotonic()
+        assert read_prompt("Spiega", silent, wait=0.3) == "Spiega"
+        assert time.monotonic() - started < 2
+    finally:
+        os.close(writer)  # the reading thread sees the end and stops; then the pipe can close
+        time.sleep(0.2)
+        silent.close()
 
 
 def test_the_english_catalog_covers_the_terminal():
