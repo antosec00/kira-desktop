@@ -6,6 +6,8 @@ import json
 import os
 import subprocess
 import sys
+import ntpath
+import posixpath
 import uuid
 from pathlib import Path
 from typing import Any
@@ -209,6 +211,20 @@ async def reload_stale_unit() -> bool:
         return False
 
 
+def absolute_search_path(value: str) -> str:
+    """``PYTHONPATH`` for a service started in its own folder: relative entries named the caller's.
+
+    They are made absolute against the caller's folder, so a developer's modules are still found.
+    Empty entries, which Python reads as the current folder and which usually come from
+    ``PYTHONPATH=$PYTHONPATH:…`` with nothing before, are dropped: only a folder someone named
+    is kept.
+    """
+    flavour = ntpath if os.pathsep == ";" else posixpath
+    here = os.getcwd()
+    return os.pathsep.join(entry if flavour.isabs(entry) else flavour.normpath(flavour.join(here, entry))
+                           for entry in value.split(os.pathsep) if entry)
+
+
 async def ensure_service(paths: Paths | None = None) -> None:
     """Start the installed systemd unit or a detached background service, then verify hello."""
     paths = paths or Paths.from_env()
@@ -271,7 +287,7 @@ async def ensure_service(paths: Paths | None = None) -> None:
                        else [sys.executable, "-P", "-m", "kira.service.server"])
             child_env = dict(os.environ)
             src_root = str(Path(__file__).resolve().parents[1])
-            existing_pp = child_env.get("PYTHONPATH", "")
+            existing_pp = absolute_search_path(child_env.get("PYTHONPATH", ""))
             child_env["PYTHONPATH"] = f"{src_root}{os.pathsep}{existing_pp}" if existing_pp else src_root
             popen_kwargs: dict[str, Any] = {
                 "stdin": subprocess.DEVNULL,

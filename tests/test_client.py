@@ -125,3 +125,31 @@ def test_detached_service_keeps_pythonpath_with_the_platform_separator(tmp_path,
         asyncio.run(client_module.ensure_service(Paths.from_env()))
     source = str(Path(client_module.__file__).resolve().parents[1])
     assert started["env"]["PYTHONPATH"] == source + r";C:\prova\src"
+
+
+def test_detached_service_gets_relative_pythonpath_entries_made_absolute(tmp_path, monkeypatch):
+    """The service starts in its own folder: a developer's relative entries still name the same folders."""
+    from pathlib import Path
+
+    import kira.client as client_module
+
+    (tmp_path / "work").mkdir()
+    monkeypatch.chdir(tmp_path / "work")
+    monkeypatch.setenv("KIRA_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(["", "src", str(tmp_path / "lib"), "../extra"]))
+    monkeypatch.setattr(client_module, "START_POLLS", 0)
+    monkeypatch.setattr(client_module, "running_installed_package", lambda: False)
+
+    async def refuse(self, *args, **kwargs):
+        raise ConnectionError("no service")
+
+    monkeypatch.setattr(client_module.Client, "connect", refuse)
+    started = {}
+    monkeypatch.setattr(client_module.subprocess, "Popen",
+                        lambda command, **kwargs: started.update(env=kwargs["env"], cwd=kwargs["cwd"]))
+    with pytest.raises(ConnectionError):
+        asyncio.run(client_module.ensure_service(Paths.from_env()))
+    source = str(Path(client_module.__file__).resolve().parents[1])
+    assert started["cwd"] == str(Paths.from_env().state)
+    assert started["env"]["PYTHONPATH"].split(os.pathsep) == [
+        source, str(tmp_path / "work" / "src"), str(tmp_path / "lib"), str(tmp_path / "extra")]
