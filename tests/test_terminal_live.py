@@ -201,8 +201,10 @@ def test_interactive_conversation_with_tools_approval_and_stop(service):
         screen.until("Scrivi a Kira")
         assert "Kira Terminal · progetto «sito» · Ollama · Modello di prova" in screen.text
         screen.send("Sistema il link con gli strumenti<enter>")
+        # The answer can show before the turn closes its box: wait for the box itself.
         screen.until("corretto")
-        assert "Strumenti · 3 passi" in screen.text and "(+1 −1)" in screen.text
+        screen.until("Strumenti · 3 passi")
+        screen.until("(+1 −1)")
         screen.send("decisione<enter>")
         screen.until("Consenti una volta")
         screen.send("s")
