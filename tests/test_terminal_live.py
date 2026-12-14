@@ -973,8 +973,10 @@ def test_the_composer_is_a_text_field_for_the_mouse_and_the_wheel_stays_the_term
         os.write(screen.fd, f"\x1b[<0;{FIELD_COLUMN + 12};{FIELD_ROW}m".encode())
         screen.read(0.2)
         screen.send("la ")
-        # A double click selects a word; Backspace deletes it.
+        # A double click selects a word, also at Windows' pace (0.4 s between the clicks); Backspace
+        # deletes it.
         _mouse(screen, FIELD_COLUMN + 22, FIELD_ROW)
+        screen.read(0.15)
         _mouse(screen, FIELD_COLUMN + 22, FIELD_ROW)
         screen.send("\x7f")
         # Shift+Home selects the rest; Ctrl+C copies it, and in Windows Terminal says so.

@@ -20,6 +20,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from typing import Any
 
 from prompt_toolkit.layout.controls import BufferControl
@@ -34,12 +35,26 @@ MOUSE_OFF = "\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1015l\x1b[?1006l"
 #: The bits of a mouse report's button code.
 WHEEL, MOTION = 64, 32
 SHIFT, ALT, CONTROL = 4, 8, 16
+#: Two clicks this close make a double click: the systems' default (prompt_toolkit waits only 0.3 s).
+DOUBLE_CLICK_SECONDS = 0.5
 
 
 class FieldControl(BufferControl):
-    """A selection made with the mouse behaves like one made with Shift: typing replaces it."""
+    """A selection made with the mouse behaves like one made with Shift: typing replaces it.
+
+    A double click is two clicks on the same spot within :data:`DOUBLE_CLICK_SECONDS`.
+    """
+
+    _last_up: tuple[float, int, int] = (0.0, -1, -1)
 
     def mouse_handler(self, mouse_event: MouseEvent) -> Any:
+        if mouse_event.event_type is MouseEventType.MOUSE_UP:
+            now, (x, y) = time.time(), mouse_event.position
+            then, last_x, last_y = self._last_up
+            self._last_up = (now, x, y)
+            double = now - then < DOUBLE_CLICK_SECONDS and y == last_y and abs(x - last_x) <= 1
+            # prompt_toolkit's own rule (two releases within 0.3 s) decides on this time stamp.
+            self._last_click_timestamp = now if double else None
         result = super().mouse_handler(mouse_event)
         state = self.buffer.selection_state
         if state is not None and not state.shift_mode:
