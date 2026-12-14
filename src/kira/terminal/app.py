@@ -427,26 +427,39 @@ class TerminalUI:
             return self._decision_cache[1]
         letters = " · ".join(letter for _decision, letter, _label in options)
         # The box always fits above the status line: the rows give up lines first (Ctrl+O has
-        # them all), then the notes that only explain; the choices and how to choose stay.
+        # them all), then the notes that only explain. In a very low terminal the notes become
+        # one line each (the yellow warning from the start below LOW_ROWS), the blank line goes,
+        # and the rows after the command go too (the reason first), counted in «Altre N righe».
+        # The choices, how to choose and the box's border stay.
         drawn = ""
-        for squeeze in range(SQUEEZES + 1):
-            rows, notes, cut = approval_summary(approval, width=width, squeeze=squeeze)
+        for level in range(SQUEEZES + TIGHTER + 1):
+            squeeze, tighter = min(level, SQUEEZES), max(0, level - SQUEEZES)
+            short = tighter >= 1
+            rows, notes, cut = approval_summary(approval, width=width, squeeze=squeeze,
+                                                short=short or height < LOW_ROWS, fewer=max(0, tighter - 2))
             if squeeze == SQUEEZES:
                 notes = [note for note in notes if note[1] != rd.MUTED]
             if not armed:
-                notes.append((tr("Leggi la richiesta: le scelte si attivano tra un attimo."), rd.MUTED))
+                notes.append((tr("Le scelte si attivano tra un attimo.") if short else
+                              tr("Leggi la richiesta: le scelte si attivano tra un attimo."), rd.MUTED))
             elif self.choice is None:
-                notes.append((tr("Scegli con {letters} o ↑↓, poi Invio · Esc interrompe", letters=letters),
+                notes.append((tr("Scegli: {letters} o ↑↓, poi Invio", letters=letters) if short else
+                              tr("Scegli con {letters} o ↑↓, poi Invio · Esc interrompe", letters=letters),
                               rd.MUTED))
             else:
-                notes.append((tr("Invio conferma la scelta") + " · " + tr("Esc interrompe"), "bold"))
-            if cut:
-                notes.append((tr("Altre {count} righe: Ctrl+O le mostra tutte.", count=cut), rd.MUTED))
+                notes.append((tr("Invio conferma la scelta") + ("" if short else " · " + tr("Esc interrompe")),
+                              "bold"))
+            if cut == 1:
+                notes.append((tr("Un’altra riga: Ctrl+O") if short else tr("Un’altra riga: Ctrl+O la mostra."),
+                              rd.MUTED))
+            elif cut:
+                notes.append((tr("Altre {count} righe: Ctrl+O", count=cut) if short else
+                              tr("Altre {count} righe: Ctrl+O le mostra tutte.", count=cut), rd.MUTED))
             if writing and squeeze < SQUEEZES:
                 notes.append((tr("Quello che stavi scrivendo resta nel campo."), rd.MUTED))
             box = self.renderer.decision(rows, [(letter, label, decision == self.choice)
                                                 for decision, letter, label in options], notes,
-                                         title=tr("Kira chiede un permesso"))
+                                         title=tr("Kira chiede un permesso"), gap=tighter < 2)
             self.renderer.width = width
             drawn = tidy(self.renderer.ansi(box)).rstrip("\n")
             if drawn.count("\n") + 1 <= height - 1:
@@ -1114,10 +1127,13 @@ Json = dict[str, Any]
 
 #: Controls that never reach the terminal from rendered text: C0 but tab, newline and ESC; DEL;
 #: C1. \x01 and \x02 matter most: prompt_toolkit's ANSI() writes what is between them as it is.
-UNSAFE_CONTROLS = re.compile("[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f-\x9f]")
+UNSAFE_CONTROLS = re.compile(f"[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f-\x9f{rd.DIRECTION}]")
 #: An ESC that does not start a color (Rich writes only colors): one from a file, a page or an
 #: answer, which could set the title, the clipboard or a link.
 FOREIGN_ESCAPE = re.compile(r"\x1b(?!\[[0-9;:]*m)")
+#: The spaces at the end of a line (before Rich's last colors): tried only from the first space of
+#: a run, so a long run of spaces costs its length, not its square.
+TRAILING_SPACES = re.compile(r"(?<! ) +((?:\x1b\[[0-9;]*m)*)$")
 
 
 def tidy(text: str) -> str:
@@ -1128,7 +1144,7 @@ def tidy(text: str) -> str:
     terminal; the spaces Rich pads lines with go too (they would be copied).
     """
     text = FOREIGN_ESCAPE.sub("", UNSAFE_CONTROLS.sub("", text))
-    return "\n".join(re.sub(r" +((?:\x1b\[[0-9;]*m)*)$", r"\1", line) for line in text.split("\n"))
+    return "\n".join(TRAILING_SPACES.sub(r"\1", line) for line in text.split("\n"))
 
 
 def escape_wait() -> float:
@@ -1228,10 +1244,14 @@ def _home(path: str) -> str:
 
 #: How many times a decision's box gives up lines to fit the screen (the last time, its notes too).
 SQUEEZES = 6
+#: Then, in a very low terminal: short notes, no blank line, without the reason, without the next row.
+TIGHTER = 4
+#: Below these rows the yellow warning of a decision is one short line from the start.
+LOW_ROWS = 12
 
 
-def approval_summary(approval: Json, *, width: int | None = None, squeeze: int = 0
-                     ) -> tuple[list[tuple[str, RenderableType]], list[tuple[str, str]], int]:
+def approval_summary(approval: Json, *, width: int | None = None, squeeze: int = 0, short: bool = False,
+                     fewer: int = 0) -> tuple[list[tuple[str, RenderableType]], list[tuple[str, str]], int]:
     """A request in a few rows (what, why, where), notes, and how many lines only Ctrl+O shows.
 
     The rows come from the fields providers use (a command, its reason, its folder; the
@@ -1239,20 +1259,25 @@ def approval_summary(approval: Json, *, width: int | None = None, squeeze: int =
     request itself, as the window does. With ``width`` (the terminal's) every row's limit
     counts the lines as drawn in the box: a long path folds onto more lines, never cut
     without «…» and the note. ``squeeze`` lowers the limits (the command's last) so that
-    the box fits a low screen.
+    the box fits a low screen; ``fewer`` leaves out that many rows after the first (the
+    reason first, then from the last), counted with the lines only Ctrl+O shows.
 
     The values come from outside: control sequences are taken away before they are drawn,
-    so nothing in the box can hide or color a part of the request; a note says so.
+    so nothing in the box can hide or color a part of the request; every invisible format
+    character (direction, zero width…) is shown as a yellow mark like ‹U+202E›, so that what
+    will run is what is seen. A yellow note says so (``short``: in one short line).
     """
     import shlex
 
     #: (label, text, style, at most this many drawn lines, the command: it gives up lines last)
     raw: list[tuple[str, str, str, int, bool]] = []
     notes: list[tuple[str, str]] = []
-    hidden = False
+    hidden = marked = False
 
     def add(label: str, value: str, style: str, limit: int, firm: bool = False) -> None:
-        nonlocal hidden
+        nonlocal hidden, marked
+        value, invisible = rd.show_invisible(value)
+        marked = marked or invisible
         hidden = hidden or rd.has_controls(value)
         raw.append((label, rd.clean(value), style, limit, firm))
 
@@ -1282,14 +1307,30 @@ def approval_summary(approval: Json, *, width: int | None = None, squeeze: int =
     if not raw:
         details = {key: value for key, value in approval.items() if key not in {"approval_id", "allow_always"}}
         add(tr("Richiesta"), rd.json_text(details, indent=2, default=str) if details else "", "", 6)
-    if hidden:
-        notes.insert(0, (tr("La richiesta contiene caratteri di controllo, qui tolti: Ctrl+O la mostra com’è."),
-                         rd.WARNING))
+    if hidden or marked:
+        if short:
+            warning = (tr("Caratteri tolti e segnati: Ctrl+O") if hidden and marked else
+                       tr("Caratteri di controllo tolti: Ctrl+O") if hidden else
+                       tr("Caratteri invisibili segnati: Ctrl+O"))
+        else:
+            warning = (tr("La richiesta contiene caratteri di controllo, qui tolti, e caratteri invisibili, "
+                          "segnati in giallo: Ctrl+O la mostra com’è.") if hidden and marked else
+                       tr("La richiesta contiene caratteri di controllo, qui tolti: Ctrl+O la mostra com’è.")
+                       if hidden else
+                       tr("La richiesta contiene caratteri invisibili, segnati in giallo: Ctrl+O la mostra com’è."))
+        notes.insert(0, (warning, rd.WARNING))
+    cut = 0
+    # In a very low terminal: without the reason first, then without the last rows (never the first).
+    order = [index for index, entry in enumerate(raw) if entry[0] == tr("Perché") and index]
+    order += [index for index in reversed(range(1, len(raw))) if index not in order]
+    before = max(cell_len(label) for label, *_rest in raw)
+    for index in sorted(order[:fewer], reverse=True):
+        cut += len(drawn_lines(raw[index][1], max(4, width - 4 - before - 2) if width else None))
+        del raw[index]
     # The box: border and padding (4 columns), the labels, the gap between the two columns (2).
     labels = max(cell_len(label) for label, *_rest in raw)
-    room = max(8, width - 4 - labels - 2) if width else None
+    room = max(4, width - 4 - labels - 2) if width else None
     rows: list[tuple[str, RenderableType]] = []
-    cut = 0
     for label, value, style, limit, firm in raw:
         # The command gives up its lines last, after every other row is down to one.
         limit = max(1, limit - (max(0, squeeze - 3) if firm else squeeze))
@@ -1300,7 +1341,10 @@ def approval_summary(approval: Json, *, width: int | None = None, squeeze: int =
             while room is not None and last and cell_len(last) > room - 1:
                 last = last[:-1]
             value = "\n".join([*lines[:limit - 1], last + "…"])
-        rows.append((label, Text(value, style=style, overflow="fold")))
+        shown = Text(value, style=style, overflow="fold")
+        if marked:
+            shown.highlight_regex(rd.INVISIBLE_MARK, f"bold {rd.WARNING}")
+        rows.append((label, shown))
     return rows, notes, cut
 
 
@@ -1336,7 +1380,7 @@ def approval_description(approval: Json, *, limit: int | None = None) -> tuple[s
                                                   "persistent") if key in approval}
     else:
         details = {key: value for key, value in approval.items() if key not in {"approval_id", "allow_always"}}
-    shown = rd.json_text(details, indent=2, default=str) if details else ""
+    shown = rd.json_text(details, indent=2, default=str, invisible=True) if details else ""
     lines = shown.splitlines()
     cut = 0
     if limit is not None and len(lines) > limit:

@@ -1239,6 +1239,26 @@ def test_over_ssh_a_mouse_report_in_two_pieces_stays_one(service):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+@pytest.mark.parametrize("rows", [8, 10])
+def test_in_a_very_low_terminal_a_decision_keeps_how_to_choose_and_its_border(service, rows):
+    _new_chat(service)
+    screen = Screen(service, columns=40, rows=rows)
+    try:
+        screen.until("Scrivi")
+        mark = screen.mark()
+        screen.send("inietta permesso<enter>")
+        screen.until("Kira chiede un permesso", after=mark)
+        screen.read(1.6)
+        shown = screen.text[mark:]
+        for needle in ("Rifiuta", "Scegli", "Caratteri di controllo tolti: Ctrl+O", "╰"):
+            assert needle in shown, screen.failure(f"no {needle!r}")
+        screen.send("n<enter>")
+        screen.until("Decisione ricevuta: decline.", after=mark)
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
 def test_the_field_works_in_a_narrow_terminal_and_a_line_asks_to_widen_a_narrower_one(service):
     _new_chat(service)
     screen = Screen(service, columns=24, rows=20)
@@ -1259,3 +1279,48 @@ def test_the_field_works_in_a_narrow_terminal_and_a_line_asks_to_widen_a_narrowe
         assert screen.exits() == 0
     finally:
         screen.close()
+
+
+#: Characters that change the direction of the text, and the joiner of an emoji (it stays).
+DIRECTION = " rm ‮~ /home⁦x⁩ \U0001F469‍\U0001F4BB"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_direction_marks_never_reach_the_terminal_and_a_decision_shows_them(service):
+    _new_chat(service)
+    screen = Screen(service)
+    try:
+        screen.until("Scrivi a Kira")
+        mark = screen.mark()
+        screen.send("inietta direzione<enter>")
+        screen.until("fine.", after=mark)
+        screen.idle(after=mark)
+        mark = screen.mark()
+        screen.send("inietta direzione permesso<enter>")
+        screen.until("Kira chiede un permesso", after=mark)
+        screen.until("‹U+202E›", after=mark)
+        screen.until("invisibili", after=mark)
+        screen.read(1.3)
+        screen.send("n<enter>")
+        screen.until("Decisione ricevuta: decline.", after=mark)
+        raw = screen.raw.decode("utf-8", "replace")
+        assert not any(char in raw for char in "‮⁦⁩"), screen.failure("a direction mark was drawn")
+        assert "‍" in raw
+    finally:
+        screen.close()
+    # kira -p: on a terminal without them, in a pipe byte for byte, --json as before.
+    shown, _piped, code = _on_terminal(service, "-p", "inietta direzione", *MODEL)
+    text = shown.decode()
+    assert code == 0 and "Risposta  rm ~ /homex " in text and "‮" not in text and "‍" in text, text
+    result = kira(service, "-c", "-p", "inietta direzione")
+    assert result.returncode == 0 and "Risposta " + DIRECTION + " fine." in result.stdout
+    result = kira(service, "-c", "-p", "inietta direzione", "--json")
+    assert json.loads(result.stdout)["reply"] == "Risposta " + DIRECTION + " fine." and "‮" in result.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_an_answer_full_of_string_starts_is_cleaned_at_once(service):
+    started = time.monotonic()
+    shown, _piped, code = _on_terminal(service, "-p", "molti c1", *MODEL)
+    assert code == 0 and b"Inizio  fine." in shown, shown[-300:]
+    assert time.monotonic() - started < 10

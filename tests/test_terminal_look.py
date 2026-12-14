@@ -713,3 +713,91 @@ def test_a_folder_with_wide_characters_keeps_the_projects_name_in_the_header(wid
     header = strip_ansi(render.Renderer(width=width, color=False).ansi(Header(fake_workspace(tmp_path, root=root))))
     folder_line = next(line for line in header.splitlines() if line.startswith("…"))
     assert "/progetto" in folder_line and cell_len(folder_line.rstrip()) <= width, header
+
+
+# -- fifth check: linear cleaning, direction marks, a very low decision --------------------------------
+def test_cleaning_takes_linear_time_whatever_the_text_holds():
+    import random
+
+    started = time.perf_counter()
+    assert render.clean("\x9d" * 200_000) == ""
+    assert time.perf_counter() - started < 0.5
+    pool = [chr(code) for code in range(0x20)] + [chr(code) for code in range(0x7f, 0xa0)] + list("[]P^_X\\;:0123?m a")
+    noise = "".join(random.Random(5).choice(pool) for _ in range(1_000_000))
+    started = time.perf_counter()
+    cleaned = render.clean(noise)
+    assert time.perf_counter() - started < 1.0
+    assert not render.has_controls(cleaned)
+    # The same results as before for strings that end; a string that holds the start of another
+    # ends there, as in a terminal: the second one goes whole, the first loses only its start.
+    assert render.clean("a\x1b]0;titolo\x07b\x9d0;x\x9cc") == "abc"
+    assert render.clean("a\x9dresto\x9d0;x\x07b") == "arestob"
+
+
+def test_direction_marks_go_away_everywhere_but_other_invisible_characters_stay():
+    text_in = "rm ‮~ /home⁦x⁩ ‎؜ \U0001F469‍\U0001F4BB"
+    assert render.clean(text_in) == "rm ~ /homex  \U0001F469‍\U0001F4BB"
+    renderer = render.Renderer(width=80, color=True)
+    for block in (renderer.markdown(text_in), renderer.reasoning(text_in), renderer.notice(text_in),
+                  render.Renderer.tool_line("completed", "Eco " + text_in, text_in, result=text_in)):
+        drawn = tidy(renderer.ansi(block))
+        assert not any(char in drawn for char in "‮⁦⁩‎؜"), repr(drawn)
+        assert "‍" in drawn
+    # --json keeps every character: only a terminal loses them (kira -p, through clean()).
+    assert "‮" in render.json_text({"a": text_in})
+
+
+def test_a_decision_shows_every_invisible_character_as_a_yellow_mark():
+    approval = {"command": "rm -rf build‮ ~ /home", "reason": "Pulisco​ la cartella­",
+                "cwd": "/tmp/sito﻿"}
+    rows, notes, _cut = approval_summary(approval, width=80)
+    drawn = strip_ansi(render.Renderer(width=80, color=False).ansi(
+        render.Renderer(width=80, color=False).decision(rows, [("s", "Consenti", False)], notes, title="Permesso")))
+    plain = " ".join(drawn.split())
+    assert "rm -rf build‹U+202E› ~ /home" in plain and "Pulisco‹U+200B› la cartella‹U+00AD›" in plain
+    assert "/tmp/sito‹U+FEFF›" in plain and "caratteri invisibili, segnati in giallo" in plain
+    assert not any(char in drawn for char in "‮​­﻿")
+    renderer = render.Renderer(width=80, color=True)
+    colored = renderer.ansi(renderer.decision(rows, [("s", "Consenti", False)], notes, title="Permesso"))
+    mark = colored.index("‹U+202E›")
+    assert "\x1b[" in colored[mark - 30:mark]  # the mark has its own (yellow) color
+    # Ctrl+O shows the request as it is: the invisible characters written as \u, not acting.
+    from kira.terminal.app import approval_description
+
+    details = approval_description(approval)[0]
+    assert "\\u202e" in details and "\\u200b" in details and "\u202e" not in details
+    # Controls and invisible characters together: one note says both; with a short one, one line.
+    rows, notes, _cut = approval_summary({"command": "rm \x1b[8mx‮"}, width=80)
+    assert "tolti, e caratteri invisibili" in notes[0][0]
+    rows, notes, _cut = approval_summary({"command": "rm \x1b[8mx‮"}, width=40, short=True)
+    assert notes[0][0] == "Caratteri tolti e segnati: Ctrl+O"
+
+
+@pytest.mark.parametrize(("columns", "rows"), [(40, 8), (40, 10), (40, 12), (40, 15)])
+@pytest.mark.parametrize("hidden", [True, False])
+def test_in_a_very_low_terminal_the_decision_keeps_its_choices_how_to_choose_and_its_border(columns, rows,
+                                                                                            hidden, tmp_path):
+    renderer = render.Renderer(width=columns, color=False)
+    turn = chat.Turn({"id": "r", "state": "running"}, renderer, lambda _block: None)
+    turn.approval = {"approval_id": "x", "command": "rm -rf build " + ("\x1b[8m~ /home\x1b[28m " if hidden else "")
+                     + " ".join([LONG_PATH] * 4), "reason": " ".join([LONG_PATH] * 6), "cwd": LONG_PATH}
+    ui = TerminalUI(fake_workspace(tmp_path, turn=turn), renderer, None)  # type: ignore[arg-type]
+    ui.width = lambda: columns  # type: ignore[method-assign]
+    ui._rows = lambda: rows  # type: ignore[method-assign]
+    for armed in (False, True):
+        ui.decision_text()
+        if armed:
+            ui.armed_at = 0.0
+        drawn = strip_ansi("".join(fragment[1] for fragment in ui.decision_text()))
+        lines = drawn.split("\n")
+        assert len(lines) <= rows - 1, drawn
+        assert lines[0].startswith("╭") and lines[-1].startswith("╰"), drawn
+        flat = " ".join(line.strip("│ ") for line in lines)
+        assert "Consenti una volta" in flat and "Rifiuta" in flat and "Comando" in flat, drawn
+        assert ("Scegli" if armed else "si attivano tra un attimo") in flat, drawn
+        assert "Ctrl+O" in flat and "righe" in flat, drawn
+        if hidden:
+            # The yellow note is never lost; below 12 rows it is one line from the start.
+            assert "aratteri di controllo" in flat, drawn
+            if rows < 12:
+                assert "│ Caratteri di controllo tolti: Ctrl+O │" in lines, drawn

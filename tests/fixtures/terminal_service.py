@@ -14,7 +14,8 @@ The provider never contacts anything. What it does depends on the request:
 * "inietta" / "inject": puts terminal sequences (``KIRA_FIXTURE_PAYLOAD``, or ``PAYLOAD``; with
   "sgr", ``COLORS``) in its reasoning, a file name, a command, its output and the answer; with
   "permesso" / "permission", in a decision's command and reason instead; with "errore" /
-  "fail", in the provider's error;
+  "fail", in the provider's error; with "direzione" / "direction", ``DIRECTION`` instead;
+* "molti c1" / "many c1": an answer of 60,000 C1 characters that start a string (OSC);
 * anything else: a short Markdown answer with a list, a code block and a table.
 
 Signing in to Codex is scripted too: each sign-in gets its own id, a cancelled or replaced
@@ -45,6 +46,8 @@ PAYLOAD = ("\x01\x1b]52;c;cHduZWQ=\x1b\\\x02\x01\x1b]0;PWN-TITOLO\x07\x02"
 
 #: Colors from outside: hidden text (SGR 8) that hides the end of a command, blink, a color.
 COLORS = " \x1b[8m~ /srv/vittima\x1b[28m \x1b[5mlampeggia\x1b[25m \x1b[38;2;1;2;3mcolore\x1b[0m \x9b8mC1"
+#: Characters that change the direction of the text (RLO, LRI…), and a joiner inside an emoji.
+DIRECTION = " rm \u202e~ /home\u2066x\u2069 \U0001F469\u200d\U0001F4BB"
 #: A path that folds over several lines in a narrow terminal.
 LONG_PATH = "/srv/clienti/progetti/siti/" + "un-percorso-molto-lungo-" * 2 + "fino-al-file-finale.xhtml"
 
@@ -135,7 +138,8 @@ class TerminalFixtureBackend:
             await self._stream(ctx, ANSWER)
             return {"state": "completed"}
         if "inietta" in prompt or "inject" in prompt:
-            payload = COLORS if "sgr" in prompt else os.environ.get("KIRA_FIXTURE_PAYLOAD", PAYLOAD)
+            payload = (COLORS if "sgr" in prompt else DIRECTION if "direzione" in prompt or "direction" in prompt
+                       else os.environ.get("KIRA_FIXTURE_PAYLOAD", PAYLOAD))
             if "errore" in prompt or "fail" in prompt:
                 await ctx.emit("message.delta", {"item_id": "fail", "content": "Provo " + payload})
                 return {"state": "failed", "error": "Rifiutata " + payload, "outcome": {"error_code": "PROVIDER_ERROR"}}
@@ -151,6 +155,10 @@ class TerminalFixtureBackend:
             await ctx.execute_tool("run_command", {"argv": ["echo", "uscita" + payload],
                                                    "description": "Eco " + payload})
             await self._stream(ctx, "Risposta " + payload + " fine.")
+            return {"state": "completed"}
+        if "molti c1" in prompt or "many c1" in prompt:
+            await ctx.emit("message.delta", {"item_id": "c1", "content": "Inizio " + "\x9d" * 60000 + " fine."})
+            await ctx.emit("message.completed", {"item_id": "c1", "content": "Inizio " + "\x9d" * 60000 + " fine."})
             return {"state": "completed"}
         if "decisione" in prompt or "approve" in prompt:
             if "dopo" in prompt or "later" in prompt:

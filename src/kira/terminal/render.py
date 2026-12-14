@@ -58,24 +58,58 @@ THEME = Theme({
 #: A control sequence, whole: CSI (ESC [ or its C1 form) with its parameters, a string (OSC, DCS,
 #: SOS, PM, APC) with its end (BEL or ST), or another ESC with the characters that complete it.
 #: A string without its end loses only ESC and the bracket: what follows stays readable.
+#: A string's body stops at the start of another string, as in a terminal: so every start is
+#: tried only up to the next one, and the time stays linear in the length of the text.
 SEQUENCE = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
-                      r"|(?:\x1b[\]PX^_]|[\x90\x98\x9d\x9e\x9f])[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)"
+                      r"|(?:\x1b[\]PX^_]|[\x90\x98\x9d\x9e\x9f])[^\x07\x1b\x9c\x90\x98\x9d\x9e\x9f]*"
+                      r"(?:\x07|\x1b\\|\x9c)"
                       r"|\x1b[ -/]*[0-~]")
 #: Every control character but newline and tab: C0 (ESC too), DEL, C1.
 CONTROLS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+#: The characters that change the direction of the text around them (U+061C, U+200E, U+200F,
+#: U+202A-U+202E, U+2066-U+2069): a terminal that reorders text could show a part of a command
+#: in another order. Taken away from what is drawn; the decision's box shows them as marks.
+DIRECTION = "\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069"
+#: What :func:`clean` takes away one character at a time: the controls and the direction marks.
+UNSAFE = re.compile(f"[\x00-\x08\x0b-\x1f\x7f-\x9f{DIRECTION}]")
+#: A mark that :func:`show_invisible` writes in place of an invisible character.
+INVISIBLE_MARK = re.compile(r"‹U\+[0-9A-F]{4,6}›")
 
 
 def clean(text: object) -> str:
     """Text from outside (a model, a tool, a file, a page, a title), safe to draw.
 
     Every ESC goes with its sequence, colors (SGR) too, and so does every other control
-    character but newline and tab: the colors on screen are only Kira's. Done before the
-    text reaches Rich, so widths, lines and «…» count what is really shown.
+    character but newline and tab: the colors on screen are only Kira's. The characters that
+    change the direction of the text go too; other invisible ones (the joiner of an emoji)
+    stay. Done before the text reaches Rich, so widths, lines and «…» count what is really
+    shown. The time is linear in the length of the text, whatever it holds.
     """
     value = "" if text is None else str(text)
-    if not CONTROLS.search(value):
+    if not UNSAFE.search(value):
         return value
-    return CONTROLS.sub("", SEQUENCE.sub("", value.replace("\r\n", "\n")))
+    return UNSAFE.sub("", SEQUENCE.sub("", value.replace("\r\n", "\n")))
+
+
+def show_invisible(text: str) -> tuple[str, bool]:
+    """``text`` with every invisible format character (Unicode Cf: direction, zero width, BOM,
+    soft hyphen…) written as a mark like ``‹U+202E›``; True when there was one.
+
+    For what someone is asked to allow: what will run is shown exactly, nothing hides in it.
+    """
+    if text.isascii():
+        return text, False
+    import unicodedata
+
+    found = False
+    out: list[str] = []
+    for char in text:
+        if unicodedata.category(char) == "Cf":
+            found = True
+            out.append(f"‹U+{ord(char):04X}›")
+        else:
+            out.append(char)
+    return ("".join(out), True) if found else (text, False)
 
 
 def has_controls(text: object) -> bool:
@@ -83,21 +117,28 @@ def has_controls(text: object) -> bool:
     return bool(CONTROLS.search(str(text or "").replace("\r\n", "\n")))
 
 
-def json_text(value: object, **options: Any) -> str:
+def json_text(value: object, *, invisible: bool = False, **options: Any) -> str:
     """JSON with every control character written as ``\\u``: C0 (as json does), DEL and C1 too.
 
-    Lossless: whoever reads it gets the same characters; a terminal gets none of them.
+    Lossless: whoever reads it gets the same characters; a terminal gets none of them. With
+    ``invisible`` every invisible format character (direction, zero width…) is written as
+    ``\\u`` too: a decision's details show them, they do not act on the text around them.
     """
     text = json.dumps(value, ensure_ascii=False, **options)
     # Outside its strings JSON is plain ASCII: these characters can only be inside a string.
-    return re.sub("[\x7f-\x9f]", lambda found: f"\\u{ord(found.group()):04x}", text)
+    text = re.sub("[\x7f-\x9f]", lambda found: f"\\u{ord(found.group()):04x}", text)
+    if invisible and not text.isascii():
+        import unicodedata
+
+        text = "".join(json.dumps(char)[1:-1] if unicodedata.category(char) == "Cf" else char for char in text)
+    return text
 
 
 class Clean:
     """A renderable whose drawn text has no control character (the last guard of :meth:`Renderer.ansi`).
 
     Text from outside is cleaned before Rich sees it (:func:`clean`); whatever a new piece
-    forgets still loses here its ESC, C1 and other controls (Rich counts them as zero
+    forgets still loses here its ESC, C1, other controls and direction marks (Rich counts them as zero
     columns, so the layout stays the same). Only Rich's own styles become colors.
     """
 
@@ -106,8 +147,8 @@ class Clean:
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         for segment in console.render(self.renderable, options):
-            if segment.control is None and CONTROLS.search(segment.text):
-                yield Segment(CONTROLS.sub("", segment.text), segment.style)
+            if segment.control is None and UNSAFE.search(segment.text):
+                yield Segment(UNSAFE.sub("", segment.text), segment.style)
             else:
                 yield segment
 
@@ -413,8 +454,11 @@ class Renderer:
         return Group(Text(""), out)
 
     def decision(self, rows: list[tuple[str, RenderableType]], choices: list[tuple[str, str, bool]],
-                 notes: list[tuple[str, str]], *, title: str) -> RenderableType:
-        """A request as a rounded amber box: what, why, where, and the choices as keys."""
+                 notes: list[tuple[str, str]], *, title: str, gap: bool = True) -> RenderableType:
+        """A request as a rounded amber box: what, why, where, and the choices as keys.
+
+        ``gap``: a blank line between the request and the choices (not in a very low terminal).
+        """
         from rich.box import ROUNDED
         from rich.panel import Panel
         from rich.table import Table
@@ -438,7 +482,7 @@ class Renderer:
                 chips.append(f" {letter} ", style=f"bold {amber}")
                 chips.append(f" {label}   ", style="grey70")
         chips.rstrip()
-        parts: list[RenderableType] = [body, Text(""), chips]
+        parts: list[RenderableType] = [body, Text(""), chips] if gap else [body, chips]
         for note, style in notes:
             parts.append(Text(note, style=style))
         return Panel(Group(*parts), title=Text(title, style=f"bold {amber}"), title_align="left",
