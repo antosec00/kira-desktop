@@ -13,14 +13,17 @@ import signal
 import stat
 import sys
 import threading
+import time
 from collections import defaultdict
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from kira import __version__
 from kira.domain.contracts import (
+    DRAIN_REFUSAL,
     IPC_VERSION,
     MAX_FRAME_BYTES,
     PERMISSIONS,
@@ -39,6 +42,7 @@ from kira.domain.service_process import process_started
 from kira.domain.loop_errors import install_quiet_pipe_resets
 from kira.domain import studio as studio_domain
 from kira.domain import provider_choice
+from kira.domain import service_stop
 from kira.domain.provider_choice import SETUP_KEY
 from kira.domain.providers import IN_PROCESS_BACKENDS, LOCAL_MODEL_BACKENDS, PROVIDER_SWITCHES
 from kira.service.provider_switches import (LOCAL_WHILE_OFF, OFF_MESSAGE as PROVIDER_OFF_MESSAGE,
@@ -129,11 +133,31 @@ SERVER_CLOSE_SECONDS = 3.0
 #: Work a service closing «when done» no longer admits: it would never be done.
 DRAIN_REFUSED = frozenset({"run.start", "team.start", "team.resume", "assistant.resume", "goal.start",
                            "goal.resume", "queue.add", "queue.resume", "session.fork", "session.compact"})
+#: How long before the recorded end of an unrequested stop the stopping service may have
+#: interrupted runs itself (systemd's TimeoutStopSec, 25 s, and some room).
+RESTART_WINDOW_SECONDS = 60.0
 #: How often a service closing «when done» checks whether the work has ended.
 DRAIN_POLL_SECONDS = 0.5
 #: How long a stopping service may take in all. Past this, the exit guard ends the
 #: process with code 0, so that systemd's ``Restart=on-failure`` does not start it again.
 EXIT_GUARD_SECONDS = 30.0
+
+
+#: Who may ask the service to stop, as the service's log names them.
+SHUTDOWN_ORIGINS = {
+    "shortcut": "the window (Ctrl+Q)",
+    "menu": "the window (File menu)",
+    "tray": "the window (icon next to the clock)",
+    "close_button": "the window (its X button)",
+    "close_shortcut": "the window (Ctrl+W)",
+    "installer": "the installer, through the window",
+    "stop_service": "kira-desktop stop-service (an installer or another program)",
+}
+
+
+def shutdown_origin(value: object) -> str:
+    """The log's name for who asked to stop; anything else is another program."""
+    return SHUTDOWN_ORIGINS.get(value, "another program") if isinstance(value, str) else "another program"
 
 
 def service_log(message: str) -> None:
@@ -302,6 +326,8 @@ class Service:
         self.close_step = ""
         # «Quit when done»: what was paused for it (to restore on cancel) and the waiting task.
         self.draining = False
+        #: Set when this start is a restart that systemd made on its own: why, and which runs it ended.
+        self.restart_notice: Json | None = None
         self._drain_paused_queues: list[str] = []
         self._drain_paused_goals: list[str] = []
         self._drain_task: asyncio.Task[None] | None = None
@@ -386,8 +412,11 @@ class Service:
                 self.paths.socket.unlink()
             # Decided before the database exists: the service creating it is not a trace.
             fresh = await asyncio.to_thread(provider_choice.profile_is_new, self.paths)
+            stop_record, restart = await asyncio.to_thread(self._previous_stop)
             self.store = Store(self.paths.db)
-            self.store.recover()
+            recovered = self.store.recover(service_stop=restart)
+            if restart is not None and stop_record is not None:
+                self.restart_notice = self._restart_notice(restart, stop_record, recovered)
             self.providers.initialize(fresh)
             self.summaries = ReasoningSummaries(self)
             self.provider_routing = ProviderRouting(self)
@@ -739,8 +768,7 @@ class Service:
                 "session.compact", "session.switch", "session.configure", "assistant.resume", "settings.update", "backend.discover", "backend.login", "backend.account", "backend.usage"}:
             raise KiraError("BUSY", "Provider settings are being updated; try again after they finish")
         if self.draining and method in DRAIN_REFUSED:
-            raise KiraError("SHUTTING_DOWN", "Kira closes as soon as the current work is done; "
-                                             "cancel that to start new work")
+            raise KiraError("SHUTTING_DOWN", DRAIN_REFUSAL)
         if (self._closing or self.stopping.is_set()) and (method in {"run.start", "team.start", "team.resume",
                 "backend.discover", "backend.login", "backend.account", "backend.usage", "settings.update", "project.delete", "session.create", "session.rename", "session.switch", "attachment.import", "image_edit.prepare", "session.configure", "assistant.resume",
                 "desktop.launch", "workspace.launch"}
@@ -833,6 +861,8 @@ class Service:
             return {"version": IPC_VERSION, "app_version": __version__,
                     # Who to end, as a last resort, if a stopping service never exits.
                     "pid": os.getpid(), "process_started": process_started(os.getpid()) or "",
+                    # A restart Kira did not ask for (for example, the computer ran out of memory).
+                    **({"restart_notice": self.restart_notice} if self.restart_notice else {}),
                     "capabilities":
                     {"durable_runs": True, "replay": True, "tools": True, "memory": True,
                      "workspaces": True, "desktop_actions": True, "diagnostics": True,
@@ -1567,16 +1597,22 @@ class Service:
             fields(params, set())
             return self._activity()
         if method == "service.shutdown_cancel":
-            fields(params, set())
-            return {"cancelled": await self._cancel_drain()}
+            fields(params, {"origin"})
+            cancelled = await self._cancel_drain()
+            if cancelled:
+                service_log(f"closing when the work is done cancelled ({shutdown_origin(params.get('origin'))})")
+            return {"cancelled": cancelled}
         if method == "service.shutdown":
-            fields(params, {"stop_work", "when_done"})
+            fields(params, {"stop_work", "when_done", "origin"})
             stop_work = params.get("stop_work", False)
             when_done = params.get("when_done", False)
             if type(stop_work) is not bool or type(when_done) is not bool:
                 raise KiraError("INVALID_ARGUMENT", "stop_work and when_done must be booleans")
             if stop_work and when_done:
                 raise KiraError("INVALID_ARGUMENT", "Choose stop_work or when_done, not both")
+            # Who asked, from a fixed list: never a title, a path or other text of the user.
+            mode = "stop the work" if stop_work else "when the work is done" if when_done else "if idle"
+            service_log(f"stop requested ({mode}) by {shutdown_origin(params.get('origin'))}")
             if when_done:
                 return await self._drain()
             # Without stop_work, work in progress refuses the stop (the installer and
@@ -1605,6 +1641,31 @@ class Service:
                     "message": "Provider or browser cleanup is unconfirmed for these projects; "
                                "it is checked again when the service starts"}
         raise KiraError("METHOD_NOT_FOUND", "Unknown IPC method")
+
+    def _previous_stop(self) -> tuple[Json | None, str | None]:
+        """The record of the previous stop, and why this start is an automatic restart (or None)."""
+        record = service_stop.take_stop_record(self.paths.state)
+        if record is None:
+            return None, None
+        reason = service_stop.restart_reason(record, service_stop.automatic_restarts(), time.time())
+        if reason is not None:
+            service_log(f"restarted by systemd after an unrequested stop (result {record.get('result')}, "
+                        f"status {record.get('exit_status') or '-'}, "
+                        f"processes ended for lack of memory: {record.get('oom_kills')})")
+        return record, reason
+
+    def _restart_notice(self, reason: str, record: Json, recovered: list[Json]) -> Json:
+        """The runs that the unrequested stop ended: those still open at this start, and those the
+        stopping service itself marked interrupted shortly before it ended."""
+        run_ids = [event["run_id"] for event in recovered]
+        stopped_at = datetime.fromtimestamp(float(record["at"]), UTC)
+        earliest = (stopped_at - timedelta(seconds=RESTART_WINDOW_SECONDS)).isoformat()
+        for row in self.store.db.execute(
+                "SELECT id FROM runs WHERE state='interrupted' AND updated_at>=? AND updated_at<=? "
+                "ORDER BY updated_at", (earliest, stopped_at.isoformat())):
+            if row[0] not in run_ids:
+                run_ids.append(row[0])
+        return {"reason": reason, "stopped_at": stopped_at.isoformat(), "run_ids": run_ids[:200]}
 
     def _mode(self, run_id: str) -> str:
         row = self.store.db.execute("SELECT mode FROM run_modes WHERE run_id=?", (run_id,)).fetchone()
@@ -2770,9 +2831,14 @@ async def serve() -> None:
     install_quiet_pipe_resets(loop)
     service = Service()
     await service.start()
+    def signalled(sig: signal.Signals) -> None:
+        if not service.stopping.is_set():
+            service_log(f"stop requested by signal {sig.name} (systemd, the system or another program)")
+        service.stopping.set()
+
     for sig in (signal.SIGINT, signal.SIGTERM):
         with contextlib.suppress(NotImplementedError):
-            loop.add_signal_handler(sig, service.stopping.set)
+            loop.add_signal_handler(sig, signalled, sig)
     guard = ExitGuard(lambda: str(getattr(service, "close_step", "")))
     try:
         await service.stopping.wait()

@@ -235,6 +235,19 @@ print(json.dumps(result))
                     "if not pathlib.Path(p).is_file()]; assert not missing, missing; "
                     "print('All installed resources present')", *files)
         self.report["installed_files"] = files
+        # The unit keeps the service when the kernel ends a command for lack of memory, and
+        # records why it stopped; the record command works from the installed package.
+        unit = self.inside("cat", "/usr/lib/systemd/user/kira-desktop.service", quiet=True).splitlines()
+        for line in ("OOMPolicy=continue", "KillMode=control-group",
+                     "ExecStopPost=-/usr/bin/kira-desktop service-stopped"):
+            assert line in unit, f"kira-desktop.service lacks {line}"
+        self.inside("env", "SERVICE_RESULT=oom-kill", "EXIT_CODE=killed", "EXIT_STATUS=KILL",
+                    "/usr/bin/kira-desktop", "service-stopped", user=True)
+        record = json.loads(self.inside("python3", "-c", "from pathlib import Path; p=Path.home()/"
+                                        "'.local/state/kira/service-stop.json'; print(p.read_text()); "
+                                        "p.unlink()", user=True, quiet=True))
+        assert record["result"] == "oom-kill" and record["exit_status"] == "KILL", record
+        self.record("systemd_unit_keeps_service_on_command_oom", stop_record=record)
         self.report["launcher_version"] = self.inside("/usr/bin/kira-desktop", "--version",
                                                      user=True, quiet=True).strip()
         short_version = self.inside("/usr/bin/kira", "--version", user=True, quiet=True).strip()

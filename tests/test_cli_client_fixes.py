@@ -135,6 +135,14 @@ def test_stop_service_stops_a_service_of_another_version(service, no_bootstrap, 
     out, err = output(capsys)
     assert out == {"stopping": True, "service_version": "0.0.1"} and err is None
     assert fake.methods() == ["hello", "service.shutdown"]
+    # An older service may not know the field that names who asks: it is never sent to it.
+    assert fake.requests[-1]["params"] == {}
+
+
+def test_stop_service_names_itself_to_a_service_of_this_version(service, no_bootstrap, capsys, cli):
+    fake = service(answers={"service.shutdown": {"result": {"stopping": True}}})
+    assert cli("stop-service") == 0
+    assert fake.requests[-1]["params"] == {"origin": "stop_service"}
 
 
 def test_stop_service_reports_a_busy_service_as_an_error(service, no_bootstrap, capsys, cli):
@@ -279,6 +287,10 @@ async def test_relaxed_handshake_still_requires_the_same_protocol(tmp_path):
 
 
 # TL-15 and TL-16: systemd only starts the packaged code; failures name the right log.
+#: What `systemctl --user show --property=NeedDaemonReload` answers ("yes": the unit file changed).
+NEED_RELOAD = {"value": "no"}
+
+
 @pytest.fixture
 def xdg_profile(tmp_path, monkeypatch):
     monkeypatch.delenv("KIRA_HOME", raising=False)
@@ -289,10 +301,13 @@ def xdg_profile(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "exists", lambda self, **kwargs: True if str(self) == PACKAGED_UNIT
                         else original(self, **kwargs))
     launches: list[tuple[str, tuple]] = []
+    NEED_RELOAD["value"] = "no"
 
     async def systemctl(*argv, **kwargs):
         launches.append(("systemctl", argv))
-        return SimpleNamespace(wait=lambda: asyncio.sleep(0, result=0))
+        output = (NEED_RELOAD["value"] if "--property=NeedDaemonReload" in argv else "").encode()
+        return SimpleNamespace(wait=lambda: asyncio.sleep(0, result=0), returncode=0, kill=lambda: None,
+                               communicate=lambda: asyncio.sleep(0, result=(output, b"")))
 
     def detached(command, **kwargs):
         launches.append(("detached", tuple(command)))
@@ -304,7 +319,8 @@ def xdg_profile(tmp_path, monkeypatch):
 
 def answer_after_launch(monkeypatch, launches):
     async def connect(self, *, same_version=True):
-        if not launches:
+        # Only a start answers: asking systemd about the unit file starts nothing.
+        if not any(kind == "detached" or "start" in argv for kind, argv in launches):
             raise ConnectionRefusedError
         return {"version": 1, "app_version": __version__}
 
@@ -322,7 +338,40 @@ async def test_installed_package_uses_the_packaged_unit(xdg_profile, monkeypatch
     monkeypatch.setattr(client_module, "running_installed_package", lambda: True)
     answer_after_launch(monkeypatch, xdg_profile)
     await ensure_service(Paths.from_env())
-    assert xdg_profile == [("systemctl", ("systemctl", "--user", "start", "kira-desktop.service"))]
+    assert xdg_profile == [
+        ("systemctl", ("systemctl", "--user", "show", "--property=NeedDaemonReload", "--value",
+                       "kira-desktop.service")),
+        ("systemctl", ("systemctl", "--user", "start", "kira-desktop.service"))]
+
+
+async def test_an_updated_unit_file_is_reloaded_before_the_service_starts(xdg_profile, monkeypatch):
+    """After a package update systemd still has the old unit (without OOMPolicy=continue)."""
+    monkeypatch.setattr(client_module, "running_installed_package", lambda: True)
+    NEED_RELOAD["value"] = "yes"
+    answer_after_launch(monkeypatch, xdg_profile)
+    await ensure_service(Paths.from_env())
+    commands = [argv[2] for _kind, argv in xdg_profile]
+    assert commands[:3] == ["show", "daemon-reload", "start"]
+
+
+async def test_a_running_service_gets_its_updated_unit_too(xdg_profile, monkeypatch):
+    """A reload applies the new unit to the running service without stopping it."""
+    monkeypatch.setattr(client_module, "running_installed_package", lambda: True)
+    NEED_RELOAD["value"] = "yes"
+
+    async def running(self, *, same_version=True):
+        return {"version": 1, "app_version": __version__}
+
+    monkeypatch.setattr(Client, "connect", running)
+    await ensure_service(Paths.from_env())
+    assert [argv[2] for _kind, argv in xdg_profile] == ["show", "daemon-reload"]
+
+
+async def test_a_source_checkout_never_reloads_systemd(xdg_profile, monkeypatch):
+    NEED_RELOAD["value"] = "yes"
+    answer_after_launch(monkeypatch, xdg_profile)
+    await ensure_service(Paths.from_env())
+    assert [kind for kind, _ in xdg_profile] == ["detached"]
 
 
 async def test_ensure_service_replaces_idle_older_version_service(tmp_path, monkeypatch):

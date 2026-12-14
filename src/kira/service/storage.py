@@ -508,14 +508,22 @@ class Store:
                     continue
         return None
 
-    def recover(self) -> list[Json]:
+    def recover(self, *, service_stop: str | None = None) -> list[Json]:
+        """Mark the runs a stopped service left open as interrupted.
+
+        ``service_stop`` says why the previous service ended when systemd restarted
+        it on its own (``out_of_memory`` or ``unexpected``); the outcome keeps it.
+        """
         events = []
+        outcome: Json = {"effects": "unknown", "automatic_replay": False}
+        if service_stop is not None:
+            outcome["service_stop"] = service_stop
         for row in self.all("SELECT * FROM runs ORDER BY created_at"):
             if row["state"] not in TERMINAL_STATES:
                 events.append(self.event(row["id"], "run.state", {
                     "state": "interrupted", "error": "Service restarted with an unfinished run. "
                     "Effects may be uncertain; no operation was replayed.",
-                    "outcome": {"effects": "unknown", "automatic_replay": False},
+                    "outcome": dict(outcome),
                 }))
         # Native intents already contain unknown placeholders. Completed subactions
         # remain recorded; never replay the remaining uncertain effects.

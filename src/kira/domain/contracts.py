@@ -15,6 +15,8 @@ RUN_STATES = frozenset({"queued", "running", "awaiting_input", "cancelling"}) | 
 PERMISSIONS = frozenset({"read_only", "project_write", "trusted_host", "full_access"})
 WRITE_PERMISSIONS = frozenset({"project_write", "trusted_host", "full_access"})
 HOST_PERMISSIONS = frozenset({"trusted_host", "full_access"})
+#: SHUTTING_DOWN's message while Kira closes «when done» (the interface explains it apart).
+DRAIN_REFUSAL = "Kira closes as soon as the current work is done; cancel that to start new work"
 
 Json = dict[str, Any]
 Emit = Callable[[str, Json], Awaitable[None]]

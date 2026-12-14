@@ -482,6 +482,17 @@ stesso ambiente dell'interfaccia; il suo log finisce in `service.log` nella
 cartella di stato. È ciò che avviene sempre su Windows nativo, dove systemd non
 esiste.
 
+I comandi che Kira esegue per il modello girano nel gruppo di processi
+dell'unità. Se un comando esaurisce la memoria del computer, il kernel chiude
+quel comando e Kira continua (`OOMPolicy=continue`): la ricevuta del comando
+dice che è stato chiuso dal sistema per memoria esaurita. I comandi hanno un
+punteggio di memoria (`oom_score_adj`) più alto di quello del servizio, così il
+kernel sceglie loro e non il servizio. Se il servizio si ferma lo stesso senza
+che nessuno l'abbia chiesto e systemd lo riavvia, la chat lo dice sulla richiesta
+interrotta. Dopo un aggiornamento del pacchetto l'interfaccia chiede a systemd
+di rileggere l'unità (`systemctl --user daemon-reload`) solo quando systemd
+segnala che è cambiata; il lavoro in corso non si ferma.
+
 ### Cosa resta dopo la disinstallazione
 
 `sudo apt remove kira-desktop` cancella solo i file installati dal pacchetto,

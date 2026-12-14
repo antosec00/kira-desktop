@@ -39,6 +39,7 @@ from kira.domain.questions import (
 )
 from kira.domain.text_match import split_supplied_context
 from kira.domain.web import BROWSER_TOOL_NAMES
+from kira.tools.runner import command_preexec
 
 CAPABILITIES = {"streaming": True, "tools": True, "cancellation": True, "resume": True,
                 "usage": True, "images": True, "context_controls": True,
@@ -196,7 +197,9 @@ class AppServer:
             executable, "app-server", "--listen", "stdio://",
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE, limit=MAX_RPC_FRAME,
-            start_new_session=True, env=child_environment(executable))
+            # Codex runs the model's commands as its children: they, not the service, go first
+            # when the computer runs out of memory.
+            start_new_session=True, env=child_environment(executable), preexec_fn=command_preexec())
         self.tasks = [asyncio.create_task(self._read()), asyncio.create_task(self._drain_stderr())]
         self.initialize_result = await self.request("initialize", {
             "clientInfo": {"name": "kira_desktop", "title": "Kira Desktop", "version": __version__},

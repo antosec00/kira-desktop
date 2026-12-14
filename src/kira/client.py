@@ -176,6 +176,39 @@ async def _stop_idle_mismatched_service(paths: Paths, mismatch: KiraError) -> bo
     return False
 
 
+async def _systemctl(*argv: str, timeout: float = 10) -> tuple[int, str]:
+    process = await asyncio.create_subprocess_exec(
+        "systemctl", "--user", *argv, stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(), timeout)
+    except BaseException:
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
+        raise
+    return int(process.returncode or 0), output.decode("utf-8", "replace").strip()
+
+
+async def reload_stale_unit() -> bool:
+    """After a package update, make systemd read the new unit file before it is used again.
+
+    The package has no maintainer scripts, so nothing tells the user's systemd that
+    the unit changed (for example ``OOMPolicy=continue``): it keeps the old one,
+    for a running service too, until a ``daemon-reload``. systemd says so in
+    ``NeedDaemonReload``; only then is the reload asked. A reload re-reads the
+    unit files and leaves running services and their work alone.
+    """
+    try:
+        code, stale = await _systemctl("show", "--property=NeedDaemonReload", "--value",
+                                       "kira-desktop.service", timeout=5)
+        if code != 0 or stale != "yes":
+            return False
+        code, _ = await _systemctl("daemon-reload", timeout=30)
+        return code == 0
+    except (OSError, TimeoutError):
+        return False
+
+
 async def ensure_service(paths: Paths | None = None) -> None:
     """Start the installed systemd unit or a detached background service, then verify hello."""
     paths = paths or Paths.from_env()
@@ -200,13 +233,16 @@ async def ensure_service(paths: Paths | None = None) -> None:
         finally:
             await client.close()
 
+    # The packaged unit runs the packaged code: a source checkout or a KIRA_HOME
+    # profile always starts its own detached service with the same environment.
+    packaged_unit = (running_installed_package() and SYSTEMD_UNIT.exists()
+                     and not os.environ.get("KIRA_HOME") and paths == Paths.from_env())
+    if packaged_unit:
+        await reload_stale_unit()
     if await available(allow_idle_replace=True):
         return
     systemd_started = False
-    # The packaged unit runs the packaged code: a source checkout or a KIRA_HOME
-    # profile always starts its own detached service with the same environment.
-    if (running_installed_package() and SYSTEMD_UNIT.exists()
-            and not os.environ.get("KIRA_HOME") and paths == Paths.from_env()):
+    if packaged_unit:
         try:
             if replaced_idle:
                 stop_proc = await asyncio.create_subprocess_exec(

@@ -483,6 +483,16 @@ environment as the interface; its log ends up in `service.log` in the state
 folder. This is what always happens on native Windows, where systemd does not
 exist.
 
+The commands that Kira runs for the model run in the unit's process group. If a
+command runs the computer out of memory, the kernel ends that command and Kira
+goes on (`OOMPolicy=continue`): the command's receipt says that the system ended
+it because memory ran out. The commands have a higher memory score
+(`oom_score_adj`) than the service, so the kernel picks them and not the
+service. If the service still stops without anyone asking and systemd restarts
+it, the chat says so on the interrupted request. After a package update the
+interface asks systemd to read the unit again (`systemctl --user daemon-reload`)
+only when systemd reports that it changed; work in progress does not stop.
+
 ### What remains after uninstalling
 
 `sudo apt remove kira-desktop` deletes only the files installed by the package,

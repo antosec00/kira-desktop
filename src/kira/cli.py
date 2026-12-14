@@ -48,8 +48,10 @@ async def stop_service() -> dict[str, Any]:
         hello = await client.connect(same_version=False)
     except (FileNotFoundError, ConnectionRefusedError):
         return {"stopping": False, "running": False, "message": "Kira service is not running"}
+    # The service's log names who asked; a service of another version may not know the field.
+    params = {"origin": "stop_service"} if hello.get("app_version") == __version__ else {}
     try:
-        result = dict(await client.request("service.shutdown"))
+        result = dict(await client.request("service.shutdown", params))
     finally:
         await client.close()
     if hello.get("app_version") != __version__:
@@ -89,7 +91,16 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("stop-service", help="Stop an idle service safely before an upgrade, "
                    "including a service of another version")
     sub.add_parser("browser-install", help="Download Kira's isolated Chromium engine for the selected profile")
+    sub.add_parser("service-stopped", help="Record why the service stopped (run by the systemd unit after a stop)")
     args = parser.parse_args(argv)
+    if args.command == "service-stopped":
+        from kira.domain.paths import Paths
+        from kira.domain.service_stop import save_stop_record
+        try:
+            save_stop_record(Paths.from_env().state)
+        except (OSError, ValueError, KiraError) as exc:
+            return print_error(exc)
+        return 0
     if args.command == "browser-install":
         from kira.tools.browser_install import install_browser
         try:

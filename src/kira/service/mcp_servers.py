@@ -31,7 +31,7 @@ from kira.domain.mcp_servers import (
 from kira.service.project_context import ProjectChats
 from kira.service.storage import encode, now
 from kira.service.tool_policy import kira_tools_enabled
-from kira.tools.runner import command_environment
+from kira.tools.runner import command_environment, command_preexec
 
 if TYPE_CHECKING:
     from kira.service.server import Service
@@ -447,6 +447,7 @@ class McpServers:
                 env=env,
                 cwd=cwd,
                 start_new_session=True,
+                preexec_fn=command_preexec(),
                 limit=512 * 1024,
             )
         except OSError as exc:

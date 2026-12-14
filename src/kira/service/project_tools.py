@@ -24,7 +24,7 @@ from kira.service.project_tool_store import ProjectToolStore, runtime_identity
 from kira.service.storage import now
 from kira.service.tool_policy import kira_tools_enabled
 from kira.tools.filesystem import FileTools
-from kira.tools.runner import command_environment
+from kira.tools.runner import command_environment, command_preexec
 from kira.tools import sandbox
 from kira.tools.sandbox import sandbox_tmpdir
 
@@ -318,11 +318,12 @@ class ProjectTools:
             sandbox_mode = "unrestricted" if project_record["permission"] == "full_access" else "workspace_write"
             # The worker is this interpreter, not a wrapped argv: Landlock or nothing.
             applied = sandbox.confinement(sandbox_mode, wrapper=False)
-            preexec = sandbox.sandbox_preexec(project_root, sandbox_mode) if applied == "landlock" else None
+            confine = sandbox.sandbox_preexec(project_root, sandbox_mode) if applied == "landlock" else None
             confinement = sandbox.confinement_record(sandbox_mode, applied)
             env = command_environment()
-            if preexec is not None:
+            if confine is not None:
                 env["TMPDIR"] = str(sandbox_tmpdir(project_root))
+            preexec = command_preexec(confine)
             process = await asyncio.create_subprocess_exec(sys.executable, "-I", "-S", "-B",
                 str(Path(__file__).resolve().parents[1] / "tools/project_tool_worker.py"),
                 cwd=project_root, env=env, preexec_fn=preexec,

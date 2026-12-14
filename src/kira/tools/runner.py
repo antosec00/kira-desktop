@@ -7,9 +7,11 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from kira.domain import oom
 from kira.domain.contracts import KiraError
 from kira.tools import sandbox
 from kira.tools.sandbox import SANDBOX_MODES, sandbox_tmpdir
@@ -19,6 +21,38 @@ from kira.tools.sandbox import SANDBOX_MODES, sandbox_tmpdir
 # starts them (the packaged systemd unit uses UMask=0077 for Kira's own data).
 COMMAND_UMASK = 0o022
 STREAM_LIMIT = 64 * 1024
+
+
+def command_preexec(confine: Callable[[], None] | None = None) -> Callable[[], None] | None:
+    """What a command's child does before exec on Linux: a higher memory score, then its confinement.
+
+    The higher score makes the kernel end the command, not Kira's service, when
+    the computer runs out of memory; the programs the command starts inherit it.
+    """
+    if not sys.platform.startswith("linux"):
+        return confine
+
+    def setup() -> None:
+        oom.raise_own_score()
+        if confine is not None:
+            confine()
+
+    return setup
+
+
+def out_of_memory_record(before: int | None, after: int | None, returncode: int | None, *,
+                         stopped_by_kira: bool) -> dict[str, str] | None:
+    """The receipt's note when the system ended the command for lack of memory.
+
+    The command (or, for a shell, the program it waited for) ended with SIGKILL,
+    Kira did not send it, and the kernel's count of processes ended for lack of
+    memory grew while it ran.
+    """
+    if (stopped_by_kira or before is None or after is None or after <= before
+            or returncode not in {-signal.SIGKILL, 128 + signal.SIGKILL}):
+        return None
+    return {"code": "command_out_of_memory",
+            "message": "The system ended this command because the computer ran out of memory"}
 
 
 def command_environment() -> dict[str, str]:
@@ -79,11 +113,12 @@ class CommandRunner:
         loop = asyncio.get_running_loop()
         # Decided once, so the result states exactly what this process got.
         applied = sandbox.confinement(sandbox_mode)
-        preexec = sandbox.sandbox_preexec(root, sandbox_mode) if applied == "landlock" else None
+        confine = sandbox.sandbox_preexec(root, sandbox_mode) if applied == "landlock" else None
         exec_argv = list(sandbox.wrap_bwrap_argv(argv, root, sandbox_mode) if applied == "bwrap" else argv)
         env = command_environment()
-        if preexec is not None:
+        if confine is not None:
             env["TMPDIR"] = str(sandbox_tmpdir(root))
+        preexec = command_preexec(confine)
         if sys.platform == "win32" and exec_argv:
             cmd0 = exec_argv[0]
             if cmd0 in {"python3", "python"}:
@@ -93,6 +128,7 @@ class CommandRunner:
                 resolved_cmd = shutil.which(cmd0, path=env.get("PATH"))
                 if resolved_cmd:
                     exec_argv[0] = resolved_cmd
+        oom_kills_before = oom.oom_kill_count()
         # The transport is kept so the pipes can be closed even when a process
         # outside the owned group still holds their write ends.
         try:
@@ -208,4 +244,8 @@ class CommandRunner:
         }
         if detached:
             result["detached_pipe_holder"] = True
+        memory = out_of_memory_record(oom_kills_before, oom.oom_kill_count(), proc.returncode,
+                                      stopped_by_kira=timed_out or cancelled or background_terminated)
+        if memory is not None:
+            result["out_of_memory"] = memory
         return result

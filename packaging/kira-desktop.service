@@ -9,10 +9,17 @@ StartLimitBurst=3
 [Service]
 Type=simple
 ExecStart=/usr/bin/kira-desktop service
+# Records why the service stopped (systemd's $SERVICE_RESULT), so that the next
+# start can tell the chat that Kira restarted on its own, and why.
+ExecStopPost=-/usr/bin/kira-desktop service-stopped
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=25
 KillMode=control-group
+# Commands that Kira runs for the model live in this unit's control group. When
+# the kernel ends one of them for lack of memory, the service goes on: the
+# default (stop) would stop all of Kira and interrupt the work.
+OOMPolicy=continue
 UMask=0077
 
 [Install]
