@@ -243,6 +243,13 @@ def test_the_tab_follows_kira_and_is_given_back(monkeypatch):
     assert output.data.endswith("\x1b]2;Kira · finito\x07\x1b]9;4;0;0\x07")
     tab.restore()
     assert output.data.endswith("\x1b]9;4;0;0\x07\x1b]2;\x07\x1b[23;0t")
+    # The title found at the start (Windows) comes back without any control character.
+    back = FakeOutput()
+    found = signals.TabSignals(back, enabled=True, windows_terminal=False)
+    found.show(signals.BUSY)
+    found.saved_title = "Prompt\x1b]52;c;eA==\x07\x9d\x01 di prima"
+    found.restore()
+    assert back.data.endswith("\x1b]2;Prompt]52;c;eA== di prima\x07")
     # Outside Windows Terminal: the title only, never the progress ring.
     plain = FakeOutput()
     signals.TabSignals(plain, enabled=True, windows_terminal=False).show(signals.BUSY)
@@ -393,3 +400,46 @@ def test_a_long_command_in_a_decision_is_never_cut_without_saying_so(width):
     # One long line folded into more than three drawn lines: they count as lines Ctrl+O shows.
     box, _inside, cut = drawn({"command": "cat " + LONG_PATH * 3})
     assert cut > 0 and "Ctrl+O" in box
+
+
+PAYLOAD = ("\x01\x1b]52;c;cHduZWQ=\x1b\\\x02\x01\x1b]0;PWN-TITOLO\x07\x02"
+           "\x1b]8;;https://example.invalid\x1b\\link\x1b]8;;\x1b\\\x9d0;C1TITLE\x9c\x1b]0;NUDO\x07\x08\x7f")
+
+
+def assert_safe(shown: str) -> None:
+    import re
+
+    assert not re.search("[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f-\x9f]", shown), repr(shown)
+    assert not re.search(r"\x1b(?!\[[0-9;:]*m)", shown), repr(shown)
+
+
+@pytest.mark.parametrize("color", [False, True])
+def test_sequences_from_outside_are_removed_from_everything_shown(color, tmp_path):
+    """Reasoning, file names, commands, output, diff, answer, decision, welcome, header: only Kira's colors."""
+    from kira.terminal.start import welcome
+
+    items = [
+        ("reasoning.summary.completed", {"item_id": "t", "content": "**Penso " + PAYLOAD + "**\nriga"}),
+        ("tool.started", {"tool_id": "1", "name": "read_file", "arguments": {"path": "a" + PAYLOAD}}),
+        ("tool.completed", {"tool_id": "1", "name": "read_file", "result": {"ok": True, "content": PAYLOAD}}),
+        ("tool.started", {"tool_id": "2", "name": "run_command",
+                          "arguments": {"argv": ["echo", PAYLOAD], "description": "Eco " + PAYLOAD}}),
+        ("tool.completed", {"tool_id": "2", "name": "run_command",
+                            "result": {"ok": True, "exit_code": 0, "stdout": PAYLOAD}}),
+        ("tool.started", {"tool_id": "3", "name": "write_file",
+                          "arguments": {"path": "b.txt", "content": PAYLOAD + "\nnuova", "expected_sha256": "x"}}),
+        ("tool.completed", {"tool_id": "3", "name": "write_file", "result": {"ok": True}}),
+        ("message.completed", {"item_id": "b", "content": "Risposta " + PAYLOAD}),
+        ("run.state", {"state": "completed"}),
+    ]
+    turn, output = run_turn(items, color=color)
+    renderer = render.Renderer(width=80, color=color)
+    rows, notes, _cut = approval_summary({"command": "rm " + PAYLOAD, "reason": PAYLOAD, "cwd": "/tmp/" + PAYLOAD},
+                                         width=80)
+    shown = [output, tidy(renderer.ansi(turn.details())),
+             tidy(renderer.ansi(renderer.decision(rows, [("s", "Consenti", True)], notes, title="Permesso"))),
+             tidy(renderer.ansi(welcome({"title": "Titolo " + PAYLOAD}))),
+             tidy(renderer.ansi(Header(fake_workspace(tmp_path, root="/tmp/" + PAYLOAD))))]
+    for block in shown:
+        assert_safe(block)
+    assert "Risposta" in output and "Penso" in output and "Titolo" in shown[3]

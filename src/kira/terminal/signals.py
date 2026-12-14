@@ -56,7 +56,8 @@ class TabSignals:
             self.output.flush()
 
     def _title(self, title: str) -> None:
-        clean = title.replace("\x1b", "").replace("\x07", "")
+        # Kira's own fixed words, or the title found at the start: never a control character.
+        clean = "".join(char for char in title if char.isprintable())
         self._write(f"\x1b]2;{clean}\x07")
 
     def show(self, state: str) -> None:

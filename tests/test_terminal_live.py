@@ -706,3 +706,62 @@ def test_a_codex_sign_in_in_one_terminal_leaves_another_free(service):
     finally:
         first.close()
         second.close()
+
+
+#: What must never reach the terminal from a file, a page or an answer: a title, the clipboard,
+#: a link, a C1 control (as UTF-8), DEL.
+PAYLOAD = ("\x01\x1b]52;c;cHduZWQ=\x1b\\\x02\x01\x1b]0;PWN-TITOLO\x07\x02"
+           "\x1b]8;;https://example.invalid\x1b\\link\x1b]8;;\x1b\\\x9d0;C1TITLE\x9c\x1b]0;NUDO\x07\x08\x7f")
+FOREIGN = (b"\x1b]0;PWN", b"\x1b]52;", b"\x1b]8;", b"\xc2\x9d", b"\xc2\x9c", b"\x7f", b"\x1b]0;NUDO")
+
+
+def _foreign(raw: bytes) -> list[bytes]:
+    found = [mark for mark in FOREIGN if mark in raw]
+    # Titles: only Kira's own fixed ones («Kira · …») or the empty one at the end.
+    titles = re.findall(rb"\x1b\][02];([^\x07\x1b]*)", raw)
+    found += [title for title in titles if title and not title.startswith("Kira".encode())]
+    return found
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_sequences_from_outside_never_reach_the_terminal(service):
+    """Answer, reasoning, file names, output (Ctrl+O), decision, chat title, panels: no sequence passes."""
+    created = call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                                        "model": "modello-di-prova", "settings": {"tools": True},
+                                                        "handoff": "New session"})
+    session = created.get("session", created)
+    call(service["paths"], "session.rename", {"project_id": service["id"], "session_id": session["id"],
+                                              "title": "Titolo " + PAYLOAD})
+    screen = Screen(service, env={"WT_SESSION": "prova"})
+    try:
+        screen.until("Scrivi a Kira")
+        screen.until("Ultima chat")  # the welcome line with the chat's title
+        screen.send("/chat<enter>")
+        screen.until("Chat di «sito»")
+        screen.read(0.5)
+        screen.send("<esc>")
+        screen.idle()
+        mark = screen.mark()
+        screen.send("inietta<enter>")
+        screen.until("fine.", after=mark)
+        screen.idle(after=mark)
+        screen.send("<c-o>")
+        screen.until("Strumenti dell’ultimo turno")
+        screen.read(0.5)
+        screen.send("<esc>")
+        screen.idle()
+        mark = screen.mark()
+        screen.send("inietta permesso<enter>")
+        screen.until("Kira chiede un permesso", after=mark)
+        screen.read(1.3)
+        screen.send("<c-o>")  # the decision's details
+        screen.read(0.8)
+        screen.send("<esc>")
+        screen.read(0.5)
+        screen.send("n<enter>")
+        screen.until("Decisione ricevuta: decline.", after=mark)
+        screen.idle(after=mark)
+        assert "Risposta" in screen.text and "uscita" in screen.text and "rm -rf build" in screen.text
+        assert not _foreign(screen.raw), _foreign(screen.raw)
+    finally:
+        screen.close()

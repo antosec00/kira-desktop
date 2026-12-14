@@ -30,7 +30,7 @@ async def _yes_no(question: str, *, default: bool) -> bool:
     hint = tr("[S/n]") if default else tr("[s/N]")
     # The question wraps at words; only the short hint stays on the prompt's line.
     width = max(30, shutil.get_terminal_size((80, 24)).columns - 1)
-    print("\n".join(textwrap.wrap(question, width)), flush=True)
+    print(tidy("\n".join(textwrap.wrap(question, width))), flush=True)  # the folder's name is in it
     try:
         answer: str = await PromptSession().prompt_async(ANSI(f"{hint} "))
     except (EOFError, KeyboardInterrupt):

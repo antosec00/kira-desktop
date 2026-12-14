@@ -10,6 +10,9 @@ The provider never contacts anything. What it does depends on the request:
 * "lento" / "slow": streams slowly until it is stopped or told something during the turn;
 * "pausa N" / "pause N": works for N seconds without writing (3 when N is missing), then answers;
 * "errore" / "fail": fails like a provider that refused the request;
+* "inietta" / "inject": puts terminal sequences (``KIRA_FIXTURE_PAYLOAD``, or ``PAYLOAD``) in
+  its reasoning, a file name, a command, its output and the answer; with "permesso" /
+  "permission", in a decision's command and reason instead;
 * anything else: a short Markdown answer with a list, a code block and a table.
 
 Signing in to Codex is scripted too: each sign-in gets its own id, a cancelled or replaced
@@ -33,6 +36,10 @@ from kira.service.server import Service
 if os.environ.get("KIRA_TEST_NEW_PROFILE") != "1":
     # Like the test suite: the fixture's empty profile starts as an upgraded one (providers on).
     provider_choice.profile_is_new = lambda paths: False
+
+#: Sequences a file, a page or an answer could carry: title, clipboard, link, C1 controls.
+PAYLOAD = ("\x01\x1b]52;c;cHduZWQ=\x1b\\\x02\x01\x1b]0;PWN-TITOLO\x07\x02"
+           "\x1b]8;;https://example.invalid\x1b\\link\x1b]8;;\x1b\\\x9d0;C1TITLE\x9c\x1b]0;NUDO\x07\x08\x7f")
 
 ANSWER = """## Fatto
 
@@ -119,6 +126,21 @@ class TerminalFixtureBackend:
                     "path": "contatti.html", "content": content.replace('href="/contatto"', 'href="/contatti.html"'),
                     "expected_sha256": hashlib.sha256(content.encode()).hexdigest()})
             await self._stream(ctx, ANSWER)
+            return {"state": "completed"}
+        if "inietta" in prompt or "inject" in prompt:
+            payload = os.environ.get("KIRA_FIXTURE_PAYLOAD", PAYLOAD)
+            if "permesso" in prompt or "permission" in prompt:
+                result = await ctx.approve({"backend": "codex", "method": "item/commandExecution/requestApproval",
+                                            "command": "rm -rf build" + payload, "reason": "Perché " + payload,
+                                            "cwd": ctx.project["root"]})
+                await self._stream(ctx, f"Decisione ricevuta: {result.get('decision')}.")
+                return {"state": "completed"}
+            await ctx.emit("reasoning.summary.delta", {"item_id": "inject", "content": "**Penso " + payload + "**"})
+            await ctx.emit("reasoning.summary.completed", {"item_id": "inject", "content": "**Penso " + payload + "**"})
+            await ctx.execute_tool("read_file", {"path": "contatti" + payload + ".html"})
+            await ctx.execute_tool("run_command", {"argv": ["echo", "uscita" + payload],
+                                                   "description": "Eco " + payload})
+            await self._stream(ctx, "Risposta " + payload + " fine.")
             return {"state": "completed"}
         if "decisione" in prompt or "approve" in prompt:
             result = await ctx.approve({"backend": "codex", "method": "item/commandExecution/requestApproval",

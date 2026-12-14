@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import re
 import time
 from collections.abc import Iterable
 from pathlib import Path
@@ -763,10 +764,22 @@ STEERING = frozenset({"openai_chatgpt", "ollama", "deepseek_account", "google_cl
 Json = dict[str, Any]
 
 
-def tidy(text: str) -> str:
-    """Rendered text without the spaces Rich pads lines with (they would be copied too)."""
-    import re
+#: Controls that never reach the terminal from rendered text: C0 but tab, newline and ESC; DEL;
+#: C1. \x01 and \x02 matter most: prompt_toolkit's ANSI() writes what is between them as it is.
+UNSAFE_CONTROLS = re.compile("[\x00-\x08\x0b-\x1a\x1c-\x1f\x7f-\x9f]")
+#: An ESC that does not start a color (Rich writes only colors): one from a file, a page or an
+#: answer, which could set the title, the clipboard or a link.
+FOREIGN_ESCAPE = re.compile(r"\x1b(?!\[[0-9;:]*m)")
 
+
+def tidy(text: str) -> str:
+    """Rendered text, safe to show: no control sequence from outside, no padding at line ends.
+
+    Everything shown (history, live area, decision, panels, Ctrl+O, the lines printed at the
+    start) passes from here, so text from a model, a tool or a project cannot drive the
+    terminal; the spaces Rich pads lines with go too (they would be copied).
+    """
+    text = FOREIGN_ESCAPE.sub("", UNSAFE_CONTROLS.sub("", text))
     return "\n".join(re.sub(r" +((?:\x1b\[[0-9;]*m)*)$", r"\1", line) for line in text.split("\n"))
 
 
