@@ -26,7 +26,7 @@ from kira.domain.providers import LOCAL_MODEL_BACKENDS, PROVIDERS
 from kira.terminal import render as rd
 from kira.terminal.chat import Turn
 from kira.terminal.connection import Connection, error_text
-from kira.terminal.texts import TOOL_BACKENDS, backend_label
+from kira.terminal.texts import TOOL_BACKENDS, backend_label, qt_args
 from kira.ui.model_catalog import kind as model_kind
 from kira.ui.preferences import read_preferences
 from kira.ui.text import tr
@@ -100,6 +100,7 @@ class Workspace:
         self._pump: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
         self.started_at = 0.0
+        self.quota_warned = False
 
     # -- service --------------------------------------------------------------------------
     @property
@@ -472,8 +473,24 @@ class Workspace:
                     value = usage.get(field)
                     if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100:
                         quota.setdefault(part, {})["used_pct"] = round(float(value), 1)
+                self._quota_warning(quota)
         if self.queue_items:
             self.spawn(self.watch_queue())
+
+    def _quota_warning(self, quota: Json) -> None:
+        """The window's notice when the month's quota passes its warning level (once here)."""
+        month = quota.get("month") if isinstance(quota.get("month"), dict) else None
+        used = month.get("used_pct") if isinstance(month, dict) else None
+        warn_at = quota.get("warn_at_pct", 80)
+        if (self.quota_warned or self.model == ECO_MODEL or not isinstance(used, (int, float))
+                or not isinstance(warn_at, (int, float)) or used < warn_at or used >= 100):
+            return
+        self.quota_warned = True
+        title = (tr("Hai usato l'80% della quota del mese") if round(warn_at) == 80
+                 else qt_args(tr("Hai usato il %1% della quota del mese"), round(warn_at)))
+        self.say(title + ". " + tr("Testi lunghi, file, immagini e agente consumano di più.") + " " +
+                 tr("Per le richieste semplici puoi passare a Kira Eco: ha un uso libero ogni giorno che non tocca la quota del mese."),
+                 "warning")
 
     def _show_error(self, turn: Turn) -> None:
         if getattr(turn, "_error_shown", False):

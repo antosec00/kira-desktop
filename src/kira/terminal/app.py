@@ -17,7 +17,7 @@ from typing import Any
 
 from prompt_toolkit.application import Application, run_in_terminal
 from prompt_toolkit.buffer import Buffer
-from prompt_toolkit.completion import CompleteEvent, Completer, Completion
+from prompt_toolkit.completion import CompleteEvent, Completer, Completion, ThreadedCompleter
 from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition, has_completions
 from prompt_toolkit.formatted_text import ANSI, StyleAndTextTuples
@@ -61,6 +61,10 @@ STYLE = Style.from_dict({
 })
 
 
+#: Mentions of features that Kira Terminal does not have yet (Team, Kira's souls).
+LATER_MENTIONS = frozenset({"team", "soul"})
+
+
 class ComposerCompleter(Completer):
     """/ commands at the start, @ mentions anywhere: the window's rules and names."""
 
@@ -78,6 +82,8 @@ class ComposerCompleter(Completer):
             return
         root = Path(str(self.workspace.project.get("root") or "")) if self.workspace.project else None
         for item in search_universal_mentions(str(token["query"]), root, has_terminal=False, limit=12):
+            if item.get("kind") in LATER_MENTIONS:
+                continue
             insert = str(item.get("token") or "")
             if insert:
                 yield Completion(insert + " ", start_position=start, display=str(item.get("label") or insert),
@@ -102,7 +108,9 @@ class TerminalUI:
             history: Any = FileHistory(str(history_file)) if history_file else InMemoryHistory()
         except OSError:
             history = InMemoryHistory()
-        self.buffer = Buffer(multiline=True, completer=ComposerCompleter(workspace), complete_while_typing=True,
+        # Searching the project's files must not hold up typing: suggestions come from a thread.
+        self.buffer = Buffer(multiline=True, completer=ThreadedCompleter(ComposerCompleter(workspace)),
+                             complete_while_typing=True,
                              history=history, enable_history_search=False)
         self.app = self._application()
 
