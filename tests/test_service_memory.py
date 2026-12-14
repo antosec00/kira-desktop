@@ -290,6 +290,9 @@ async def test_a_signal_is_logged_once(profile, capsys, monkeypatch):
     """`systemctl stop` (or systemd's OOMPolicy=stop) sends SIGTERM: the log says so."""
     paths, _root = profile
     monkeypatch.setattr(server_module, "Service", lambda: Service(paths))
+    # serve() arms the exit guard for the rest of the process: here it must never end pytest.
+    guard = server_module.ExitGuard
+    monkeypatch.setattr(server_module, "ExitGuard", lambda step: guard(step, exit_process=lambda _code: None))
 
     async def stop_soon():
         await asyncio.sleep(0.5)
