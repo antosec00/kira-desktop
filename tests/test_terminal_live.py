@@ -254,3 +254,53 @@ def test_a_new_folder_becomes_a_project_after_one_question(service, tmp_path):
         screen.close()
     projects = call(service["paths"], "project.list")["projects"]
     assert any(project["root"] == str(folder) and project["permission"] == "read_only" for project in projects)
+
+
+ENDPOINT = Path(__file__).parent / "fixtures/fake_openai_endpoint.py"
+
+
+@pytest.fixture
+def real_service(tmp_path, monkeypatch):
+    """The real service and provider code, talking to a scripted OpenAI-compatible server."""
+    home = tmp_path / "home"
+    environment = isolated_service_environment(monkeypatch, home)
+    project = tmp_path / "sito"
+    project.mkdir()
+    (project / "contatti.html").write_text(PAGE)
+    endpoint = subprocess.Popen([sys.executable, "-I", str(ENDPOINT), "0"], stdout=subprocess.PIPE, text=True)
+    line = endpoint.stdout.readline() if endpoint.stdout else ""
+    port = int(line.rsplit(":", 1)[1])
+    with (tmp_path / "service.log").open("wb") as log:
+        process = start_service(["-m", "kira.service.server"], environment, log)
+        paths = Paths.from_env()
+        try:
+            deadline = time.monotonic() + 30
+            while True:
+                try:
+                    call(paths, "hello")
+                    break
+                except (OSError, ConnectionError):
+                    if time.monotonic() > deadline or process.poll() is not None:
+                        raise
+                    time.sleep(0.1)
+            call(paths, "settings.update", {"openai_compatible_enabled": True})
+            call(paths, "backend.account", {"backend": "openai_compatible", "action": "configure",
+                                            "url": f"http://127.0.0.1:{port}/v1", "api_key": ""})
+            call(paths, "project.create", {"name": "sito", "root": str(project), "instructions": "",
+                                           "permission": "trusted_host"})
+            yield {"paths": paths, "env": environment, "project": project}
+        finally:
+            stop_service(process)
+            endpoint.terminate()
+            endpoint.wait(timeout=10)
+
+
+def test_the_real_provider_path_with_tools(real_service):
+    result = kira(real_service, "-p", "Sistema il link con gli strumenti", "--json",
+                  "--modello", "openai_compatible:modello-finto", timeout=120)
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert data["ok"] and data["provider"] == "Endpoint compatibile OpenAI"
+    assert [tool["tool"] for tool in data["tools"]] == ["Lettura del file", "Scrittura del file",
+                                                       "Cerca i link nella pagina"]
+    assert 'href="/contatti.html"' in (real_service["project"] / "contatti.html").read_text()

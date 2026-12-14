@@ -290,6 +290,10 @@ class Workspace:
         return bool(isinstance(caps, dict) and (caps.get("tools") or row.get("tools_metadata")))
 
     async def _create_session(self) -> None:
+        if self.backend not in TOOL_BACKENDS and self.backend not in self.models:
+            # Local servers say per model whether they take tools: ask before the chat is made.
+            with contextlib.suppress(KiraError, OSError, ConnectionError, TimeoutError):
+                await asyncio.wait_for(self.discover(self.backend), 15)
         settings: Json = {"tools": self.tools_for_new_chat()}
         if self.effort:
             settings["reasoning_effort"] = self.effort

@@ -15,6 +15,7 @@ identifiers.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import sys
 from pathlib import Path
@@ -131,6 +132,12 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
                 return fail("QUESTION", tr("Kira ha fatto una domanda a cui in modalità script non si può "
                                            "rispondere. Apri la chat con kira -c."))
             await asyncio.sleep(0.05)
+        # The service names a new chat after its first request: report that name.
+        with contextlib.suppress(KiraError, OSError, ConnectionError, TimeoutError):
+            current = next((row for row in await workspace.load_sessions()
+                            if row.get("id") == workspace.session.get("id")), None)
+            if current is not None:
+                workspace.session = {**workspace.session, "title": current.get("title")}
     except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
         code = exc.code if isinstance(exc, KiraError) else "UNAVAILABLE"
         return fail(code, error_text(exc, tr("Operazione non riuscita.")))
