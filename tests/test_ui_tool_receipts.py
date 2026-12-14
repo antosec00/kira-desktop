@@ -166,7 +166,7 @@ def test_receipt_unknown_status_literal_fields_bounds_and_retranslation(qapp, mo
     assert len(model.rows[1]["receiptTarget"]) == 241
     assert len(model.rows[1]["receiptError"]) <= 404
     before = copy.deepcopy(model.rows)
-    monkeypatch.setattr("kira.ui.models.tr", lambda source: "Translated: " + source)
+    monkeypatch.setattr("kira.ui.receipts.tr", lambda source: "Translated: " + source)
     model.retranslate()
     assert model.rows[1]["receiptLabel"] == "Translated: Lettura del file"
     for index in (0, 1):

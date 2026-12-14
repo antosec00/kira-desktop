@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from kira.ui.i18n import tr as translate
+# Qt-free: the window's translators are used once the window loaded them (kira.ui.text).
+from kira.ui.text import tr as translate
 
 
 class UiText(str):

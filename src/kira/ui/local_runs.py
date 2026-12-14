@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from kira.ui.metrics import count
+from kira.ui.text import count  # the window's own formatter once Qt is loaded
 from kira.ui.presentation import tr
 
 Json = dict[str, Any]

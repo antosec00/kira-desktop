@@ -8,7 +8,8 @@ literal beside it, so no detail is lost and no service text is translated.
 from typing import Any
 
 from kira.domain.contracts import DRAIN_REFUSAL
-from kira.service import image_attachments as limits
+# The refusals without the service module, which needs Qt for pictures.
+from kira.domain import image_refusals as limits
 from kira.ui.presentation import join_ui, tr
 
 #: Codes whose outcome cannot be known from the reply: the request may have

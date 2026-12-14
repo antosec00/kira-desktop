@@ -8,13 +8,19 @@ from kira import __version__
 from kira.ui.presentation import tr
 from kira.ui.local_runs import failure_summary as local_answer_summary
 from kira.ui.service_errors import claude_api_error_summary, local_engine_error_summary, restart_summary
-from kira.ui.updates import detect_os_platform, redact_report_text
 
 Json = dict[str, Any]
 MAX_ERROR_PREVIEW = 360
 MAX_REQUEST_PREVIEW = 120
 # Kira's own failure texts (not provider prose), shown in the interface language.
 DEEPSEEK_WEB_TOKEN_EXPIRED = "Token web DeepSeek scaduto: ricollegalo"
+
+
+def _updates() -> Any:
+    """The report helpers live with the window's updater (Qt): loaded only for a report."""
+    from kira.ui import updates
+
+    return updates
 
 
 def _known_failure(literal_error: str) -> tuple[str, str] | None:
@@ -71,7 +77,7 @@ def build_run_error_report_preview(
                 sanitized: Json = {
                     "installation_id": installation_id or None,
                     "kira_version": __version__,
-                    "os": detect_os_platform(),
+                    "os": _updates().detect_os_platform(),
                     "backend": backend or None,
                     "model": model or None,
                     "error_code": code or None,
@@ -87,7 +93,7 @@ def build_run_error_report_preview(
     combined = "\n".join(header_lines)
     if body_block:
         combined = f"{combined}\n\n{body_block}"
-    return redact_report_text(combined).strip()
+    return _updates().redact_report_text(combined).strip()
 
 
 def run_error_presentation(

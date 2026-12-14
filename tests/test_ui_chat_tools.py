@@ -74,7 +74,7 @@ def test_script_on_several_lines_shows_its_first_line_and_how_many_more(qapp, mo
     model = TranscriptModel()
     model.append(kind="tool", title="run_command", runId="run", toolId="tool", status="confermato",
                  toolArguments={"argv": ["bash", "-lc", "cd dati\nls\npwd"]})
-    monkeypatch.setattr("kira.ui.models.tr", lambda source, **values: "EN " + source.format(**values))
+    monkeypatch.setattr("kira.ui.receipts.tr", lambda source, **values: "EN " + source.format(**values))
     model.retranslate()
     assert model.rows[0]["receiptLabel"] == "EN cd dati (+2 righe)"
 
