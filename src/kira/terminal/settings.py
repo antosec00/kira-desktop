@@ -60,18 +60,35 @@ class TerminalSettings:
         return self.values["animations"] and not self.env_stills() and not self.window_stills()
 
     def set(self, key: str, value: bool) -> bool:
-        """Save a setting; False when the file cannot be written (the value holds until Kira closes)."""
+        """Save a setting; False when the file cannot be written (the value holds until Kira closes).
+
+        The file is read again first and only ``key`` changes: another Kira Terminal open at the
+        same time keeps what it saved.
+        """
         self.values[key] = value
         if self.folder is None:
             return False
+        path = self.folder / FILE
+        saved: dict[str, Any] = {}
+        with contextlib.suppress(OSError, ValueError):
+            current = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(current, dict):
+                saved = {name: item for name, item in current.items() if name in DEFAULTS and type(item) is bool}
+        saved[key] = value
+        temporary: str | None = None
         try:
             self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
             handle, temporary = tempfile.mkstemp(prefix=".terminal-", suffix=".json", dir=self.folder)
             with os.fdopen(handle, "w", encoding="utf-8") as stream:
-                json.dump(self.values, stream, indent=2)
-            os.replace(temporary, self.folder / FILE)
+                json.dump(saved, stream, indent=2)
+            os.replace(temporary, path)
+            temporary = None
         except OSError:
             return False
+        finally:
+            if temporary is not None:
+                with contextlib.suppress(OSError):
+                    os.unlink(temporary)
         return True
 
 

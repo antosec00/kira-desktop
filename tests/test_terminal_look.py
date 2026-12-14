@@ -519,3 +519,16 @@ def test_the_old_windows_console_gets_only_signs_its_font_has(monkeypatch, tmp_p
     # Windows Terminal keeps the full set.
     monkeypatch.setenv("WT_SESSION", "x")
     assert look.sign("prompt") == "❯" and look.bars() == look.BARS
+
+
+def test_two_terminals_saving_settings_change_only_their_own_key(tmp_path, monkeypatch):
+    first, second = settings.TerminalSettings(tmp_path), settings.TerminalSettings(tmp_path)
+    assert first.set("alert", False)
+    assert second.set("animations", False)  # it still has the sound on in memory
+    assert json.loads((tmp_path / settings.FILE).read_text()) == {"alert": False, "animations": False}
+    # A file that cannot be replaced (a folder in its place): no temporary file left behind.
+    other = tmp_path / "altro"
+    other.mkdir()
+    (other / settings.FILE).mkdir()
+    assert not settings.TerminalSettings(other).set("alert", False)
+    assert [path.name for path in other.iterdir()] == [settings.FILE]
