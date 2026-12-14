@@ -213,11 +213,13 @@ def test_interactive_conversation_with_tools_approval_and_stop(service):
         assert "Decisione ricevuta" not in screen.text  # a letter chooses, Enter decides
         screen.send("<enter>")
         screen.until("Decisione ricevuta: accept.")
+        screen.read(1.5)  # the turn ends after the receipt; a message sent before would be guidance
         screen.send("domanda<enter>")
         screen.until("Che colore preferisci")
         screen.read(1.2)  # a question too counts keys only after a moment
         screen.send("2<enter>")
         screen.until("'Blu'")
+        screen.read(1.5)  # as above: the next request starts a turn only once this one ended
         screen.send("lento<enter>")
         screen.until("parola3")
         screen.send("<esc>")
@@ -225,6 +227,7 @@ def test_interactive_conversation_with_tools_approval_and_stop(service):
         screen.send("riga uno<alt-enter>riga due<enter>")
         screen.until("› riga uno")
         screen.until("riga due")
+        screen.read(2.5)  # let that answer finish: leaving during a turn only warns
         screen.send("/chat<enter>")
         screen.until("Chat di «sito»")
         screen.send("<esc>")
