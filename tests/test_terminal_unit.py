@@ -413,3 +413,14 @@ def test_an_unreachable_service_is_explained_without_paths(tmp_path):
     assert result.returncode == 1
     error = json.loads(result.stdout)["error"]
     assert error["code"] == "SERVICE_UNAVAILABLE" and "profilo-segreto" not in result.stdout + result.stderr
+
+
+def test_reasoning_levels_follow_the_language():
+    from kira.terminal.texts import effort_label
+
+    assert [effort_label(value) for value in ("low", "medium", "high")] == ["basso", "medio", "alto"]
+    text.use_language("en")
+    try:
+        assert [effort_label(value) for value in ("low", "xhigh")] == ["low", "very high"]
+    finally:
+        text.use_language("it")

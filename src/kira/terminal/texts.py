@@ -96,3 +96,9 @@ STATE_LABELS = {
 def state_label(state: str) -> str:
     """A run's state in the window's words."""
     return tr(STATE_LABELS[state]) if state in STATE_LABELS else state
+
+
+def effort_label(effort: str) -> str:
+    """A reasoning level in the app's language (the service names them in English)."""
+    return {"none": tr("nessuno"), "minimal": tr("minimo"), "low": tr("basso"), "medium": tr("medio"),
+            "high": tr("alto"), "xhigh": tr("molto alto"), "max": tr("massimo")}.get(effort, effort)

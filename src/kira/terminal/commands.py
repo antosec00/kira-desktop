@@ -23,7 +23,7 @@ from kira.domain.providers import PROVIDER_SWITCHES, PROVIDERS
 from kira.terminal import panels
 from kira.terminal import render as rd
 from kira.terminal.connection import error_text
-from kira.terminal.texts import (HOST_PERMISSIONS, PERMISSIONS, backend_label, permission_description,
+from kira.terminal.texts import (HOST_PERMISSIONS, PERMISSIONS, backend_label, effort_label, permission_description,
                                  permission_label, provider_need, qt_args)
 from kira.ui import model_catalog
 from kira.ui.text import tr
@@ -293,7 +293,7 @@ def model_detail(workspace: Any, backend: str, row: Json) -> tuple[str, str]:
                if isinstance(value, dict) else str(value) for value in row.get("supported_reasoning_efforts", [])]
     efforts = [effort for effort in efforts if effort]
     if efforts:
-        lines.append(tr("Ragionamento") + ": " + ", ".join(efforts))
+        lines.append(tr("Ragionamento") + ": " + ", ".join(effort_label(effort) for effort in efforts))
     return "  ".join(words), "\n".join(lines)
 
 
@@ -319,7 +319,8 @@ async def model(ui: TerminalUI) -> None:
             name = "Kira Eco" if backend == "kira_cloud" and row.get("id") == ECO_MODEL else str(row.get("name") or row["id"])
             if kind != "text":
                 detail = (tr("immagini") if kind == "image" else tr("voce")) + ("  " + detail if detail else "")
-            current = " ●" if backend == workspace.backend and row.get("id") == workspace.model else ""
+            # Not a dot: dots measure a model's use of the quota (and Kira Eco has none).
+            current = "  " + tr("(in uso)") if backend == workspace.backend and row.get("id") == workspace.model else ""
             items.append(panels.Item(f"{backend}\0{row['id']}", name + current, detail=detail,
                                      description=description, section=section, data=(backend, row),
                                      words=f"{row['id']} {section}"))
@@ -334,7 +335,7 @@ async def model(ui: TerminalUI) -> None:
                if isinstance(value, dict) else str(value) for value in row.get("supported_reasoning_efforts", [])]
     efforts = [value for value in efforts if value]
     if len(efforts) > 1:
-        picked = await panels.choose(tr("Ragionamento"), [panels.Item(value, value) for value in efforts],
+        picked = await panels.choose(tr("Ragionamento"), [panels.Item(value, effort_label(value)) for value in efforts],
                                      search=False, selected=workspace.effort or str(row.get("default_reasoning_effort") or ""))
         effort = picked[1].key if picked else ""
     message = await workspace.choose_model(backend, str(row["id"]), effort)
