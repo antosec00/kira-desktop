@@ -513,9 +513,14 @@ class CodexBackend:
                     **CAPABILITIES, **dict.fromkeys(NATIVE_CONTROL_CAPABILITIES, False)},
                     "error": f"Codex unavailable: {type(exc).__name__}: {str(exc)[:500]}"}
 
-    async def login(self) -> Json:
+    async def login(self, *, device: bool = False) -> Json:
         rpc = await self._get_control()
         # Codex owns browser flow and credential persistence. Kira never receives OAuth tokens.
+        if device:
+            # A one-time code entered on any device: nothing has to reach this computer's localhost.
+            result = await rpc.request("account/login/start", {"type": "chatgptDeviceCode"})
+            self._login_id = result.get("loginId")
+            return {key: result[key] for key in ("type", "loginId", "verificationUrl", "userCode") if key in result}
         result = await rpc.request("account/login/start", {"type": "chatgpt"})
         self._login_id = result.get("loginId")
         return {key: result[key] for key in ("type", "loginId", "authUrl") if key in result}

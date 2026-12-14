@@ -659,3 +659,23 @@ async def test_other_codex_failures_keep_no_sign_in_code(tmp_path, fake):
     ctx, _, _, _ = context(tmp_path)
     result = await codex.CodexBackend().run(ctx)
     assert result["state"] == "failed" and "outcome" not in result
+
+
+async def test_codex_sign_in_with_a_one_time_code_returns_only_what_to_show(tmp_path, fake, monkeypatch):
+    class LoginServer(FakeServer):
+        async def request(self, method, params, timeout=30):
+            self.requests.append((method, params))
+            assert method == "account/login/start"
+            if params["type"] == "chatgptDeviceCode":
+                return {"type": "chatgptDeviceCode", "loginId": "device-login", "userCode": "ABCD-1234",
+                        "verificationUrl": "https://auth.example.invalid/codex/device", "fakeToken": "canary"}
+            return {"type": "chatgpt", "loginId": "browser-login", "authUrl": "https://auth.example.invalid/oauth"}
+
+    monkeypatch.setattr(codex, "AppServer", LoginServer)
+    backend = codex.CodexBackend()
+    device = await backend.login(device=True)
+    assert device == {"type": "chatgptDeviceCode", "loginId": "device-login", "userCode": "ABCD-1234",
+                      "verificationUrl": "https://auth.example.invalid/codex/device"}
+    assert backend._login_id == "device-login"
+    assert (await backend.login())["authUrl"] == "https://auth.example.invalid/oauth"
+    assert [params["type"] for _method, params in backend._control.requests] == ["chatgptDeviceCode", "chatgpt"]

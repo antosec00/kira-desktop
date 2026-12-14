@@ -8,6 +8,7 @@ notes keep working when the language changes.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import webbrowser
 from pathlib import Path
 from collections.abc import Callable
@@ -547,6 +548,8 @@ async def account(ui: TerminalUI, backend: str) -> None:
         return
     if backend == "kira_cloud":
         await kira_cloud_account(ui)
+    elif backend == "codex":
+        await codex_account(ui)
     elif backend == "openai_compatible":
         status = await workspace.request("backend.account", {"backend": backend, "action": "status"})
         url = await panels.ask(backend_label(backend), tr("Indirizzo del server"),
@@ -622,23 +625,87 @@ async def kira_cloud_account(ui: TerminalUI) -> None:
                       tr("Puoi aprirlo su qualsiasi dispositivo: il collegamento vale solo per questo accesso, per pochi minuti."),
                       style=rd.MUTED),
                  Text(tr("Kira Terminal aspetta la conferma; quando arriva, questa pagina si chiude."), style=rd.MUTED))
-    viewer = asyncio.ensure_future(panels.show(tr("Accedi a Kira Cloud"), rd_ansi(ui, text),
-                                               hint=tr("Esc annulla l’attesa")))
-    done, _ = await asyncio.wait({waiting, viewer}, return_when=asyncio.FIRST_COMPLETED)
-    if waiting in done:
-        from prompt_toolkit.application import get_app_or_none
+    result = await _wait_on_page(ui, tr("Accedi a Kira Cloud"), text, waiting)
+    if result is None:
+        return
+    workspace.say(tr("Kira Cloud collegato.") if result == "approved" else tr("Accesso dal browser scaduto. Riprova."),
+                  "info" if result == "approved" else "error")
+    await workspace.refresh_kira_cloud()
 
-        app = get_app_or_none()
-        if app is not None and app.is_running:
-            app.exit(result=None)
-        with __import__("contextlib").suppress(BaseException):
-            await viewer
-        result = waiting.result()
-        workspace.say(tr("Kira Cloud collegato.") if result == "approved" else tr("Accesso dal browser scaduto. Riprova."),
-                      "info" if result == "approved" else "error")
-        await workspace.refresh_kira_cloud()
-    else:
+
+async def _wait_on_page(ui: TerminalUI, title: str, text: RenderableType, waiting: asyncio.Future) -> Any:
+    """Show ``text`` until ``waiting`` ends (its result) or Esc (None: the wait is given up)."""
+    viewer = asyncio.ensure_future(panels.show(title, rd_ansi(ui, text), hint=tr("Esc annulla l’attesa")))
+    done, _ = await asyncio.wait({waiting, viewer}, return_when=asyncio.FIRST_COMPLETED)
+    if waiting not in done:
         waiting.cancel()
+        return None
+    from prompt_toolkit.application import get_app_or_none
+
+    app = get_app_or_none()
+    if app is not None and app.is_running:
+        app.exit(result=None)
+    with __import__("contextlib").suppress(BaseException):
+        await viewer
+    try:
+        return waiting.result()
+    except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+        return exc
+
+
+async def codex_account(ui: TerminalUI) -> None:
+    """Sign in to Codex with ChatGPT, as the window does; Codex keeps the credentials, Kira never sees them."""
+    workspace = ui.workspace
+    choice = await panels.choose(tr("Accedi a Codex"), [
+        panels.Item("browser", tr("Accedi dal browser"),
+                    description=tr("Il browser deve poter tornare a questo computer: va bene qui o in WSL, "
+                                   "non da un altro dispositivo né via SSH.")),
+        panels.Item("device_code", tr("Accedi con un codice"),
+                    description=tr("Apri l’indirizzo su qualsiasi dispositivo, anche il telefono, e scrivi il "
+                                   "codice: va bene anche via SSH."))], search=False)
+    if choice is None:
+        return
+    device = choice[1].key == "device_code"
+    try:
+        started = await workspace.request("backend.login", {"backend": "codex",
+                                                            **({"flow": "device_code"} if device else {})})
+    except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+        workspace.say(error_text(exc, tr("Accesso a Codex non avviato.")), "error")
+        if device:
+            workspace.say(tr("In alternativa, in un terminale: codex login --device-auth"))
+        return
+    url = str((started.get("verificationUrl") if device else started.get("authUrl")) or "")
+    code = str(started.get("userCode") or "")
+    if not url or (device and not code):
+        workspace.say(tr("Accesso a Codex non avviato."), "error")
+        return
+    waiting = asyncio.ensure_future(workspace.request("backend.login", {"backend": "codex", "wait": True},
+                                                      timeout=620))
+    if device:
+        text = Group(Text(tr("Apri questo indirizzo, accedi con il tuo account ChatGPT e scrivi il codice:"),
+                          style="bold"), Text(""), Text(url, style=rd.ACCENT), Text(""),
+                     Text(code, style=f"bold {rd.ACCENT}"), Text(""),
+                     Text(tr("Il codice vale solo per questo accesso, per pochi minuti."), style=rd.MUTED),
+                     Text(tr("Kira Terminal aspetta la conferma; quando arriva, questa pagina si chiude."),
+                          style=rd.MUTED))
+    else:
+        opened = await asyncio.to_thread(_open_browser, url)
+        text = Group(Text(tr("Apri questo indirizzo e accedi con il tuo account ChatGPT:"), style="bold"), Text(""),
+                     Text(url, style=rd.ACCENT), Text(""),
+                     Text(tr("Si è aperto nel browser di questo computer.") if opened else
+                          tr("Aprilo nel browser di questo computer: alla fine il browser torna qui per completare "
+                             "l’accesso. Da un altro dispositivo usa «Accedi con un codice»."), style=rd.MUTED),
+                     Text(tr("Kira Terminal aspetta la conferma; quando arriva, questa pagina si chiude."),
+                          style=rd.MUTED))
+    result = await _wait_on_page(ui, tr("Accedi a Codex"), text, waiting)
+    if result is None:
+        return
+    if isinstance(result, dict) and result.get("success") is True:
+        workspace.say(tr("Codex collegato."))
+        with contextlib.suppress(KiraError, OSError, ConnectionError, TimeoutError):
+            await workspace.discover("codex")
+        return
+    workspace.say(tr("Accesso a Codex non riuscito o scaduto. Riprova con /provider e Ctrl+A."), "error")
 
 
 async def _poll_login(workspace: Any, code: str) -> str:

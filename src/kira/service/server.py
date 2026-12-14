@@ -1333,6 +1333,10 @@ class Service:
             allowed = {"backend"}
             if method in {"backend.login", "backend.discover"}:
                 allowed.add("account_id")
+            if method == "backend.login" and params.get("backend") == "codex":
+                # Sign-in with a one-time code (where the browser cannot come back to this
+                # computer, as over SSH), and waiting for the sign-in to end.
+                allowed |= {"flow", "wait"}
             elif method == "backend.account":
                 allowed |= {"action", "account_id", "url", "api_key", "enabled", "token", "code",
                             "auth_mode", "project_id", "location", "custom_models", "strict_model"}
@@ -1506,7 +1510,16 @@ class Service:
                 login = getattr(provider, "login", None)
                 if login is None:
                     raise KiraError("UNAVAILABLE", "Provider does not support login")
-                result = await login()
+                flow = params.get("flow", "browser")
+                if flow not in {"browser", "device_code"} or not isinstance(params.get("wait", False), bool):
+                    raise KiraError("INVALID_ARGUMENT", "Unknown sign-in flow")
+                if params.get("wait"):
+                    # Codex's own callback ends the sign-in; no credential is returned here.
+                    result = await getattr(provider, "wait_login")()
+                elif flow == "device_code":
+                    result = await login(device=True)
+                else:
+                    result = await login()
             return dict(self.redactor.clean(result))
         if method == "settings.get":
             fields(params, set())

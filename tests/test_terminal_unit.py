@@ -518,3 +518,47 @@ def test_codex_retrying_its_connection_is_one_status_line_not_notices():
         text.use_language("it")
     turn.receive({"seq": 8, "type": "run.state", "payload": {"state": "completed"}})
     assert not turn.retrying and turn.progress == ""
+
+
+@pytest.mark.parametrize("flow", ["device_code", "browser"])
+async def test_ctrl_a_on_codex_signs_in_like_the_window(monkeypatch, flow):
+    from types import SimpleNamespace
+
+    requests, said, shown = [], [], []
+
+    class Workspace:
+        async def request(self, method, params, **options):
+            requests.append((method, params))
+            if params.get("wait"):
+                return {"success": True}
+            if params.get("flow") == "device_code":
+                return {"type": "chatgptDeviceCode", "loginId": "l", "userCode": "ABCD-1234",
+                        "verificationUrl": "https://auth.example.invalid/codex/device"}
+            return {"type": "chatgpt", "loginId": "l", "authUrl": "https://auth.example.invalid/oauth"}
+
+        def say(self, text, level="info"):
+            said.append((level, text))
+
+        async def discover(self, backend):
+            requests.append(("discover", {"backend": backend}))
+
+    async def choose(title, items, **options):
+        return (flow, next(item for item in items if item.key == flow))
+
+    async def show(title, page, **options):
+        shown.append(page)
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(commands.panels, "choose", choose)
+    monkeypatch.setattr(commands.panels, "show", show)
+    monkeypatch.setattr(commands, "_open_browser", lambda url: False)
+    ui = SimpleNamespace(workspace=Workspace(), renderer=render.Renderer(width=80, color=False), width=lambda: 80)
+    await commands.codex_account(ui)  # type: ignore[arg-type]
+    start = {"backend": "codex", **({"flow": "device_code"} if flow == "device_code" else {})}
+    assert requests == [("backend.login", start), ("backend.login", {"backend": "codex", "wait": True}),
+                        ("discover", {"backend": "codex"})]
+    if flow == "device_code":
+        assert "https://auth.example.invalid/codex/device" in shown[0] and "ABCD-1234" in shown[0]
+    else:
+        assert "https://auth.example.invalid/oauth" in shown[0] and "Accedi con un codice" in shown[0]
+    assert said == [("info", "Codex collegato.")]

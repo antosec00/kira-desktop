@@ -719,3 +719,30 @@ async def test_local_answer_limits_are_validated_and_reach_ollama_runs(runtime):
     assert backend.contexts[-1].settings["local_max_output_tokens"] == 8192
     backend.release.set()
     assert (await settle(service, run["id"]))["state"] == "completed"
+
+
+async def test_codex_sign_in_with_a_code_and_waiting_for_its_end(runtime, monkeypatch):
+    service, backend, project, session = runtime
+    calls = []
+
+    async def login(*, device=False):
+        calls.append(("login", device))
+        return {"type": "chatgptDeviceCode", "loginId": "l", "userCode": "ABCD-1234",
+                "verificationUrl": "https://example.invalid/device"}
+
+    async def wait_login():
+        calls.append(("wait", None))
+        return {"success": True}
+
+    monkeypatch.setattr(backend, "login", login, raising=False)
+    monkeypatch.setattr(backend, "wait_login", wait_login, raising=False)
+    started = await service.dispatch("backend.login", {"backend": "codex", "flow": "device_code"})
+    assert started["userCode"] == "ABCD-1234"
+    assert await service.dispatch("backend.login", {"backend": "codex", "wait": True}) == {"success": True}
+    assert calls == [("login", True), ("wait", None)]
+    for wrong in ({"flow": "telepathy"}, {"wait": "yes"}):
+        with pytest.raises(KiraError) as failure:
+            await service.dispatch("backend.login", {"backend": "codex", **wrong})
+        assert failure.value.code == "INVALID_ARGUMENT"
+    with pytest.raises(KiraError):
+        await service.dispatch("backend.login", {"backend": "ollama", "flow": "device_code"})
