@@ -1,3 +1,9 @@
+## Novità in Kira Desktop 0.45.3
+
+- **Correzione di sicurezza: Kira non esegue più file Python della cartella da cui la avvii.** Prima, se avviavi Kira da un terminale dentro una cartella con certi file Python, per esempio quella di un progetto, Kira poteva eseguirli come se fossero suoi, con accesso alle chiavi dei tuoi account. Ora li ignora.
+  - **Chi era interessato:** su Windows, chi avviava Kira dal terminale con `kira.cmd`; su ogni sistema, chi la avvia da una copia del codice. Chi apre Kira dall'icona o dal menu Start non era interessato, e nemmeno il pacchetto per Ubuntu (anche in WSL2).
+- **Su Windows**, la cartella da cui avvii `kira.cmd` non resta più bloccata da Kira: ora si può rinominare o cancellare anche mentre Kira è aperta.
+
 ## Novità in Kira Desktop 0.45.2
 
 - **Kira non si ferma più quando un comando esaurisce la memoria** (Linux): se un programma avviato dal modello usa tutta la RAM, il sistema chiude solo quel programma e Kira continua a lavorare. La ricevuta del comando lo dice: «Chiuso dal sistema per memoria esaurita».
@@ -26,6 +32,12 @@
 - **Uguale per tutti i provider**: Kira Cloud, Claude API, Google Cloud, Ollama, Kira Local (anteprima), Codex, Claude Code e gli altri. Con Claude Code compare anche la descrizione che scrive per ogni comando.
 
 ---
+
+## What's New in Kira Desktop 0.45.3
+
+- **Security fix: Kira no longer runs Python files from the folder you start it in.** Before, if you started Kira from a terminal inside a folder with certain Python files, such as a project's folder, Kira could run them as if they were its own, with access to your accounts' keys. Now it ignores them.
+  - **Who was affected:** on Windows, anyone starting Kira from a terminal with `kira.cmd`; on any system, anyone starting it from a copy of the source code. Opening Kira from its icon or the Start menu was not affected, and neither was the Ubuntu package (also in WSL2).
+- **On Windows**, the folder you start `kira.cmd` from is no longer held by Kira: it can now be renamed or deleted, even while Kira is open.
 
 ## What's New in Kira Desktop 0.45.2
 
