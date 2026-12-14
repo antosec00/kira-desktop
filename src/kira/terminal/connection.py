@@ -95,7 +95,7 @@ def _start_installed_detached(paths: Paths) -> None:
         environment = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
         subprocess.Popen(["/usr/bin/python3", "-I", str(INSTALLED_LAUNCHER), "service"], stdin=subprocess.DEVNULL,
                          stdout=descriptor, stderr=descriptor, start_new_session=True, close_fds=True,
-                         env=environment)
+                         env=environment, cwd=str(paths.state))
     finally:
         os.close(descriptor)
 

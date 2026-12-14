@@ -345,3 +345,17 @@ def test_decision_letters_follow_the_language():
     finally:
         text.use_language("it")
     assert _decision_letters() == "s · a · n"
+
+
+def test_the_installed_service_starts_in_its_own_folder(monkeypatch, tmp_path):
+    """Never in the caller's folder (a project): -I for the modules, its state folder as cwd."""
+    from kira.domain.paths import Paths
+    from kira.terminal import connection
+
+    monkeypatch.setenv("KIRA_HOME", str(tmp_path / "home"))
+    paths = Paths.from_env()
+    seen = {}
+    monkeypatch.setattr(connection.subprocess, "Popen", lambda command, **kwargs: seen.update(command=command, **kwargs))
+    connection._start_installed_detached(paths)
+    assert seen["command"][:2] == ["/usr/bin/python3", "-I"]
+    assert seen["cwd"] == str(paths.state)
