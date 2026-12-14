@@ -18,6 +18,7 @@ import pytest
 from kira.terminal import chat, look, render, settings, signals
 from kira.terminal.app import Header, TerminalUI, approval_summary, fit_status, tidy
 from kira.terminal.render import strip_ansi
+from rich.cells import cell_len
 from kira.terminal.texts import ago
 from kira.ui import text
 
@@ -590,3 +591,15 @@ def test_no_sound_when_stopped_and_one_when_a_long_job_stops_for_a_decision(tmp_
     quick.question = {"request_id": "q", "questions": []}
     ui._follow_tab()
     assert bells(output.data) == 1
+
+
+@pytest.mark.parametrize("width", [40, 60, 80])
+def test_a_folder_with_wide_characters_keeps_the_projects_name_in_the_header(width, tmp_path):
+    from kira.terminal.app import short_folder
+
+    root = "/srv/clienti/漢字テスト-schermi-base/" + "長い名前のフォルダ/" * 2 + "progetto"
+    shown = short_folder(root, 30)
+    assert shown.startswith("…") and shown.endswith("/progetto") and cell_len(shown) <= 30
+    header = strip_ansi(render.Renderer(width=width, color=False).ansi(Header(fake_workspace(tmp_path, root=root))))
+    folder_line = next(line for line in header.splitlines() if line.startswith("…"))
+    assert "/progetto" in folder_line and cell_len(folder_line.rstrip()) <= width, header

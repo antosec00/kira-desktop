@@ -1012,9 +1012,21 @@ class Packed:
 
 
 def short_folder(path: str, width: int) -> str:
-    """A long folder shortened from the left («…/sito/pagine»), so that it never wraps."""
+    """A long folder shortened from the left («…/sito/pagine»), so that it never wraps.
+
+    Measured in columns: a wide character (漢, 🐕) takes two, and the end (the project's own
+    folder) is what stays.
+    """
     shown = _home(path)
-    return shown if len(shown) <= width else "…" + shown[-(width - 1):]
+    if cell_len(shown) <= width:
+        return shown
+    kept, used = [], 1
+    for char in reversed(shown):
+        used += cell_len(char)
+        if used > width:
+            break
+        kept.append(char)
+    return "…" + "".join(reversed(kept))
 
 
 class Header:
