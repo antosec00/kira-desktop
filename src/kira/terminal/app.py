@@ -284,7 +284,10 @@ class TerminalUI:
             out.append(("class:status.busy", f"{frame} {label}"))
             if seconds:
                 out.append(("class:status", f" · {seconds} s"))
-            hints = tr("Esc interrompe · Invio manda indicazioni") if workspace.backend in STEERING else tr("Esc interrompe")
+            # While a decision waits, Enter confirms it: it does not send guidance.
+            hints = (tr("Esc interrompe · Invio manda indicazioni")
+                     if workspace.backend in STEERING and not (turn is not None and turn.approval)
+                     else tr("Esc interrompe"))
         else:
             out.append(("class:status", permission_label(str(workspace.project.get("permission", "")))
                         if workspace.project else ""))
