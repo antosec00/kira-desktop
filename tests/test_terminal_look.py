@@ -391,7 +391,7 @@ def test_the_last_chat_is_said_with_when():
             assert not any(row.rstrip().endswith("kira") for row in shown), (width, shown)
 
 
-LONG_PATH = "/home/utente/progetti/siti/" + "un-percorso-molto-lungo-" * 2 + "fino-al-file-finale.xhtml"
+LONG_PATH = "/srv/clienti/progetti/siti/" + "un-percorso-molto-lungo-" * 2 + "fino-al-file-finale.xhtml"
 
 
 @pytest.mark.parametrize("width", [40, 80])
