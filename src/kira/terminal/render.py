@@ -9,8 +9,6 @@ middle tones that read on dark and light terminals.
 from __future__ import annotations
 
 import io
-import os
-from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -22,7 +20,11 @@ from rich.syntax import Syntax
 from rich.text import Text
 from rich.theme import Theme
 
+from kira.terminal import look
+from kira.terminal.look import light_background, no_color
 from kira.ui.text import tr
+
+__all__ = ["light_background", "no_color"]
 
 #: Kira's orange, between the window's dark (#e0a06a) and light (#9a5b1d) accents.
 ACCENT = "#c47a3c"
@@ -49,21 +51,6 @@ THEME = Theme({
     "kira.accent": Style(color=ACCENT),
     "kira.muted": Style(color=MUTED),
 })
-
-
-def no_color() -> bool:
-    """https://no-color.org: any non-empty NO_COLOR turns colors off."""
-    return bool(os.environ.get("NO_COLOR"))
-
-
-def light_background() -> bool:
-    """COLORFGBG ("15;0" dark, "0;15" light), set by many terminals; dark when unknown."""
-    value = os.environ.get("COLORFGBG", "")
-    try:
-        background = int(value.rsplit(";", 1)[-1])
-    except ValueError:
-        return False
-    return background in {7, 15} or 9 <= background <= 14
 
 
 class LeftHeading(Heading):
@@ -115,20 +102,143 @@ class Trimmed:
 
 @dataclass
 class Gutter:
-    """A renderable drawn after a fixed prefix on every line (the side of a receipt)."""
+    """A renderable drawn after a fixed prefix on every line (the side of a receipt).
+
+    ``first`` replaces the prefix on the first line (the ❯ of a message on several lines).
+    """
 
     content: RenderableType
     prefix: str = "│ "
     style: str = MUTED
+    first: Text | None = None
 
     def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
         width = max(10, options.max_width - len(self.prefix))
         lines = console.render_lines(self.content, options.update(width=width), pad=False)
         prefix = Segment(self.prefix, console.get_style(self.style))
-        for line in lines:
-            yield prefix
+        for index, line in enumerate(lines):
+            if index == 0 and self.first is not None:
+                yield from self.first.render(console)
+            else:
+                yield prefix
             yield from line
             yield Segment.line()
+
+
+@dataclass
+class Bar:
+    """Lines with a thin bar on the left that shades from one color to another (the reasoning)."""
+
+    content: Text
+    top: look.RGB = look.AMBER
+    bottom: look.RGB = look.VIOLET
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        lines = console.render_lines(self.content, options.update(width=max(10, options.max_width - 2)), pad=False)
+        colors = look.ramp(len(lines), self.top, self.bottom)
+        for line, color in zip(lines, colors, strict=False):
+            yield Segment("▏ ", console.get_style(color))
+            yield from line
+            yield Segment.line()
+
+
+@dataclass
+class ToolLine:
+    """One tool on one line: mark, verb, what it works on, and the short result on the right.
+
+    What the tool works on is shortened with «…» so that the line never wraps; the whole
+    command or path is in the details (Ctrl+O).
+    """
+
+    mark: Text
+    label: str
+    target: str = ""
+    code: bool = False
+    result: str = ""
+    result_style: str = MUTED
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        width = options.max_width
+        line = Text()
+        line.append_text(self.mark)
+        line.append(self.label, style="cyan" if self.code and not self.target else "bold")
+        result = self.result
+        # What it works on fills the room left by the result; the result sits at a column
+        # that stays the same from row to row, or right after a longer line.
+        column = max(24, min(72, width - 14))
+        limit = column - 2 if result else width
+        room = limit - line.cell_len - 1
+        if self.target and room >= 6:
+            target = self.target if len(self.target) <= room else self.target[:room - 1] + "…"
+            line.append(" ")
+            line.append(target, style="cyan" if self.code else MUTED)
+        if line.cell_len > width:
+            line.truncate(width - 1)
+            line.append("…")
+        if result:
+            gap = max(2, column - line.cell_len)
+            if line.cell_len + gap + len(result) > width:
+                line.append("\n  ")
+                gap = 0
+            line.append(" " * gap)
+            line.append(result, style=self.result_style)
+        yield line
+
+
+@dataclass
+class Tree:
+    """A turn's tools: ╭ title, ├ one row per tool (with its details below), ╰ the last one."""
+
+    title: Text
+    items: list[tuple[RenderableType, list[RenderableType]]]
+    closed: bool = True
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        frame = console.get_style(look.FRAME)
+        yield Segment("╭ ", frame)
+        yield from self.title.render(console)
+        yield Segment.line()
+        for index, (head, details) in enumerate(self.items):
+            last = self.closed and index == len(self.items) - 1
+            narrow = options.update(width=max(10, options.max_width - 2))
+            for number, line in enumerate(console.render_lines(head, narrow, pad=False)):
+                yield Segment(("╰ " if last else "├ ") if number == 0 else ("  " if last else "│ "), frame)
+                yield from line
+                yield Segment.line()
+            indent = options.update(width=max(10, options.max_width - 4))
+            for detail in details:
+                for line in console.render_lines(detail, indent, pad=False):
+                    yield Segment("    " if last else "│   ", frame)
+                    yield from line
+                    yield Segment.line()
+        if self.closed:
+            yield Segment.line()
+
+
+def numbered_diff(text: str) -> list[tuple[str, str, str]]:
+    """The lines of a unified diff as (line number, sign, text); «⋯» between two hunks."""
+    import re
+
+    rows: list[tuple[str, str, str]] = []
+    old = new = 0
+    for line in text.splitlines():
+        if line.startswith(("diff --git", "index ", "--- ", "+++ ")) or line in {"---", "+++"}:
+            continue
+        hunk = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", line)
+        if hunk:
+            if rows:
+                rows.append(("", "⋯", ""))
+            old, new = int(hunk.group(1)), int(hunk.group(2))
+        elif line.startswith("+"):
+            rows.append((str(new), "+", line[1:]))
+            new += 1
+        elif line.startswith("-"):
+            rows.append((str(old), "-", line[1:]))
+            old += 1
+        elif not line.startswith("\\"):
+            rows.append((str(new) if new else "", " ", line[1:] if line.startswith(" ") else line))
+            old, new = old + 1, new + 1
+    return rows
 
 
 class Renderer:
@@ -136,12 +246,14 @@ class Renderer:
 
     def __init__(self, width: int = 80, *, color: bool | None = None):
         self.width = max(30, width)
-        self.color = (not no_color()) if color is None else color
-        self.code_theme = "ansi_light" if light_background() else "ansi_dark"
+        depth = look.color_depth()
+        self.color = (depth != "none") if color is None else color
+        self.code_theme = "ansi_light" if light_background() else "dracula"
+        self.color_system: Any = {"truecolor": "truecolor", "256": "256", "16": "standard"}.get(depth, "truecolor")
 
     def console(self, stream: io.StringIO, width: int | None = None) -> Console:
         return Console(file=stream, width=width or self.width, force_terminal=self.color,
-                       color_system="truecolor" if self.color else None, no_color=not self.color,
+                       color_system=self.color_system if self.color else None, no_color=not self.color,
                        theme=THEME, highlight=False, emoji=False, legacy_windows=False,
                        soft_wrap=False, record=False)
 
@@ -158,9 +270,10 @@ class Renderer:
 
     @staticmethod
     def user(text: str) -> RenderableType:
-        body = Text(text.rstrip("\n"))
-        prompt = Text("› ", style=Style(color=ACCENT, bold=True))
-        return Group(Text(""), Gutter(body, prefix="› ", style=f"bold {ACCENT}") if "\n" in text
+        """What the person wrote: ❯ in Kira's colors, then the words in bold."""
+        body = Text(text.rstrip("\n"), style="bold")
+        prompt = look.gradient("❯ ", look.ACCENT, look.PINK)
+        return Group(Text(""), Gutter(body, prefix="  ", style="", first=prompt) if "\n" in text
                      else Text.assemble(prompt, body), Text(""))
 
     @staticmethod
@@ -173,47 +286,106 @@ class Renderer:
     def dim(text: str) -> RenderableType:
         return Text(text, style=MUTED)
 
-    def tool_box(self, title: str, rows: list[RenderableType], *, closed: bool) -> RenderableType:
-        lines: list[RenderableType] = [Text.assemble(("╭─ ", MUTED), (title, "bold"))]
-        lines.extend(Gutter(row) for row in rows)
-        if closed:
-            lines.append(Text("╰─", style=MUTED))
-        return Group(*lines)
+    @staticmethod
+    def reasoning(text: str, *, title: str = "", more: int = 0) -> RenderableType:
+        """«Ragionamento», then the summary in grey italics, beside a bar from amber to violet."""
+        body = Text(tr("Ragionamento") + (" · " + title if title else ""), style=MUTED)
+        if text.strip():
+            body.append("\n")
+            body.append(text.strip(), style="italic grey62")
+        if more:
+            body.append("\n")
+            body.append(more_lines(more), style=MUTED)
+        return Bar(body)
 
     @staticmethod
-    def step(icon: str, icon_style: str, label: str, target: str = "", *, code: bool = False,
-             detail: Iterable[RenderableType] = ()) -> RenderableType:
-        head = Text.assemble((icon + " ", icon_style))
-        if code:
-            head.append(label, style="cyan")
-        else:
-            head.append(label)
-            if target:
-                head.append("  ")
-                head.append(target, style=MUTED)
-        parts: list[RenderableType] = [head]
-        parts.extend(Gutter(item, prefix="    ", style="") for item in detail)
-        return Group(*parts)
+    def tools(count: int, items: list[tuple[RenderableType, list[RenderableType]]], *,
+              closed: bool) -> RenderableType:
+        title = tr("Strumenti · 1 passo") if count == 1 else tr("Strumenti · {count} passi", count=count)
+        return Tree(Text(title, style="grey62"), items, closed=closed)
 
     @staticmethod
-    def diff(text: str, limit: int = 14) -> RenderableType:
-        out = Text()
-        lines = text.splitlines()
-        shown = [line for line in lines if not line.startswith(("diff --git", "index "))][:limit]
-        for line in shown:
-            style = (SUCCESS if line.startswith("+") and not line.startswith("+++")
-                     else ERROR if line.startswith("-") and not line.startswith("---")
-                     else ACCENT if line.startswith("@@") else MUTED)
-            out.append(line + "\n", style=style)
-        hidden = len(lines) - len(shown)
+    def tool_line(state: str, label: str, target: str = "", *, code: bool = False, result: str = "",
+                  failed: bool = False) -> RenderableType:
+        icon, style = {"completed": ("✓", f"bold {SUCCESS}"), "error": ("✗", f"bold {ERROR}"),
+                       "unconfirmed": ("?", WARNING), "running": ("◆", look.hexc(look.ACCENT)),
+                       "waiting": ("…", look.hexc(look.ACCENT)), "cancelled": ("■", MUTED),
+                       "queued": ("·", MUTED)}.get(state, ("·", MUTED))
+        return ToolLine(Text(icon + " ", style=style), label, target, code=code, result=result,
+                        result_style=ERROR if failed else MUTED)
+
+    def diff(self, text: str, limit: int = 8) -> RenderableType:
+        """Changed lines with their numbers, on soft red and green; the rest with Ctrl+O."""
+        from rich.table import Table
+
+        rows = numbered_diff(text)
+        shown = rows[:limit]
+        light = light_background()
+        removed = "#7a1f1f on #fbe3e3" if light else "#ffb3b3 on #3a1c1c"
+        added = "#1f5f2a on #e1f5e4" if light else "#b6f0b6 on #173a20"
+        if look.flat():
+            # Soft backgrounds become grey with 16 colors: the signs' own colors instead.
+            removed, added = "red", "green"
+        grid = Table.grid(padding=(0, 1))
+        grid.add_column(justify="right", style="grey42", no_wrap=True)
+        grid.add_column()
+        for number, sign, line in shown:
+            style = removed if sign == "-" else added if sign == "+" else MUTED
+            grid.add_row(number, Text(f" {sign} {line} " if sign in "+-" else f"   {line}", style=style))
+        hidden = len(rows) - len(shown)
         if hidden > 0:
-            out.append(tr("… altre {count} righe", count=hidden) + "\n", style=MUTED)
-        out.rstrip()
-        return out
+            return Group(grid, Text(more_lines(hidden), style=MUTED))
+        return grid
 
     @staticmethod
-    def rule(text: str = "") -> RenderableType:
-        return Text(text, style=MUTED)
+    def finale(seconds: int, tools: int, quota: float | None) -> RenderableType:
+        """«✓ Fatto in N s», then how many tools and, with Kira Cloud, the month's quota."""
+        out = Text("✓ ", style=f"bold {SUCCESS}")
+        out.append_text(look.gradient(tr("Fatto in {seconds} s", seconds=seconds), look.AMBER, look.PINK))
+        parts = []
+        if tools:
+            parts.append(tr("1 strumento") if tools == 1 else tr("{count} strumenti", count=tools))
+        if quota is not None:
+            parts.append(tr("quota del mese {percent} %", percent=round(quota)))
+        if parts:
+            out.append("  ·  " + "  ·  ".join(parts), style=MUTED)
+        return Group(Text(""), out)
+
+    def decision(self, rows: list[tuple[str, RenderableType]], choices: list[tuple[str, str, bool]],
+                 notes: list[tuple[str, str]], *, title: str) -> RenderableType:
+        """A request as a rounded amber box: what, why, where, and the choices as keys."""
+        from rich.box import ROUNDED
+        from rich.panel import Panel
+        from rich.table import Table
+
+        amber = look.hexc(look.AMBER)
+        body = Table.grid(padding=(0, 2))
+        body.add_column(style=MUTED, justify="right", no_wrap=True)
+        body.add_column()
+        for label, value in rows:
+            body.add_row(label, value)
+        chips = Text()
+        for letter, label, chosen in choices:
+            if not self.color:
+                # Without colors the choice shows as a mark, like the composer's.
+                chips.append(("› " if chosen else "  ") + f"{letter} {label}   ")
+            elif chosen:
+                chips.append(f" {letter} ", style=f"bold #1a1a1a on {amber}")
+                chips.append(f" {label}   ", style="bold")
+            else:
+                chips.append(f" {letter} ", style=f"bold {amber}")
+                chips.append(f" {label}   ", style="grey70")
+        chips.rstrip()
+        parts: list[RenderableType] = [body, Text(""), chips]
+        for note, style in notes:
+            parts.append(Text(note, style=style))
+        return Panel(Group(*parts), title=Text(title, style=f"bold {amber}"), title_align="left",
+                     box=ROUNDED, border_style=amber, expand=False, padding=(0, 1))
+
+
+def more_lines(count: int) -> str:
+    """What only Ctrl+O shows."""
+    return tr("… 1 altra riga · Ctrl+O") if count == 1 else tr("… altre {count} righe · Ctrl+O", count=count)
 
 
 def strip_ansi(text: str) -> str:

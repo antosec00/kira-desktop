@@ -7,6 +7,7 @@ source text, so both read the same in Italian and in English.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from kira.ui.text import tr
@@ -102,3 +103,30 @@ def effort_label(effort: str) -> str:
     """A reasoning level in the app's language (the service names them in English)."""
     return {"none": tr("nessuno"), "minimal": tr("minimo"), "low": tr("basso"), "medium": tr("medio"),
             "high": tr("alto"), "xhigh": tr("molto alto"), "max": tr("massimo")}.get(effort, effort)
+
+
+def ago(moment: str, now: datetime | None = None) -> str:
+    """How long ago a moment of the service was (ISO time), in words: «3 ore fa», «ieri»."""
+    try:
+        then = datetime.fromisoformat(moment)
+    except ValueError:
+        return ""
+    if then.tzinfo is None:
+        then = then.replace(tzinfo=UTC)
+    now = now or datetime.now(UTC)
+    seconds = (now - then).total_seconds()
+    if seconds < 60:
+        return tr("adesso")
+    minutes = int(seconds // 60)
+    if minutes < 60:
+        return tr("1 minuto fa") if minutes == 1 else tr("{count} minuti fa", count=minutes)
+    hours = minutes // 60
+    if hours < 24:
+        return tr("1 ora fa") if hours == 1 else tr("{count} ore fa", count=hours)
+    local_then, local_now = then.astimezone(), now.astimezone()
+    days = (local_now.date() - local_then.date()).days
+    if days <= 1:
+        return tr("ieri")
+    if days < 7:
+        return tr("{count} giorni fa", count=days)
+    return tr("il {date}", date=local_then.strftime("%d/%m/%Y"))

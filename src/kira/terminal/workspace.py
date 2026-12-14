@@ -107,6 +107,8 @@ class Workspace:
         self._tasks: set[asyncio.Task] = set()
         self.started_at = 0.0
         self.quota_warned = False
+        #: Told when a turn seen live here ends, with its closing line («Fatto in N s») when it completed.
+        self.turn_end: Callable[[Turn, RenderableType | None], None] | None = None
 
     # -- service --------------------------------------------------------------------------
     @property
@@ -295,6 +297,12 @@ class Workspace:
             if not turn.ended:
                 return turn
         return None
+
+    def last_turn(self) -> Turn | None:
+        """The turn whose tools Ctrl+O shows: the latest one with tools or reasoning, else the latest."""
+        turns = [self.turns[run_id] for run_id in reversed(self.order)]
+        return next((turn for turn in turns if turn.steps or turn.reasoning.get("text")),
+                    turns[0] if turns else None)
 
     @property
     def busy(self) -> bool:
@@ -498,6 +506,13 @@ class Workspace:
                 self._quota_warning(quota)
         if self.queue_items:
             self.spawn(self.watch_queue())
+        if not turn.replay and self.turn_end is not None:
+            finale = None
+            if turn.state == "completed":
+                seconds = max(0, round((turn.finished or time.monotonic()) - turn.started))
+                quota = self.month_used() if self.backend == "kira_cloud" else None
+                finale = rd.Renderer.finale(seconds, len(turn.steps), quota)
+            self.turn_end(turn, finale)
 
     def _quota_warning(self, quota: Json) -> None:
         """The window's notice when the month's quota passes its warning level (once here)."""

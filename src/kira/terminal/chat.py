@@ -14,10 +14,11 @@ again and copied. The block still at work stays *live* above the composer.
 
 from __future__ import annotations
 
-import re
 import difflib
+import re
 import shlex
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -41,6 +42,13 @@ _STEP_HEADING = re.compile(r"(?:^|\n)\s*(?:\*\*([^\*\n]{3,80})\*\*|#{1,3}\s+([^\
 USER_LINES = 24
 #: Steps of an open receipt box shown live; the committed box has them all.
 LIVE_STEPS = 8
+#: Lines of the reasoning summary kept in the history; Ctrl+O shows all of it.
+REASONING_LINES = 6
+#: Lines of a file's changes under its tool; Ctrl+O shows all of them.
+DIFF_LINES = 8
+#: Lines of a command's output in the details (Ctrl+O).
+OUTPUT_LINES = 200
+RUNNING = frozenset({"in esecuzione", "in attesa del browser"})
 
 
 def split_markdown(text: str) -> int:
@@ -101,6 +109,62 @@ class Step:
         return Receipts._receipt_fields({"kind": "tool", "title": self.name, "status": self.status,
                                          "_receiptEvidence": self.evidence})
 
+    def changes(self) -> tuple[int, int] | None:
+        """Lines added and removed by a file Kira wrote, when the turn knows the file before."""
+        if not self.diff:
+            return None
+        lines = self.diff.splitlines()
+        return (sum(1 for line in lines if line.startswith("+") and not line.startswith("+++")),
+                sum(1 for line in lines if line.startswith("-") and not line.startswith("---")))
+
+    def summary(self) -> str:
+        """The result in a few words, from what the tool returned; empty when there is nothing sure to say."""
+        result = self.result or {}
+        name = self.name.removeprefix("kira.")
+        if self.status not in {"confermato"}:
+            return ""
+        changes = self.changes()
+        if changes is not None:
+            return f"+{changes[0]} −{changes[1]}"
+        content = result.get("content") if name == "read_file" else self.arguments.get("content") \
+            if name == "write_file" else None
+        if isinstance(content, str):
+            count = content.count("\n") + (0 if content.endswith("\n") or not content else 1)
+            if name == "write_file":
+                return tr("1 riga scritta") if count == 1 else tr("{count} righe scritte", count=count)
+            return tr("1 riga") if count == 1 else tr("{count} righe", count=count)
+        if name == "run_command" and isinstance(result.get("exit_code"), int):
+            code = int(result["exit_code"])
+            if code:
+                return tr("codice di uscita {code}", code=code)
+            output = str(result.get("stdout") or "")
+            count = output.count("\n") + (0 if output.endswith("\n") or not output else 1)
+            return (tr("nessuna uscita") if not count else tr("1 riga") if count == 1
+                    else tr("{count} righe", count=count))
+        for key, one, many in (("entries", "1 elemento", "{count} elementi"),
+                               ("matches", "1 risultato", "{count} risultati")):
+            if isinstance(result.get(key), list):
+                count = len(result[key])
+                return tr(one) if count == 1 else tr(many, count=count)
+        changes_list = result.get("changes") if isinstance(result.get("changes"), list) else None
+        if changes_list:
+            return tr("1 file") if len(changes_list) == 1 else tr("{count} file", count=len(changes_list))
+        return ""
+
+    def command(self) -> str:
+        """The whole command a step ran, as a person would type it; secrets stay «••••»."""
+        argv = self.arguments.get("argv") if isinstance(self.arguments.get("argv"), list) else None
+        command = self.arguments.get("command")
+        if argv and all(isinstance(part, str) for part in argv):
+            text = Receipts._shell_script(argv) or shlex.join(argv)
+        elif isinstance(command, list) and all(isinstance(part, str) for part in command):
+            text = Receipts._shell_script(command) or shlex.join(command)
+        elif isinstance(command, str):
+            text = command
+        else:
+            return ""
+        return Receipts._shown(text)
+
 
 @dataclass
 class Note:
@@ -145,6 +209,9 @@ class Turn:
         #: The project's folder: paths inside it are shown relative to it.
         self.root = ""
         self.ended = self.state in TERMINAL_STATES
+        #: When this terminal saw the turn start (a replayed turn has no time of its own).
+        self.started = 0.0 if replay else time.monotonic()
+        self.finished = 0.0
 
     # -- events -------------------------------------------------------------------------
     def receive(self, event: Json) -> bool:
@@ -348,12 +415,26 @@ class Turn:
         title = (bold or heading).strip().rstrip(":")
         return title[:72] + ("…" if len(title) > 72 else "")
 
+    def reasoning_text(self) -> str:
+        """The summary as plain text: the provider's bold headings without their asterisks."""
+        return re.sub(r"\*\*([^*\n]+)\*\*", r"\1", str(self.reasoning.get("text", ""))).strip()
+
     def _commit_reasoning(self) -> None:
         if not self.reasoning.get("text") or self.reasoning.get("committed"):
             return
         self.reasoning["committed"] = True
         title = self.reasoning_title()
-        self._emit(rd.Renderer.dim(tr("Ragionamento") + (" · " + title if title else "")))
+        if self.box_open:
+            # Between two tools: one line in the box; the whole summary is behind Ctrl+O.
+            self._emit(rd.Renderer.dim(tr("Ragionamento") + (" · " + title if title else "")))
+            return
+        text = self.reasoning_text()
+        if title and text.startswith(title):
+            # The heading is already in the label.
+            text = text[len(title):].lstrip(" :\n")
+        lines = text.splitlines()
+        more = max(0, len(lines) - REASONING_LINES)
+        self.commit(rd.Renderer.reasoning("\n".join(lines[:REASONING_LINES]), title=title, more=more))
 
     def _notice(self, payload: Json) -> None:
         if payload.get("approval_id") and payload.get("decision"):
@@ -403,11 +484,12 @@ class Turn:
         if self.ended:
             return
         self.ended = True
+        self.finished = time.monotonic()
         self.approval = {}
         self.question = {}
         self.progress = ""
         for step in self.steps:
-            if step.status in {"in esecuzione", "in attesa del browser"}:
+            if step.status in RUNNING:
                 step.status = "esito non confermato"
         self._commit_reasoning()
         if self.box_open:
@@ -424,33 +506,29 @@ class Turn:
 
     # -- presentation -------------------------------------------------------------------
     def box(self, *, closed: bool, live_steps: int | None = None) -> RenderableType:
-        count = len(self.steps)
-        title = tr("Strumenti · 1 passo") if count == 1 else tr("Strumenti · {count} passi", count=count)
-        items = list(self.box_items)
+        """The turn's tools as a tree; live, the tools still at work are left to the status area."""
+        items = [item for item in self.box_items
+                 if closed or not (isinstance(item, Step) and item.status in RUNNING)]
         hidden = 0
         if live_steps is not None and len(items) > live_steps:
             hidden = len(items) - live_steps
             items = items[-live_steps:]
-        rows: list[RenderableType] = []
+        rows: list[tuple[RenderableType, list[RenderableType]]] = []
         if hidden:
-            rows.append(rd.Renderer.dim(tr("… {count} righe precedenti", count=hidden)))
+            rows.append((rd.Renderer.dim(tr("… {count} righe precedenti", count=hidden)), []))
         for item in items:
             rows.append(self._note_row(item) if isinstance(item, Note) else self._step_row(item))
-        return self.renderer.tool_box(title, rows, closed=closed)
+        return self.renderer.tools(len(self.steps), rows, closed=closed)
 
     @staticmethod
-    def _note_row(note: Note) -> RenderableType:
+    def _note_row(note: Note) -> tuple[RenderableType, list[RenderableType]]:
         if note.level == "notice":
-            return rd.Renderer.dim(note.text)
-        return Text("▸ " + note.text, style="italic")
+            return rd.Renderer.dim(note.text), []
+        return Text("▸ " + note.text, style="italic"), []
 
-    def _step_row(self, step: Step) -> RenderableType:
+    def _step_row(self, step: Step) -> tuple[RenderableType, list[RenderableType]]:
         fields = step.receipt()
         state = str(fields.get("receiptState") or "")
-        icon, style = {"completed": ("✓", rd.SUCCESS), "error": ("✗", rd.ERROR),
-                       "unconfirmed": ("?", rd.WARNING), "running": ("●", rd.ACCENT),
-                       "waiting": ("…", rd.ACCENT), "cancelled": ("■", rd.MUTED),
-                       "queued": ("·", rd.MUTED)}.get(state, ("·", rd.MUTED))
         detail: list[RenderableType] = []
         error = str(fields.get("receiptError") or "")
         if error:
@@ -458,22 +536,68 @@ class Turn:
         result = step.result or {}
         for change in result.get("changes", []) if isinstance(result.get("changes"), list) else []:
             if isinstance(change, dict) and isinstance(change.get("diff"), str) and change["diff"].strip():
-                detail.append(self.renderer.diff(change["diff"]))
+                detail.append(self.renderer.diff(change["diff"], DIFF_LINES))
         if step.diff:
-            detail.append(self.renderer.diff(step.diff))
-        elif step.name in {"write_file", "kira.write_file"} and isinstance(step.arguments.get("content"), str):
-            lines = step.arguments["content"].count("\n") + (0 if step.arguments["content"].endswith("\n") else 1)
-            detail.append(rd.Renderer.dim(tr("{count} righe scritte", count=lines)))
+            detail.append(self.renderer.diff(step.diff, DIFF_LINES))
         saved = result.get("path") if step.name in {"kira_cloud.image_generation", "kira_cloud.audio_generation"} else None
         if isinstance(saved, str) and saved:
             detail.append(rd.Renderer.dim(tr("Aprilo con: {command}", command=open_command(saved))))
-        target = step.target(self.root)
-        if step.diff:
-            added = sum(1 for line in step.diff.splitlines() if line.startswith("+") and not line.startswith("+++"))
-            removed = sum(1 for line in step.diff.splitlines() if line.startswith("-") and not line.startswith("---"))
-            target = f"{target}  (+{added} −{removed})".strip()
-        return self.renderer.step(icon, style, str(fields.get("receiptLabel") or step.name), target,
-                                  code=bool(fields.get("receiptCode")), detail=detail)
+        line = rd.Renderer.tool_line(state, str(fields.get("receiptLabel") or step.name), step.target(self.root),
+                                     code=bool(fields.get("receiptCode")), result=step.summary())
+        return line, detail
+
+    def running(self) -> list[tuple[str, str, bool]]:
+        """The tools at work, for the animated rows: (label, what it works on, label is a command)."""
+        if self.ended:
+            return []
+        out = []
+        for step in self.steps:
+            if step.status in RUNNING:
+                fields = step.receipt()
+                out.append((str(fields.get("receiptLabel") or step.name), step.target(self.root),
+                            bool(fields.get("receiptCode"))))
+        return out
+
+    def details(self) -> RenderableType:
+        """Everything about the turn's reasoning and tools, for Ctrl+O: whole commands, output, changes."""
+        parts: list[RenderableType] = []
+        reasoning = self.reasoning_text()
+        if reasoning:
+            parts.append(Text(tr("Ragionamento"), style=f"bold {rd.ACCENT}"))
+            parts.append(Text(reasoning, style="italic"))
+            parts.append(Text(""))
+        for index, step in enumerate(self.steps, start=1):
+            fields = step.receipt()
+            parts.append(Text.assemble((f"{index}. ", rd.MUTED), (str(fields.get("receiptLabel") or step.name), "bold"),
+                                       ("  " + rd_state(step.status), rd.MUTED)))
+            command = step.command()
+            if command:
+                parts.append(Text.assemble((tr("Comando") + ": ", rd.MUTED), (command, "cyan")))
+            target = str(fields.get("receiptTarget") or "")
+            if target and not command:
+                parts.append(Text.assemble((tr("Su") + ": ", rd.MUTED), target))
+            error = str(fields.get("receiptError") or "")
+            if error:
+                parts.append(Text(error, style=rd.ERROR))
+            result = step.result or {}
+            for key, label in (("stdout", tr("Uscita")), ("stderr", tr("Errori"))):
+                value = result.get(key)
+                if isinstance(value, str) and value.strip():
+                    lines = Receipts._shown(value.rstrip("\n")).splitlines()
+                    parts.append(Text(label + ":", style=rd.MUTED))
+                    parts.append(Text("\n".join(lines[:OUTPUT_LINES])))
+                    if len(lines) > OUTPUT_LINES:
+                        parts.append(rd.Renderer.dim(tr("… altre {count} righe", count=len(lines) - OUTPUT_LINES)))
+            for change in result.get("changes", []) if isinstance(result.get("changes"), list) else []:
+                if isinstance(change, dict) and isinstance(change.get("diff"), str) and change["diff"].strip():
+                    parts.append(Text(str(change.get("path") or ""), style=rd.MUTED))
+                    parts.append(self.renderer.diff(change["diff"], limit=100_000))
+            if step.diff:
+                parts.append(self.renderer.diff(step.diff, limit=100_000))
+            parts.append(Text(""))
+        if not parts:
+            parts.append(rd.Renderer.dim(tr("Nessuno strumento in questo turno.")))
+        return Group(*parts)
 
     def live(self) -> list[RenderableType]:
         """What is still at work in this turn, for the live area."""
@@ -501,7 +625,7 @@ class Turn:
             return tr("Arresto richiesto")
         if self.progress:
             return self.progress
-        running = [step for step in self.steps if step.status in {"in esecuzione", "in attesa del browser"}]
+        running = [step for step in self.steps if step.status in RUNNING]
         if running:
             fields = running[-1].receipt()
             action = (str(fields.get("receiptLabel") or "") if fields.get("receiptCode")
@@ -522,3 +646,10 @@ class Turn:
             title = self.reasoning_title()
             return tr("Ragionamento") + (" · " + title if title else "")
         return tr("Sto pensando…")
+
+
+def rd_state(status: str) -> str:
+    """A step's state in the window's words."""
+    return {"confermato": tr("completato"), "errore": tr("non riuscito"), "in esecuzione": tr("in esecuzione"),
+            "in attesa del browser": tr("in attesa del browser"),
+            "esito non confermato": tr("esito non confermato")}.get(status, status)
