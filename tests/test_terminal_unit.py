@@ -281,3 +281,33 @@ def test_the_english_catalog_covers_the_terminal():
     assert text.tr("Strumenti · {count} passi", count=3) == "Tools · 3 steps"
     catalog = json.loads((SOURCE / "kira/ui/translations/en/terminal.json").read_text(encoding="utf-8"))
     assert all("OpenRouter" not in value and "API" not in value for value in catalog.values())
+
+
+async def test_on_a_computer_with_kira_installed_the_installed_service_is_started(monkeypatch, tmp_path):
+    from kira.domain.paths import Paths
+    from kira.terminal import connection
+
+    paths = Paths(*(tmp_path / part for part in ("config", "data", "state", "runtime")))
+    monkeypatch.setattr(connection, "installed_unit_applies", lambda: True)
+    answers = iter([None, None, {"app_version": "x"}])
+
+    async def reachable(_paths):
+        return next(answers)
+
+    async def no_user_manager(*argv, **options):
+        raise FileNotFoundError("systemctl")
+
+    started = []
+    monkeypatch.setattr(connection, "_reachable", reachable)
+    monkeypatch.setattr(connection.asyncio, "create_subprocess_exec", no_user_manager)
+    monkeypatch.setattr(connection, "_start_installed_detached", started.append)
+    monkeypatch.setattr(connection, "ensure_service", lambda *_: pytest.fail("never a service of this copy"))
+    await connection.start_service(paths)
+    assert started == [paths]
+
+
+def test_kira_home_or_a_missing_installation_keep_the_usual_start(monkeypatch):
+    from kira.terminal import connection
+
+    monkeypatch.setenv("KIRA_HOME", "/tmp/x")
+    assert not connection.installed_unit_applies()

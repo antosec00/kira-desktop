@@ -9,11 +9,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import subprocess
 import sys
 from typing import Any
 
 from kira import __version__
-from kira.client import SYSTEMD_UNIT, Client, ensure_service, running_installed_package
+from kira.client import INSTALLED_LAUNCHER, SYSTEMD_UNIT, Client, ensure_service, running_installed_package
 from kira.domain.contracts import KiraError
 from kira.domain.paths import Paths
 from kira.domain.providers import PROVIDER_SWITCHES, provider_request_allowed
@@ -47,7 +48,7 @@ def installed_unit_applies() -> bool:
     service of its own on the same profile.
     """
     return (sys.platform.startswith("linux") and not running_installed_package() and SYSTEMD_UNIT.exists()
-            and not os.environ.get("KIRA_HOME"))
+            and INSTALLED_LAUNCHER.exists() and not os.environ.get("KIRA_HOME"))
 
 
 async def _reachable(paths: Paths) -> Json | None:
@@ -67,15 +68,36 @@ async def start_service(paths: Paths) -> None:
         return
     if await _reachable(paths) is not None:
         return
-    process = await asyncio.create_subprocess_exec(
-        "systemctl", "--user", "start", "kira-desktop.service",
-        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-    await asyncio.wait_for(process.wait(), 15)
-    for _ in range(100):
+    started = False
+    with contextlib.suppress(OSError, TimeoutError):
+        process = await asyncio.create_subprocess_exec(
+            "systemctl", "--user", "start", "kira-desktop.service",
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        started = await asyncio.wait_for(process.wait(), 15) == 0
+    if not started:
+        # No user manager (a container, some remote sessions): the installed service, detached,
+        # as the window of the installed package would start it.
+        _start_installed_detached(paths)
+    for _ in range(150):
         if await _reachable(paths) is not None:
             return
         await asyncio.sleep(0.1)
     raise ConnectionError("Kira service did not start")
+
+
+def _start_installed_detached(paths: Paths) -> None:
+    paths.ensure()
+    log_path = paths.state / "service.log"
+    if log_path.is_symlink():
+        raise PermissionError("Refusing symlinked service log")
+    descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+    try:
+        environment = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+        subprocess.Popen(["/usr/bin/python3", "-I", str(INSTALLED_LAUNCHER), "service"], stdin=subprocess.DEVNULL,
+                         stdout=descriptor, stderr=descriptor, start_new_session=True, close_fds=True,
+                         env=environment)
+    finally:
+        os.close(descriptor)
 
 
 class Connection:
