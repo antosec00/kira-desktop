@@ -1,0 +1,283 @@
+"""Kira Terminal without a service: entry, rendering, turns, commands, script input."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from kira import cli
+from kira.terminal import chat, commands, render
+from kira.terminal.app import approval_description, can_always, tidy
+from kira.terminal.script import read_prompt
+from kira.terminal.texts import qt_args
+from kira.terminal.workspace import project_for, sensitive_folder
+from kira.ui import text
+
+SOURCE = Path(__file__).resolve().parents[1] / "src"
+
+
+@pytest.fixture(autouse=True)
+def italian(monkeypatch):
+    # Kira Terminal never loads the window's Qt translations; other tests in this process may.
+    monkeypatch.delitem(sys.modules, "kira.ui.i18n", raising=False)
+    text.use_language("it")
+    yield
+    text.use_language("it")
+
+
+def test_importing_kira_terminal_loads_neither_qt_nor_the_window():
+    code = ("import sys, kira.terminal, kira.terminal.start, kira.terminal.script, kira.terminal.app, "
+            "kira.terminal.panels, kira.terminal.commands, kira.terminal.workspace, kira.terminal.chat\n"
+            "heavy = sorted(name for name in sys.modules if name.startswith('PySide6') or name in "
+            "{'kira.ui.app', 'kira.ui.controller', 'kira.ui.models', 'kira.ui.i18n', 'kira.service.server'})\n"
+            "print(heavy)")
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                            env={**os.environ, "PYTHONPATH": str(SOURCE)})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "[]"
+
+
+def test_the_window_starts_without_the_terminal_libraries():
+    """The owner's Windows environment may not have them yet: only kira.terminal needs them."""
+    code = ("import sys\n"
+            "sys.modules['prompt_toolkit'] = sys.modules['rich'] = None  # not installed\n"
+            "import kira.cli, kira.ui.text, kira.ui.receipts, kira.ui.run_errors\n"
+            "from kira import cli\n"
+            "print(cli.main(['--kira-entry=terminal', '-p', 'x']))\n")
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                            env={**os.environ, "PYTHONPATH": str(SOURCE)})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "1"
+    assert "Kira Terminal non è disponibile in questa installazione" in result.stderr
+    assert "prompt_toolkit, rich" in result.stderr
+
+
+def test_kira_is_the_terminal_and_kira_desktop_the_window(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr("kira.terminal.main", lambda **options: calls.append(options) or 0)
+    monkeypatch.setattr("kira.ui.app.main", lambda **options: calls.append({"window": options}) or 0,
+                        raising=False)
+    import kira.ui.app  # noqa: F401 - the window module is replaced above, never started
+    assert cli.terminal_main([]) == 0
+    assert cli.main(["--kira-entry=terminal", "-c"]) == 0
+    assert cli.main(["-p", "ciao", "--json", "--consenti", "--modello", "ollama:m"]) == 0
+    assert cli.main([]) == 0
+    assert cli.terminal_main(["--finestra"]) == 0
+    assert calls == [
+        {"continue_last": False, "prompt": None, "as_json": False, "allow": False, "model": ""},
+        {"continue_last": True, "prompt": None, "as_json": False, "allow": False, "model": ""},
+        {"continue_last": False, "prompt": "ciao", "as_json": True, "allow": True, "model": "ollama:m"},
+        {"window": {"background": False}},
+        {"window": {"background": False}},
+    ]
+    with pytest.raises(SystemExit):
+        cli.terminal_main(["--json"])
+    with pytest.raises(SystemExit):
+        cli.terminal_main(["--version"])
+    assert capsys.readouterr().out.strip().startswith("Kira Terminal ")
+
+
+def test_kira_keeps_every_subcommand_of_kira_desktop(monkeypatch):
+    monkeypatch.setattr("kira.terminal.main", lambda **options: pytest.fail("not the terminal"))
+    seen = []
+    monkeypatch.setattr(cli, "stop_service", lambda: seen.append("stop") or _done({"running": False}))
+    assert cli.terminal_main(["stop-service"]) == 0
+    assert seen == ["stop"]
+
+
+async def _value(value):
+    return value
+
+
+def _done(value):
+    return _value(value)
+
+
+def test_without_a_terminal_kira_explains_what_to_do():
+    result = subprocess.run([sys.executable, "-m", "kira.terminal"], capture_output=True, text=True,
+                            stdin=subprocess.DEVNULL, timeout=60,
+                            env={**os.environ, "PYTHONPATH": str(SOURCE), "KIRA_HOME": "/nonexistent-kira"})
+    assert result.returncode == 2
+    assert "kira -p" in result.stderr
+
+
+def test_split_markdown_ends_at_a_blank_line_outside_code():
+    assert chat.split_markdown("Uno\n\nDue") == len("Uno\n\n")
+    assert chat.split_markdown("```\na\n\nb") == 0
+    assert chat.split_markdown("```\na\n\nb\n```\n\nfine") == len("```\na\n\nb\n```\n\n")
+
+
+def test_rendered_lines_have_no_padding_and_no_color_without_color():
+    renderer = render.Renderer(width=60, color=False)
+    output = tidy(renderer.ansi(renderer.markdown("# Titolo\n\n- uno\n- due\n\n| a | b |\n|---|---|\n| 1 | 2 |")))
+    assert "\x1b[" not in output
+    assert all(line == line.rstrip() for line in output.splitlines())
+    assert "Titolo" in output and "• uno" in output
+
+
+def test_no_color_is_respected(monkeypatch):
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert render.no_color()
+    monkeypatch.delenv("NO_COLOR")
+    assert not render.no_color()
+
+
+def events(*items):
+    return [{"seq": index, "type": kind, "payload": payload} for index, (kind, payload) in enumerate(items, 1)]
+
+
+def run_turn(items, *, width=80, replay=False):
+    renderer = render.Renderer(width=width, color=False)
+    out: list[str] = []
+    turn = chat.Turn({"id": "r1", "state": "queued"}, renderer, lambda block: out.append(renderer.ansi(block)),
+                     own_prompt="Sistema il link", replay=replay)
+    turn.root = "/progetti/sito"
+    for event in events(*items):
+        turn.receive(event)
+    return turn, tidy("".join(out))
+
+
+def test_a_turn_with_tools_has_one_box_with_receipts_and_the_diff():
+    before = '<a href="/contatto">\n<p>x</p>\n'
+    after = '<a href="/contatti.html">\n<p>x</p>\n'
+    turn, output = run_turn([
+        ("message.user", {"content": "Sistema il link"}),
+        ("reasoning.summary.completed", {"item_id": "t", "content": "**Controllo il file**"}),
+        ("message.delta", {"item_id": "a", "content": "Guardo la pagina."}),
+        ("tool.started", {"tool_id": "1", "name": "read_file", "arguments": {"path": "contatti.html"}}),
+        ("tool.completed", {"tool_id": "1", "name": "read_file",
+                            "result": {"ok": True, "path": "/progetti/sito/contatti.html", "content": before}}),
+        ("tool.started", {"tool_id": "2", "name": "run_command",
+                          "arguments": {"argv": ["grep", "-n", "href", "contatti.html"],
+                                        "description": "Cerca i link"}}),
+        ("tool.completed", {"tool_id": "2", "name": "run_command",
+                            "result": {"ok": False, "exit_code": 137,
+                                       "out_of_memory": {"code": "command_out_of_memory"}}}),
+        ("tool.started", {"tool_id": "3", "name": "write_file",
+                          "arguments": {"path": "contatti.html", "content": after, "expected_sha256": "x"}}),
+        ("tool.completed", {"tool_id": "3", "name": "write_file",
+                            "result": {"ok": True, "path": "/progetti/sito/contatti.html"}}),
+        ("message.completed", {"item_id": "b", "content": "## Fatto\n\nLink corretto."}),
+        ("run.state", {"state": "completed"}),
+    ])
+    assert turn.ended
+    assert output.index("› Sistema il link") < output.index("Ragionamento") < output.index("Guardo la pagina.")
+    assert output.count("╭─ Strumenti · 3 passi") == 1 and "╰─" in output
+    assert "Cerca i link" in output and "grep -n href contatti.html" in output
+    assert "memoria esaurita" in output
+    assert "contatti.html  (+1 −1)" in output
+    assert '-<a href="/contatto">' in output and '+<a href="/contatti.html">' in output
+    assert output.index("╰─") < output.index("Fatto")
+
+
+def test_secrets_in_commands_stay_masked():
+    _turn, output = run_turn([
+        ("tool.started", {"tool_id": "1", "name": "run_command",
+                          "arguments": {"argv": ["curl", "-H", "Authorization: Bearer [REDACTED]", "x"]}}),
+        ("tool.completed", {"tool_id": "1", "name": "run_command", "result": {"ok": True, "exit_code": 0}}),
+        ("run.state", {"state": "completed"}),
+    ])
+    assert "••••" in output and "REDACTED" not in output
+
+
+def test_a_replayed_turn_is_rebuilt_from_its_events():
+    turn, output = run_turn([
+        ("message.user", {"content": "Ciao"}),
+        ("tool.started", {"tool_id": "1", "name": "list_files", "arguments": {"path": "."}}),
+        ("tool.completed", {"tool_id": "1", "name": "list_files", "result": {"ok": True}}),
+        ("message.completed", {"item_id": "a", "content": "Fatto."}),
+        ("run.state", {"state": "completed"}),
+    ], replay=True)
+    assert "Strumenti · 1 passo" in output and "Fatto." in output
+
+
+def test_guidance_during_a_turn_keeps_the_order():
+    _turn, output = run_turn([
+        ("message.delta", {"item_id": "a", "content": "parola1 parola2 "}),
+        ("message.user", {"content": "più breve", "source": "steer"}),
+        ("message.completed", {"item_id": "b", "content": "Ricevuto."}),
+        ("run.state", {"state": "completed"}),
+    ])
+    assert output.index("parola2") < output.index("più breve") < output.index("Ricevuto.")
+
+
+def test_events_out_of_order_wait_for_the_missing_one():
+    renderer = render.Renderer(width=80, color=False)
+    turn = chat.Turn({"id": "r", "state": "running"}, renderer, lambda _block: None)
+    assert turn.receive({"seq": 2, "type": "message.delta", "payload": {"item_id": "a", "content": "b"}}) is False
+    assert turn.receive({"seq": 1, "type": "message.delta", "payload": {"item_id": "a", "content": "a"}}) is True
+    assert turn.texts["a"]["text"] == "ab"
+
+
+def test_an_approval_shows_the_windows_details_and_choices():
+    approval = {"approval_id": "x", "backend": "codex", "command": "rm -rf build", "reason": "pulizia"}
+    shown = approval_description(approval)
+    assert "rm -rf build" in shown and "approval_id" not in shown
+
+    class Workspace:
+        session = {"id": "s"}
+
+    assert not can_always(Workspace(), approval)  # type: ignore[arg-type]
+    browser = {"kind": "browser_action", "tool": "browser.click", "allow_always": True, "url": "https://x"}
+    assert can_always(Workspace(), browser)  # type: ignore[arg-type]
+    assert "Kira chiede di interagire" in approval_description(browser)
+
+
+def test_the_project_of_a_folder_is_its_own_or_the_closest_parent(tmp_path):
+    root, inner = tmp_path / "sito", tmp_path / "sito" / "pagine"
+    inner.mkdir(parents=True)
+    projects = [{"id": "a", "root": str(tmp_path)}, {"id": "b", "root": str(root)}]
+    assert project_for(projects, root) == (projects[1], False)
+    assert project_for(projects, inner) == (projects[1], True)
+    assert project_for([], inner) == (None, False)
+    assert sensitive_folder(Path.home())
+    assert sensitive_folder(Path("/"))
+    assert not sensitive_folder(inner)
+
+
+def test_commands_follow_the_language_and_accept_both_names():
+    assert commands.parse("/nuova") == ("new", "")
+    assert commands.parse("/new") == ("new", "")
+    assert commands.parse("/modello") == ("model", "")
+    assert commands.parse("/plan sistema") == ("/plan", "sistema")
+    assert commands.parse("/goal x") == ("later", "/goal")
+    assert commands.parse("/boh")[0] == "unknown"
+    assert commands.parse("ciao /nuova") is None
+    assert commands.matching("mod")[0][0] == "/modello"
+    text.use_language("en")
+    assert commands.matching("mod")[0] == ("/model", "Provider and model")
+    assert commands.matching("")[0][0] == "/chat"
+
+
+def test_qt_style_placeholders():
+    assert qt_args("Hai usato il %1% · si rinnova il %2", 18, "20 gennaio") == "Hai usato il 18% · si rinnova il 20 gennaio"
+
+
+def test_script_prompt_joins_the_text_and_standard_input():
+    class Pipe(io.StringIO):
+        def isatty(self):
+            return False
+
+    class Terminal(io.StringIO):
+        def isatty(self):
+            return True
+
+    assert read_prompt("Spiega", Pipe("contenuto\n")) == "Spiega\n\ncontenuto"
+    assert read_prompt("-", Pipe("solo stdin")) == "solo stdin"
+    assert read_prompt("Solo testo", Terminal("")) == "Solo testo"
+    with pytest.raises(ValueError):
+        read_prompt(None, Pipe("x" * 200_000))
+
+
+def test_the_english_catalog_covers_the_terminal():
+    text.use_language("en")
+    assert text.tr("Scrivi a Kira…") == "Write to Kira…"
+    assert text.tr("Strumenti · {count} passi", count=3) == "Tools · 3 steps"
+    catalog = json.loads((SOURCE / "kira/ui/translations/en/terminal.json").read_text(encoding="utf-8"))
+    assert all("OpenRouter" not in value and "API" not in value for value in catalog.values())

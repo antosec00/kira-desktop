@@ -225,8 +225,9 @@ class Turn:
     def _text(self, item_id: str, content: str | None, *, done: bool) -> None:
         entry = self.texts.get(item_id)
         if entry is None:
-            # A new message: what earlier ones still hold goes first, in order.
+            # A new message: the reasoning and what earlier messages still hold go first.
             if not self.box_open:
+                self._commit_reasoning()
                 self._flush_texts()
             entry = self.texts[item_id] = {"text": "", "committed": 0, "done": False}
             self.text_order.append(item_id)

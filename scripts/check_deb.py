@@ -250,8 +250,9 @@ print(json.dumps(result))
         self.record("systemd_unit_keeps_service_on_command_oom", stop_record=record)
         self.report["launcher_version"] = self.inside("/usr/bin/kira-desktop", "--version",
                                                      user=True, quiet=True).strip()
+        # `kira` is Kira Terminal: the same program and version, started in the terminal.
         short_version = self.inside("/usr/bin/kira", "--version", user=True, quiet=True).strip()
-        assert short_version == self.report["launcher_version"], short_version
+        assert short_version == f"Kira Terminal {VERSION}", short_version
         # The package version (pyproject) and the application version (kira.__version__) agree.
         assert self.report["launcher_version"] == f"Kira Desktop {VERSION}", self.report["launcher_version"]
         self.record("fresh_install", debian_version=version)

@@ -8,7 +8,6 @@ notes keep working when the language changes.
 from __future__ import annotations
 
 import asyncio
-import shutil
 import webbrowser
 from pathlib import Path
 from collections.abc import Callable
@@ -662,8 +661,3 @@ async def help_panel(ui: TerminalUI) -> None:
     rows.append(Text(tr("Mentre Kira lavora, quello che scrivi arriva come indicazione al turno in corso; "
                         "con i provider che non le accettano va in coda."), style=rd.MUTED))
     await panels.show(tr("Aiuto"), rd_ansi(ui, Group(*rows)))
-
-
-def first_terminal_line() -> str:
-    """Where Kira Terminal is installed, for the help of `kira --help`."""
-    return shutil.which("kira") or "kira"

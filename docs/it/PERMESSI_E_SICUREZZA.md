@@ -295,8 +295,8 @@ anche dopo la chiusura di Kira.
 
 ## Riga di comando e IPC locale
 
-Il comando installato è `kira-desktop`, disponibile anche con il nome breve
-`kira`; da un checkout del sorgente usa
+Il comando installato è `kira-desktop`; `kira` (Kira Terminal) accetta gli
+stessi argomenti; da un checkout del sorgente usa
 `uv run kira-desktop` dalla radice del repository con gli stessi argomenti.
 
 ```sh

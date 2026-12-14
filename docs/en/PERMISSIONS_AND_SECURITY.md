@@ -287,8 +287,8 @@ after Kira is closed.
 
 ## Command line and local IPC
 
-The installed command is `kira-desktop`, also available under the short name
-`kira`; from a source checkout use
+The installed command is `kira-desktop`; `kira` (Kira Terminal) takes the
+same arguments; from a source checkout use
 `uv run kira-desktop` from the repository root with the same arguments.
 
 ```sh

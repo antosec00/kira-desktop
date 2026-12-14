@@ -87,10 +87,10 @@ def build_inside() -> None:
         shutil.rmtree(cache)
     shutil.copy2(ROOT / "packaging/launcher.py", destination / "launcher.py")
     (stage / "usr/bin").mkdir(parents=True)
-    # `kira` is the short name of the same launcher.
-    for name in ("kira-desktop", "kira"):
+    # `kira-desktop` opens the window, `kira` Kira Terminal: the same launcher and subcommands.
+    for name, entry in (("kira-desktop", ""), ("kira", " --kira-entry=terminal")):
         executable = stage / "usr/bin" / name
-        executable.write_text('#!/bin/sh\nexec /usr/bin/python3 -I /opt/kira-desktop/launcher.py "$@"\n')
+        executable.write_text(f'#!/bin/sh\nexec /usr/bin/python3 -I /opt/kira-desktop/launcher.py{entry} "$@"\n')
         executable.chmod(0o755)
     placements = {
         "packaging/kira-desktop.desktop": "usr/share/applications/kira-desktop.desktop",

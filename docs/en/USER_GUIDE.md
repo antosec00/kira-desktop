@@ -77,11 +77,11 @@ the Ubuntu package, open **Kira Desktop** from the applications menu (with WSL
 it also appears in the Windows Start menu) or run from any folder:
 
 ```sh
-kira
+kira-desktop
 ```
 
-`kira` is the short name of `kira-desktop`: the two commands are equivalent.
-`kira --version` prints the installed version. In WSL a working graphical
+`kira-desktop --version` prints the installed version. The short command `kira`
+opens [Kira Terminal](#kira-terminal) instead. In WSL a working graphical
 session is required, for example WSLg. The differences between the native
 Windows installation and the WSL one are in
 [Installation](INSTALLATION.md#native-installation-on-windows-10-and-11).
@@ -91,7 +91,7 @@ To start from the source code, open a terminal in the root of the repository
 
 ```sh
 uv sync --frozen
-uv run kira
+uv run kira-desktop
 ```
 
 This mode requires `uv` and a supported Python environment. The folder you
@@ -105,6 +105,25 @@ service, loading projects and chats, the models of the selected provider. It
 disappears by itself when Kira is ready, and in any case a few seconds after the
 service answers; if the wait gets longer, **Continue without waiting** lets you
 in while the rest finishes loading. With **Reduce motion** the screen stays still.
+
+### Kira Terminal
+
+`kira` opens Kira in the terminal, in the folder you are in: the same projects,
+chats, accounts and permissions as the window, because both talk to the same
+service. If the folder (or a folder that contains it) is already a project,
+Kira Terminal opens it; otherwise it asks once whether to create it, and in the
+home folder or the root of a drive it asks for an explicit confirmation.
+
+The conversation stays in the terminal's history; below are the text field and
+a status line. **Enter** sends, **Alt+Enter** or **Ctrl+J** (or `\` and
+**Enter**) starts a new line, **Esc** stops Kira, **/** opens the commands
+(`/chat`, `/new`, `/projects`, `/model`, `/usage`, `/permissions`, `/providers`,
+`/help`, `/exit`) and **@** suggests the project's files and folders.
+`kira -c` continues the project's latest chat, even one started in the window.
+
+`kira -p "request"` sends one request and prints the answer, for scripts; with
+`--json` it prints one JSON object. In this mode the decisions Kira asks for
+are declined, unless `--allow` is given.
 
 ### Choosing providers at the first start
 

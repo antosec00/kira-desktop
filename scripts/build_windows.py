@@ -305,11 +305,12 @@ if __name__ == "__main__":
         ).encode("ascii")
     )
 
+    # `kira` is Kira Terminal; the window is the shortcut and "Kira Desktop (Console).cmd".
     cli_cmd = install_dir / "kira.cmd"
     cli_cmd.write_bytes(
         (
             '@echo off\r\n'
-            f'"%~dp0{python}" -I "%~dp0launch_kira.pyw" %*\r\n'
+            f'"%~dp0{python}" -I "%~dp0launch_kira.pyw" --kira-entry=terminal %*\r\n'
         ).encode("ascii")
     )
 

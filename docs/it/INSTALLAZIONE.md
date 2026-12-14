@@ -92,10 +92,11 @@ sudo apt install --no-remove ./dist/kira-desktop_<versione>_amd64.deb           
 sudo apt install --no-remove ./dist/resolute/kira-desktop_<versione>_amd64.deb   # Ubuntu 26.04
 ```
 
-Dopo l'installazione avvia Kira dal menu delle applicazioni oppure con `kira`.
+Dopo l'installazione avvia Kira dal menu delle applicazioni oppure con
+`kira-desktop`; `kira` apre invece Kira Terminal, Kira nel terminale.
 
-Il pacchetto installa il comando `/usr/bin/kira-desktop` e il suo nome breve
-`/usr/bin/kira`, il codice dell'applicazione con tutte le dipendenze Python (Qt
+Il pacchetto installa il comando `/usr/bin/kira-desktop` (la finestra) e
+`/usr/bin/kira` (Kira Terminal), il codice dell'applicazione con tutte le dipendenze Python (Qt
 compreso) in `/opt/kira-desktop/`, la voce **Kira Desktop** del menu delle
 applicazioni con la sua icona (nel tema `hicolor`, da 16 a 512 pixel), il
 servizio utente systemd
@@ -197,7 +198,8 @@ Rispetto a Ubuntu, sull'installazione nativa di Windows cambia questo:
   `"%LOCALAPPDATA%\Programs\Kira Desktop\kira.cmd" doctor` dal Prompt dei
   comandi, oppure `& "$env:LOCALAPPDATA\Programs\Kira Desktop\kira.cmd" doctor`
   da PowerShell. Dove la guida scrive `kira-desktop <comando>`, su Windows usa
-  `kira.cmd <comando>`.
+  `kira.cmd <comando>`. `kira.cmd` senza argomenti apre Kira Terminal nella
+  cartella corrente; la finestra si apre dal collegamento **Kira Desktop**.
 - **Servizio.** Non c'è systemd: l'interfaccia avvia il servizio come processo
   in background senza finestra, che continua a lavorare dopo la chiusura della
   finestra. Il suo log è `%LOCALAPPDATA%\Kira\state\service.log` e si ferma
@@ -259,7 +261,7 @@ successiva), nella versione di WSL distribuita dal Microsoft Store.
 2. Apri il terminale di Ubuntu 24.04 dal menu Start e installa il pacchetto per
    Ubuntu 24.04 come descritto in
    [Installazione da pacchetto](#installazione-da-pacchetto).
-3. Avvia Kira con `kira` dal terminale di Ubuntu. Con WSLg la voce
+3. Avvia Kira con `kira-desktop` dal terminale di Ubuntu. Con WSLg la voce
    **Kira Desktop** compare anche nel menu Start di Windows, da cui puoi aprirla
    come le altre applicazioni.
 
@@ -278,7 +280,7 @@ isolato nella cartella del progetto.
 git clone https://github.com/antosec00/kira-desktop.git
 cd kira-desktop
 uv sync --frozen
-uv run kira
+uv run kira-desktop
 ```
 
 `uv sync --frozen` installa esattamente le versioni registrate in `uv.lock`, le
@@ -327,8 +329,7 @@ e attivale con la [procedura di aggiornamento](#aggiornamento).
 
 ## Primo avvio e comandi utili
 
-Avvia Kira dal menu delle applicazioni o con `kira` (il nome completo
-`kira-desktop` è equivalente); su Windows nativo dal collegamento **Kira
+Avvia Kira dal menu delle applicazioni o con `kira-desktop`; su Windows nativo dal collegamento **Kira
 Desktop**. L'interfaccia cerca il servizio di Kira (il processo che possiede il
 database e dialoga con i provider): se non è in esecuzione lo avvia, tramite
 systemd nell'installazione da pacchetto oppure come processo in background dal
@@ -357,8 +358,9 @@ di WSL, avvia di nuovo l'app: il servizio riparte e il lavoro interrotto viene
 mostrato con il suo stato registrato, senza ripetere operazioni dall'esito
 incerto.
 
-Questi comandi funzionano da qualsiasi cartella. `kira` è il nome breve di
-`kira-desktop` e accetta gli stessi argomenti, per esempio `kira doctor`.
+Questi comandi funzionano da qualsiasi cartella. `kira` accetta gli stessi
+argomenti di `kira-desktop`, per esempio `kira doctor`; senza argomenti apre
+Kira Terminal invece della finestra (vedi [Guida utente](GUIDA_UTENTE.md#kira-terminal)).
 
 | Comando | Cosa fa |
 | --- | --- |
@@ -456,7 +458,7 @@ cartella temporanea:
 
 ```sh
 export KIRA_HOME="$(mktemp -d -t kira-prova.XXXXXXXX)"
-uv run kira
+uv run kira-desktop
 ```
 
 Il valore resta impostato in quel terminale. Per vedere i log in diretta, avvia

@@ -1,0 +1,256 @@
+"""Kira Terminal against a real Kira service with a scripted provider (tests/fixtures/terminal_service.py).
+
+Script mode runs everywhere; the interactive screen is driven through a pseudo-terminal
+on Linux and macOS.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import select
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from kira.client import Client
+from kira.domain.paths import Paths
+from test_ui_support import isolated_service_environment, start_service, stop_service
+
+FIXTURE = Path(__file__).parent / "fixtures/terminal_service.py"
+PAGE = '<a href="/contatto">Contatti</a>\n<a href="/">Home</a>\n'
+ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[()][0-9A-Za-z]|\x1b[=>]|\r")
+
+
+async def _request(paths: Paths, method: str, params: dict | None = None):
+    async with Client(paths) as client:
+        return await client.request(method, params or {})
+
+
+def call(paths: Paths, method: str, params: dict | None = None):
+    return asyncio.run(_request(paths, method, params))
+
+
+@pytest.fixture
+def service(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    environment = isolated_service_environment(monkeypatch, home)
+    project = tmp_path / "sito"
+    project.mkdir()
+    (project / "contatti.html").write_text(PAGE)
+    with (tmp_path / "service.log").open("wb") as log:
+        process = start_service([FIXTURE], environment, log)
+        paths = Paths.from_env()
+        try:
+            deadline = time.monotonic() + 30
+            while True:
+                try:
+                    call(paths, "hello")
+                    break
+                except (OSError, ConnectionError):
+                    if time.monotonic() > deadline or process.poll() is not None:
+                        raise
+                    time.sleep(0.1)
+            # Only the scripted Ollama stays on: nothing else is ever contacted.
+            call(paths, "settings.update", {f"{name}_enabled": name == "ollama" for name in (
+                "ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code",
+                "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "kira_local", "claude_api")})
+            created = call(paths, "project.create", {"name": "sito", "root": str(project), "instructions": "",
+                                                     "permission": "trusted_host"})
+            yield {"paths": paths, "env": environment, "project": project, "id": created["project"]["id"]}
+        finally:
+            stop_service(process)
+
+
+def kira(service, *arguments, stdin: str | None = None, timeout: float = 60):
+    return subprocess.run([sys.executable, "-I", "-m", "kira.terminal", *arguments], cwd=service["project"],
+                          env=service["env"], input=stdin, capture_output=True, text=True, timeout=timeout,
+                          stdin=None if stdin is not None else subprocess.DEVNULL)
+
+
+MODEL = ("--modello", "ollama:modello-di-prova")
+
+
+def test_script_mode_prints_the_answer_and_runs_the_tools(service):
+    result = kira(service, "-p", "Sistema il link con gli strumenti", *MODEL)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("## Fatto")
+    assert 'href="/contatti.html"' in (service["project"] / "contatti.html").read_text()
+
+    result = kira(service, "-c", "-p", "ciao", "--json")
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert data["ok"] is True and data["state"] == "completed" and data["error"] is None
+    assert data["project"] == "sito" and data["model"] == "modello-di-prova" and data["provider"] == "Ollama"
+    assert data["chat"] == "Sistema il link con gli strumenti"
+    assert "run_id" not in result.stdout and "session_id" not in result.stdout
+
+
+def test_script_mode_lists_the_tools_in_json(service):
+    data = json.loads(kira(service, "-p", "usa gli strumenti", "--json", *MODEL).stdout)
+    assert [tool["tool"] for tool in data["tools"]] == ["Lettura del file", "Cerca i link nella pagina",
+                                                       "Scrittura del file"]
+    assert all(tool["ok"] for tool in data["tools"])
+
+
+def test_script_mode_reads_standard_input(service):
+    result = kira(service, "-p", *MODEL, stdin="ciao da stdin\n")
+    assert result.returncode == 0 and "Fatto" in result.stdout
+
+
+def test_script_mode_declines_decisions_unless_allowed(service):
+    declined = kira(service, "-p", "decisione", *MODEL)
+    assert declined.returncode == 0
+    assert "Decisione ricevuta: decline." in declined.stdout and "--consenti" in declined.stderr
+    allowed = kira(service, "-c", "-p", "decisione", "--consenti")
+    assert "Decisione ricevuta: accept." in allowed.stdout
+
+
+def test_script_mode_fails_on_questions_and_errors(service):
+    question = kira(service, "-p", "domanda", *MODEL)
+    assert question.returncode == 1 and "kira -c" in question.stderr
+    failed = kira(service, "-c", "-p", "errore", "--json")
+    assert failed.returncode == 1
+    data = json.loads(failed.stdout)
+    assert data["ok"] is False and data["state"] == "failed" and data["error"]["code"] == "PROVIDER_ERROR"
+
+
+def test_script_mode_needs_a_project_and_a_model(service, tmp_path):
+    other = tmp_path / "altrove"
+    other.mkdir()
+    result = subprocess.run([sys.executable, "-I", "-m", "kira.terminal", "-p", "ciao", "--json"], cwd=other,
+                            env=service["env"], capture_output=True, text=True, timeout=60,
+                            stdin=subprocess.DEVNULL)
+    assert result.returncode == 2 and json.loads(result.stdout)["error"]["code"] == "NO_PROJECT"
+    result = kira(service, "-p", "ciao")
+    assert result.returncode == 2 and "--modello" in result.stderr
+
+
+class Screen:
+    """Kira Terminal in a pseudo-terminal: keys in, text out (colors and cursor moves removed)."""
+
+    def __init__(self, service, *arguments, columns=80, rows=30):
+        import fcntl
+        import struct
+        import termios
+
+        self.fd, child = os.openpty()
+        fcntl.ioctl(child, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+        environment = {**service["env"], "TERM": "xterm-256color", "PROMPT_TOOLKIT_NO_CPR": "1",
+                       "COLUMNS": str(columns), "LINES": str(rows)}
+        self.process = subprocess.Popen([sys.executable, "-I", "-m", "kira.terminal", *arguments],
+                                        cwd=service["project"], env=environment, stdin=child, stdout=child,
+                                        stderr=child, start_new_session=True)
+        os.close(child)
+        self.raw = b""
+
+    def read(self, seconds=0.2):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            ready, _, _ = select.select([self.fd], [], [], 0.05)
+            if ready:
+                try:
+                    data = os.read(self.fd, 65536)
+                except OSError:
+                    return
+                if not data:
+                    return
+                self.raw += data
+
+    @property
+    def text(self):
+        return ANSI.sub("", self.raw.decode("utf-8", "replace"))
+
+    def until(self, needle, timeout=20):
+        end = time.monotonic() + timeout
+        while needle not in self.text and time.monotonic() < end:
+            self.read(0.2)
+        assert needle in self.text, self.text[-3000:]
+
+    def send(self, keys):
+        for key in re.findall(r"<[a-z-]+>|.", keys, re.S):
+            os.write(self.fd, {"<enter>": b"\r", "<esc>": b"\x1b", "<c-d>": b"\x04", "<down>": b"\x1b[B",
+                               "<alt-enter>": b"\x1b\r"}.get(key, key.encode()))
+            self.read(0.02)
+
+    def close(self):
+        if self.process.poll() is None:
+            self.process.terminate()
+        self.read(0.3)
+        try:
+            status = self.process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            status = self.process.wait(timeout=10)
+        os.close(self.fd)
+        return status
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_interactive_conversation_with_tools_approval_and_stop(service):
+    call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                              "model": "modello-di-prova", "settings": {"tools": True},
+                                              "handoff": "New session"})
+    screen = Screen(service)
+    try:
+        screen.until("Scrivi a Kira")
+        assert "Kira Terminal · progetto «sito» · Ollama · Modello di prova" in screen.text
+        screen.send("Sistema il link con gli strumenti<enter>")
+        screen.until("corretto")
+        assert "Strumenti · 3 passi" in screen.text and "(+1 −1)" in screen.text
+        screen.send("decisione<enter>")
+        screen.until("Consenti una volta")
+        screen.send("s")
+        screen.until("Decisione ricevuta: accept.")
+        screen.send("domanda<enter>")
+        screen.until("Che colore preferisci")
+        screen.send("2<enter>")
+        screen.until("'Blu'")
+        screen.send("lento<enter>")
+        screen.until("parola3")
+        screen.send("<esc>")
+        screen.until("Annullato")
+        screen.send("riga uno<alt-enter>riga due<enter>")
+        screen.until("› riga uno")
+        screen.until("riga due")
+        screen.send("/chat<enter>")
+        screen.until("Chat di «sito»")
+        screen.send("<esc>")
+        screen.read(0.5)
+        screen.send("<c-d>")
+        assert screen.process.wait(timeout=10) == 0
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_continue_shows_the_chat_started_elsewhere(service):
+    assert kira(service, "-p", "Sistema il link con gli strumenti", *MODEL).returncode == 0
+    screen = Screen(service, "-c")
+    try:
+        screen.until("Scrivi a Kira")
+        screen.until("corretto")
+        assert "› Sistema il link con gli strumenti" in screen.text
+        assert "Strumenti · 3 passi" in screen.text
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_a_new_folder_becomes_a_project_after_one_question(service, tmp_path):
+    folder = tmp_path / "nuovo"
+    folder.mkdir()
+    screen = Screen({**service, "project": folder})
+    try:
+        screen.until("Creo il progetto «nuovo»?")
+        screen.send("<enter>")
+        screen.until("Progetto «nuovo» creato")
+    finally:
+        screen.close()
+    projects = call(service["paths"], "project.list")["projects"]
+    assert any(project["root"] == str(folder) and project["permission"] == "read_only" for project in projects)

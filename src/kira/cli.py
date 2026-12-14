@@ -59,9 +59,41 @@ async def stop_service() -> dict[str, Any]:
     return result
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="kira-desktop")
-    parser.add_argument("--version", action="version", version=f"Kira Desktop {__version__}")
+#: The first argument the `kira` wrappers (Linux package, Windows kira.cmd) put before the
+#: person's own: the same program, started as Kira Terminal.
+TERMINAL_ENTRY = "--kira-entry=terminal"
+
+
+def terminal_main(argv: list[str] | None = None) -> int:
+    """The `kira` command: Kira Terminal, with every subcommand of `kira-desktop`."""
+    return main(argv, entry="terminal")
+
+
+def main(argv: list[str] | None = None, entry: str = "desktop") -> int:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments[:1] == [TERMINAL_ENTRY]:
+        arguments, entry = arguments[1:], "terminal"
+    terminal = entry == "terminal"
+    parser = argparse.ArgumentParser(
+        prog="kira" if terminal else "kira-desktop",
+        description=("Kira Terminal: Kira in this terminal. The window is kira-desktop." if terminal else
+                     "Kira Desktop: the window. Kira in the terminal is kira."))
+    parser.add_argument("--version", action="version",
+                        version=f"Kira Terminal {__version__}" if terminal else f"Kira Desktop {__version__}")
+    talk = parser.add_argument_group("Kira Terminal")
+    talk.add_argument("-c", "--continue", "--continua", dest="continue_last", action="store_true",
+                      help="Continue the latest chat of this folder's project")
+    talk.add_argument("-p", "--prompt", dest="prompt", nargs="?", const="-", default=None, metavar="TEXT",
+                      help="Send one request and print Kira's answer (also reads standard input)")
+    talk.add_argument("--json", dest="as_json", action="store_true", help="With -p: print one JSON object")
+    talk.add_argument("--consenti", "--allow", dest="allow", action="store_true",
+                      help="With -p: allow the decisions Kira asks for (refused otherwise)")
+    talk.add_argument("--modello", "--model", dest="model", default="", metavar="MODEL",
+                      help="With -p: the model to use, or provider:model")
+    talk.add_argument("--terminale", "--terminal", dest="terminal", action="store_true",
+                      help="Open Kira Terminal (the default of kira)")
+    talk.add_argument("--finestra", "--window", dest="window", action="store_true",
+                      help="Open the window (the default of kira-desktop)")
     parser.add_argument(
         "--spotlight",
         action="store_true",
@@ -92,7 +124,19 @@ def main(argv: list[str] | None = None) -> int:
                    "including a service of another version")
     sub.add_parser("browser-install", help="Download Kira's isolated Chromium engine for the selected profile")
     sub.add_parser("service-stopped", help="Record why the service stopped (run by the systemd unit after a stop)")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
+    if args.command is None and not args.spotlight and not args.background and not args.window and (
+            terminal or args.terminal or args.continue_last or args.prompt is not None):
+        if (args.as_json or args.allow or args.model) and args.prompt is None:
+            parser.error("--json, --consenti and --modello work with -p")
+        from kira.terminal import libraries_missing, main as terminal_run
+
+        missing = libraries_missing()
+        if missing:
+            print(missing, file=sys.stderr)
+            return 1
+        return terminal_run(continue_last=args.continue_last, prompt=args.prompt, as_json=args.as_json,
+                            allow=args.allow, model=args.model)
     if args.command == "service-stopped":
         from kira.domain.paths import Paths
         from kira.domain.service_stop import save_stop_record

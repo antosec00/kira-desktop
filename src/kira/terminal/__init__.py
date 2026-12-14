@@ -8,6 +8,24 @@ Importing it loads nothing heavy; :func:`main` does the work.
 from __future__ import annotations
 
 
+def libraries_missing() -> str:
+    """Why Kira Terminal cannot start here (its libraries are missing), or an empty text.
+
+    The window never needs them, so an environment that was not updated still opens it.
+    """
+    import importlib.util
+
+    from kira.terminal.text_language import apply_language
+    from kira.ui.text import tr
+
+    names = [name for name in ("prompt_toolkit", "rich") if importlib.util.find_spec(name) is None]
+    if not names:
+        return ""
+    apply_language()
+    return tr("Kira Terminal non è disponibile in questa installazione: mancano le librerie {names}. "
+              "La finestra (kira-desktop) funziona lo stesso.", names=", ".join(names))
+
+
 def main(*, continue_last: bool = False, prompt: str | None = None, as_json: bool = False,
          allow: bool = False, model: str = "") -> int:
     """Run Kira Terminal: interactive, or one request with ``prompt`` (script mode)."""

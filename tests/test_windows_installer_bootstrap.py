@@ -304,7 +304,8 @@ def test_package_launchers_use_the_bundled_python_and_no_vbs(build_windows, tmp_
     build_windows._write_launchers(tmp_path, "", python="runtime\\Scripts\\python.exe")
     assert sorted(path.name for path in tmp_path.iterdir()) == [
         "Kira Desktop (Console).cmd", "kira.cmd", "launch_kira.pyw"]
-    assert '"%~dp0runtime\\Scripts\\python.exe" -I "%~dp0launch_kira.pyw" %*' in (tmp_path / "kira.cmd").read_text()
+    assert ('"%~dp0runtime\\Scripts\\python.exe" -I "%~dp0launch_kira.pyw" --kira-entry=terminal %*'
+            in (tmp_path / "kira.cmd").read_text())
 
 
 def test_an_earlier_kira_restarting_hands_over_to_the_bundled_python(build_windows, tmp_path, monkeypatch):

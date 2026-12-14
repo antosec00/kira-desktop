@@ -37,6 +37,8 @@ WebAssembly module described below.
 | Dependency | License | Use in Kira |
 | --- | --- | --- |
 | markdown-it-py 4.0.0, mdurl | MIT | Markdown renderer for the assistant's replies; they keep the notices of the Python port and of the original markdown-it |
+| prompt_toolkit 3.0.53, wcwidth | BSD-3-Clause (prompt_toolkit), MIT (wcwidth) | Text field, keys and panels of Kira Terminal (`kira`) |
+| Rich 15.0.0, Pygments | MIT (Rich), BSD-2-Clause (Pygments) | Markdown, tables and code colors in Kira Terminal |
 | HTTPX, httpcore, h11, AnyIO, IDNA | Permissive licenses of the respective projects (BSD/MIT) | HTTP transport towards Ollama, OpenAI Responses and DeepSeek |
 | certifi | MPL 2.0 | Mozilla root certificate store |
 | Pydantic, pydantic-core, annotated-types, typing-extensions, typing-inspection | MIT / PSF | Validation of contracts and messages |

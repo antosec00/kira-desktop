@@ -77,11 +77,11 @@ applicazioni (con WSL compare anche nel menu Start di Windows) oppure esegui
 da qualsiasi cartella:
 
 ```sh
-kira
+kira-desktop
 ```
 
-`kira` è il nome breve di `kira-desktop`: i due comandi sono equivalenti.
-`kira --version` stampa la versione installata. In WSL serve una sessione
+`kira-desktop --version` stampa la versione installata. Il comando breve `kira`
+apre invece [Kira Terminal](#kira-terminal). In WSL serve una sessione
 grafica funzionante, per esempio WSLg. Le differenze tra l'installazione nativa
 su Windows e quella in WSL sono in
 [Installazione](INSTALLAZIONE.md#installazione-nativa-su-windows-10-e-11).
@@ -91,7 +91,7 @@ Per avviare dal codice sorgente, apri il terminale nella radice del repository
 
 ```sh
 uv sync --frozen
-uv run kira
+uv run kira-desktop
 ```
 
 Questa modalità richiede `uv` e un ambiente Python supportato. La cartella da
@@ -106,6 +106,25 @@ selezionato. Scompare da sola quando Kira è pronta e comunque non oltre pochi
 secondi dal collegamento al servizio; se l'attesa si allunga, **Continua senza
 attendere** ti fa entrare mentre il resto finisce di caricare. Con **Riduci le
 animazioni** la schermata resta ferma.
+
+### Kira Terminal
+
+`kira` apre Kira nel terminale, nella cartella in cui ti trovi: gli stessi
+progetti, chat, account e permessi della finestra, perché parlano con lo stesso
+servizio. Se la cartella (o una cartella che la contiene) è già un progetto,
+Kira Terminal lo apre; altrimenti chiede una volta se crearlo, e nella cartella
+personale o nella radice del disco chiede una conferma esplicita.
+
+La conversazione resta nella cronologia del terminale; sotto ci sono il campo di
+scrittura e una riga di stato. **Invio** invia, **Alt+Invio** o **Ctrl+J** (oppure
+`\` e **Invio**) va a capo, **Esc** ferma Kira, **/** apre i comandi (`/chat`,
+`/nuova`, `/progetti`, `/modello`, `/quota`, `/permessi`, `/provider`, `/aiuto`,
+`/esci`) e **@** suggerisce file e cartelle del progetto. `kira -c` riprende
+l'ultima chat del progetto, anche se iniziata nella finestra.
+
+`kira -p "richiesta"` manda una sola richiesta e stampa la risposta, per gli
+script; con `--json` stampa un oggetto JSON. In questa modalità le decisioni
+che Kira chiede vengono rifiutate, a meno di `--consenti`.
 
 ### Scegliere i provider al primo avvio
 
