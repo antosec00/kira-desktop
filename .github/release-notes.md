@@ -1,3 +1,11 @@
+## Novità in Kira Desktop 0.45.2
+
+- **Kira non si ferma più quando un comando esaurisce la memoria** (Linux): se un programma avviato dal modello usa tutta la RAM, il sistema chiude solo quel programma e Kira continua a lavorare. La ricevuta del comando lo dice: «Chiuso dal sistema per memoria esaurita».
+- **Riavvii spiegati**: se Kira si riavvia da sola, la chat dice perché sulla richiesta interrotta, invece di un errore tecnico in inglese.
+- **Aggiornamento senza passi a mano** (Linux): aggiornando da una versione precedente, Kira applica subito le nuove impostazioni del servizio.
+- **Niente chiusure per sbaglio**: nella finestra «Esci da Kira» il pulsante pronto è «Annulla», e la tastiera non può confermare la chiusura appena la finestra compare.
+- **Chiusura a lavoro finito sempre visibile**: mentre Kira aspetta di chiudersi, la finestra lo dice e offre «Annulla la chiusura»; anche il menu dell'icona vicino all'orologio mostra sempre «Annulla».
+
 ## Novità in Kira Desktop 0.45.1
 
 - **Le chat molto lunghe si aprono di nuovo**: in alcuni casi, dopo «Caricamento chat», una chat lunga restava vuota. Ora si apre e va in fondo, all'ultimo messaggio.
@@ -18,6 +26,14 @@
 - **Uguale per tutti i provider**: Kira Cloud, Claude API, Google Cloud, Ollama, Kira Local (anteprima), Codex, Claude Code e gli altri. Con Claude Code compare anche la descrizione che scrive per ogni comando.
 
 ---
+
+## What's New in Kira Desktop 0.45.2
+
+- **Kira no longer stops when a command runs out of memory** (Linux): if a program started by the model uses all the RAM, the system ends only that program and Kira keeps working. The command's receipt says so: "Ended by the system because memory ran out".
+- **Restarts explained**: if Kira restarts on its own, the chat says why on the interrupted request, instead of a technical error.
+- **Updating needs no manual steps** (Linux): when updating from an earlier version, Kira applies the new service settings right away.
+- **No accidental quitting**: in the "Quit Kira" window the ready button is "Cancel", and the keyboard cannot confirm quitting as soon as the window appears.
+- **Closing when done, always visible**: while Kira waits to close, the window says so and offers "Cancel closing"; the menu of the icon next to the clock always shows "Cancel" too.
 
 ## What's New in Kira Desktop 0.45.1
 
