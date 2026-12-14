@@ -42,7 +42,7 @@ from kira.ui.claude_api_account import ClaudeApiAccountController, credential_te
 from kira.ui.endpoint_account import EndpointAccountController
 from kira.ui.kira_local import KiraLocalController, progress_text as kira_local_progress
 from kira.ui.local_runs import is_progress as local_progress_event, progress_text as local_progress_text
-from kira.ui.notices import ROUTINE_NOTICES, routine_notice  # noqa: F401 - shared with Kira Terminal
+from kira.ui.notices import ROUTINE_NOTICES, is_retry, retry_text, routine_notice  # noqa: F401 - shared with Kira Terminal
 from kira.ui.external_links import BrowserLauncher, BrowserOpenResult
 from kira.ui.account_usage import AccountUsageController
 from kira.ui.workbench_controller import WorkbenchController, guidance_label
@@ -2321,7 +2321,10 @@ class Workspace(QObject):
         if self._active_tools.get(run_id):
             return self._current_action(run_id) or tr("Eseguo strumenti…")
         if self._local_progress.get(run_id):
-            return local_progress_text(self._local_progress[run_id])
+            progress = self._local_progress[run_id]
+            if is_retry(progress):
+                return retry_text(progress, self._backend_label_for(str(self._runs[run_id].get("backend") or "codex")))
+            return local_progress_text(progress)
         if self._streaming_items.get(run_id):
             return tr("Sto rispondendo…")
         return tr("Sto pensando…")
@@ -4346,6 +4349,9 @@ class Workspace(QObject):
             self._notify_live()
             return
         if kind in SUMMARY_EVENTS:
+            if is_retry(self._local_progress.get(run_id)):
+                self._local_progress.pop(run_id, None)  # the provider is answering again
+                self._notify_live()
             self._reasoning.receive(run_id, kind, payload)
             return
         raw_item_id = payload.get("item_id")
@@ -4575,6 +4581,10 @@ class Workspace(QObject):
         elif kind == "approval.requested":
             self._approval = {**payload, "run_id": run_id,
                               "description": browser_approval_description(payload) or formatted(payload)}
+        elif kind == "backend.notice" and is_retry(payload):
+            # A provider retrying its connection by itself: the status line shows the attempt; the
+            # conversation stays as it is (it goes away as the turn goes on or ends).
+            self._local_progress[run_id] = dict(payload)
         elif kind == "backend.notice" and local_progress_event(payload):
             # A local model's progress: the status line shows it; the conversation stays as it is.
             self._local_progress[run_id] = dict(payload)

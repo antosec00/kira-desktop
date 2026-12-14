@@ -178,3 +178,14 @@ def test_settings_save_the_silence_limit_and_the_answer_cap(workspace):
     assert params["local_silence_minutes"] == 0 and params["local_max_output_tokens"] == 65_536
     view.saveSettings("http://127.0.0.1:11434", "codex", 120, 0, 1_048_576, 10, 75, 5000, 10)
     assert requests[-1][1]["local_silence_minutes"] == 1440 and requests[-1][1]["local_max_output_tokens"] == 1024
+
+
+def test_codex_retrying_its_connection_is_one_status_line_not_notices(workspace):
+    view, _ = workspace
+    view._runs = {"run": {"id": "run", "session_id": "session", "state": "running", "backend": "codex"}}
+    for attempt in range(1, 6):
+        emit(view, "backend.notice", {"message": f"Reconnecting... {attempt}/5", "will_retry": True})
+        assert view.activityLabel == f"Codex riprova a collegarsi ({attempt}/5)…"
+    assert not [row for row in view.transcript.rows if row["kind"] == "notice"]
+    emit(view, "reasoning.summary.delta", {"item_id": "think", "content": "**Controllo**"})
+    assert view.activityLabel == "Sto pensando…"  # the turn goes on: the retry line is gone

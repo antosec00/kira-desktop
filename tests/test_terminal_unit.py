@@ -496,3 +496,25 @@ async def test_a_service_replaced_while_reconnecting_is_said(monkeypatch):
     assert said[0][1] == "Di nuovo collegato al servizio di Kira."
     assert said[1] == ("warning", replaced_text("0.45.1"))
     assert "0.45.1" in said[1][1]
+
+
+def test_codex_retrying_its_connection_is_one_status_line_not_notices():
+    renderer = render.Renderer(width=80, color=False)
+    committed = []
+    turn = chat.Turn({"id": "r", "state": "running", "backend": "codex"}, renderer, committed.append)
+    for seq, attempt in enumerate(range(1, 6), start=1):
+        turn.receive({"seq": seq, "type": "backend.notice",
+                      "payload": {"message": f"Reconnecting... {attempt}/5", "will_retry": True}})
+        assert turn.activity() == f"Codex riprova a collegarsi ({attempt}/5)…"
+    assert not committed  # nothing in the conversation
+    turn.receive({"seq": 6, "type": "message.delta", "payload": {"item_id": "a", "content": "Ciao"}})
+    assert "riprova" not in turn.activity()
+    text.use_language("en")
+    try:
+        turn.receive({"seq": 7, "type": "backend.notice", "payload": {"message": "Reconnecting... 1/5",
+                                                                     "will_retry": True}})
+        assert turn.activity() == "Codex is retrying the connection (1/5)…"
+    finally:
+        text.use_language("it")
+    turn.receive({"seq": 8, "type": "run.state", "payload": {"state": "completed"}})
+    assert not turn.retrying and turn.progress == ""

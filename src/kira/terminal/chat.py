@@ -27,8 +27,9 @@ from rich.text import Text
 
 from kira.domain.contracts import TERMINAL_STATES
 from kira.terminal import render as rd
+from kira.terminal.texts import backend_label
 from kira.ui.local_runs import is_progress as local_progress_event, progress_text as local_progress_text
-from kira.ui.notices import routine_notice
+from kira.ui.notices import is_retry, retry_text, routine_notice
 from kira.ui.text import tr
 from kira.ui.receipts import Receipts
 
@@ -134,6 +135,8 @@ class Turn:
         self.approval: Json = {}
         self.question: Json = {}
         self.progress = ""
+        #: The progress line is a provider retrying its connection (see _notice).
+        self.retrying = False
         self.final_text = ""
         self.attachments: list[Json] = []
         self.usage: Json = {}
@@ -159,6 +162,10 @@ class Turn:
         kind = str(event.get("type", ""))
         payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
         assert isinstance(payload, dict)
+        if self.retrying and not (kind == "backend.notice" and is_retry(payload)) and kind != "usage":
+            # The turn goes on (or ends): the retry line goes away.
+            self.retrying = False
+            self.progress = ""
         if kind in SUMMARY_EVENTS:
             self._reasoning(kind, payload)
         elif kind == "message.user":
@@ -356,6 +363,11 @@ class Turn:
             label = {"accept": tr("Consenti una volta"), "accept_always": tr("Consenti sempre in questa chat"),
                      "decline": tr("Rifiuta"), "cancel": tr("Annullato")}.get(decision, decision)
             self._emit(rd.Renderer.dim(tr("Decisione: {choice}", choice=label)))
+            return
+        if is_retry(payload):
+            # One status line that updates while the provider retries, not a notice per attempt.
+            self.progress = retry_text(payload, backend_label(str(self.run.get("backend") or "codex")))
+            self.retrying = True
             return
         if local_progress_event(payload):
             self.progress = local_progress_text(payload)

@@ -703,5 +703,7 @@
   "{count} modelli trovati.": "{count} models found.",
   "Apri Modelli, scegli Codex e premi «Accedi con Codex».": "Open Models, choose Codex and press «Sign in with Codex».",
   "L’accesso a Codex non vale più (scaduto o revocato), anche se Codex può dirsi ancora collegato: Kira non può usare il tuo account ChatGPT finché non accedi di nuovo.": "The Codex sign-in is no longer valid (expired or revoked), even if Codex may still say it is signed in: Kira cannot use your ChatGPT account until you sign in again.",
-  "Scrivi /provider, scegli Codex e premi Ctrl+A.": "Type /providers, choose Codex and press Ctrl+A."
+  "Scrivi /provider, scegli Codex e premi Ctrl+A.": "Type /providers, choose Codex and press Ctrl+A.",
+  "{provider} riprova a collegarsi ({attempt}/{total})…": "{provider} is retrying the connection ({attempt}/{total})…",
+  "{provider} riprova a collegarsi…": "{provider} is retrying the connection…"
 }
