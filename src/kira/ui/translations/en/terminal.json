@@ -37,6 +37,7 @@
   "Chiave non salvata": "Key not saved",
   "Chiave salvata per {provider}.": "Key saved for {provider}.",
   "Codex collegato.": "Codex connected.",
+  "Codex non è collegato a un account ChatGPT: per accedere scrivi /provider, scegli Codex e premi Ctrl+A.": "Codex is not signed in to a ChatGPT account: to sign in type /providers, choose Codex and press Ctrl+A.",
   "Comandi": "Commands",
   "Comandi e tasti": "Commands and keys",
   "Comando sconosciuto: {command}. Scrivi /aiuto per l’elenco.": "Unknown command: {command}. Type /help for the list.",

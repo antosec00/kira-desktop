@@ -562,3 +562,25 @@ async def test_ctrl_a_on_codex_signs_in_like_the_window(monkeypatch, flow):
     else:
         assert "https://auth.example.invalid/oauth" in shown[0] and "Accedi con un codice" in shown[0]
     assert said == [("info", "Codex collegato.")]
+
+
+async def test_codex_without_an_account_is_said_before_the_first_message():
+    from types import SimpleNamespace
+
+    from kira.terminal.workspace import Workspace
+
+    async def request(method, params, **options):
+        return {"models": [{"id": "gpt"}], "account": {"connected": False, "type": None,
+                                                       "requires_openai_auth": True}}
+
+    workspace = SimpleNamespace(backend="codex", models={}, accounts={}, request=request)
+    await Workspace.discover(workspace, "codex")  # type: ignore[arg-type]
+    assert workspace.models["codex"] == [{"id": "gpt"}]
+    notice = Workspace.account_notice(workspace)  # type: ignore[arg-type]
+    assert "Codex non è collegato" in notice and "Ctrl+A" in notice
+    for account in ({"connected": True, "type": "chatgpt"},  # signed in (an expired one looks the same)
+                    {"connected": False, "requires_openai_auth": False}):  # Codex with its own provider
+        workspace.accounts["codex"] = account
+        assert Workspace.account_notice(workspace) == ""  # type: ignore[arg-type]
+    workspace.backend, workspace.accounts["ollama"] = "ollama", {"connected": False}
+    assert Workspace.account_notice(workspace) == ""  # type: ignore[arg-type]

@@ -95,6 +95,8 @@ class Workspace:
         self.model = ""
         self.effort = ""
         self.models: dict[str, list[Json]] = {}
+        #: What each provider's discovery said about its account (Codex: signed in or not).
+        self.accounts: dict[str, Json] = {}
         self.turns: dict[str, Turn] = {}
         self.order: list[str] = []
         self.queue_items: set[str] = set()
@@ -534,7 +536,21 @@ class Workspace:
         result = await self.request("backend.discover", {"backend": backend}, timeout=60)
         models = [row for row in result.get("models", []) if isinstance(row, dict)]
         self.models[backend] = models
+        if isinstance(result.get("account"), dict):
+            self.accounts[backend] = result["account"]
         return models
+
+    def account_notice(self) -> str:
+        """Said before the first message: Codex without an account cannot answer.
+
+        Only what Codex knows without asking OpenAI: a sign-in that expired still counts as
+        signed in here, and the first request explains it.
+        """
+        account = self.accounts.get(self.backend) if self.backend == "codex" else None
+        if not account or account.get("connected") is not False or account.get("requires_openai_auth") is False:
+            return ""
+        return tr("Codex non è collegato a un account ChatGPT: per accedere scrivi /provider, scegli Codex e "
+                  "premi Ctrl+A.")
 
     def model_row(self) -> Json:
         return next((row for row in self.models.get(self.backend, []) if row.get("id") == self.model), {})

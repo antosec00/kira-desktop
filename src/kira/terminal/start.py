@@ -158,6 +158,8 @@ async def run_interactive(*, continue_last: bool) -> int:
             workspace.say(tr("Nessun provider acceso: scegline uno con /provider."), "warning")
         elif not workspace.model:
             workspace.say(tr("Scegli un modello con /modello prima di scrivere."), "warning")
+        elif workspace.account_notice():
+            workspace.say(workspace.account_notice(), "warning")
         watcher = asyncio.create_task(keep_connected(ui))
         await ui.run()
         return 0
