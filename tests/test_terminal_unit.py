@@ -245,6 +245,18 @@ def test_the_project_of_a_folder_is_its_own_or_the_closest_parent(tmp_path):
     assert not sensitive_folder(inner)
 
 
+def test_a_project_on_home_or_a_drive_root_counts_only_for_that_folder(tmp_path, monkeypatch):
+    home = tmp_path / "casa"
+    below = home / "progetti" / "nuovo"
+    below.mkdir(parents=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
+    on_home = {"id": "h", "root": str(home), "permission": "full_access"}
+    on_root = {"id": "r", "root": "/", "permission": "full_access"}
+    assert project_for([on_home, on_root], below) == (None, False)
+    assert project_for([on_home], home) == (on_home, False)
+    assert project_for([on_root], Path("/")) == (on_root, False)
+
+
 def test_commands_follow_the_language_and_accept_both_names():
     assert commands.parse("/nuova") == ("new", "")
     assert commands.parse("/new") == ("new", "")

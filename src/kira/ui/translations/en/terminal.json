@@ -72,6 +72,7 @@
   "Kira sta lavorando: cambia il modello quando ha finito.": "Kira is working: change the model when it has finished.",
   "Kira ti fa una domanda": "Kira asks you a question",
   "Kira ti ha appena fatto una domanda: leggila, poi premi di nuovo Invio.": "Kira has just asked you a question: read it, then press Enter again.",
+  "Kira usa il progetto «{name}» della cartella superiore {root}: lavora su tutta quella cartella, con il permesso «{permission}».": "Kira uses the project «{name}» of the parent folder {root}: it works on that whole folder, with the permission «{permission}».",
   "La quota è di Kira Cloud, che è spento: accendilo con /provider.": "The quota belongs to Kira Cloud, which is off: turn it on with /providers.",
   "Leggi la richiesta: le scelte si attivano tra un attimo.": "Read the request: the choices become active in a moment.",
   "L’accesso a {provider} si fa dalla finestra di Kira (kira-desktop) o dal suo programma.": "Signing in to {provider} is done from the Kira window (kira-desktop) or from its own program.",

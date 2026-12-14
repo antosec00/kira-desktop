@@ -339,3 +339,13 @@ def test_typing_while_a_decision_arrives_never_decides_it(service):
         screen.until("sistema anche il css")
     finally:
         screen.close()
+
+
+def test_script_mode_says_when_it_uses_a_parent_folders_project(service):
+    inner = service["project"] / "pagine"
+    inner.mkdir()
+    result = subprocess.run([sys.executable, "-m", "kira.terminal", "-p", "ciao", "--json", *MODEL], cwd=inner,
+                            env=service["env"], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["project"] == "sito"
+    assert "della cartella superiore" in result.stderr and "Host fidato" in result.stderr

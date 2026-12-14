@@ -143,6 +143,9 @@ async def run_interactive(*, continue_last: bool) -> int:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(workspace.refresh_kira_cloud(), 8)
         ui.commit(header(workspace))
+        if workspace.parent_notice():
+            host = str(workspace.project.get("permission")) in {"trusted_host", "full_access"}
+            workspace.say(workspace.parent_notice(), "warning" if host else "info")
         if chosen:
             await workspace.open_chat(chosen)
         elif continue_last:

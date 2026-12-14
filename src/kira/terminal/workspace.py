@@ -44,7 +44,9 @@ ACTIVE = frozenset({"queued", "running", "awaiting_input", "cancelling"})
 def project_for(projects: list[Json], folder: Path) -> tuple[Json | None, bool]:
     """The project of ``folder``: its own, else the closest project that contains it.
 
-    Returns the project and whether it was found through a parent folder.
+    Returns the project and whether it was found through a parent folder. A project on the
+    home folder or on the root of a drive counts only for that very folder: opening Kira in
+    a folder below it must not silently work in the whole home.
     """
     try:
         here = folder.resolve()
@@ -58,6 +60,8 @@ def project_for(projects: list[Json], folder: Path) -> tuple[Json | None, bool]:
             continue
         if here == root:
             return project, False
+        if sensitive_folder(root):
+            continue
         if here.is_relative_to(root) and (best is None or len(root.parts) > best[0]):
             best = (len(root.parts), project)
     return (best[1], True) if best else (None, False)
@@ -169,6 +173,16 @@ class Workspace:
         project = result["project"]
         self.projects.insert(0, project)
         return project
+
+    def parent_notice(self) -> str:
+        """Said when the project was found through a parent folder: where Kira works, and how."""
+        if not self.from_parent or not self.project:
+            return ""
+        from kira.terminal.texts import permission_label
+
+        return tr("Kira usa il progetto «{name}» della cartella superiore {root}: lavora su tutta quella cartella, "
+                  "con il permesso «{permission}».", name=self.project.get("name"), root=self.project.get("root"),
+                  permission=permission_label(str(self.project.get("permission") or "")))
 
     async def open_project(self, project: Json, *, from_parent: bool = False) -> None:
         self.project = dict(project)

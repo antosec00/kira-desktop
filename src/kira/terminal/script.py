@@ -150,6 +150,8 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
             return fail("NO_PROJECT", tr("Questa cartella non è un progetto di Kira. Apri Kira Terminal una volta "
                                          "qui (kira) per crearlo, poi riprova."), EXIT_USAGE)
         await workspace.open_project(project, from_parent=from_parent)
+        if workspace.parent_notice():
+            err.write(workspace.parent_notice() + "\n")
         if continue_last:
             chosen = workspace.last_session()
             if chosen:
