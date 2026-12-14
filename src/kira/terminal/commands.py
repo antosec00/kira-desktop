@@ -47,6 +47,7 @@ COMMANDS: tuple[tuple[str, tuple[str, ...], tuple[str, ...], Callable[[], str]],
     ("attach", ("/allega",), ("/attach",), lambda: tr("Allega un’immagine dal suo percorso")),
     ("sound", ("/suono",), ("/sound",), lambda: tr("Suono a fine lavoro: acceso o spento")),
     ("animations", ("/animazioni",), ("/animations",), lambda: tr("Animazioni: accese o spente")),
+    ("mouse", ("/mouse",), ("/mouse",), lambda: tr("Mouse nel campo di testo: acceso o spento")),
     ("help", ("/aiuto",), ("/help", "/?"), lambda: tr("Comandi e tasti")),
     ("exit", ("/esci",), ("/exit", "/quit"), lambda: tr("Esci da Kira Terminal")),
 )
@@ -123,7 +124,7 @@ async def run(ui: TerminalUI, name: str, argument: str, raw: str) -> None:
                                 topic=argument))
     elif name == "attach":
         await attach(ui, argument)
-    elif name in {"sound", "animations"}:
+    elif name in {"sound", "animations", "mouse"}:
         switch_setting(ui, name, argument)
     elif name == "later":
         workspace.say(tr("{command} non c’è ancora in Kira Terminal: usalo nella finestra (kira-desktop).",
@@ -135,12 +136,12 @@ async def run(ui: TerminalUI, name: str, argument: str, raw: str) -> None:
 
 
 def switch_setting(ui: TerminalUI, name: str, argument: str) -> None:
-    """/suono and /animazioni: on, off, or the opposite of now; saved for the next starts."""
+    """/suono, /animazioni and /mouse: on, off, or the opposite of now; saved for the next starts."""
     from kira.terminal.settings import ALERT_SECONDS, ENV_ANIMATIONS, switch
 
     workspace = ui.workspace
     settings = ui.settings
-    key = "alert" if name == "sound" else "animations"
+    key = {"sound": "alert", "animations": "animations", "mouse": "mouse"}[name]
     value = switch(argument, settings.values[key])
     if value is None:
         command = _names(next(entry for entry in COMMANDS if entry[0] == name))[0]
@@ -151,6 +152,14 @@ def switch_setting(ui: TerminalUI, name: str, argument: str) -> None:
         text = (tr("Suono a fine lavoro acceso: quando un lavoro di Kira dura più di {seconds} secondi, alla fine "
                    "il terminale suona.", seconds=round(ALERT_SECONDS)) if value
                 else tr("Suono a fine lavoro spento."))
+    elif key == "mouse":
+        text = (tr("Mouse acceso: clic, trascinamento e doppio clic nel campo di testo. La rotellina o un clic "
+                   "sulla conversazione lo lasciano al terminale fino al prossimo tasto.") if value
+                else tr("Mouse spento: resta al terminale. Nel campo selezioni con Maiusc e le frecce."))
+        if value and not ui.mouse_possible:
+            text = tr("Mouse acceso, ma questo terminale non lo passa a Kira: resta al terminale.")
+        ui.mouse_released = False
+        ui.changed()
     else:
         text = tr("Animazioni accese.") if value else tr("Animazioni spente: le righe restano ferme.")
         if value and settings.env_stills():
@@ -812,10 +821,16 @@ async def help_panel(ui: TerminalUI) -> None:
     for key, what in ((tr("Invio"), tr("invia il messaggio")),
                       (tr("Alt+Invio · Ctrl+J"), tr("va a capo")),
                       (tr("\\ e Invio"), tr("va a capo, in ogni terminale")),
-                      ("Esc", tr("interrompe Kira; nei pannelli torna alla conversazione")),
+                      ("Esc", tr("interrompe Kira e toglie la selezione; nei pannelli torna alla conversazione")),
                       ("↑ ↓", tr("messaggi già inviati")),
                       ("Tab", tr("completa comandi e @file")),
-                      ("Ctrl+C", tr("cancella il testo; mentre Kira lavora la ferma; due volte esce")),
+                      (tr("Maiusc+frecce"), tr("selezionano nel campo; con Ctrl per parole; Maiusc+Home/Fine fino "
+                                               "al bordo")),
+                      (tr("Mouse"), tr("clic sposta il cursore, trascinare seleziona, doppio clic: una parola")),
+                      (tr("Con una selezione"), tr("scrivere o incollare la sostituisce, Canc la cancella")),
+                      ("Ctrl+C", tr("con una selezione la copia; senza, cancella il testo; mentre Kira lavora la "
+                                    "ferma; due volte esce")),
+                      ("Ctrl+X", tr("taglia la selezione (Ctrl+Y la rimette)")),
                       ("Ctrl+D", tr("esce, con il campo vuoto")),
                       (_decision_letters(), tr("nelle decisioni: consenti una volta, sempre, rifiuta; poi Invio")),
                       ("Ctrl+O", tr("durante una decisione: i suoi dettagli; negli altri casi: gli strumenti "
@@ -829,6 +844,13 @@ async def help_panel(ui: TerminalUI) -> None:
                         "decisione; non se la fermi tu (acceso di serie).")))
     rows.append(Text(tr("  /animazioni: accende o spegne le animazioni; anche con {name}=0 all’avvio.",
                         name="KIRA_TERMINAL_ANIMATIONS")))
+    rows.append(Text(tr("  All’avvio Kira pulisce lo schermo: quello che c’era sale nella cronologia del terminale.")))
+    rows.append(Text(""))
+    rows.append(Text(tr("Mouse"), style=f"bold {rd.ACCENT}"))
+    rows.append(Text(tr("  La rotellina scorre la cronologia del terminale: Kira gli lascia il mouse, come dopo un "
+                        "clic sulla conversazione, e lo riprende al primo tasto.")))
+    rows.append(Text(tr("  Maiusc+trascina seleziona la conversazione, Maiusc+rotellina la scorre, sempre.")))
+    rows.append(Text(tr("  /mouse no lascia il mouse sempre al terminale (acceso di serie).")))
     rows.append(Text(""))
     rows.append(Text(tr("Menzioni"), style=f"bold {rd.ACCENT}"))
     rows.append(Text(tr("  @file:percorso, @folder:percorso, @git, @git:log, @web: come nella finestra.")))

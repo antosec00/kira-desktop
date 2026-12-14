@@ -7,6 +7,7 @@ on Linux and macOS.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import os
@@ -143,7 +144,7 @@ def test_script_mode_needs_a_project_and_a_model(service, tmp_path):
 class Screen:
     """Kira Terminal in a pseudo-terminal: keys in, text out (colors and cursor moves removed)."""
 
-    def __init__(self, service, *arguments, columns=80, rows=30, env=None):
+    def __init__(self, service, *arguments, columns=80, rows=30, env=None, cpr=False):
         import fcntl
         import struct
         import termios
@@ -152,6 +153,11 @@ class Screen:
         fcntl.ioctl(child, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
         environment = {**service["env"], "TERM": "xterm-256color", "PROMPT_TOOLKIT_NO_CPR": "1",
                        "COLUMNS": str(columns), "LINES": str(rows), **(env or {})}
+        # With ``cpr`` the terminal answers where the cursor is, always «row 1»: Kira's inline
+        # area then starts at the top, so the composer's field is at row 3, from column 5.
+        self.cpr = cpr
+        if cpr:
+            environment.pop("PROMPT_TOOLKIT_NO_CPR")
         self.process = subprocess.Popen([sys.executable, "-I", "-m", "kira.terminal", *arguments],
                                         cwd=service["project"], env=environment, stdin=child, stdout=child,
                                         stderr=child, start_new_session=True)
@@ -170,6 +176,9 @@ class Screen:
                 if not data:
                     return
                 self.raw += data
+                if self.cpr:
+                    for _ in range(data.count(b"\x1b[6n")):
+                        os.write(self.fd, b"\x1b[1;1R")
 
     @property
     def text(self):
@@ -925,5 +934,170 @@ def test_closed_from_outside_while_kira_works_gives_the_tab_back(service, number
         assert b"\x1b]9;4;0;0\x07" in after and b"\x1b]2;\x07" in after and b"\x1b[23;0t" in after, after
         assert after.rfind(b"\x1b]2;\x07") > after.rfind(b"Kira \xc2\xb7 lavora")
         assert screen.process.returncode == -getattr(signal, number)
+    finally:
+        screen.close()
+
+
+def _mouse(screen, column, row, *, code=0, release=True):
+    """A click (or the wheel, with ``code`` 64) at a column and row of the terminal, from 1."""
+    os.write(screen.fd, f"\x1b[<{code};{column};{row}M".encode())
+    screen.read(0.05)
+    if release:
+        os.write(screen.fd, f"\x1b[<{code};{column};{row}m".encode())
+    screen.read(0.2)
+
+
+#: Where the composer's field starts with the inline area at the top (Screen with ``cpr``).
+FIELD_ROW, FIELD_COLUMN = 3, 5
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_the_composer_is_a_text_field_for_the_mouse_and_the_wheel_stays_the_terminals(service):
+    """Click, drag and double click edit the field; the wheel and a click above it give the mouse back."""
+    _new_chat(service)
+    screen = Screen(service, cpr=True, env={"WT_SESSION": "prova"})
+    try:
+        screen.until("Scrivi a Kira")
+        screen.read(0.5)
+        raw = screen.raw.decode("utf-8", "replace")
+        assert "\x1b[?1002h" in raw and "\x1b[?1006h" in raw and "?1003h" not in raw  # clicks and drags only
+        screen.send("Scrivi una funzione Python")
+        screen.read(0.3)
+        _mouse(screen, FIELD_COLUMN + 7, FIELD_ROW)  # a click moves the cursor
+        screen.send("Z")
+        # Dragging selects, and what is typed replaces the selection.
+        os.write(screen.fd, f"\x1b[<0;{FIELD_COLUMN + 8};{FIELD_ROW}M".encode())
+        for column in range(FIELD_COLUMN + 9, FIELD_COLUMN + 13):
+            os.write(screen.fd, f"\x1b[<32;{column};{FIELD_ROW}M".encode())
+            screen.read(0.03)
+        os.write(screen.fd, f"\x1b[<0;{FIELD_COLUMN + 12};{FIELD_ROW}m".encode())
+        screen.read(0.2)
+        screen.send("la ")
+        # A double click selects a word; Backspace deletes it.
+        _mouse(screen, FIELD_COLUMN + 22, FIELD_ROW)
+        _mouse(screen, FIELD_COLUMN + 22, FIELD_ROW)
+        screen.send("\x7f")
+        # Shift+Home selects the rest; Ctrl+C copies it, and in Windows Terminal says so.
+        mark = len(screen.raw)
+        screen.send("\x1b[1;2H")
+        screen.until("Ctrl+C copia")
+        screen.send("\x03")
+        screen.until("Copiato negli appunti.")
+        assert ("\x1b]52;c;" + base64.b64encode("Scrivi Zla funzione ".encode()).decode() + "\x07").encode() \
+            in screen.raw[mark:]
+        screen.send("<esc>")
+        screen.read(0.8)  # Esc and then Enter at once would be Alt+Enter
+        mark = screen.mark()
+        screen.send("<enter>")
+        screen.until("❯ Scrivi Zla funzione", after=mark)
+        screen.idle(after=mark)
+        screen.read(1.5)  # the sparks fade: the composer is at the top of the inline area again
+        # The wheel leaves the mouse to the terminal (its history scrolls); the first key takes it back.
+        mark = len(screen.raw)
+        _mouse(screen, 10, 2, code=64, release=False)
+        assert b"\x1b[?1000l" in screen.raw[mark:], screen.failure("the wheel kept the mouse")
+        mark = len(screen.raw)
+        screen.send("a")
+        screen.read(0.3)
+        assert b"\x1b[?1000h" in screen.raw[mark:], screen.failure("a key did not take the mouse back")
+        # A click above the composer (on the conversation) is the terminal's too.
+        mark = len(screen.raw)
+        _mouse(screen, 10, 1)
+        assert b"\x1b[?1000l" in screen.raw[mark:], screen.failure("a click on the conversation kept the mouse")
+        screen.send("\x7f<c-d>")
+        assert screen.exits() == 0
+        raw = screen.raw.decode("utf-8", "replace")
+        assert "?1003h" not in raw and raw.rindex("\x1b[?1000l") > raw.rindex("\x1b[?1000h")
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_the_keyboard_selects_replaces_copies_and_esc_still_stops_kira(service):
+    _new_chat(service)
+    screen = Screen(service, env={"WT_SESSION": ""})  # a terminal that may not take OSC 52
+    try:
+        screen.until("Scrivi a Kira")
+        screen.send("Scrivi una funzione che saluta")
+        screen.send("\x1b[1;6D")  # Ctrl+Shift+← : the last word
+        screen.send("\x1b[200~risponde\x1b[201~")  # pasting replaces it
+        screen.send("\x1b[1;2D\x1b[1;2D\x1b[3~")  # Shift+← twice, then Canc
+        screen.send("\x1b[1;2H\x18")  # Shift+Home, Ctrl+X: cut
+        screen.until("Ctrl+Y lo rimette")
+        screen.send("\x19")  # Ctrl+Y puts it back
+        mark = screen.mark()
+        screen.send("<enter>")
+        screen.until("❯ Scrivi una funzione che rispon", after=mark)
+        screen.idle(after=mark)
+        # While Kira works, Ctrl+C on a selection copies and does not stop her; Esc does.
+        screen.send("lento<enter>")
+        screen.until("parola3")
+        screen.send("testo\x1b[1;2H")
+        screen.read(0.3)
+        mark = screen.mark()
+        screen.send("\x03")
+        screen.until("Copia inviata al terminale", after=mark)  # what Kira does stays on the left
+        assert "Annullato" not in screen.text[mark:]
+        screen.send("\x1b[1;2H<esc>")
+        screen.until("Annullato", after=mark)
+        screen.read(0.6)
+        screen.send("\x03<c-d>")  # Ctrl+C without a selection clears the field, as before
+        assert screen.exits() == 0
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_mouse_no_leaves_the_mouse_to_the_terminal_for_good(service):
+    _new_chat(service)
+    screen = Screen(service, cpr=True)
+    try:
+        screen.until("Scrivi a Kira")
+        screen.read(0.5)
+        assert b"\x1b[?1000h" in screen.raw
+        mark = len(screen.raw)
+        screen.send("/mouse no<enter>")
+        screen.until("Mouse spento")
+        assert b"\x1b[?1000l" in screen.raw[mark:]
+        screen.send("<c-d>")
+        assert screen.exits() == 0
+    finally:
+        screen.close()
+    saved = json.loads((service["paths"].config / "terminal.json").read_text())
+    assert saved == {"mouse": False}
+    screen = Screen(service, cpr=True)
+    try:
+        screen.until("Scrivi a Kira")
+        screen.read(0.8)
+        screen.send("<c-d>")
+        assert screen.exits() == 0
+        assert b"\x1b[?1000h" not in screen.raw
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+@pytest.mark.parametrize("case", ["new", "continue", "dumb"])
+def test_kira_starts_on_a_clean_screen_and_the_old_one_goes_into_the_history(service, case):
+    """New lines push what was on screen into the history, then the header starts at the top."""
+    _new_chat(service)
+    if case == "continue":
+        assert kira(service, "-p", "ciao", *MODEL).returncode == 0
+    screen = Screen(service, *(["-c"] if case == "continue" else []), rows=20,
+                    env={"TERM": "dumb"} if case == "dumb" else None)
+    try:
+        screen.until("Scrivi a Kira")
+        raw = screen.raw.decode("utf-8", "replace")
+        clean = "\x1b[2A\r\x1b[J" + "\r\n" * 20 + "\x1b[H"
+        if case == "dumb":
+            assert "\r\n" * 20 not in raw and "\x1b[H" not in raw[:raw.index("Scrivi a Kira")]
+        else:
+            # «Mi collego a Kira…» goes away first; the header comes right after the clean screen.
+            assert raw.index("Mi collego a Kira") < raw.index(clean) and raw.count(clean) == 1
+            assert ANSI.sub("", raw[raw.index(clean) + len(clean):]).startswith("K i r a   T e r m i n a l")
+        if case == "continue":
+            screen.until("❯ ciao")
+        screen.send("<c-d>")
+        assert screen.exits() == 0
     finally:
         screen.close()

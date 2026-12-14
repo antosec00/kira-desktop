@@ -18,7 +18,7 @@ from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderR
 from rich.text import Text
 
 from kira.domain.contracts import KiraError
-from kira.terminal import commands
+from kira.terminal import commands, look
 from kira.terminal import render as rd
 from kira.terminal.app import TerminalUI, header, history_path, tidy
 from kira.terminal.connection import Connection, ServiceProblem, error_text
@@ -53,6 +53,7 @@ async def choose_project(ui: TerminalUI, folder: Path) -> bool:
         await workspace.open_project(project, from_parent=from_parent)
         return True
     name = folder.resolve().name or str(folder.resolve())
+    ui.screen_used = True  # a question under «Mi collego a Kira…»: it goes up with the rest
     if sensitive_folder(folder):
         ui.flush_now()
         print(tidy(ui.renderer.ansi(ui.renderer.notice(
@@ -120,7 +121,8 @@ async def run_interactive(*, continue_last: bool) -> int:
         if "ui" in holder:
             holder["ui"].changed()
 
-    print(tidy(renderer.ansi(rd.Renderer.dim(tr("Mi collego a Kira…")))), flush=True)
+    connecting = tidy(renderer.ansi(rd.Renderer.dim(tr("Mi collego a Kira…"))))
+    print(connecting, flush=True)
     try:
         await connection.open()
     except ServiceProblem as exc:
@@ -130,8 +132,10 @@ async def run_interactive(*, continue_last: bool) -> int:
     ui = holder["ui"] = TerminalUI(workspace, renderer, history_path(workspace))
     closing = close_on_signals(ui)
     watcher: asyncio.Task | None = None
+    ui.screen_used = False
     try:
         if workspace.first_start:
+            ui.screen_used = True
             print(tidy(renderer.ansi(renderer.notice(
                 tr("Benvenuto in Kira. Scegli con quali provider lavorare: Kira non contatta un provider finché non "
                    "lo accendi."), "info"))))
@@ -151,7 +155,10 @@ async def run_interactive(*, continue_last: bool) -> int:
         if "kira_cloud" in workspace.enabled:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(workspace.refresh_kira_cloud(), 8)
-        ui.commit(header(workspace))
+        # A clean start: what was on screen goes up into the history and the header starts
+        # from the first row («Mi collego a Kira…» goes away when nothing came after it).
+        ui.begin(header(workspace), clean=look.sequences_allowed(),
+                 erase_lines=0 if ui.screen_used else connecting.count("\n") + 1)
         for notice in connection.take_notices():
             workspace.say(notice, "warning")
         if workspace.parent_notice():
@@ -178,6 +185,10 @@ async def run_interactive(*, continue_last: bool) -> int:
               file=sys.stderr)
         return 1
     finally:
+        ui.holding = False
+        with contextlib.suppress(Exception):
+            ui.flush_now()  # what was said before leaving early (no project, an error)
+        ui.give_mouse_back()
         ui.signals.restore()
         closing()
         if watcher is not None:
@@ -198,6 +209,7 @@ def close_on_signals(ui: TerminalUI) -> Callable[[], None]:
     handled: list[signal.Signals] = []
 
     def closed(number: signal.Signals) -> None:
+        ui.give_mouse_back()
         ui.signals.restore()
         signal.signal(number, signal.SIG_DFL)
         os.kill(os.getpid(), number)

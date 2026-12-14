@@ -1,7 +1,7 @@
-"""Kira Terminal's own settings: the sound at the end of a long job and the animations.
+"""Kira Terminal's own settings: the sound at the end of a long job, the animations, the mouse.
 
 They live in ``terminal.json`` next to the window's preferences (the profile's config
-folder) and change with ``/suono`` and ``/animazioni``. The window's files are only read:
+folder) and change with ``/suono``, ``/animazioni`` and ``/mouse``. The window's files are only read:
 its «Riduci le animazioni» also stills Kira Terminal.
 
 ``KIRA_TERMINAL_ANIMATIONS=0`` turns the animations off for one start, whatever is saved.
@@ -22,7 +22,7 @@ FILE = "terminal.json"
 ENV_ANIMATIONS = "KIRA_TERMINAL_ANIMATIONS"
 #: A job longer than this ends with a sound (when the sound is on).
 ALERT_SECONDS = 30.0
-DEFAULTS: dict[str, bool] = {"alert": True, "animations": True}
+DEFAULTS: dict[str, bool] = {"alert": True, "animations": True, "mouse": True}
 OFF_WORDS = frozenset({"0", "no", "off", "false", "spento", "spente"})
 ON_WORDS = frozenset({"1", "si", "sì", "yes", "on", "true", "acceso", "accese"})
 
@@ -45,6 +45,11 @@ class TerminalSettings:
     @property
     def alert(self) -> bool:
         return self.values["alert"]
+
+    @property
+    def mouse(self) -> bool:
+        """Clicks and drags in the composer are Kira's; off, the mouse is always the terminal's."""
+        return self.values["mouse"]
 
     def window_stills(self) -> bool:
         """The window's «Riduci le animazioni» (Appearance: motion off, or the older switch)."""

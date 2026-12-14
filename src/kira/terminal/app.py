@@ -11,6 +11,7 @@ import asyncio
 import contextlib
 import os
 import re
+import sys
 import time
 from collections.abc import Iterable
 from pathlib import Path
@@ -20,16 +21,18 @@ from prompt_toolkit.application import Application, run_in_terminal
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.completion import CompleteEvent, Completer, Completion, ThreadedCompleter
 from prompt_toolkit.document import Document
-from prompt_toolkit.filters import Condition, has_completions
+from prompt_toolkit.filters import Condition, has_completions, has_selection
 from prompt_toolkit.formatted_text import ANSI, StyleAndTextTuples, to_formatted_text
 from prompt_toolkit.history import FileHistory, InMemoryHistory
 from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent, merge_key_bindings
 from prompt_toolkit.key_binding.defaults import load_key_bindings
+from prompt_toolkit.keys import Keys
 from prompt_toolkit.layout import ConditionalContainer, Dimension, FormattedTextControl, HSplit, Layout, VSplit, Window
-from prompt_toolkit.layout.controls import BufferControl
 from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.layout.processors import AfterInput, ConditionalProcessor
 from prompt_toolkit.output import ColorDepth, Output
+from prompt_toolkit.renderer import CPR_Support, HeightIsUnknownError
+from prompt_toolkit.selection import SelectionType
 from prompt_toolkit.shortcuts import print_formatted_text
 from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
@@ -40,7 +43,7 @@ from rich.text import Text
 from kira.backends.kira_cloud import ECO_MODEL
 from kira.domain.contracts import KiraError
 from kira.domain.mentions import detect_composer_token, search_universal_mentions
-from kira.terminal import commands, look
+from kira.terminal import commands, editing, look
 from kira.terminal import render as rd
 from kira.terminal.chat import Turn
 from kira.terminal.connection import error_text
@@ -73,7 +76,10 @@ STYLE = Style.from_dict({
     "completion-menu.completion.current": f"bg:{rd.ACCENT} #000000",
     "completion-menu.meta.completion": "bg:#303030 #909090",
     "completion-menu.meta.completion.current": f"bg:{rd.ACCENT} #000000",
+    "toast": "#8fd18f bold",
 })
+#: How long «Copiato» and the like stay on the status line.
+TOAST_SECONDS = 2.5
 
 
 #: A decision or a question counts keys only after it has been on screen this long, and after
@@ -141,6 +147,19 @@ class TerminalUI:
         self.settings = TerminalSettings(workspace.connection.paths.config)
         self.output = terminal_output()
         self.signals = TabSignals(self.output, enabled=look.sequences_allowed())
+        # The mouse in the composer: only where the terminal is spoken to with sequences. The wheel
+        # or a click on the conversation leave it to the terminal until the next key.
+        self.mouse_possible = look.sequences_allowed() and editing.drag_only_mouse(self.output)
+        self.mouse_released = False
+        self._mouse_key = False
+        self._dragging = False
+        # A short note on the status line: (text, the shorter one for when Kira works, until when).
+        self.toast: tuple[str, str, float] = ("", "", 0.0)
+        # Until the header is ready, what is said waits: the clean start puts the header first.
+        self.holding = True
+        self.clean_start = False
+        self.erase_lines = 0
+        self.screen_used = False
         # The closing line of the last turn waits while its sparks fade (only in the redrawn area).
         self.finale: RenderableType | None = None
         # Since when Kira has worked without waiting for whoever uses it (the start of the turn,
@@ -162,6 +181,7 @@ class TerminalUI:
                              history=history, enable_history_search=False)
         self.buffer.on_text_changed += self._field_changed
         self.app = self._application()
+        self.app.key_processor.after_key_press += self._after_key
 
     @property
     def motion(self) -> bool:
@@ -190,7 +210,7 @@ class TerminalUI:
         self.flush_scheduled = False
         if self.inline_running and self.app.is_running:
             asyncio.ensure_future(run_in_terminal(self.flush_now))
-        elif not self.inline_running and not getattr(self, "panel_open", False):
+        elif not self.inline_running and not getattr(self, "panel_open", False) and not self.holding:
             self.flush_now()
 
     def width(self) -> int:
@@ -198,9 +218,20 @@ class TerminalUI:
             return max(30, self.app.output.get_size().columns)
         return 80
 
+    def begin(self, first: RenderableType, *, clean: bool, erase_lines: int = 0) -> None:
+        """The header goes first; with ``clean`` the screen is cleaned just before it is printed,
+        after taking away the last ``erase_lines`` lines (Kira's own, done with)."""
+        self.pending.insert(0, first)
+        self.holding = False
+        self.clean_start, self.erase_lines = clean, erase_lines
+        self.version += 1
+
     def flush_now(self) -> None:
         if not self.pending:
             return
+        if self.clean_start and self.output is not None:
+            self.clean_start = False
+            editing.clean_start(self.output, erase_lines=self.erase_lines)
         blocks, self.pending = self.pending, []
         self.renderer.width = self.width()
         text = "".join(tidy(self.renderer.ansi(block)) for block in blocks)
@@ -423,6 +454,9 @@ class TerminalUI:
         extras: list[StyleAndTextTuples] = []
         quota = workspace.month_used() if workspace.backend == "kira_cloud" else None
         quota_text = ("  ·  " + tr("quota del mese {percent} %", percent=round(quota))) if quota is not None else ""
+        toast, toast_short, until = self.toast
+        if time.monotonic() >= until:
+            toast = ""
         if workspace.problem:
             left.append(("class:status.warning", rd.clean(workspace.problem)))
         elif turn is not None and turn.approval:
@@ -461,6 +495,15 @@ class TerminalUI:
                 left.append(("class:status.busy", "  ·  " + (tr("{count} immagini allegate", count=count)
                                                               if count > 1 else tr("1 immagine allegata"))))
             hints = tr("Invio invia · Alt+Invio a capo · / comandi")
+            if toast:
+                left = [("class:toast", toast)]
+            elif self.buffer.selection_state is not None:
+                hints, short = tr("Ctrl+C copia · Canc cancella · scrivi per sostituire"), tr("Ctrl+C copia")
+            elif self.mouse_released and self.settings.mouse and self.mouse_possible:
+                hints, short = tr("mouse al terminale · un tasto lo riporta al campo"), ""
+        if toast and (turn is not None or workspace.sending):
+            # While Kira works what she does stays on the left: «Copiato» takes the hints' place.
+            hints, short, extras = toast, toast_short, []
         return fit_status(left, elastic, tail, (hints, short), width, t, extras)
 
     # -- application ----------------------------------------------------------------------------
@@ -477,15 +520,17 @@ class TerminalUI:
 
         # The composer in a rounded box with a soft orange border. Every width is exact: prompt_toolkit
         # shares out flexible widths one column at a time, on every redraw.
+        self._composer_top = border("╭", "╮")
+        self._field_window = Window(editing.FieldControl(self.buffer, input_processors=[placeholder]),
+                                    wrap_lines=True, width=lambda: max(1, self.width() - 6),
+                                    height=Dimension(min=1, max=8), dont_extend_height=True)
         composer = HSplit([
             Window(height=1),
-            border("╭", "╮"),
+            self._composer_top,
             VSplit([
                 Window(char="│", style="class:frame", width=1),
                 Window(FormattedTextControl([("", " "), ("class:prompt", "› ")]), width=3),
-                Window(BufferControl(self.buffer, input_processors=[placeholder]), wrap_lines=True,
-                       width=lambda: max(1, self.width() - 6), height=Dimension(min=1, max=8),
-                       dont_extend_height=True),
+                self._field_window,
                 Window(char=" ", width=1),
                 Window(char="│", style="class:frame", width=1),
             ]),
@@ -516,11 +561,145 @@ class TerminalUI:
         app: Application[Any] = Application(
             layout=Layout(body, focused_element=self.buffer),
             key_bindings=merge_key_bindings([load_key_bindings(), self._keys(deciding)]),
-            style=STYLE, full_screen=False, erase_when_done=True, mouse_support=False,
+            style=STYLE, full_screen=False, erase_when_done=True, mouse_support=Condition(self.mouse_wanted),
             refresh_interval=None, min_redraw_interval=1 / 14, color_depth=prompt_color_depth(), **options)
         app.ttimeoutlen = 0.08
         app.timeoutlen = 0.4
         return app
+
+    # -- the mouse and the clipboard ---------------------------------------------------------------
+    def mouse_wanted(self) -> bool:
+        """Whether the terminal reports clicks and drags to Kira now (prompt_toolkit follows it).
+
+        Only with the composer on screen, and where Kira knows where the composer is: the
+        terminal answers the cursor position requests, or Windows tells it directly.
+        """
+        if not (self.mouse_possible and self.settings.mouse) or self.mouse_released or self._deciding():
+            return False
+        return sys.platform == "win32" or self.app.renderer.cpr_support is not CPR_Support.NOT_SUPPORTED
+
+    def give_mouse_back(self) -> None:
+        """Closing, even from outside: the terminal never stays with its mouse reports on."""
+        if self.mouse_possible and self.output is not None and self.app.renderer._mouse_support_enabled:
+            with contextlib.suppress(Exception):
+                self.output.disable_mouse_support()
+                self.output.flush()
+
+    def release_mouse(self) -> None:
+        """The mouse goes back to the terminal: its wheel scrolls the history, dragging selects."""
+        if not self.mouse_released:
+            self.mouse_released = True
+            self._dragging = False
+            self.changed()
+
+    def _after_key(self, _processor: object) -> None:
+        """Any key but a mouse report takes the mouse back for the composer."""
+        if self._mouse_key:
+            self._mouse_key = False
+        elif self.mouse_released:
+            self.mouse_released = False
+            self.changed()
+
+    def _composer_area(self) -> tuple[int, int, int, int, int] | None:
+        """(top of the composer's box, and the field's x, y, width, height) in the layout's rows."""
+        screen = self.app.renderer._last_screen
+        if screen is None:
+            return None
+        positions = screen.visible_windows_to_write_positions
+        top, field = positions.get(self._composer_top), positions.get(self._field_window)
+        if top is None or field is None:
+            return None
+        return top.ypos, field.xpos, field.ypos, field.width, field.height
+
+    def mouse(self, data: str) -> object:
+        """A click, a drag or the wheel, as the terminal reports it (``ESC [ < …``).
+
+        The wheel and a click above the composer (the conversation) give the mouse back to
+        the terminal. A drag that started in the field keeps selecting when it leaves it.
+        """
+        self._mouse_key = True
+        report = editing.mouse_report(data)
+        if report is None:
+            return NotImplemented
+        code, column, row, pressed = report
+        if code & editing.WHEEL:
+            self.release_mouse()
+            return None
+        if not self.mouse_wanted():
+            return NotImplemented  # a late report: the mouse is the terminal's now
+        try:
+            row -= 1 + self.app.renderer.rows_above_layout
+        except HeightIsUnknownError:
+            return NotImplemented
+        column -= 1
+        area = self._composer_area()
+        if area is None:
+            return NotImplemented
+        top, x, y, width, height = area
+        inside = x <= column < x + width and y <= row < y + height
+        if pressed and not code & editing.MOTION:
+            if row < top or code & 3:
+                # On the conversation, or another button (the terminal's paste): the terminal's.
+                self.release_mouse()
+                return None
+            self._dragging = inside
+        elif code & editing.MOTION and self._dragging and not inside:
+            # Dragging out of the field: the selection goes on to its first or last line.
+            if row < y:
+                row, column = y, x
+            elif row >= y + height:
+                row, column = y + height - 1, x + width - 1
+            else:
+                column = min(max(column, x), x + width - 1)
+        elif not pressed:
+            self._dragging = False
+        handler = self.app.renderer.mouse_handlers.mouse_handlers[row][column]
+        return handler(editing.mouse_event(code, column, row, pressed))
+
+    def say_briefly(self, text: str, short: str = "") -> None:
+        """A short note on the status line («Copiato»), gone after a moment; ``short`` while Kira works."""
+        self.toast = (text, short, time.monotonic() + TOAST_SECONDS)
+        self.changed()
+        with contextlib.suppress(RuntimeError):
+            asyncio.get_running_loop().call_later(TOAST_SECONDS + 0.05, self.changed)
+
+    def copy_selection(self, *, cut: bool) -> None:
+        """Ctrl+C and Ctrl+X on a selection: to the clipboard, and say honestly whether it is there."""
+        data = self.buffer.cut_selection() if cut else self.buffer.copy_selection()
+        self.app.clipboard.set_data(data)  # Ctrl+Y puts it back in the field
+        text = data.text
+        sent = False
+        if look.sequences_allowed() and self.output is not None:
+            self.output.write_raw(editing.osc52(text))
+            self.output.flush()
+            sent = True
+        known = sent and editing.osc52_known()
+
+        def done() -> None:
+            if cut:
+                self.say_briefly(tr("Tagliato: è negli appunti."), tr("Tagliato"))
+            else:
+                self.say_briefly(tr("Copiato negli appunti."), tr("Copiato"))
+
+        async def tell() -> None:
+            copied = bool(editing.clipboard_tools()) and await asyncio.to_thread(editing.system_copy, text)
+            if copied:
+                done()
+            elif cut:
+                self.say_briefly(tr("Tagliato: negli appunti solo se il terminale li gestisce; Ctrl+Y lo rimette.")
+                                 if sent else tr("Qui non trovo gli appunti: Ctrl+Y rimette il testo tagliato."),
+                                 tr("Tagliato · Ctrl+Y lo rimette"))
+            elif sent:
+                self.say_briefly(tr("Inviato al terminale: il testo è negli appunti solo se il terminale li gestisce."),
+                                 tr("Copia inviata al terminale"))
+            else:
+                self.say_briefly(tr("Qui non trovo gli appunti: il testo non è stato copiato."),
+                                 tr("Appunti non trovati"))
+
+        if known:
+            done()
+        else:
+            self.workspace.spawn(tell())
 
     def _moving(self) -> bool:
         workspace = self.workspace
@@ -631,6 +810,8 @@ class TerminalUI:
 
         @keys.add("escape", eager=False)
         def _escape(event: KeyPressEvent) -> None:
+            selected = self.buffer.selection_state is not None
+            self.buffer.exit_selection()
             if self.buffer.complete_state is not None:
                 self.buffer.cancel_completion()
                 return
@@ -638,9 +819,56 @@ class TerminalUI:
                 workspace.spawn(workspace.cancel())
                 workspace.problem = ""
                 return
-            workspace.problem = ""
+            if not selected:
+                workspace.problem = ""
 
-        @keys.add("c-c")
+        # The composer as an ordinary text field: a selection (Shift and the arrows, or the mouse)
+        # is copied, cut, deleted or replaced by what is typed or pasted.
+        @keys.add("c-c", filter=has_selection, eager=True)
+        def _copy(event: KeyPressEvent) -> None:
+            self.copy_selection(cut=False)
+
+        @keys.add("c-x", filter=has_selection, eager=True)
+        def _cut(event: KeyPressEvent) -> None:
+            self.copy_selection(cut=True)
+
+        @keys.add("delete", filter=has_selection)
+        @keys.add("backspace", filter=has_selection & typing)
+        def _delete_selection(event: KeyPressEvent) -> None:
+            self.buffer.cut_selection()
+
+        @keys.add(Keys.BracketedPaste, filter=has_selection & typing)
+        def _paste_over(event: KeyPressEvent) -> None:
+            self.buffer.cut_selection()
+            self.buffer.insert_text(event.data.replace("\r\n", "\n").replace("\r", "\n"))
+
+        def _shift_vertical(up: bool) -> None:
+            # A line up or down; on the first or last line to the start or end, as in a text field.
+            # Never the history of sent messages (that stays on ↑↓ without Shift).
+            document = self.buffer.document
+            move = document.get_cursor_up_position() if up else document.get_cursor_down_position()
+            if not move:
+                move = -document.cursor_position if up else len(document.text) - document.cursor_position
+            if not move:
+                return
+            if self.buffer.selection_state is None:
+                self.buffer.start_selection(selection_type=SelectionType.CHARACTERS)
+                started = self.buffer.selection_state
+                if started is not None:
+                    started.enter_shift_mode()
+            self.buffer.cursor_position += move
+            state = self.buffer.selection_state
+            if state is not None and self.buffer.cursor_position == state.original_cursor_position:
+                self.buffer.exit_selection()
+
+        keys.add("s-up", filter=typing)(lambda event: _shift_vertical(True))
+        keys.add("s-down", filter=typing)(lambda event: _shift_vertical(False))
+
+        @keys.add(Keys.Vt100MouseEvent)
+        def _mouse(event: KeyPressEvent) -> object:
+            return self.mouse(event.data)
+
+        @keys.add("c-c", filter=~has_selection)
         def _interrupt(event: KeyPressEvent) -> None:
             if self.buffer.text:
                 self.buffer.reset()
