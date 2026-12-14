@@ -100,7 +100,7 @@ async def run(ui: TerminalUI, name: str, argument: str, raw: str) -> None:
     """A command typed in the composer."""
     workspace = ui.workspace
     if name == "exit":
-        ui.app.exit(result="exit")
+        ui.leave()
     elif name == "new":
         workspace.new_chat()
         workspace.say(tr("Nuova chat: il prossimo messaggio la crea."))

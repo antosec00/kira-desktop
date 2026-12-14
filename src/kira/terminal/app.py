@@ -112,6 +112,7 @@ class TerminalUI:
         self.version = 0
         self._live_cache: tuple[int, int, int, str] = (-1, 0, 0, "")
         self.exit_armed = 0.0
+        self.leaving_busy = False
         # The decision or question on screen: which one, when keys start to count, the chosen row.
         self.asked = ""
         self.armed_at = 0.0
@@ -273,6 +274,7 @@ class TerminalUI:
         turn = workspace.active_turn
         out: StyleAndTextTuples = []
         width = self.width()
+        hints = ""
         if workspace.problem:
             out.append(("class:status.warning", workspace.problem))
         elif turn is not None or workspace.sending:
@@ -291,7 +293,7 @@ class TerminalUI:
                             if len(self.attachments) > 1 else " · " + tr("1 immagine allegata")))
             hints = tr("Invio invia · Alt+Invio a capo · / comandi")
         used = sum(len(text) for _style, text, *_ in out)
-        if used + len(hints) + 4 <= width:
+        if hints and used + len(hints) + 4 <= width:
             out.append(("", " " * (width - used - len(hints) - 1)))
             out.append(("class:status", hints))
         return out
@@ -397,7 +399,7 @@ class TerminalUI:
 
         @keys.add("c-d", filter=Condition(lambda: not self.buffer.text))
         def _quit(event: KeyPressEvent) -> None:
-            event.app.exit(result="exit")
+            self.leave()
 
         # While a decision is on screen the composer is hidden and nothing typed decides it:
         # writing goes on in the field, a choice needs its key (or ↑↓) and then Enter, and keys
@@ -459,6 +461,22 @@ class TerminalUI:
             workspace.spawn(workspace.approve(decision))
         return keys
 
+    def leave(self) -> None:
+        """Ctrl+D or /esci. While Kira works, the first one only warns: the turn would go on unseen."""
+        workspace = self.workspace
+        if workspace.active_turn is not None and time.monotonic() - self.exit_armed >= 3:
+            self.exit_armed = time.monotonic()
+            waiting = bool(workspace.active_turn.approval or workspace.active_turn.question)
+            workspace.problem = (tr("Kira aspetta una tua risposta: se esci resta in attesa. Ripeti per uscire.")
+                                 if waiting else
+                                 tr("Kira sta lavorando e continua anche se esci. Ripeti per uscire."))
+            asyncio.get_running_loop().call_later(3, self._clear_problem)
+            self.changed()
+            return
+        if workspace.active_turn is not None:
+            self.leaving_busy = True
+        self.app.exit(result="exit")
+
     def _clear_problem(self) -> None:
         self.workspace.problem = ""
         self.changed()
@@ -496,6 +514,9 @@ class TerminalUI:
             finally:
                 self.inline_running = False
             if result in {None, "exit"}:
+                if self.leaving_busy:
+                    self.workspace.say(tr("Kira continua a lavorare: la ritrovi con kira -c o nella finestra."),
+                                       "warning")
                 break
             if isinstance(result, tuple):
                 self.panel_open = True

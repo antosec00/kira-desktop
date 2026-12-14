@@ -364,3 +364,39 @@ def test_a_model_name_with_a_colon_is_a_model_of_the_projects_provider(service):
     assert result.returncode == 0, result.stdout + result.stderr
     data = json.loads(result.stdout)
     assert data["provider"] == "Ollama" and data["model"] == "prova:8b"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_leaving_while_kira_works_warns_first(service):
+    call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                              "model": "modello-di-prova", "settings": {"tools": True},
+                                              "handoff": "New session"})
+    screen = Screen(service)
+    try:
+        screen.until("Scrivi a Kira")
+        screen.send("lento<enter>")
+        screen.until("parola3")
+        screen.send("<c-d>")
+        screen.read(1)
+        assert screen.process.poll() is None  # only a warning
+        assert "Exception" not in screen.text
+        screen.send("<c-d>")
+        assert screen.process.wait(timeout=10) == 0
+        screen.read(0.5)
+        assert "Kira continua a lavorare" in screen.text
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_ctrl_c_twice_quits_with_a_warning_in_between(service):
+    screen = Screen(service)
+    try:
+        screen.until("Scrivi a Kira")
+        screen.send("\x03")
+        screen.read(0.8)
+        assert screen.process.poll() is None and "Exception" not in screen.text
+        screen.send("\x03")
+        assert screen.process.wait(timeout=10) == 0
+    finally:
+        screen.close()
