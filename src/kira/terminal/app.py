@@ -33,6 +33,7 @@ from prompt_toolkit.shortcuts import print_formatted_text
 from prompt_toolkit.styles import Style
 from prompt_toolkit.utils import get_cwidth
 from rich.console import ConsoleOptions, Group, RenderableType, RenderResult
+from rich.cells import cell_len
 from rich.text import Text
 
 from kira.backends.kira_cloud import ECO_MODEL
@@ -349,7 +350,7 @@ class TerminalUI:
                self.renderer.color)
         if self._decision_cache[0] == key:
             return self._decision_cache[1]
-        rows, notes, cut = approval_summary(approval)
+        rows, notes, cut = approval_summary(approval, width=width)
         letters = " · ".join(letter for _decision, letter, _label in options)
         if not armed:
             notes.append((tr("Leggi la richiesta: le scelte si attivano tra un attimo."), rd.MUTED))
@@ -846,51 +847,70 @@ def _home(path: str) -> str:
     return path
 
 
-def approval_summary(approval: Json) -> tuple[list[tuple[str, RenderableType]], list[tuple[str, str]], int]:
+def approval_summary(approval: Json, *, width: int | None = None
+                     ) -> tuple[list[tuple[str, RenderableType]], list[tuple[str, str]], int]:
     """A request in a few rows (what, why, where), notes, and how many lines only Ctrl+O shows.
 
     The rows come from the fields providers use (a command, its reason, its folder; the
     page and action of Kira's browser). A request without them shows the start of the
-    request itself, as the window does.
+    request itself, as the window does. With ``width`` (the terminal's) the command's limit
+    counts the lines as drawn in the box: a long path folds onto more lines, never cut.
     """
     import json
     import shlex
 
-    rows: list[tuple[str, RenderableType]] = []
+    #: (label, text, style, at most this many drawn lines or None for all)
+    raw: list[tuple[str, str, str, int | None]] = []
     notes: list[tuple[str, str]] = []
-    cut = 0
     command = approval.get("command")
     if isinstance(command, list) and all(isinstance(part, str) for part in command):
         command = Receipts._shell_script(command) or shlex.join(command)
     if isinstance(command, str) and command.strip():
-        lines = Receipts._shown(command.strip()).splitlines()
-        cut += max(0, len(lines) - 3)
-        rows.append((tr("Comando"), Text("\n".join(lines[:3]) + ("\n…" if len(lines) > 3 else ""),
-                                         style="bold cyan")))
+        raw.append((tr("Comando"), Receipts._shown(command.strip()), "bold cyan", 3))
     elif str(approval.get("method", "")).startswith("item/fileChange"):
-        rows.append((tr("Cosa"), Text(tr("Modifica dei file"), style="bold")))
+        raw.append((tr("Cosa"), tr("Modifica dei file"), "bold", None))
     kind = approval.get("kind")
     if kind in {"browser_action", "browser_manual_login"}:
         action = approval.get("action") or approval.get("tool") or approval.get("name")
         if isinstance(action, (str, int, float)) and str(action):
-            rows.append((tr("Azione"), Text(str(action), style="bold")))
+            raw.append((tr("Azione"), str(action), "bold", None))
         for key, label in (("url", tr("Indirizzo")), ("target", tr("Su"))):
             value = approval.get(key)
             if isinstance(value, str) and value:
-                rows.append((label, Text(value)))
+                raw.append((label, value, "", None))
         notes.append((approval_description(approval)[0].split("\n\n")[0], rd.MUTED))
     reason = approval.get("reason") or approval.get("description")
     if isinstance(reason, str) and reason.strip():
-        rows.append((tr("Perché"), Text(reason.strip())))
+        raw.append((tr("Perché"), reason.strip(), "", None))
     folder = approval.get("cwd")
     if isinstance(folder, str) and folder:
-        rows.append((tr("Cartella"), Text(_home(folder), style="grey70")))
-    if not rows:
+        raw.append((tr("Cartella"), _home(folder), "grey70", None))
+    if not raw:
         details = {key: value for key, value in approval.items() if key not in {"approval_id", "allow_always"}}
-        lines = json.dumps(details, ensure_ascii=False, indent=2, default=str).splitlines() if details else []
-        cut = max(0, len(lines) - 6)
-        rows.append((tr("Richiesta"), Text("\n".join(lines[:6]) + ("\n…" if cut else ""))))
+        shown = json.dumps(details, ensure_ascii=False, indent=2, default=str) if details else ""
+        raw.append((tr("Richiesta"), shown, "", 6))
+    # The box: border and padding (4 columns), the labels, the gap between the two columns (2).
+    labels = max(cell_len(label) for label, *_rest in raw)
+    room = max(8, width - 4 - labels - 2) if width else None
+    rows: list[tuple[str, RenderableType]] = []
+    cut = 0
+    for label, value, style, limit in raw:
+        lines = drawn_lines(value, room)
+        if limit is not None and len(lines) > limit:
+            cut += len(lines) - limit
+            value = "\n".join(lines[:limit]) + "\n…"
+        rows.append((label, Text(value, style=style, overflow="fold")))
     return rows, notes, cut
+
+
+def drawn_lines(value: str, width: int | None) -> list[str]:
+    """``value`` as the lines drawn in a column ``width`` wide: words wrap, longer ones fold."""
+    if width is None:
+        return value.splitlines() or [""]
+    from rich.console import Console
+
+    console = Console(width=width, color_system=None, legacy_windows=False)
+    return [line.plain for line in Text(value, overflow="fold").wrap(console, width, overflow="fold")]
 
 
 def approval_description(approval: Json, *, limit: int | None = None) -> tuple[str, int]:

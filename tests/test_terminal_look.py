@@ -360,3 +360,36 @@ def test_the_last_chat_is_said_with_when():
     line = strip_ansi(render.Renderer(width=100, color=False).ansi(welcome({"title": "Il sito",
                                                                            "updated_at": now.isoformat()})))
     assert line.startswith("Ultima chat: «Il sito»") and line.rstrip().endswith("per continuarla: kira -c")
+
+
+LONG_PATH = "/home/utente/progetti/siti/" + "un-percorso-molto-lungo-" * 2 + "fino-al-file-finale.xhtml"
+
+
+@pytest.mark.parametrize("width", [40, 80])
+def test_a_long_command_in_a_decision_is_never_cut_without_saying_so(width):
+    """A word longer than the box goes on the next lines; what the box leaves out is said, with Ctrl+O."""
+    assert len(LONG_PATH) == 100
+    renderer = render.Renderer(width=width, color=False)
+
+    def drawn(approval):
+        rows, notes, cut = approval_summary(approval, width=width)
+        if cut:
+            notes.append((f"Altre {cut} righe: Ctrl+O le mostra tutte.", ""))
+        box = strip_ansi(renderer.ansi(renderer.decision(rows, [("s", "Consenti una volta", True)], notes,
+                                                         title="Kira chiede un permesso")))
+        assert all(len(line) <= width for line in box.splitlines()), box
+        inside = "".join(line.strip("│ ").split("  ", 1)[-1].strip() for line in box.splitlines())
+        return box, inside, cut
+
+    box, inside, cut = drawn({"command": "cat " + LONG_PATH, "reason": "Leggo " + LONG_PATH, "cwd": LONG_PATH})
+    if cut:  # the command did not fit in three lines: the box says so
+        assert width == 40 and box.count("…") == 1 and f"Altre {cut} righe" in box
+    else:
+        assert "…" not in box and "fino-al-file-finale.xhtml" in inside.split("Perché")[0]
+    assert inside.count("fino-al-file-finale.xhtml") >= 2  # the reason and the folder are whole
+    # Four lines of command: the fourth is said, never silently dropped.
+    _box, _inside, cut = drawn({"command": "\n".join(f"echo {index}" for index in range(4))})
+    assert cut == 1
+    # One long line folded into more than three drawn lines: they count as lines Ctrl+O shows.
+    box, _inside, cut = drawn({"command": "cat " + LONG_PATH * 3})
+    assert cut > 0 and "Ctrl+O" in box

@@ -361,7 +361,8 @@ class Renderer:
         amber = look.hexc(look.AMBER)
         body = Table.grid(padding=(0, 2))
         body.add_column(style=MUTED, justify="right", no_wrap=True)
-        body.add_column()
+        # A word longer than the box (a path, an address) goes on the next line: never «…».
+        body.add_column(overflow="fold")
         for label, value in rows:
             body.add_row(label, value)
         chips = Text()
