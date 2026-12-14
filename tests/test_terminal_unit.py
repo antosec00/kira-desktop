@@ -217,8 +217,12 @@ def test_events_out_of_order_wait_for_the_missing_one():
 
 def test_an_approval_shows_the_windows_details_and_choices():
     approval = {"approval_id": "x", "backend": "codex", "command": "rm -rf build", "reason": "pulizia"}
-    shown = approval_description(approval)
-    assert "rm -rf build" in shown and "approval_id" not in shown
+    shown, cut = approval_description(approval)
+    assert "rm -rf build" in shown and "approval_id" not in shown and cut == 0
+    long = {**approval, "env": {f"VAR{index}": "x" for index in range(30)}}
+    short, cut = approval_description(long, limit=14)
+    assert len(short.splitlines()) == 15 and cut > 0
+    assert len(approval_description(long)[0].splitlines()) == 14 + cut
 
     class Workspace:
         session = {"id": "s"}
@@ -226,7 +230,7 @@ def test_an_approval_shows_the_windows_details_and_choices():
     assert not can_always(Workspace(), approval)  # type: ignore[arg-type]
     browser = {"kind": "browser_action", "tool": "browser.click", "allow_always": True, "url": "https://x"}
     assert can_always(Workspace(), browser)  # type: ignore[arg-type]
-    assert "Kira chiede di interagire" in approval_description(browser)
+    assert "Kira chiede di interagire" in approval_description(browser)[0]
 
 
 def test_the_project_of_a_folder_is_its_own_or_the_closest_parent(tmp_path):
@@ -330,3 +334,14 @@ def test_kira_home_or_a_missing_installation_keep_the_usual_start(monkeypatch):
 
     monkeypatch.setenv("KIRA_HOME", "/tmp/x")
     assert not connection.installed_unit_applies()
+
+
+def test_decision_letters_follow_the_language():
+    from kira.terminal.commands import _decision_letters
+
+    text.use_language("en")
+    try:
+        assert _decision_letters() == "y · a · n"
+    finally:
+        text.use_language("it")
+    assert _decision_letters() == "s · a · n"

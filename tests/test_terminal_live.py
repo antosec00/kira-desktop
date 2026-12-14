@@ -207,10 +207,15 @@ def test_interactive_conversation_with_tools_approval_and_stop(service):
         screen.until("(+1 −1)")
         screen.send("decisione<enter>")
         screen.until("Consenti una volta")
+        screen.read(1.3)  # the choices count only after a moment
         screen.send("s")
+        screen.read(0.3)
+        assert "Decisione ricevuta" not in screen.text  # a letter chooses, Enter decides
+        screen.send("<enter>")
         screen.until("Decisione ricevuta: accept.")
         screen.send("domanda<enter>")
         screen.until("Che colore preferisci")
+        screen.read(1.2)  # a question too counts keys only after a moment
         screen.send("2<enter>")
         screen.until("'Blu'")
         screen.send("lento<enter>")
@@ -306,3 +311,31 @@ def test_the_real_provider_path_with_tools(real_service):
     assert [tool["tool"] for tool in data["tools"]] == ["Lettura del file", "Scrittura del file",
                                                        "Cerca i link nella pagina"]
     assert 'href="/contatti.html"' in (real_service["project"] / "contatti.html").read_text()
+
+
+def test_typing_while_a_decision_arrives_never_decides_it(service):
+    """Writing guidance while Kira works: a decision that appears meanwhile is not answered by it."""
+    call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                              "model": "modello-di-prova", "settings": {"tools": True},
+                                              "handoff": "New session"})
+    screen = Screen(service)
+    try:
+        screen.until("Scrivi a Kira")
+        screen.send("decisione<enter>")
+        for char in "sistema anche il css":
+            screen.send(char)
+            screen.read(0.06)
+        screen.send("<enter>")
+        screen.until("Decisione richiesta")
+        screen.read(2.5)
+        assert "Decisione ricevuta" not in screen.text and "Decisione:" not in screen.text
+        assert "resta nel campo" in screen.text
+        # A deliberate choice, then Enter, decides; the text written meanwhile is still in the field.
+        screen.read(1.3)
+        screen.send("n")
+        screen.read(0.3)
+        screen.send("<enter>")
+        screen.until("Decisione ricevuta: decline.")
+        screen.until("sistema anche il css")
+    finally:
+        screen.close()

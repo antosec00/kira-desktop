@@ -163,10 +163,24 @@ async def attach(ui: TerminalUI, argument: str) -> None:
 
 # -- panels ---------------------------------------------------------------------------------
 async def panel(ui: TerminalUI, name: str, argument: str) -> None:
+    if name == "decision":
+        await decision_details(ui)
+        return
     handler = {"chat": chats, "projects": projects, "model": model, "quota": quota,
                "permissions": permissions, "provider": providers, "help": help_panel}.get(name)
     if handler is not None:
         await handler(ui)
+
+
+async def decision_details(ui: TerminalUI) -> None:
+    """All the details of the decision on screen, as the window's dialog shows them."""
+    from kira.terminal.app import approval_description
+
+    turn = ui.workspace.active_turn
+    if turn is None or not turn.approval:
+        return
+    await panels.show(tr("Decisione richiesta"), approval_description(turn.approval)[0],
+                      hint=tr("↑↓ scorri · Esc torna alla decisione"))
 
 
 def _when(value: Any) -> str:
@@ -640,6 +654,14 @@ async def _poll_login(workspace: Any, code: str) -> str:
     return "expired"
 
 
+def _decision_letters() -> str:
+    from kira.terminal.app import DECISION_LETTERS
+    from kira.ui.text import current_language
+
+    letters = DECISION_LETTERS.get(current_language(), DECISION_LETTERS["it"])
+    return " · ".join(letters[key] for key in ("accept", "accept_always", "decline"))
+
+
 async def help_panel(ui: TerminalUI) -> None:
     rows: list[RenderableType] = [Text(tr("Comandi"), style=f"bold {rd.ACCENT}")]
     for entry in COMMANDS:
@@ -656,9 +678,9 @@ async def help_panel(ui: TerminalUI) -> None:
                       ("Esc", tr("interrompe Kira; nei pannelli torna alla conversazione")),
                       ("↑ ↓", tr("messaggi già inviati")),
                       ("Tab", tr("completa comandi e @file")),
-                      ("Ctrl+C", tr("cancella il testo; due volte esce")),
+                      ("Ctrl+C", tr("cancella il testo; mentre Kira lavora la ferma; due volte esce")),
                       ("Ctrl+D", tr("esce, con il campo vuoto")),
-                      ("s · a · n", tr("nelle decisioni: consenti una volta, sempre, rifiuta"))):
+                      (_decision_letters(), tr("nelle decisioni: consenti una volta, sempre, rifiuta; poi Invio"))):
         rows.append(Text.assemble((f"  {key:<20}", "bold"), what))
     rows.append(Text(""))
     rows.append(Text(tr("Menzioni"), style=f"bold {rd.ACCENT}"))

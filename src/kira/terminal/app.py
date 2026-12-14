@@ -42,7 +42,7 @@ from kira.terminal import render as rd
 from kira.terminal.connection import error_text
 from kira.terminal.texts import permission_label
 from kira.terminal.workspace import Workspace
-from kira.ui.text import tr
+from kira.ui.text import current_language, tr
 
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 STYLE = Style.from_dict({
@@ -53,6 +53,7 @@ STYLE = Style.from_dict({
     "status.warning": rd.WARNING,
     "rule": "#808080",
     "approval": f"bold {rd.WARNING}",
+    "choice": f"bold {rd.ACCENT}",
     "key": "bold",
     "completion-menu": "bg:#303030 #d0d0d0",
     "completion-menu.completion.current": f"bg:{rd.ACCENT} #000000",
@@ -60,6 +61,15 @@ STYLE = Style.from_dict({
     "completion-menu.meta.completion.current": f"bg:{rd.ACCENT} #000000",
 })
 
+
+#: A decision or a question counts keys only after it has been on screen this long, and after
+#: this long without typing: what was being written when it arrived never answers it.
+ARM_SECONDS = 1.0
+#: The letters of a decision's choices, in the app's language (digits 1, 2, 3 work in both).
+DECISION_LETTERS = {"it": {"accept": "s", "accept_always": "a", "decline": "n"},
+                    "en": {"accept": "y", "accept_always": "a", "decline": "n"}}
+#: Lines of a decision's details shown under the composer; d shows all of them.
+DETAIL_LINES = 14
 
 #: Mentions of features that Kira Terminal does not have yet (Team, Kira's souls).
 LATER_MENTIONS = frozenset({"team", "soul"})
@@ -102,6 +112,10 @@ class TerminalUI:
         self.version = 0
         self._live_cache: tuple[int, int, int, str] = (-1, 0, 0, "")
         self.exit_armed = 0.0
+        # The decision or question on screen: which one, when keys start to count, the chosen row.
+        self.asked = ""
+        self.armed_at = 0.0
+        self.choice: str | None = None
         self.attachments: list[Json] = []
         self.result: str | tuple[str, str] | None = None
         try:
@@ -177,23 +191,67 @@ class TerminalUI:
     def live_text(self) -> Any:
         return ANSI(self.live_ansi())
 
+    # -- decisions and questions ------------------------------------------------------------------
+    def _asked(self) -> str:
+        """The decision or question on screen ('' if none); a new one starts the wait again."""
+        turn = self.workspace.active_turn
+        current = ""
+        if turn is not None and turn.approval:
+            current = "approval:" + str(turn.approval.get("approval_id") or id(turn.approval))
+        elif turn is not None and turn.question:
+            current = "question:" + str(turn.question.get("question_id") or id(turn.question))
+        if current != self.asked:
+            self.asked = current
+            self.armed_at = time.monotonic() + ARM_SECONDS
+            self.choice = None
+        return current
+
+    def armed(self) -> bool:
+        return bool(self._asked()) and time.monotonic() >= self.armed_at
+
+    def _typed(self) -> None:
+        """A key that is writing, not deciding: the choice is undone and the wait starts again."""
+        self.armed_at = max(self.armed_at, time.monotonic() + ARM_SECONDS)
+        self.choice = None
+        self.changed()
+
+    def decision_options(self) -> list[tuple[str, str, str]]:
+        """(decision, letter, label) in the window's order; «always» only where the window has it."""
+        turn = self.workspace.active_turn
+        letters = DECISION_LETTERS.get(current_language(), DECISION_LETTERS["it"])
+        options = [("accept", letters["accept"], tr("Consenti una volta"))]
+        if turn is not None and can_always(self.workspace, turn.approval):
+            options.append(("accept_always", letters["accept_always"], tr("Consenti sempre in questa chat")))
+        options.append(("decline", letters["decline"], tr("Rifiuta")))
+        return options
+
     def decision_text(self) -> StyleAndTextTuples:
         turn = self.workspace.active_turn
         if turn is None:
             return []
+        self._asked()
         out: StyleAndTextTuples = []
         if turn.approval:
-            description = approval_description(turn.approval)
+            description, cut = approval_description(turn.approval, limit=DETAIL_LINES)
             out.append(("class:approval", tr("Decisione richiesta") + "\n"))
             out.append(("", description.rstrip() + "\n"))
-            out.append(("class:key", "[s] "))
-            out.append(("", tr("Consenti una volta") + "   "))
-            if can_always(self.workspace, turn.approval):
-                out.append(("class:key", "[a] "))
-                out.append(("", tr("Consenti sempre in questa chat") + "   "))
-            out.append(("class:key", "[n] "))
-            out.append(("", tr("Rifiuta") + "   "))
-            out.append(("class:status", tr("Esc interrompe")))
+            if cut:
+                out.append(("class:status", tr("Altre {count} righe: d le mostra tutte.", count=cut) + "\n"))
+            for decision, letter, label in self.decision_options():
+                chosen = decision == self.choice
+                out.append(("class:choice" if chosen else "", ("› " if chosen else "  ") + label))
+                out.append(("class:status", f"  {letter}\n"))
+            letters = " · ".join(letter for _decision, letter, _label in self.decision_options())
+            if not self.armed():
+                out.append(("class:status", tr("Leggi la richiesta: le scelte si attivano tra un attimo.")))
+            elif self.choice is None:
+                out.append(("class:status", tr("Scegli con {letters} o ↑↓, poi Invio · Esc interrompe",
+                                               letters=letters)))
+            else:
+                out.append(("class:key", tr("Invio conferma la scelta")))
+                out.append(("class:status", " · " + tr("Esc interrompe")))
+            if self.buffer.text.strip():
+                out.append(("class:status", "\n" + tr("Quello che stavi scrivendo resta nel campo.")))
         elif turn.question:
             out.append(("class:approval", tr("Kira ti fa una domanda") + "\n"))
             for entry in turn.question.get("questions", []):
@@ -296,6 +354,12 @@ class TerminalUI:
                 return
             if not text.strip() and not self.attachments:
                 return
+            turn = workspace.active_turn
+            if turn is not None and turn.question and not self.armed():
+                # The question has only just appeared, or the person was still typing: not an answer yet.
+                self._typed()
+                workspace.problem = tr("Kira ti ha appena fatto una domanda: leggila, poi premi di nuovo Invio.")
+                return
             self.buffer.append_to_history()
             self.buffer.reset()
             workspace.spawn(self.submit(text))
@@ -335,14 +399,64 @@ class TerminalUI:
         def _quit(event: KeyPressEvent) -> None:
             event.app.exit(result="exit")
 
-        for key, decision in (("s", "accept"), ("y", "accept"), ("1", "accept"), ("a", "accept_always"),
-                              ("2", "accept_always"), ("n", "decline"), ("3", "decline")):
-            def _decide(event: KeyPressEvent, decision: str = decision) -> None:
-                turn = workspace.active_turn
-                if decision == "accept_always" and (turn is None or not can_always(workspace, turn.approval)):
+        # While a decision is on screen the composer is hidden and nothing typed decides it:
+        # writing goes on in the field, a choice needs its key (or ↑↓) and then Enter, and keys
+        # count only once the decision has been visible, without typing, for ARM_SECONDS.
+        @keys.add("<any>", filter=deciding)
+        def _writing(event: KeyPressEvent) -> None:
+            if event.data and event.data.isprintable():
+                self.buffer.insert_text(event.data)
+            self._typed()
+
+        @keys.add("c-h", filter=deciding)
+        @keys.add("backspace", filter=deciding)
+        def _erase(event: KeyPressEvent) -> None:
+            self.buffer.delete_before_cursor(1)
+            self._typed()
+
+        def _choose(event: KeyPressEvent) -> None:
+            key = event.data.lower()
+            options = self.decision_options()
+            if not self.armed():
+                _writing(event)
+                return
+            if key == "d":
+                self.open_panel("decision")
+                return
+            for index, (decision, letter, _label) in enumerate(options, start=1):
+                if key in {letter, str(index)}:
+                    self.choice = decision
+                    self.changed()
                     return
-                workspace.spawn(workspace.approve(decision))
-            keys.add(key, filter=deciding)(_decide)
+            _writing(event)
+
+        for key in sorted({"s", "y", "a", "n", "d", "1", "2", "3", "S", "Y", "A", "N", "D"}):
+            keys.add(key, filter=deciding)(_choose)
+
+        def _move(step: int) -> None:
+            if not self.armed():
+                self._typed()
+                return
+            options = [decision for decision, _letter, _label in self.decision_options()]
+            if self.choice not in options:
+                self.choice = options[0] if step > 0 else options[-1]
+            else:
+                self.choice = options[(options.index(self.choice) + step) % len(options)]
+            self.changed()
+
+        keys.add("down", filter=deciding)(lambda event: _move(1))
+        keys.add("up", filter=deciding)(lambda event: _move(-1))
+
+        @keys.add("enter", filter=deciding)
+        def _confirm(event: KeyPressEvent) -> None:
+            if not self.armed() or self.choice is None:
+                if self.armed():
+                    workspace.problem = tr("Prima scegli con la lettera o con ↑↓, poi premi Invio.")
+                self._typed()
+                return
+            decision, self.choice = self.choice, None
+            workspace.problem = ""
+            workspace.spawn(workspace.approve(decision))
         return keys
 
     def _clear_problem(self) -> None:
@@ -406,8 +520,12 @@ def tidy(text: str) -> str:
     return "\n".join(re.sub(r" +((?:\x1b\[[0-9;]*m)*)$", r"\1", line) for line in text.split("\n"))
 
 
-def approval_description(approval: Json) -> str:
-    """What the approval is about, with the window's explanation for Kira's browser."""
+def approval_description(approval: Json, *, limit: int | None = None) -> tuple[str, int]:
+    """What the approval is about, with the window's explanation for Kira's browser.
+
+    With ``limit`` the details stop after that many lines; the second value is how many
+    lines were left out (d shows them all).
+    """
     import json
 
     kind = approval.get("kind")
@@ -427,9 +545,11 @@ def approval_description(approval: Json) -> str:
         details = {key: value for key, value in approval.items() if key not in {"approval_id", "allow_always"}}
     shown = json.dumps(details, ensure_ascii=False, indent=2, default=str) if details else ""
     lines = shown.splitlines()
-    if len(lines) > 14:
-        shown = "\n".join(lines[:14]) + "\n…"
-    return "\n\n".join(part for part in (explanation, shown) if part)
+    cut = 0
+    if limit is not None and len(lines) > limit:
+        cut = len(lines) - limit
+        shown = "\n".join(lines[:limit]) + "\n…"
+    return "\n\n".join(part for part in (explanation, shown) if part), cut
 
 
 def can_always(workspace: Workspace, approval: Json) -> bool:
