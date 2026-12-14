@@ -37,6 +37,8 @@ WHEEL, MOTION = 64, 32
 SHIFT, ALT, CONTROL = 4, 8, 16
 #: Two clicks this close make a double click: the systems' default (prompt_toolkit waits only 0.3 s).
 DOUBLE_CLICK_SECONDS = 0.5
+#: How long the desktop's clipboard tools have, all of them together.
+CLIPBOARD_SECONDS = 3.0
 
 
 class FieldControl(BufferControl):
@@ -132,18 +134,27 @@ def osc52_known() -> bool:
     return bool(os.environ.get("WT_SESSION"))
 
 
+def _installed(name: str) -> str | None:
+    """Where the tool ``name`` is, only as a full path: an empty entry in PATH (or ``.``) would
+    find a file of the current folder, which may be a project's and not the system's."""
+    found = shutil.which(name)
+    return found if found and os.path.isabs(found) else None
+
+
 def clipboard_tools() -> list[list[str]]:
     """The commands that copy on this Linux desktop (Wayland first), only those installed."""
     if not sys.platform.startswith("linux"):
         return []
     found: list[list[str]] = []
-    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
-        found.append(["wl-copy"])
+    wayland = _installed("wl-copy") if os.environ.get("WAYLAND_DISPLAY") else None
+    if wayland:
+        found.append([wayland])
     if os.environ.get("DISPLAY"):
-        if shutil.which("xclip"):
-            found.append(["xclip", "-selection", "clipboard"])
-        if shutil.which("xsel"):
-            found.append(["xsel", "--clipboard", "--input"])
+        xclip, xsel = _installed("xclip"), _installed("xsel")
+        if xclip:
+            found.append([xclip, "-selection", "clipboard"])
+        if xsel:
+            found.append([xsel, "--clipboard", "--input"])
     return found
 
 
@@ -151,12 +162,17 @@ def system_copy(text: str) -> bool:
     """Copy with the desktop's own tool; True when one of them says it worked.
 
     The tools stay in the background to serve the clipboard: their output goes nowhere, so
-    nothing waits for them once they have read the text.
+    nothing waits for them once they have read the text. All of them together have
+    :data:`CLIPBOARD_SECONDS`: a tool that hangs does not hold up the answer for longer.
     """
+    deadline = time.monotonic() + CLIPBOARD_SECONDS
     for command in clipboard_tools():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            break
         try:
             result = subprocess.run(command, input=text.encode("utf-8"), stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, timeout=3, check=False)
+                                    stderr=subprocess.DEVNULL, timeout=left, check=False)
         except (OSError, subprocess.SubprocessError):
             continue
         if result.returncode == 0:

@@ -1103,3 +1103,159 @@ def test_kira_starts_on_a_clean_screen_and_the_old_one_goes_into_the_history(ser
         assert screen.exits() == 0
     finally:
         screen.close()
+
+
+# -- fifth check: Ctrl+C keeps the selection, Ctrl+Z, decisions, ssh, a narrow or low terminal ----------
+SHIFT_HOME, CTRL_C, CTRL_Z = "\x1b[1;2H", "\x03", "\x1a"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_ctrl_c_twice_on_a_selection_keeps_the_field_and_ctrl_z_brings_back_what_ctrl_c_emptied(service):
+    _new_chat(service)
+    screen = Screen(service, cpr=True, env={"WT_SESSION": "prova"})
+    try:
+        screen.until("Scrivi a Kira")
+        screen.read(0.5)
+        # At rest: Ctrl+C twice on a selection copies twice, and the field stays whole.
+        screen.send("abc def" + SHIFT_HOME)
+        mark = len(screen.raw)
+        screen.send(CTRL_C)
+        screen.read(0.3)
+        screen.send(CTRL_C)
+        screen.read(0.3)
+        copy = ("\x1b]52;c;" + base64.b64encode(b"abc def").decode() + "\x07").encode()
+        assert screen.raw[mark:].count(copy) == 2, screen.failure("not copied twice")
+        screen.send("<esc>")
+        screen.read(0.8)
+        mark = screen.mark()
+        screen.send("<enter>")
+        screen.until("❯ abc def", after=mark)
+        screen.idle(after=mark)
+        screen.read(1.5)
+        # Without a selection Ctrl+C empties the field, and Ctrl+Z brings the text back.
+        screen.send("xyz" + CTRL_C)
+        screen.read(0.3)
+        screen.send(CTRL_Z)
+        screen.read(0.3)
+        mark = screen.mark()
+        screen.send("<enter>")
+        screen.until("❯ xyz", after=mark)
+        screen.idle(after=mark)
+        screen.read(1.5)
+        # While Kira works: twice on a selection, the field stays and Kira goes on; Esc stops her.
+        screen.send("lento<enter>")
+        screen.until("parola3")
+        screen.send("testo" + SHIFT_HOME)
+        screen.read(0.3)
+        mark = screen.mark()
+        screen.send(CTRL_C)
+        screen.read(0.4)
+        screen.send(CTRL_C)
+        screen.read(0.8)
+        assert "Annullato" not in screen.text[mark:], screen.failure("Ctrl+C on a selection stopped Kira")
+        screen.send("<esc>")
+        screen.until("Annullato", after=mark)
+        screen.read(1.5)
+        mark = screen.mark()
+        screen.send("<enter>")
+        screen.until("❯ testo", after=mark)  # the field was whole
+        screen.idle(after=mark)
+        screen.read(1.5)
+        # Ctrl+Z never brings back what was sent; Ctrl+C twice on an empty field still quits.
+        screen.send(CTRL_Z)
+        screen.read(0.3)
+        screen.send(CTRL_C)
+        screen.read(0.3)
+        screen.send(CTRL_C)
+        assert screen.exits() == 0
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_a_decision_takes_the_selection_away_and_what_is_pasted_meanwhile_stays_in_the_field(service):
+    _new_chat(service)
+    screen = Screen(service, cpr=True, env={"WT_SESSION": "prova"})
+    try:
+        screen.until("Scrivi a Kira")
+        screen.read(0.5)
+        screen.send("decisione dopo 1.5<enter>")
+        screen.until("❯ decisione dopo 1.5")
+        screen.send("ciao mondo" + SHIFT_HOME)
+        screen.until("Kira chiede un permesso")
+        # The selection is gone with the field: Ctrl+C copies nothing hidden.
+        mark = len(screen.raw)
+        screen.send(CTRL_C)
+        screen.read(0.5)
+        assert b"\x1b]52;" not in screen.raw[mark:], screen.failure("a hidden selection was copied")
+        # A paste of several lines is writing: it goes into the field and never decides.
+        os.write(screen.fd, b"\x1b[200~s\r\nriga due\x1b[201~")
+        screen.read(1.4)
+        mark = screen.mark()
+        screen.send("<enter>")
+        screen.until("Prima scegli", after=mark)
+        screen.read(1.3)  # Enter without a choice counts as typing: the wait starts again
+        screen.send("n")
+        screen.read(0.3)
+        screen.send("<enter>")
+        screen.until("Decisione ricevuta: decline.", after=mark)
+        screen.until("Fatto in", after=mark)  # the field is not empty: no placeholder to wait for
+        screen.read(1.5)
+        mark = screen.mark()
+        screen.send("<enter>")
+        screen.until("❯ s", after=mark)
+        screen.until("riga due", after=mark)
+        screen.idle(after=mark)
+        screen.read(1.5)
+        screen.send("<c-d>")
+        assert screen.exits() == 0
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_over_ssh_a_mouse_report_in_two_pieces_stays_one(service):
+    _new_chat(service)
+    screen = Screen(service, cpr=True, env={"SSH_CONNECTION": "10.0.0.2 50000 10.0.0.1 22"})
+    try:
+        screen.until("Scrivi a Kira")
+        screen.read(0.5)
+        screen.send("lento<enter>")
+        screen.until("parola3")
+        mark = screen.mark()
+        os.write(screen.fd, b"\x1b[<32;10;")
+        time.sleep(0.15)
+        os.write(screen.fd, b"3M")
+        screen.read(1.0)
+        assert "Annullato" not in screen.text[mark:] and "[<32" not in screen.text[mark:], \
+            screen.failure("the report became Esc and text")
+        screen.send("<esc>")
+        screen.until("Annullato", after=mark)
+        screen.read(0.6)
+        screen.send("<c-d>")
+        assert screen.exits() == 0
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_the_field_works_in_a_narrow_terminal_and_a_line_asks_to_widen_a_narrower_one(service):
+    _new_chat(service)
+    screen = Screen(service, columns=24, rows=20)
+    try:
+        screen.until("Scrivi a Kira")
+        mark = screen.mark()
+        screen.send("ciao<enter>")
+        screen.until("❯ ciao", after=mark)
+        screen.idle(after=mark)
+        screen.send("<c-d>")
+        assert screen.exits() == 0
+    finally:
+        screen.close()
+    screen = Screen(service, columns=16, rows=20)
+    try:
+        screen.until("Allarga il")
+        screen.send("<c-d>")
+        assert screen.exits() == 0
+    finally:
+        screen.close()

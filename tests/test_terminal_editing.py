@@ -103,17 +103,17 @@ def test_the_desktops_own_tools_copy_and_say_whether_it_worked(monkeypatch):
     assert not editing.system_copy("x")
     monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
     monkeypatch.setenv("DISPLAY", ":0")
-    assert [tool[0] for tool in editing.clipboard_tools()] == ["wl-copy", "xclip", "xsel"]
+    assert [tool[0] for tool in editing.clipboard_tools()] == ["/usr/bin/wl-copy", "/usr/bin/xclip", "/usr/bin/xsel"]
     calls = []
 
     def run(command, **options):
         calls.append((command, options["input"]))
         assert options["stdout"] is editing.subprocess.DEVNULL  # the tool stays to serve the clipboard
-        return SimpleNamespace(returncode=1 if command[0] == "wl-copy" else 0)
+        return SimpleNamespace(returncode=1 if command[0].endswith("wl-copy") else 0)
 
     monkeypatch.setattr(editing.subprocess, "run", run)
     assert editing.system_copy("ciao")
-    assert calls == [(["wl-copy"], b"ciao"), (["xclip", "-selection", "clipboard"], b"ciao")]
+    assert calls == [(["/usr/bin/wl-copy"], b"ciao"), (["/usr/bin/xclip", "-selection", "clipboard"], b"ciao")]
     monkeypatch.setattr(editing.subprocess, "run", lambda command, **options: SimpleNamespace(returncode=1))
     assert not editing.system_copy("ciao")
 
@@ -168,15 +168,21 @@ def workspace(tmp_path, **extra):
         tasks=tasks, cancelled=0, said=said, **extra)
 
 
-def type_keys(tmp_path, monkeypatch, keys: list[str], *, start: str = "", busy: bool = False):
-    """The composer with ``start`` in it, after ``keys``: (ui, the cancellations of the turn)."""
+def type_keys(tmp_path, monkeypatch, keys: list[str | object], *, start: str = "", busy: bool = False):
+    """The composer with ``start`` in it, after ``keys``: (ui, the cancellations of the turn).
+
+    A key that is not a string is called with the ui instead (a decision arriving, say).
+    """
     monkeypatch.setattr(terminal_app, "terminal_output", lambda: DummyOutput())
     space = workspace(tmp_path)
 
     async def cancel():
         space.cancelled += 1
 
-    space.cancel = cancel
+    async def approve(decision):
+        space.decided.append(decision)
+
+    space.cancel, space.approve, space.decided = cancel, approve, []
     if busy:
         space.active_turn = SimpleNamespace(approval=None, question=None, started=0.0, live=lambda: [],
                                             running=lambda: [], activity=lambda: "Sto rispondendo…")
@@ -189,7 +195,10 @@ def type_keys(tmp_path, monkeypatch, keys: list[str], *, start: str = "", busy: 
             running = asyncio.ensure_future(ui.app.run_async())
             await asyncio.sleep(0.1)
             for key in keys:
-                pipe.send_text(key)
+                if isinstance(key, str):
+                    pipe.send_text(key)
+                else:
+                    key(ui)  # type: ignore[operator]
                 await asyncio.sleep(0.15)
             ui.app.exit()
             await running
@@ -327,3 +336,118 @@ def test_the_mouse_is_kiras_only_with_the_composer_on_screen_and_the_setting_on(
 def test_mouse_is_a_command_in_both_languages():
     assert commands.parse("/mouse no") == ("mouse", "no")
     assert ("/mouse", "Mouse nel campo di testo: acceso o spento") in commands.matching("mou")
+
+
+# -- fifth check: Ctrl+C keeps the selection, Ctrl+Z, a decision, pasting, the clipboard's time ---------
+CTRL_C, CTRL_Z, DELETE = "\x03", "\x1a", "\x1b[3~"
+
+
+def test_ctrl_c_twice_on_a_selection_leaves_the_field_and_the_selection_as_they_are(tmp_path, monkeypatch):
+    for busy in (False, True):
+        ui, space = type_keys(tmp_path, monkeypatch, [CTRL_SHIFT_LEFT, CTRL_C, CTRL_C], start=TEXT, busy=busy)
+        assert ui.buffer.text == TEXT and ui.app.clipboard.get_data().text == "saluta"
+        assert ui.buffer.selection_state is not None and space.cancelled == 0
+        assert ui.buffer.document.selection_range() == (len(TEXT) - len("saluta"), len(TEXT))
+    # Cutting still takes the text away.
+    ui, _ = type_keys(tmp_path, monkeypatch, [CTRL_SHIFT_LEFT, "\x18"], start=TEXT)
+    assert ui.buffer.text == "Scrivi una funzione che " and ui.buffer.selection_state is None
+
+
+def test_ctrl_c_empties_the_field_and_ctrl_z_brings_it_back_step_by_step(tmp_path, monkeypatch):
+    ui, _ = type_keys(tmp_path, monkeypatch, [CTRL_C, CTRL_Z], start=TEXT)
+    assert ui.buffer.text == TEXT
+    ui, _ = type_keys(tmp_path, monkeypatch, ["uno due", CTRL_C, CTRL_Z, CTRL_Z])
+    assert ui.buffer.text == "uno du"  # more than one step back
+    ui, _ = type_keys(tmp_path, monkeypatch, [CTRL_SHIFT_LEFT, "\x18", CTRL_Z], start=TEXT)
+    assert ui.buffer.text == TEXT  # a cut too
+    # Ctrl+_ (prompt_toolkit's own) still undoes; an empty field with nothing to undo stays empty.
+    ui, _ = type_keys(tmp_path, monkeypatch, ["ab", "\x1f"])
+    assert ui.buffer.text == "a"
+    ui, _ = type_keys(tmp_path, monkeypatch, [CTRL_Z, CTRL_Z])
+    assert ui.buffer.text == ""
+
+
+def _decision_arrives(ui):
+    ui.workspace.active_turn = SimpleNamespace(approval={"approval_id": "d", "command": "rm -rf build"},
+                                               question=None, started=0.0, live=lambda: [], running=lambda: [],
+                                               activity=lambda: "")
+    ui.decision_text()  # drawn: the decision is on screen
+
+
+def test_a_decision_takes_the_fields_selection_away(tmp_path, monkeypatch):
+    """With the field hidden, Canc, Ctrl+C and Ctrl+X never act on a selection that cannot be seen."""
+    ui, space = type_keys(tmp_path, monkeypatch, [SHIFT_HOME, _decision_arrives], start="ciao mondo")
+    assert ui.buffer.selection_state is None and ui.buffer.text == "ciao mondo"
+
+    def select_again(ui):
+        ui.buffer.cursor_position = 0
+        ui.buffer.start_selection()
+        ui.buffer.cursor_position = 4
+
+    for key in (DELETE, "\x18"):
+        ui, space = type_keys(tmp_path, monkeypatch, [_decision_arrives, select_again, key], start="ciao mondo")
+        # «ciao» stays: at most the character at the cursor goes (Canc writes in the hidden field).
+        assert ui.buffer.text in {"ciao mondo", "ciaomondo"} and not ui.toast[0], (key, ui.buffer.text)
+    ui, space = type_keys(tmp_path, monkeypatch, [_decision_arrives, select_again, CTRL_C], start="ciao mondo")
+    assert not ui.toast[0] and ui.app.clipboard.get_data().text == ""  # nothing copied
+    assert ui.buffer.text == "" and space.decided == []  # Ctrl+C empties the hidden field, as before
+    # Ctrl+Z writes nothing into the hidden field and decides nothing.
+    ui, space = type_keys(tmp_path, monkeypatch, [_decision_arrives, CTRL_Z], start="ciao")
+    assert ui.buffer.text == "ciao" and space.decided == []
+
+
+def test_text_pasted_during_a_decision_goes_into_the_field_and_never_decides(tmp_path, monkeypatch):
+    def armed(ui):
+        ui.armed_at = 0.0
+
+    paste = "\x1b[200~s\r\nriga due\rtre\x1b[201~"
+    ui, space = type_keys(tmp_path, monkeypatch, [_decision_arrives, armed, paste])
+    assert ui.buffer.text == "s\nriga due\ntre" and ui.choice is None
+    assert ui.armed_at > 0  # pasting is writing: the wait of a second starts again
+    ui, space = type_keys(tmp_path, monkeypatch, [_decision_arrives, armed, "s", paste, "\r"])
+    assert ui.buffer.text == "ss\nriga due\ntre" and space.decided == []  # the letter was writing too
+
+
+def test_the_clipboard_tools_have_one_time_limit_and_only_full_paths(tmp_path, monkeypatch):
+    import os
+    import time
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    tools = tmp_path / "strumenti"
+    tools.mkdir()
+    for name in ("wl-copy", "xclip", "xsel"):
+        (tools / name).write_text("#!/bin/sh\nexec sleep 30\n")
+        (tools / name).chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools))
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.setattr(editing, "CLIPBOARD_SECONDS", 0.6)
+    assert len(editing.clipboard_tools()) == 3
+    started = time.monotonic()
+    assert not editing.system_copy("ciao")
+    assert time.monotonic() - started < 1.5  # all three together, not 0.6 s each
+    # An empty entry in PATH is the current folder: a project's «xclip» there is never run.
+    monkeypatch.chdir(tools)
+    monkeypatch.setenv("PATH", os.pathsep + str(tmp_path / "nessuna"))
+    assert editing.clipboard_tools() == []
+
+
+def test_over_ssh_a_sequence_waits_longer_for_its_pieces(tmp_path, monkeypatch):
+    for name in ("SSH_CONNECTION", "SSH_TTY"):
+        monkeypatch.delenv(name, raising=False)
+    assert terminal_app.escape_wait() == 0.08
+    monkeypatch.setenv("SSH_TTY", "/dev/pts/3")
+    assert terminal_app.escape_wait() == 0.25
+    monkeypatch.delenv("SSH_TTY")
+    monkeypatch.setenv("SSH_CONNECTION", "10.0.0.2 50000 10.0.0.1 22")
+    monkeypatch.setattr(terminal_app, "terminal_output", lambda: DummyOutput())
+    ui = TerminalUI(workspace(tmp_path), render.Renderer(width=80, color=False), None)  # type: ignore[arg-type]
+    assert ui.app.ttimeoutlen == 0.25
+
+
+def test_the_field_is_there_down_to_twenty_columns(tmp_path, monkeypatch):
+    monkeypatch.setattr(terminal_app, "terminal_output", lambda: DummyOutput())
+    ui = TerminalUI(workspace(tmp_path), render.Renderer(width=80, color=False), None)  # type: ignore[arg-type]
+    for columns, narrow in ((24, False), (20, False), (19, True), (8, True)):
+        ui.columns = lambda columns=columns: columns  # type: ignore[method-assign]
+        assert ui.narrow() is narrow and ui.width() == max(20, columns)

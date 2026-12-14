@@ -5,7 +5,7 @@ The provider never contacts anything. What it does depends on the request:
 * "strumenti" / "tools": reads ``contatti.html``, runs ``grep`` (when the project allows
   commands), edits the file (when it allows writing), then answers in Markdown;
 * "decisione" / "approve": asks a Codex-style approval and reports the decision (with "lunga" /
-  "long", its reason is six long paths);
+  "long", its reason is six long paths; with "dopo N" / "later N", after N seconds);
 * "domanda" / "question": asks a question with two choices and reports the answer ("dopo" /
   "later": after a moment);
 * "lento" / "slow": streams slowly until it is stopped or told something during the turn;
@@ -153,6 +153,9 @@ class TerminalFixtureBackend:
             await self._stream(ctx, "Risposta " + payload + " fine.")
             return {"state": "completed"}
         if "decisione" in prompt or "approve" in prompt:
+            if "dopo" in prompt or "later" in prompt:
+                words = [word for word in prompt.split() if word.replace(".", "", 1).isdigit()]
+                await asyncio.sleep(float(words[0]) if words else 2.0)
             long = "lunga" in prompt or "long" in prompt
             result = await ctx.approve({"backend": "codex", "method": "item/commandExecution/requestApproval",
                                         "command": "rm -rf build",

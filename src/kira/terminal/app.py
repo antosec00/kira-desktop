@@ -80,6 +80,8 @@ STYLE = Style.from_dict({
 })
 #: How long «Copiato» and the like stay on the status line.
 TOAST_SECONDS = 2.5
+#: The narrowest terminal with the field on screen; below it a line asks to widen the terminal.
+MIN_COLUMNS = 20
 
 
 #: A decision or a question counts keys only after it has been on screen this long, and after
@@ -213,10 +215,19 @@ class TerminalUI:
         elif not self.inline_running and not getattr(self, "panel_open", False) and not self.holding:
             self.flush_now()
 
-    def width(self) -> int:
+    def columns(self) -> int:
+        """The terminal's columns, as they are."""
         with contextlib.suppress(Exception):
-            return max(30, self.app.output.get_size().columns)
+            return max(1, int(self.app.output.get_size().columns))
         return 80
+
+    def width(self) -> int:
+        """The width Kira draws for: the terminal's, from :data:`MIN_COLUMNS` up."""
+        return max(MIN_COLUMNS, self.columns())
+
+    def narrow(self) -> bool:
+        """Too narrow for the field: a short line asks to widen the terminal instead."""
+        return self.columns() < MIN_COLUMNS
 
     def begin(self, first: RenderableType, *, clean: bool, erase_lines: int = 0) -> None:
         """The header goes first; with ``clean`` the screen is cleaned just before it is printed,
@@ -340,6 +351,9 @@ class TerminalUI:
             self.asked = current
             self.armed_at = time.monotonic() + ARM_SECONDS
             self.choice = None
+            if current:
+                # The field is hidden (or waits for an answer): a selection in it is not for now.
+                self.buffer.exit_selection()
             self._release_choice_keys()
             self.written_before = current.startswith("question:") and bool(self.buffer.text.strip())
         return current
@@ -536,6 +550,7 @@ class TerminalUI:
             ]),
             border("╰", "╯"),
         ])
+        narrow = Condition(self.narrow)
         body = HSplit([
             ConditionalContainer(Window(FormattedTextControl(self.live_text, show_cursor=False), wrap_lines=False,
                                         dont_extend_height=True), filter=Condition(lambda: bool(self.live_text()))),
@@ -548,10 +563,14 @@ class TerminalUI:
             ConditionalContainer(Window(FormattedTextControl(self.sparks_text, show_cursor=False),
                                         dont_extend_height=True),
                                  filter=Condition(lambda: time.monotonic() < self.sparks_until)),
-            ConditionalContainer(composer, filter=~deciding),
+            ConditionalContainer(composer, filter=~deciding & ~narrow),
+            ConditionalContainer(Window(FormattedTextControl(lambda: [("class:status.warning",
+                                                                       tr("Allarga il terminale"))]),
+                                        wrap_lines=True, dont_extend_height=True),
+                                 filter=~deciding & narrow),
             # Suggestions open below the composer: an inline screen has no room above it.
             ConditionalContainer(CompletionsMenu(max_height=8, scroll_offset=1, display_arrows=True),
-                                 filter=has_completions & ~deciding),
+                                 filter=has_completions & ~deciding & ~narrow),
             Window(FormattedTextControl(self.status_text), height=1),
         ])
         options: dict[str, Any] = {}
@@ -563,7 +582,7 @@ class TerminalUI:
             key_bindings=merge_key_bindings([load_key_bindings(), self._keys(deciding)]),
             style=STYLE, full_screen=False, erase_when_done=True, mouse_support=Condition(self.mouse_wanted),
             refresh_interval=None, min_redraw_interval=1 / 14, color_depth=prompt_color_depth(), **options)
-        app.ttimeoutlen = 0.08
+        app.ttimeoutlen = escape_wait()
         app.timeoutlen = 0.4
         return app
 
@@ -664,8 +683,12 @@ class TerminalUI:
             asyncio.get_running_loop().call_later(TOAST_SECONDS + 0.05, self.changed)
 
     def copy_selection(self, *, cut: bool) -> None:
-        """Ctrl+C and Ctrl+X on a selection: to the clipboard, and say honestly whether it is there."""
-        data = self.buffer.cut_selection() if cut else self.buffer.copy_selection()
+        """Ctrl+C and Ctrl+X on a selection: to the clipboard, and say honestly whether it is there.
+
+        Copying leaves the field and its selection as they are, as in any text field: a second
+        Ctrl+C copies again. Cutting takes the text away (Ctrl+Z or Ctrl+Y bring it back).
+        """
+        data = self.buffer.cut_selection() if cut else self.buffer.document.cut_selection()[1]
         self.app.clipboard.set_data(data)  # Ctrl+Y puts it back in the field
         text = data.text
         sent = False
@@ -700,6 +723,18 @@ class TerminalUI:
             done()
         else:
             self.workspace.spawn(tell())
+
+    def clear_field(self) -> None:
+        """Ctrl+C without a selection: the field empties, and Ctrl+Z brings the text back.
+
+        Like :meth:`Buffer.reset` (the newest line of the history, no suggestions), but the
+        undo stack stays, with the text just taken away on top.
+        """
+        buffer = self.buffer
+        buffer.save_to_undo_stack()
+        undo = list(buffer._undo_stack)
+        buffer.reset()
+        buffer._undo_stack = undo
 
     def _moving(self) -> bool:
         workspace = self.workspace
@@ -824,20 +859,23 @@ class TerminalUI:
 
         # The composer as an ordinary text field: a selection (Shift and the arrows, or the mouse)
         # is copied, cut, deleted or replaced by what is typed or pasted.
-        @keys.add("c-c", filter=has_selection, eager=True)
+        # Only with the field on screen: a selection never acts where it cannot be seen.
+        selected = has_selection & typing
+
+        @keys.add("c-c", filter=selected, eager=True)
         def _copy(event: KeyPressEvent) -> None:
             self.copy_selection(cut=False)
 
-        @keys.add("c-x", filter=has_selection, eager=True)
+        @keys.add("c-x", filter=selected, eager=True)
         def _cut(event: KeyPressEvent) -> None:
             self.copy_selection(cut=True)
 
-        @keys.add("delete", filter=has_selection)
-        @keys.add("backspace", filter=has_selection & typing)
+        @keys.add("delete", filter=selected)
+        @keys.add("backspace", filter=selected)
         def _delete_selection(event: KeyPressEvent) -> None:
             self.buffer.cut_selection()
 
-        @keys.add(Keys.BracketedPaste, filter=has_selection & typing)
+        @keys.add(Keys.BracketedPaste, filter=selected)
         def _paste_over(event: KeyPressEvent) -> None:
             self.buffer.cut_selection()
             self.buffer.insert_text(event.data.replace("\r\n", "\n").replace("\r", "\n"))
@@ -868,10 +906,10 @@ class TerminalUI:
         def _mouse(event: KeyPressEvent) -> object:
             return self.mouse(event.data)
 
-        @keys.add("c-c", filter=~has_selection)
+        @keys.add("c-c", filter=~selected)
         def _interrupt(event: KeyPressEvent) -> None:
             if self.buffer.text:
-                self.buffer.reset()
+                self.clear_field()
                 return
             if workspace.active_turn is not None:
                 workspace.spawn(workspace.cancel())
@@ -887,6 +925,15 @@ class TerminalUI:
         def _quit(event: KeyPressEvent) -> None:
             self.leave()
 
+        # Ctrl+Z takes back the last change in the field, again and again (Ctrl+_ too, as in
+        # prompt_toolkit). The terminal is in raw mode: Ctrl+Z is a key, it never suspends Kira.
+        # It never touches decisions or what was sent (↑ brings that back): during a decision it
+        # does nothing (prompt_toolkit would write the character into the hidden field).
+        @keys.add("c-z")
+        def _undo(event: KeyPressEvent) -> None:
+            if not deciding():
+                self.buffer.undo()
+
         # While a decision is on screen the composer is hidden and nothing typed decides it:
         # writing goes on in the field, a choice needs its key (or ↑↓) and then Enter, and keys
         # count only once the decision has been visible, without typing, for ARM_SECONDS.
@@ -897,6 +944,20 @@ class TerminalUI:
             if event.data and event.data.isprintable():
                 self._release_choice_keys()
                 self.buffer.insert_text(event.data)
+            self._typed()
+
+        @keys.add("delete", filter=deciding)
+        def _delete_while_deciding(event: KeyPressEvent) -> None:
+            # Writing in the hidden field: a character, never a selection that cannot be seen.
+            self.buffer.exit_selection()
+            self.buffer.delete(1)
+            self._typed()
+
+        @keys.add(Keys.BracketedPaste, filter=deciding)
+        def _paste_while_deciding(event: KeyPressEvent) -> None:
+            # Pasted text is writing: it goes into the field whole, and never decides.
+            self._release_choice_keys()
+            self.buffer.insert_text(event.data.replace("\r\n", "\n").replace("\r", "\n"))
             self._typed()
 
         @keys.add("c-h", filter=deciding)
@@ -1068,6 +1129,15 @@ def tidy(text: str) -> str:
     """
     text = FOREIGN_ESCAPE.sub("", UNSAFE_CONTROLS.sub("", text))
     return "\n".join(re.sub(r" +((?:\x1b\[[0-9;]*m)*)$", r"\1", line) for line in text.split("\n"))
+
+
+def escape_wait() -> float:
+    """How long an ESC waits for the rest of its sequence before it counts as the Esc key.
+
+    Over ``ssh`` the pieces of a sequence (an arrow, a mouse report) can arrive apart: a
+    longer wait keeps them together, at the price of a slightly slower Esc.
+    """
+    return 0.25 if os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_TTY") else 0.08
 
 
 def terminal_output() -> Output | None:
