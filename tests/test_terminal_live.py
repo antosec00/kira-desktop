@@ -349,6 +349,32 @@ def test_typing_while_a_decision_arrives_never_decides_it(service):
         screen.close()
 
 
+def test_text_written_before_a_question_is_not_its_answer_unless_confirmed(service):
+    """Guidance being written when Kira asks something: Enter does not silently make it the answer."""
+    call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                              "model": "modello-di-prova", "settings": {"tools": True},
+                                              "handoff": "New session"})
+    screen = Screen(service)
+    try:
+        screen.until("Scrivi a Kira")
+        screen.send("domanda dopo<enter>")
+        screen.read(0.3)
+        screen.send("Blu")  # written for something else; it happens to be a valid answer too
+        screen.until("Che colore preferisci")
+        screen.until("Invio risponde alla domanda")
+        screen.until("prima della domanda")
+        screen.read(1.5)  # long past the wait: still not an answer without a second, informed Enter
+        screen.send("<enter>")
+        screen.until("diventa la risposta")
+        assert "Risposta ricevuta" not in screen.text
+        screen.read(1.5)
+        screen.send("<enter>")
+        screen.until("Risposta ricevuta")
+        screen.until("'Blu'")
+    finally:
+        screen.close()
+
+
 def test_script_mode_says_when_it_uses_a_parent_folders_project(service):
     inner = service["project"] / "pagine"
     inner.mkdir()

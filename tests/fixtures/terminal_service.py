@@ -5,7 +5,8 @@ The provider never contacts anything. What it does depends on the request:
 * "strumenti" / "tools": reads ``contatti.html``, runs ``grep`` (when the project allows
   commands), edits the file (when it allows writing), then answers in Markdown;
 * "decisione" / "approve": asks a Codex-style approval and reports the decision;
-* "domanda" / "question": asks a question with two choices and reports the answer;
+* "domanda" / "question": asks a question with two choices and reports the answer ("dopo" /
+  "later": after a moment);
 * "lento" / "slow": streams slowly until it is stopped or told something during the turn;
 * "errore" / "fail": fails like a provider that refused the request;
 * anything else: a short Markdown answer with a list, a code block and a table.
@@ -84,6 +85,8 @@ class TerminalFixtureBackend:
             await self._stream(ctx, f"Decisione ricevuta: {result.get('decision')}.")
             return {"state": "completed"}
         if "domanda" in prompt or "question" in prompt:
+            if "dopo" in prompt or "later" in prompt:
+                await asyncio.sleep(1.5)
             request = validate_request({"request_id": f"{ctx.run_id}:question", "blocking": True, "questions": [
                 {"id": "colore", "header": "Colore", "question": "Che colore preferisci per il pulsante?",
                  "isOther": False, "options": [{"label": "Arancione", "description": "Il colore di Kira"},

@@ -117,6 +117,8 @@ class TerminalUI:
         self.asked = ""
         self.armed_at = 0.0
         self.choice: str | None = None
+        # Text that was already in the field when a question arrived: written for something else.
+        self.written_before = False
         self.attachments: list[Json] = []
         self.result: str | tuple[str, str] | None = None
         try:
@@ -127,6 +129,7 @@ class TerminalUI:
         self.buffer = Buffer(multiline=True, completer=ThreadedCompleter(ComposerCompleter(workspace)),
                              complete_while_typing=True,
                              history=history, enable_history_search=False)
+        self.buffer.on_text_changed += self._field_changed
         self.app = self._application()
 
     # -- output -----------------------------------------------------------------------------
@@ -205,7 +208,13 @@ class TerminalUI:
             self.asked = current
             self.armed_at = time.monotonic() + ARM_SECONDS
             self.choice = None
+            self.written_before = current.startswith("question:") and bool(self.buffer.text.strip())
         return current
+
+    def _field_changed(self, _buffer: Buffer) -> None:
+        """An emptied field holds nothing written before the question any more."""
+        if not self.buffer.text.strip():
+            self.written_before = False
 
     def armed(self) -> bool:
         return bool(self._asked()) and time.monotonic() >= self.armed_at
@@ -267,6 +276,9 @@ class TerminalUI:
                             out.append(("class:status", "  " + str(option["description"])))
                         out.append(("", "\n"))
             out.append(("class:status", tr("Scrivi la risposta (o il numero della scelta) e premi Invio.")))
+            if self.written_before:
+                out.append(("class:status.warning", "\n" + tr("Il testo nel campo l'hai scritto prima della domanda: "
+                                                               "Invio lo manderebbe come risposta.")))
         return out
 
     def status_text(self) -> StyleAndTextTuples:
@@ -284,10 +296,14 @@ class TerminalUI:
             out.append(("class:status.busy", f"{frame} {label}"))
             if seconds:
                 out.append(("class:status", f" · {seconds} s"))
-            # While a decision waits, Enter confirms it: it does not send guidance.
-            hints = (tr("Esc interrompe · Invio manda indicazioni")
-                     if workspace.backend in STEERING and not (turn is not None and turn.approval)
-                     else tr("Esc interrompe"))
+            # While a decision or a question waits, Enter confirms or answers it: it sends no guidance.
+            if turn is not None and turn.approval:
+                hints = tr("Esc interrompe")
+            elif turn is not None and turn.question:
+                hints = tr("Invio risponde alla domanda · Esc interrompe")
+            else:
+                hints = (tr("Esc interrompe · Invio manda indicazioni") if workspace.backend in STEERING
+                         else tr("Esc interrompe"))
         else:
             out.append(("class:status", permission_label(str(workspace.project.get("permission", "")))
                         if workspace.project else ""))
@@ -360,10 +376,12 @@ class TerminalUI:
             if not text.strip() and not self.attachments:
                 return
             turn = workspace.active_turn
-            if turn is not None and turn.question and not self.armed():
-                # The question has only just appeared, or the person was still typing: not an answer yet.
+            if turn is not None and turn.question and (not self.armed() or self.written_before):
+                # The question has only just appeared, the person was still typing, or the text was
+                # written before the question (as guidance, say): not an answer until it is clear.
                 self._typed()
-                workspace.problem = tr("Kira ti ha appena fatto una domanda: leggila, poi premi di nuovo Invio.")
+                self.written_before = False
+                workspace.problem = tr("Il testo nel campo diventa la risposta: premi di nuovo Invio per mandarlo.")
                 return
             self.buffer.append_to_history()
             self.buffer.reset()
