@@ -724,9 +724,16 @@ async def test_a_sign_in_that_no_longer_works_has_its_own_code(tmp_path, fake, e
     assert result["outcome"] == {"error_code": "CODEX_AUTH_REQUIRED"}
 
 
-async def test_other_codex_failures_keep_no_sign_in_code(tmp_path, fake):
-    fake.queued = [event("turn/completed", turn={"id": "turn-fixture", "status": "failed", "error": {
-        "message": "You've hit your usage limit", "codexErrorInfo": "usageLimitExceeded"}})]
+@pytest.mark.parametrize("error", [
+    {"message": "You've hit your usage limit", "codexErrorInfo": "usageLimitExceeded"},
+    # An MCP server's own sign-in, and a line of a configuration file: not Codex's account.
+    {"message": "MCP client for `github` failed to start: 401 Unauthorized"},
+    {"message": "failed at line 401 of config.toml"},
+    # Codex's code says what failed: its words do not change it.
+    {"message": "unauthorized (401) from a tool", "codexErrorInfo": "other"},
+])
+async def test_other_codex_failures_keep_no_sign_in_code(tmp_path, fake, error):
+    fake.queued = [event("turn/completed", turn={"id": "turn-fixture", "status": "failed", "error": error})]
     ctx, _, _, _ = context(tmp_path)
     result = await codex.CodexBackend().run(ctx)
     assert result["state"] == "failed" and "outcome" not in result

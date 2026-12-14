@@ -111,9 +111,13 @@ def _observed_item_ok(item: Json) -> bool:
 
 
 #: Codex's words when its sign-in no longer works (expired, revoked, refresh refused). Its own
-#: code (``codexErrorInfo``) comes first; the words cover errors that carry no code.
+#: code (``codexErrorInfo``) comes first; the words count only for errors that carry no code.
 AUTH_FAILURE_WORDS = re.compile(r"\b401\b|unauthori[sz]ed|refresh token|log out and sign in|sign in again"
                                 r"|invalid_grant|token (?:has )?expired", re.IGNORECASE)
+#: Errors about something else that can carry the same words: an MCP server's own sign-in, a
+#: line of a configuration file.
+NOT_THE_SIGN_IN = re.compile(r"\bMCP\b|\.toml\b|\bconfig(?:uration)?(?: file)?\b|\bat line \d+|\bline \d+ of\b",
+                             re.IGNORECASE)
 CODEX_AUTH_REQUIRED = "CODEX_AUTH_REQUIRED"
 
 
@@ -126,8 +130,11 @@ def auth_failure(error: Any) -> bool:
         if isinstance(info, dict) and any(isinstance(value, dict) and value.get("httpStatusCode") == 401
                                           for value in info.values()):
             return True
+        if info is not None:
+            return False  # Codex said what failed, and it is not the sign-in
         error = error.get("message")
-    return isinstance(error, str) and bool(AUTH_FAILURE_WORDS.search(error))
+    return (isinstance(error, str) and bool(AUTH_FAILURE_WORDS.search(error))
+            and not NOT_THE_SIGN_IN.search(error))
 
 
 def auth_outcome(error: Any) -> Json:
