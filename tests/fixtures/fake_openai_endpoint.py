@@ -84,7 +84,9 @@ def plan(body: dict) -> tuple[list[dict], str]:
                                                 "content": content.replace('"/contatto"', '"/contatti.html"'),
                                                 "expected_sha256": read["sha256"]}), "tool_calls"
         if "run_command" not in done and "run_command" in tools:
-            return tool_call("run_command", {"argv": ["grep", "-n", "href", "contatti.html"],
+            search = ["findstr", "/n", "href", "contatti.html"] if os.name == "nt" else [
+                "grep", "-n", "href", "contatti.html"]
+            return tool_call("run_command", {"argv": search,
                                              "description": "Cerca i link nella pagina"}), "tool_calls"
     words = re.findall(r"\S+\s*|\n", ANSWER)
     return [{"content": "".join(words[index:index + 3])} for index in range(0, len(words), 3)], "stop"
