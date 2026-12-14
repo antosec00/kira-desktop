@@ -516,7 +516,7 @@ class Workspace:
         if getattr(turn, "_error_shown", False):
             return
         presentation = run_error_presentation(turn.run, "", fallback_backend=str(self.session.get("backend") or ""),
-                                              fallback_model=self.model, report=False)
+                                              fallback_model=self.model, report=False, terminal=True)
         turn._error_shown = True  # type: ignore[attr-defined]
         if not presentation.get("visible"):
             if turn.state == "cancelled" and not turn.replay:

@@ -8,7 +8,8 @@ from typing import Any
 from kira import __version__
 from kira.ui.presentation import tr
 from kira.ui.local_runs import failure_summary as local_answer_summary
-from kira.ui.service_errors import claude_api_error_summary, local_engine_error_summary, restart_summary
+from kira.ui.service_errors import (claude_api_error_summary, codex_error_summary, local_engine_error_summary,
+                                    restart_summary)
 
 Json = dict[str, Any]
 MAX_ERROR_PREVIEW = 360
@@ -107,11 +108,14 @@ def run_error_presentation(
     installation_id: str = "",
     restart_reason: str = "",
     report: bool = True,
+    terminal: bool = False,
 ) -> Json:
     """Derive labels from durable state without interpreting provider prose.
 
     ``report=False`` leaves out the error report's preview, which needs the window's
     updater (Qt): Kira Terminal shows the same texts without a report.
+
+    ``terminal`` picks the instructions of Kira Terminal (commands) instead of the window's.
 
     ``restart_reason`` is the service's word (``out_of_memory``, ``unexpected``)
     when systemd restarted it on its own and this run ended with that stop.
@@ -132,10 +136,14 @@ def run_error_presentation(
     local = local_engine_error_summary(outcome.get("error_code")) if isinstance(outcome, dict) else None
     # The Claude API's codes: a translated explanation instead of the provider's English.
     claude = claude_api_error_summary(outcome.get("error_code"), outcome) if isinstance(outcome, dict) else None
+    # Codex's sign-in no longer valid: what happened and how to sign in again; its words stay below.
+    codex = codex_error_summary(outcome.get("error_code"), terminal=terminal) if isinstance(outcome, dict) else None
     if restarted:
         summary = restarted
     elif claude:
         summary = claude
+    elif codex:
+        summary = codex
     elif long_answer:
         summary = long_answer
     elif type(status) is int and status == 503:

@@ -253,9 +253,11 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
     error = None
     if not ok:
         presentation = run_error_presentation(turn.run, "", fallback_backend=workspace.backend,
-                                              fallback_model=workspace.model, report=False)
-        message = "\n".join(str(part) for part in (presentation.get("title"), presentation.get("summary"))
-                            if part) or rd_state(turn.state)
+                                              fallback_model=workspace.model, report=False, terminal=True)
+        # The explanation, then the provider's own words as a detail.
+        message = "\n".join(dict.fromkeys(str(part) for part in (presentation.get("title"), presentation.get("summary"),
+                                                                  presentation.get("errorPreview")) if part)) \
+            or rd_state(turn.state)
         outcome = turn.run.get("outcome")
         error_code = outcome.get("error_code") if isinstance(outcome, dict) else None
         error = {"code": str(error_code or turn.state.upper()), "message": message}

@@ -55,6 +55,17 @@ def local_engine_error_summary(code: Any) -> str | None:
     return None
 
 
+def codex_error_summary(code: Any, *, terminal: bool = False) -> str | None:
+    """Codex's stable failure codes (``CODEX_*``), with what to do in this interface."""
+    if code != "CODEX_AUTH_REQUIRED":
+        return None
+    what = tr("L’accesso a Codex non vale più (scaduto o revocato), anche se Codex può dirsi ancora collegato: "
+              "Kira non può usare il tuo account ChatGPT finché non accedi di nuovo.")
+    how = (tr("Scrivi /provider, scegli Codex e premi Ctrl+A.") if terminal
+           else tr("Apri Modelli, scegli Codex e premi «Accedi con Codex»."))
+    return join_ui([what, how], " ")
+
+
 def claude_api_error_summary(code: Any, details: Any = None) -> str | None:
     """Explain the Claude API's codes (``CLAUDE_API_*``): never the library's English text."""
     if not isinstance(code, str) or not code.startswith("CLAUDE_API_"):

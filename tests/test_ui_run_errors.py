@@ -311,3 +311,17 @@ def test_run_error_report_requires_preview_confirmation_and_locks_per_error(work
     finally:
         close_engine(engine, window)
 
+
+
+def test_an_expired_codex_sign_in_says_what_to_do_in_each_interface():
+    run = {"id": "run-codex", "state": "failed", "backend": "codex",
+           "error": "workspace routing discovery unauthorized (401)",
+           "outcome": {"error_code": "CODEX_AUTH_REQUIRED"}}
+    window = run_error_presentation(run, "", report=False)
+    terminal = run_error_presentation(run, "", report=False, terminal=True)
+    for shown in (window, terminal):
+        assert "L’accesso a Codex non vale più" in str(shown["summary"])
+        # Codex's own words stay below, as a detail.
+        assert shown["errorPreview"] == "workspace routing discovery unauthorized (401)"
+    assert "«Accedi con Codex»" in str(window["summary"]) and "/provider" not in str(window["summary"])
+    assert "/provider" in str(terminal["summary"]) and "Ctrl+A" in str(terminal["summary"])

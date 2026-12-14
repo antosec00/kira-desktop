@@ -110,6 +110,31 @@ def _observed_item_ok(item: Json) -> bool:
     return item.get("success") is not False
 
 
+#: Codex's words when its sign-in no longer works (expired, revoked, refresh refused). Its own
+#: code (``codexErrorInfo``) comes first; the words cover errors that carry no code.
+AUTH_FAILURE_WORDS = re.compile(r"\b401\b|unauthori[sz]ed|refresh token|log out and sign in|sign in again"
+                                r"|invalid_grant|token (?:has )?expired", re.IGNORECASE)
+CODEX_AUTH_REQUIRED = "CODEX_AUTH_REQUIRED"
+
+
+def auth_failure(error: Any) -> bool:
+    """True when Codex failed because its account sign-in is not valid any more."""
+    if isinstance(error, dict):
+        info = error.get("codexErrorInfo")
+        if info == "unauthorized":
+            return True
+        if isinstance(info, dict) and any(isinstance(value, dict) and value.get("httpStatusCode") == 401
+                                          for value in info.values()):
+            return True
+        error = error.get("message")
+    return isinstance(error, str) and bool(AUTH_FAILURE_WORDS.search(error))
+
+
+def auth_outcome(error: Any) -> Json:
+    """The failure's stable code for the interfaces, which explain it with what to do."""
+    return {"outcome": {"error_code": CODEX_AUTH_REQUIRED}} if auth_failure(error) else {}
+
+
 class ProtocolError(Exception):
     """Codex did not provide a trustworthy protocol result."""
 
@@ -802,7 +827,7 @@ class CodexBackend:
             if ctx.cancel.is_set() and not turn_started:
                 return {"state": "cancelled", "outcome": {"started": False}}
             return {"state": "interrupted" if turn_started else "failed",
-                    "error": f"{type(exc).__name__}: {str(exc)[:1000]}"}
+                    "error": f"{type(exc).__name__}: {str(exc)[:1000]}", **auth_outcome(str(exc))}
         finally:
             control_active = False
             try:
@@ -1406,8 +1431,9 @@ class CodexBackend:
                         return {"state": "cancelled" if interrupted else "interrupted",
                                 "outcome": {"provider_status": status,
                                             "interruption_confirmed": True}}
-                    return {"state": "failed", "error": (terminal.get("error") or {}).get(
-                        "message", f"Codex terminal status: {status}")}
+                    error = terminal.get("error") or {}
+                    return {"state": "failed", "error": error.get("message", f"Codex terminal status: {status}"),
+                            **auth_outcome(error)}
         finally:
             await summaries.finish()
             cancel_wait.cancel()

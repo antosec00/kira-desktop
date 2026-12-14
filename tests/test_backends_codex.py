@@ -638,3 +638,24 @@ async def test_empty_folders_left_by_the_codex_sandbox_are_removed(tmp_path, uni
     assert (await codex.CodexBackend().run(ctx))["state"] == "completed"
     assert sorted(entry.name for entry in tmp_path.iterdir()) == [".aws", ".git"]
     assert (tmp_path / ".git" / "HEAD").exists() and (tmp_path / ".aws" / "kept.txt").exists()
+
+
+@pytest.mark.parametrize("error", [
+    {"message": "workspace routing discovery unauthorized (401)"},
+    {"message": "Request failed", "codexErrorInfo": "unauthorized"},
+    {"message": "stream failed", "codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 401}}},
+])
+async def test_a_sign_in_that_no_longer_works_has_its_own_code(tmp_path, fake, error):
+    fake.queued = [event("turn/completed", turn={"id": "turn-fixture", "status": "failed", "error": error})]
+    ctx, _, _, _ = context(tmp_path)
+    result = await codex.CodexBackend().run(ctx)
+    assert result["state"] == "failed" and result["error"] == error["message"]
+    assert result["outcome"] == {"error_code": "CODEX_AUTH_REQUIRED"}
+
+
+async def test_other_codex_failures_keep_no_sign_in_code(tmp_path, fake):
+    fake.queued = [event("turn/completed", turn={"id": "turn-fixture", "status": "failed", "error": {
+        "message": "You've hit your usage limit", "codexErrorInfo": "usageLimitExceeded"}})]
+    ctx, _, _, _ = context(tmp_path)
+    result = await codex.CodexBackend().run(ctx)
+    assert result["state"] == "failed" and "outcome" not in result
