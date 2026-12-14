@@ -765,3 +765,29 @@ def test_sequences_from_outside_never_reach_the_terminal(service):
         assert not _foreign(screen.raw), _foreign(screen.raw)
     finally:
         screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals and these signals are POSIX")
+@pytest.mark.parametrize("number", ["SIGTERM", "SIGHUP"])
+def test_closed_from_outside_while_kira_works_gives_the_tab_back(service, number):
+    import signal
+
+    call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                              "model": "modello-di-prova", "settings": {"tools": True},
+                                              "handoff": "New session"})
+    screen = Screen(service, "-c", env={"WT_SESSION": "prova"})
+    try:
+        screen.until("Scrivi a Kira")
+        screen.send("pausa 20<enter>")
+        screen.until("Kira · lavora")
+        screen.read(0.5)
+        mark = len(screen.raw)
+        screen.process.send_signal(getattr(signal, number))
+        screen.process.wait(timeout=10)
+        screen.read(0.5)
+        after = screen.raw[mark:]
+        assert b"\x1b]9;4;0;0\x07" in after and b"\x1b]2;\x07" in after and b"\x1b[23;0t" in after, after
+        assert after.rfind(b"\x1b]2;\x07") > after.rfind(b"Kira \xc2\xb7 lavora")
+        assert screen.process.returncode == -getattr(signal, number)
+    finally:
+        screen.close()

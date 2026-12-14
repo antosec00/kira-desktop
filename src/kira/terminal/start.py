@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
 import shutil
+import signal
 import sys
 import textwrap
+from collections.abc import Callable
 from pathlib import Path
 
 from prompt_toolkit import PromptSession
@@ -125,6 +128,7 @@ async def run_interactive(*, continue_last: bool) -> int:
         return 1
     workspace = Workspace(connection, renderer, commit=commit, changed=changed)
     ui = holder["ui"] = TerminalUI(workspace, renderer, history_path(workspace))
+    closing = close_on_signals(ui)
     watcher: asyncio.Task | None = None
     try:
         if workspace.first_start:
@@ -175,12 +179,42 @@ async def run_interactive(*, continue_last: bool) -> int:
         return 1
     finally:
         ui.signals.restore()
+        closing()
         if watcher is not None:
             watcher.cancel()
             with contextlib.suppress(BaseException):
                 await watcher
         await workspace.close()
         await connection.close()
+
+
+def close_on_signals(ui: TerminalUI) -> Callable[[], None]:
+    """Closed from outside (SIGTERM, SIGHUP: ``kill``, the window closed): the tab is given back first.
+
+    The tab's title and Windows Terminal's progress ring are put back as on a normal exit; then
+    the signal does what it always does. Returns what removes the handlers (POSIX only).
+    """
+    loop = asyncio.get_running_loop()
+    handled: list[signal.Signals] = []
+
+    def closed(number: signal.Signals) -> None:
+        ui.signals.restore()
+        signal.signal(number, signal.SIG_DFL)
+        os.kill(os.getpid(), number)
+
+    for number in (getattr(signal, "SIGTERM", None), getattr(signal, "SIGHUP", None)):
+        if number is None:
+            continue
+        with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
+            loop.add_signal_handler(number, closed, number)
+            handled.append(number)
+
+    def remove() -> None:
+        for number in handled:
+            with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
+                loop.remove_signal_handler(number)
+
+    return remove
 
 
 def welcome(session: dict) -> RenderableType:
