@@ -825,7 +825,8 @@ async def help_panel(ui: TerminalUI) -> None:
     rows.append(Text(tr("Aspetto"), style=f"bold {rd.ACCENT}"))
     rows.append(Text(tr("  La scheda del terminale dice «Kira · lavora», «Kira · aspetta te» o «Kira · finito»; "
                         "in Windows Terminal gira anche il cerchio di avanzamento.")))
-    rows.append(Text(tr("  /suono: un suono quando un lavoro di oltre 30 secondi finisce (acceso di serie).")))
+    rows.append(Text(tr("  /suono: un suono quando, dopo oltre 30 secondi di lavoro, Kira finisce o aspetta una tua "
+                        "decisione; non se la fermi tu (acceso di serie).")))
     rows.append(Text(tr("  /animazioni: accende o spegne le animazioni; anche con {name}=0 all’avvio.",
                         name="KIRA_TERMINAL_ANIMATIONS")))
     rows.append(Text(""))

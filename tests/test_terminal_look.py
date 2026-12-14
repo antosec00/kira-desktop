@@ -291,7 +291,7 @@ def test_a_long_job_ends_with_a_sound_unless_it_is_off(tmp_path):
     turn.finished = 100.0 + 90
     ui._turn_end(turn, None)
     assert output.data.count("\a") == 1
-    assert json.loads((tmp_path / "terminal.json").read_text()) == {"alert": False, "animations": True}
+    assert json.loads((tmp_path / "terminal.json").read_text()) == {"alert": False}
 
 
 def test_the_closing_line_waits_for_the_sparks_but_never_falls_behind(tmp_path, monkeypatch):
@@ -532,3 +532,53 @@ def test_two_terminals_saving_settings_change_only_their_own_key(tmp_path, monke
     (other / settings.FILE).mkdir()
     assert not settings.TerminalSettings(other).set("alert", False)
     assert [path.name for path in other.iterdir()] == [settings.FILE]
+
+
+def bells(data: str) -> int:
+    """Sounds written, not counting the BEL that ends a title."""
+    import re
+
+    return re.sub(r"\x1b\][^\x07]*\x07", "", data).count("\a")
+
+
+def test_no_sound_when_stopped_and_one_when_a_long_job_stops_for_a_decision(tmp_path, monkeypatch):
+    renderer = render.Renderer(width=80, color=False)
+    workspace = fake_workspace(tmp_path)
+    ui = TerminalUI(workspace, renderer, None)  # type: ignore[arg-type]
+    output = FakeOutput()
+    ui.signals = signals.TabSignals(output, enabled=True, windows_terminal=False)
+    clock = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    # Stopped with Esc or Ctrl+C after 40 s: whoever stopped it is there.
+    stopped = chat.Turn({"id": "a", "state": "running"}, renderer, lambda _block: None)
+    stopped.started, stopped.finished, stopped.state = 1000.0, 1040.0, "cancelled"
+    ui._turn_end(stopped, None)
+    assert bells(output.data) == 0
+    # 40 s of work, then a decision: the same sound, once.
+    turn = chat.Turn({"id": "b", "state": "running"}, renderer, lambda _block: None)
+    turn.started = clock[0] = 2000.0
+    workspace.active_turn = turn
+    ui._follow_tab()
+    clock[0] = 2040.0
+    turn.approval = {"approval_id": "x", "command": "ls"}
+    ui._follow_tab()
+    ui._follow_tab()
+    assert bells(output.data) == 1
+    # Decided at 2100; the turn ends 10 s later: the wait does not count, no second sound.
+    clock[0] = 2100.0
+    turn.approval = {}
+    ui._follow_tab()
+    clock[0] = 2110.0
+    turn.state, turn.finished = "completed", 2110.0
+    workspace.active_turn = None
+    ui._turn_end(turn, None)
+    assert bells(output.data) == 1
+    # A short job that asks a decision: no sound.
+    quick = chat.Turn({"id": "c", "state": "running"}, renderer, lambda _block: None)
+    quick.started = clock[0] = 3000.0
+    workspace.active_turn = quick
+    ui._follow_tab()
+    clock[0] = 3005.0
+    quick.question = {"request_id": "q", "questions": []}
+    ui._follow_tab()
+    assert bells(output.data) == 1

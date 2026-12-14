@@ -1,6 +1,6 @@
 {
   "  /animazioni: accende o spegne le animazioni; anche con {name}=0 all’avvio.": "  /animations: turns the animations on or off; also with {name}=0 at start.",
-  "  /suono: un suono quando un lavoro di oltre 30 secondi finisce (acceso di serie).": "  /sound: a sound when a job of more than 30 seconds ends (on by default).",
+  "  /suono: un suono quando, dopo oltre 30 secondi di lavoro, Kira finisce o aspetta una tua decisione; non se la fermi tu (acceso di serie).": "  /sound: a sound when, after more than 30 seconds of work, Kira finishes or waits for your decision; not when you stop it (on by default).",
   "  @file:percorso, @folder:percorso, @git, @git:log, @web: come nella finestra.": "  @file:path, @folder:path, @git, @git:log, @web: as in the window.",
   "  La scheda del terminale dice «Kira · lavora», «Kira · aspetta te» o «Kira · finito»; in Windows Terminal gira anche il cerchio di avanzamento.": "  The terminal tab says «Kira · working», «Kira · waiting for you» or «Kira · done»; in Windows Terminal the progress ring turns too.",
   "(cartella del profilo di Kira)": "(Kira profile folder)",

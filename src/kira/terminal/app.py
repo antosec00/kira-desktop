@@ -141,6 +141,11 @@ class TerminalUI:
         self.signals = TabSignals(self.output, enabled=look.sequences_allowed())
         # The closing line of the last turn waits while its sparks fade (only in the redrawn area).
         self.finale: RenderableType | None = None
+        # Since when Kira has worked without waiting for whoever uses it (the start of the turn,
+        # or the last decision or answer): the sound counts this time, not the waiting.
+        self._worked_turn: Turn | None = None
+        self._worked_from = 0.0
+        self._waiting = False
         self.sparks_from = 0.0
         self.sparks_until = 0.0
         self._wake = asyncio.Event()
@@ -497,22 +502,39 @@ class TerminalUI:
             await asyncio.sleep(1 / look.FRAMES_PER_SECOND if self.motion else 1.0)
 
     def _follow_tab(self) -> None:
-        """The tab's title and progress ring follow what Kira does."""
+        """The tab's title and progress ring follow what Kira does; a sound when a long job stops for you."""
         workspace = self.workspace
         turn = workspace.active_turn
-        if turn is not None and (turn.approval or turn.question):
+        waiting = turn is not None and bool(turn.approval or turn.question)
+        if turn is not None:
+            now = time.monotonic()
+            if self._worked_turn is not turn:
+                self._worked_turn, self._worked_from = turn, turn.started or now
+            if waiting and not self._waiting and turn.started and now - self._worked_from >= ALERT_SECONDS:
+                self._alert()  # Kira worked a long time and now waits for a decision or an answer
+            elif self._waiting and not waiting:
+                self._worked_from = now  # decided: the time counts again from here
+        self._waiting = waiting
+        if waiting:
             self.signals.show(WAITING)
         elif turn is not None or workspace.sending:
             self.signals.show(BUSY)
         elif self.signals.state in {BUSY, WAITING}:
             self.signals.show(DONE)
 
+    def _alert(self) -> None:
+        if self.settings.alert:
+            self.signals.bell()
+
     def _turn_end(self, turn: Turn, finale: RenderableType | None) -> None:
         """A turn seen here ended: the tab, the sound after a long job, the sparks and «Fatto»."""
         self._follow_tab()
-        duration = (turn.finished or time.monotonic()) - turn.started if turn.started else 0.0
-        if self.settings.alert and duration >= ALERT_SECONDS:
-            self.signals.bell()
+        worked_from = self._worked_from if self._worked_turn is turn else turn.started
+        worked = (turn.finished or time.monotonic()) - worked_from if turn.started else 0.0
+        # Stopped by whoever uses Kira (Esc, Ctrl+C, the window): they are there, no sound.
+        if turn.state != "cancelled" and worked >= ALERT_SECONDS:
+            self._alert()
+        self._worked_turn, self._waiting = None, False
         if finale is None:
             return
         if self.motion and self.inline_running:
