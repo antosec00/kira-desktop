@@ -42,6 +42,7 @@ from kira.ui.claude_api_account import ClaudeApiAccountController, credential_te
 from kira.ui.endpoint_account import EndpointAccountController
 from kira.ui.kira_local import KiraLocalController, progress_text as kira_local_progress
 from kira.ui.local_runs import is_progress as local_progress_event, progress_text as local_progress_text
+from kira.ui.notices import ROUTINE_NOTICES, routine_notice  # noqa: F401 - shared with Kira Terminal
 from kira.ui.external_links import BrowserLauncher, BrowserOpenResult
 from kira.ui.account_usage import AccountUsageController
 from kira.ui.workbench_controller import WorkbenchController, guidance_label
@@ -165,25 +166,6 @@ def preference_error_text(error: str) -> str:
         "Preferences directory must not be a symlink": tr("La cartella delle preferenze non può essere un collegamento."),
         "Preferences directory must belong to this user": tr("La cartella delle preferenze non appartiene al tuo utente."),
     }.get(error, error)
-
-
-# Routine provider and service acknowledgements stay in the run's events and in
-# the full export; the chat shows them only when they carry a warning or error.
-ROUTINE_NOTICES = frozenset({
-    "Codex session configured", "Claude Code session configured", "DeepSeek Web response received",
-    "Approval decision received", "Project tool test progress",
-    "Claude Code handled a queued notification before this prompt",
-})
-
-
-def routine_notice(message: Any) -> bool:
-    if not isinstance(message, str):
-        return False
-    # Ollama-style tool acknowledgements carry the provider name.
-    return (message in ROUTINE_NOTICES
-            or message.endswith((" tool probe passed", " tool results returned to model"))
-            or (message.startswith("Verifying ")
-                and message.endswith(" tool calling with a side-effect-free probe")))
 
 
 def formatted(value: Any) -> str:

@@ -2,6 +2,7 @@
 
 import json
 import re
+import sys
 from typing import Any
 
 from kira import __version__
@@ -105,8 +106,12 @@ def run_error_presentation(
     reported_code: str = "",
     installation_id: str = "",
     restart_reason: str = "",
+    report: bool = True,
 ) -> Json:
     """Derive labels from durable state without interpreting provider prose.
+
+    ``report=False`` leaves out the error report's preview, which needs the window's
+    updater (Qt): Kira Terminal shows the same texts without a report.
 
     ``restart_reason`` is the service's word (``out_of_memory``, ``unexpected``)
     when systemd restarted it on its own and this run ended with that stop.
@@ -136,7 +141,8 @@ def run_error_presentation(
     elif type(status) is int and status == 503:
         summary = tr("Il provider non era disponibile per questa richiesta (HTTP 503).")
     elif (local and isinstance(outcome, dict) and outcome.get("error_code") == "LOCAL_PLAN_REFUSED"
-          and isinstance(outcome.get("plan"), dict)):
+          and isinstance(outcome.get("plan"), dict) and "PySide6.QtCore" in sys.modules):
+        # (Without Qt, as in Kira Terminal, the stable code's explanation below is shown.)
         # «Do not start»: the numbers and the alternatives, in the interface language.
         from kira.ui.kira_local import refusal_text
         summary = refusal_text(str(run.get("model") or fallback_model or ""), outcome["plan"])
@@ -174,7 +180,7 @@ def run_error_presentation(
         model=model,
         code=code,
         installation_id=clean_install_id,
-    )
+    ) if report else ""
     clean_reported_code = str(reported_code or "").strip()
     return {
         "visible": True,
