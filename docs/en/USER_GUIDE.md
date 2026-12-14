@@ -132,23 +132,34 @@ The text field works like an ordinary text field. **Shift+arrows** select, with
 **Ctrl+Shift+←/→** by words and **Shift+Home/End** to the edge; with the mouse a
 click moves the cursor, dragging selects and a double click selects a word. With
 text selected, typing or pasting (the terminal's **Ctrl+V**) replaces it,
-**Backspace** and **Del** delete it, **Ctrl+C** copies it and **Ctrl+X** cuts it
-(**Ctrl+Y** puts it back); without a selection **Ctrl+C** works as before.
-**Esc** clears the selection and, while Kira works, stops it: **Esc** always
-stops Kira. Copies go to the clipboard through OSC 52, which Windows Terminal
+**Backspace** and **Del** delete it, **Ctrl+C** copies it and the selection
+stays (a second **Ctrl+C** copies again), **Ctrl+X** cuts it (**Ctrl+Y** puts it
+back). Without a selection **Ctrl+C** empties the field, and **Ctrl+Z** brings it
+back as it was; with the field empty, while Kira works, it stops it, and twice
+in a row it quits. **Ctrl+Z** undoes the last change in the field, again and
+again; it never touches decisions or messages already sent (**↑** brings those
+back). **Esc** clears the selection and, while Kira works, stops it: **Esc**
+always stops Kira. Copies go to the clipboard through OSC 52, which Windows Terminal
 understands; on a Linux desktop also through `wl-copy`, `xclip` or `xsel`, when
 they are there. Kira says «Copied» only when it knows (Windows Terminal, or the
 system's tool succeeded); otherwise it says the text is on the clipboard only if
 the terminal handles it.
 
-The wheel always scrolls the terminal's history: Kira leaves it the mouse, and so
-does a click on the conversation, so you select and copy it by dragging as
-usual; the first key you press brings the mouse back to the field. Windows
-Terminal's **Shift+drag** and **Shift+wheel** always work. The first right click
-(which pastes in Windows Terminal) also leaves the mouse to the terminal: the
-second one pastes, and **Ctrl+V** always does. `/mouse no` always leaves the
-mouse to the terminal (**Shift+arrows** still select in the field); `/mouse yes`
-turns it back on, and it is on by default.
+The wheel scrolls the terminal's history, but its first notch does not scroll:
+it leaves the mouse to the terminal, and the next notches scroll. A click on the
+conversation does the same, so you select and copy it by dragging as usual; the
+first key you press brings the mouse back to the field. Windows Terminal's
+**Shift+drag** and **Shift+wheel** always work. The first right click (which
+pastes in Windows Terminal) also leaves the mouse to the terminal and does not
+paste: a second one is needed, or **Ctrl+V**, which always pastes. `/mouse no`
+always leaves the mouse to the terminal (**Shift+arrows** still select in the
+field); `/mouse yes` turns it back on, and it is on by default. Over `ssh` on a
+slow network a drag may arrive broken: if it happens, `/mouse no`. If Kira
+Terminal is closed by force (`kill -9`) and the terminal keeps the mouse on
+(clicks write odd characters), the `reset` command fixes it.
+
+The field stays usable down to 20 columns; in a narrower terminal a line asks
+to widen it.
 
 While Kira works, the status line says what it is doing (reading, running,
 writing), for how many seconds and, with Kira Cloud, the month's quota. At rest
@@ -185,20 +196,28 @@ once, **a** always, where the window offers it, **n** decline) or **↑↓**, th
 sums up the request (command, why, folder): a long path goes on the next line;
 the command takes at most three lines, the reason four and the folder two, and
 the box says how many are left out. In a low terminal the rows get shorter
-still, so the choices are always on screen; **Ctrl+O** shows all the details.
+still, so the choices, how to choose and the border are always on screen:
+below 12 rows the notes take one line each and, if need be, the reason and the
+folder make room (counted among the lines left out); **Ctrl+O** shows all the
+details.
 
 Only Kira sets colors. Control sequences that come from outside (from a model,
 a command's output, a file or a title) are removed before they are shown, so
 they cannot change the title or the clipboard, or hide a part of a command.
 When the decision's box removes any, it says so: **Ctrl+O** shows the request
-as it is.
+as it is. The characters that change the direction of the text (which some
+terminals could use to show a part of a command in another order) are removed
+too. In a decision's box, instead, every invisible character (text direction,
+zero width and the like) shows as a yellow mark, for example `‹U+202E›`, with a
+note: what you see is exactly what will run.
 
 `kira -p "request"` sends one request and prints the answer, for scripts; with
 `--json` it prints one JSON object. In this mode the decisions Kira asks for
 are declined, unless `--allow` is given. When the output goes to a pipe or a
 file, the answer arrives unchanged, byte for byte; when it goes straight to the
 terminal, Kira removes control sequences and control characters (but newline
-and tab), and does the same with error messages. To get the exact bytes on
+and tab), and does the same with error messages (and with the characters that
+change the direction of the text). To get the exact bytes on
 screen, go through a pipe, for example `kira -p "request" | cat`. With
 `--json` control characters are written as `\u…`: whoever reads the JSON gets
 the same characters.

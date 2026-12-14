@@ -134,22 +134,34 @@ selezionano, con **Ctrl+Maiusc+←/→** per parole e **Maiusc+Home/Fine** fino 
 bordo; col mouse un clic sposta il cursore, trascinare seleziona e un doppio
 clic seleziona una parola. Con del testo selezionato, scrivere o incollare
 (**Ctrl+V** del terminale) lo sostituisce, **Backspace** e **Canc** lo
-cancellano, **Ctrl+C** lo copia e **Ctrl+X** lo taglia (**Ctrl+Y** lo rimette);
-senza selezione **Ctrl+C** fa come prima. **Esc** toglie la selezione e, mentre
-Kira lavora, la ferma: per fermarla c'è sempre **Esc**. La copia va negli
+cancellano, **Ctrl+C** lo copia e la selezione resta (un secondo **Ctrl+C**
+copia di nuovo), **Ctrl+X** lo taglia (**Ctrl+Y** lo rimette). Senza selezione
+**Ctrl+C** svuota il campo, e **Ctrl+Z** lo rimette com'era; a campo vuoto,
+mentre Kira lavora, la ferma, e due volte di fila esce. **Ctrl+Z** annulla
+l'ultima modifica nel campo, anche più volte; non tocca le decisioni né i
+messaggi già mandati (per quelli c'è **↑**). **Esc** toglie la selezione e,
+mentre Kira lavora, la ferma: per fermarla c'è sempre **Esc**. La copia va negli
 appunti con OSC 52, che Windows Terminal capisce; su un desktop Linux anche con
 `wl-copy`, `xclip` o `xsel`, se ci sono. Kira dice «Copiato» solo quando lo sa
 (Windows Terminal, o lo strumento del sistema riuscito); altrimenti dice che il
 testo è negli appunti solo se il terminale li gestisce.
 
-La rotellina scorre sempre la cronologia del terminale: Kira gli lascia il
-mouse, e lo stesso fa un clic sulla conversazione, così la selezioni e la copi
-trascinando come al solito; il primo tasto che premi riporta il mouse al campo.
+La rotellina scorre la cronologia del terminale, ma la prima tacca non scorre:
+serve a lasciare il mouse al terminale, e le tacche dopo scorrono. Lo stesso fa
+un clic sulla conversazione, così la selezioni e la copi trascinando come al
+solito; il primo tasto che premi riporta il mouse al campo.
 **Maiusc+trascina** e **Maiusc+rotellina** di Windows Terminal funzionano
 sempre. Il primo clic destro (che in Windows Terminal incolla) lascia anch'esso
-il mouse al terminale: il secondo incolla, e **Ctrl+V** incolla sempre. `/mouse
-no` lascia il mouse sempre al terminale (nel campo restano le **Maiusc+frecce**);
-`/mouse sì` lo riaccende, ed è acceso di serie.
+il mouse al terminale e non incolla: ne serve un secondo, oppure **Ctrl+V**, che
+incolla sempre. `/mouse no` lascia il mouse sempre al terminale (nel campo
+restano le **Maiusc+frecce**); `/mouse sì` lo riaccende, ed è acceso di serie.
+Via `ssh` su una rete lenta un trascinamento può arrivare spezzato: se succede,
+`/mouse no`. Se Kira Terminal viene chiusa con la forza (`kill -9`) e il
+terminale resta con il mouse acceso (i clic scrivono caratteri strani), il
+comando `reset` lo sistema.
+
+Il campo resta utilizzabile fino a 20 colonne; in un terminale più stretto una
+riga chiede di allargarlo.
 
 Mentre Kira lavora, la riga di stato dice cosa sta facendo (legge, esegue,
 scrive), da quanti secondi e, con Kira Cloud, la quota del mese. A riposo mostra
@@ -188,14 +200,21 @@ consenti una volta, **a** sempre, dove la finestra lo offre, **n** rifiuta) o
 riquadro della decisione riassume la richiesta (comando, perché, cartella): un
 percorso lungo va a capo; il comando ha al massimo tre righe, il perché quattro
 e la cartella due, e il riquadro dice quante ne mancano. In un terminale basso
-le righe si accorciano ancora, così le scelte restano sempre visibili;
-**Ctrl+O** mostra tutti i dettagli.
+le righe si accorciano ancora, così le scelte, come scegliere e il bordo
+restano sempre visibili: sotto le 12 righe le note diventano di una riga sola
+e, se serve, il perché e la cartella lasciano il posto (contati tra le righe
+che mancano); **Ctrl+O** mostra tutti i dettagli.
 
 I colori li mette solo Kira. Le sequenze di controllo che arrivano da fuori (da
 un modello, dall'uscita di un comando, da un file o da un titolo) vengono tolte
 prima di mostrarle, così non possono cambiare il titolo o gli appunti né
 nascondere una parte di un comando. Se il riquadro di una decisione ne toglie
-qualcuna, lo dice: **Ctrl+O** mostra la richiesta com'è.
+qualcuna, lo dice: **Ctrl+O** mostra la richiesta com'è. Anche i caratteri che
+cambiano la direzione del testo (che in alcuni terminali potrebbero mostrare
+una parte di un comando in un altro ordine) vengono tolti. Nel riquadro di una
+decisione, invece, ogni carattere invisibile (direzione del testo, larghezza
+zero e simili) si vede come un segno giallo, per esempio `‹U+202E›`, con un
+avviso: quello che vedi è esattamente quello che verrà eseguito.
 
 `kira -p "richiesta"` manda una sola richiesta e stampa la risposta, per gli
 script; con `--json` stampa un oggetto JSON. In questa modalità le decisioni
@@ -203,7 +222,8 @@ che Kira chiede vengono rifiutate, a meno di `--consenti`. Quando l'uscita va
 in una pipe o in un file, la risposta arriva identica, byte per byte; quando va
 direttamente al terminale, Kira toglie le sequenze di controllo e i caratteri
 di controllo (tranne a capo e tabulazione), e lo stesso fa con i messaggi
-d'errore. Per avere i byte esatti a schermo passa da una pipe, per esempio
+d'errore (e i caratteri che cambiano la direzione del testo). Per avere i byte
+esatti a schermo passa da una pipe, per esempio
 `kira -p "richiesta" | cat`. Con `--json` i caratteri di controllo sono
 scritti come `\u…`: chi legge il JSON riceve gli stessi caratteri.
 

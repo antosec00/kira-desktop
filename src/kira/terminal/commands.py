@@ -828,9 +828,11 @@ async def help_panel(ui: TerminalUI) -> None:
                                                "al bordo")),
                       (tr("Mouse"), tr("clic sposta il cursore, trascinare seleziona, doppio clic: una parola")),
                       (tr("Con una selezione"), tr("scrivere o incollare la sostituisce, Canc la cancella")),
-                      ("Ctrl+C", tr("con una selezione la copia; senza, cancella il testo; mentre Kira lavora la "
-                                    "ferma; due volte esce")),
+                      ("Ctrl+C", tr("con una selezione la copia, e la selezione resta; senza, svuota il campo "
+                                    "(Ctrl+Z lo rimette); con il campo vuoto, mentre Kira lavora, la ferma; due "
+                                    "volte esce")),
                       ("Ctrl+X", tr("taglia la selezione (Ctrl+Y la rimette)")),
+                      ("Ctrl+Z", tr("annulla l’ultima modifica nel campo, anche più volte")),
                       ("Ctrl+D", tr("esce, con il campo vuoto")),
                       (_decision_letters(), tr("nelle decisioni: consenti una volta, sempre, rifiuta; poi Invio")),
                       ("Ctrl+O", tr("durante una decisione: i suoi dettagli; negli altri casi: gli strumenti "
@@ -847,10 +849,16 @@ async def help_panel(ui: TerminalUI) -> None:
     rows.append(Text(tr("  All’avvio Kira pulisce lo schermo: quello che c’era sale nella cronologia del terminale.")))
     rows.append(Text(""))
     rows.append(Text(tr("Mouse"), style=f"bold {rd.ACCENT}"))
-    rows.append(Text(tr("  La rotellina scorre la cronologia del terminale: Kira gli lascia il mouse, come dopo un "
-                        "clic sulla conversazione, e lo riprende al primo tasto.")))
+    rows.append(Text(tr("  La prima tacca della rotellina lascia il mouse al terminale e non scorre; le altre scorrono "
+                        "la cronologia. Lo stesso fa un clic sulla conversazione; il primo tasto riporta il mouse al "
+                        "campo.")))
+    rows.append(Text(tr("  Anche il primo clic destro (che in Windows Terminal incolla) lascia il mouse al terminale: "
+                        "ne serve un secondo, oppure Ctrl+V.")))
     rows.append(Text(tr("  Maiusc+trascina seleziona la conversazione, Maiusc+rotellina la scorre, sempre.")))
-    rows.append(Text(tr("  /mouse no lascia il mouse sempre al terminale (acceso di serie).")))
+    rows.append(Text(tr("  /mouse no lascia il mouse sempre al terminale (acceso di serie). Utile anche via ssh su "
+                        "una rete lenta, se un trascinamento arriva spezzato.")))
+    rows.append(Text(tr("  Se Kira viene chiusa con la forza (kill -9) e il terminale resta con il mouse acceso, "
+                        "il comando reset lo sistema.")))
     rows.append(Text(""))
     rows.append(Text(tr("Menzioni"), style=f"bold {rd.ACCENT}"))
     rows.append(Text(tr("  @file:percorso, @folder:percorso, @git, @git:log, @web: come nella finestra.")))
