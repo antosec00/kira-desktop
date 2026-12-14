@@ -411,11 +411,11 @@ def test_a_long_command_in_a_decision_is_never_cut_without_saying_so(width):
         return box, inside, cut
 
     box, inside, cut = drawn({"command": "cat " + LONG_PATH, "reason": "Leggo " + LONG_PATH, "cwd": LONG_PATH})
-    if cut:  # the command did not fit in three lines: the box says so
-        assert width == 40 and box.count("…") == 1 and f"Altre {cut} righe" in box
+    if cut:  # command (3 lines), reason (4) and folder (2) did not fit: each row ends with «…», the note counts
+        assert width == 40 and box.count("…") == 3 and f"Altre {cut} righe" in box
     else:
         assert "…" not in box and "fino-al-file-finale.xhtml" in inside.split("Perché")[0]
-    assert inside.count("fino-al-file-finale.xhtml") >= 2  # the reason and the folder are whole
+        assert inside.count("fino-al-file-finale.xhtml") == 3  # command, reason and folder are whole
     # Four lines of command: the fourth is said, never silently dropped.
     _box, _inside, cut = drawn({"command": "\n".join(f"echo {index}" for index in range(4))})
     assert cut == 1
@@ -465,6 +465,103 @@ def test_sequences_from_outside_are_removed_from_everything_shown(color, tmp_pat
     for block in shown:
         assert_safe(block)
     assert "Risposta" in output and "Penso" in output and "Titolo" in shown[3]
+
+
+#: Colors from outside: hidden text (SGR 8) that would hide the end of a command, blink, a color, C1.
+COLORS = " \x1b[8m~ /srv/vittima\x1b[28m \x1b[5mlampeggia\x1b[25m \x1b[38;2;1;2;3mcolore\x1b[0m \x9b8mC1"
+
+
+def sgr_attributes(shown: str) -> set[int]:
+    """The attributes the colors (SGR) in ``shown`` set; a color's own numbers (38;5;n, 38;2;r;g;b) left out."""
+    import re
+
+    found: set[int] = set()
+    for params in re.findall(r"\x1b\[([0-9;:]*)m", shown):
+        values = [int(value) if value else 0 for value in re.split("[;:]", params)]
+        index = 0
+        while index < len(values):
+            if values[index] in {38, 48, 58}:
+                index += {5: 3, 2: 5}.get(values[index + 1] if index + 1 < len(values) else 0, 1)
+                continue
+            found.add(values[index])
+            index += 1
+    return found
+
+
+def test_clean_takes_every_sequence_away_whole():
+    assert render.clean("rm -rf build" + COLORS) == "rm -rf build ~ /srv/vittima lampeggia colore C1"
+    assert render.clean("Risposta " + PAYLOAD + " fine.") == "Risposta link fine."
+    # A string without its end loses ESC and its bracket only: what follows stays readable.
+    assert render.clean("rm -rf build \x1b]0; ~ /home") == "rm -rf build 0; ~ /home"
+    assert render.clean("a\r\nb\tc\rd\x1b(Be\x1bcf") == "a\nb\tcdef"
+    assert render.has_controls("rm \x1b[8mx") and not render.has_controls("riga\r\naltra\tcolonna")
+
+
+@pytest.mark.parametrize("color", [False, True])
+def test_colors_from_outside_never_reach_the_screen(color, tmp_path):
+    """Answer, reasoning, tools, output (Ctrl+O), diff, decision, welcome, header: only Kira colors."""
+    from kira.terminal.start import welcome
+
+    items = [
+        ("reasoning.summary.completed", {"item_id": "t", "content": "**Penso" + COLORS + "**\nriga" + COLORS}),
+        ("tool.started", {"tool_id": "1", "name": "read_file", "arguments": {"path": "a" + COLORS}}),
+        ("tool.completed", {"tool_id": "1", "name": "read_file", "result": {"ok": True, "content": COLORS}}),
+        ("tool.started", {"tool_id": "2", "name": "run_command",
+                          "arguments": {"argv": ["echo", COLORS], "description": "Eco" + COLORS}}),
+        ("tool.completed", {"tool_id": "2", "name": "run_command",
+                            "result": {"ok": True, "exit_code": 0, "stdout": "uscita" + COLORS,
+                                       "stderr": "errori" + COLORS}}),
+        ("tool.started", {"tool_id": "3", "name": "write_file",
+                          "arguments": {"path": "b.txt", "content": COLORS + "\nnuova", "expected_sha256": "x"}}),
+        ("tool.completed", {"tool_id": "3", "name": "write_file", "result": {"ok": True}}),
+        ("message.completed", {"item_id": "b", "content": "Risposta" + COLORS}),
+        ("run.state", {"state": "completed"}),
+    ]
+    turn, output = run_turn(items, color=color)
+    renderer = render.Renderer(width=80, color=color)
+    rows, notes, _cut = approval_summary({"command": "rm -rf build" + COLORS, "reason": "Perché" + COLORS,
+                                          "cwd": "/tmp/" + COLORS}, width=80)
+    decision = tidy(renderer.ansi(renderer.decision(rows, [("s", "Consenti", True)], notes, title="Permesso")))
+    shown = [output, tidy(renderer.ansi(turn.details())), decision,
+             tidy(renderer.ansi(welcome({"title": "Titolo" + COLORS}))),
+             tidy(renderer.ansi(Header(fake_workspace(tmp_path, root="/tmp/" + COLORS)))),
+             tidy(renderer.ansi(renderer.notice("Avviso" + COLORS, "warning")))]
+    for block in shown:
+        assert_safe(block)
+        assert not sgr_attributes(block) & {5, 8}, repr(block)
+        assert "1;2;3m" not in block and "\x9b" not in block, repr(block)
+    # The whole command is there to read, and the box says that something was taken away.
+    plain = " ".join(strip_ansi(decision).split())
+    assert "rm -rf build ~ /srv/vittima lampeggia colore C1" in plain
+    assert "caratteri di controllo" in plain and "Ctrl+O" in plain
+    assert "Risposta ~ /srv/vittima" in strip_ansi(output)
+
+
+@pytest.mark.parametrize(("columns", "rows"), [(40, 15), (40, 24), (60, 15), (80, 15), (120, 40)])
+def test_the_decision_box_always_fits_the_screen(columns, rows, tmp_path):
+    """However long the request, the box fits above the status line: choices and notes stay visible."""
+    renderer = render.Renderer(width=columns, color=False)
+    turn = chat.Turn({"id": "r", "state": "running"}, renderer, lambda _block: None)
+    turn.receive(events(("message.delta", {"item_id": "m", "content": "".join(
+        f"Riga {index} di quello che Kira sta scrivendo.\n\n" for index in range(40))}))[0])
+    turn.approval = {"approval_id": "x", "command": "\n".join(f"echo {index} {LONG_PATH}" for index in range(7)),
+                     "reason": " ".join([LONG_PATH] * 6), "cwd": LONG_PATH}
+    ui = TerminalUI(fake_workspace(tmp_path, turn=turn), renderer, None)  # type: ignore[arg-type]
+    ui.width = lambda: columns  # type: ignore[method-assign]
+    ui._rows = lambda: rows  # type: ignore[method-assign]
+    for armed in (False, True):
+        ui.decision_text()
+        if armed:
+            ui.armed_at = 0.0
+        drawn = strip_ansi("".join(fragment[1] for fragment in ui.decision_text()))
+        lines = drawn.split("\n")
+        assert len(lines) <= rows - 1, drawn
+        assert all(cell_len(line) <= columns for line in lines), drawn
+        assert lines[-1].startswith("╰") and "Rifiuta" in drawn and "Altre" in drawn and "Ctrl+O" in drawn, drawn
+        assert ("Scegli con" if armed else "Leggi la richiesta") in drawn, drawn
+        # What Kira was writing gets only the rest of the screen.
+        live = "".join(fragment[1] for fragment in ui.live_text())
+        assert (live.count("\n") + 1 if live else 0) + len(lines) <= rows - 1, (live, drawn)
 
 
 #: Characters beyond Latin-1 that Consolas (the old Windows console's font) has, read from its

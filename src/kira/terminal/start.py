@@ -33,7 +33,7 @@ async def _yes_no(question: str, *, default: bool) -> bool:
     hint = tr("[S/n]") if default else tr("[s/N]")
     # The question wraps at words; only the short hint stays on the prompt's line.
     width = max(30, shutil.get_terminal_size((80, 24)).columns - 1)
-    print(tidy("\n".join(textwrap.wrap(question, width))), flush=True)  # the folder's name is in it
+    print(tidy("\n".join(textwrap.wrap(rd.clean(question), width))), flush=True)  # the folder's name is in it
     try:
         answer: str = await PromptSession().prompt_async(ANSI(f"{hint} "))
     except (EOFError, KeyboardInterrupt):
@@ -219,7 +219,7 @@ def close_on_signals(ui: TerminalUI) -> Callable[[], None]:
 
 def welcome(session: dict) -> RenderableType:
     """The project's last chat, when it was used, and how to go on with it."""
-    title = str(session.get("title") or tr("Nuova chat"))
+    title = rd.clean(session.get("title") or tr("Nuova chat"))
     line = Text.assemble((tr("Ultima chat") + ": ", rd.MUTED), (f"«{title}»", "bold"))
     when = ago(str(session.get("updated_at") or session.get("created_at") or ""))
     if when:

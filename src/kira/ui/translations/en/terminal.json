@@ -119,6 +119,7 @@
   "Kira · finito": "Kira · done",
   "Kira · lavora": "Kira · working",
   "La quota è di Kira Cloud, che è spento: accendilo con /provider.": "The quota belongs to Kira Cloud, which is off: turn it on with /providers.",
+  "La richiesta contiene caratteri di controllo, qui tolti: Ctrl+O la mostra com’è.": "The request holds control characters, left out here: Ctrl+O shows it as it is.",
   "Leggi la richiesta: le scelte si attivano tra un attimo.": "Read the request: the choices become active in a moment.",
   "L’accesso a {provider} si fa dalla finestra di Kira (kira-desktop) o dal suo programma.": "Signing in to {provider} is done from the Kira window (kira-desktop) or from its own program.",
   "Mentre Kira lavora, quello che scrivi arriva come indicazione al turno in corso; con i provider che non le accettano va in coda.": "While Kira works, what you write reaches the current turn as guidance; with providers that do not accept guidance it is queued.",

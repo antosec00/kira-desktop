@@ -49,6 +49,11 @@ class Item:
     data: Any = None
     words: str = field(default="", repr=False)
 
+    def __post_init__(self) -> None:
+        # Names, titles and folders come from outside: drawn without their control sequences.
+        self.label, self.detail, self.description, self.section = (
+            rd.clean(self.label), rd.clean(self.detail), rd.clean(self.description), rd.clean(self.section))
+
     def matches(self, query: str) -> bool:
         haystack = " ".join((self.label, self.detail, self.description, self.section, self.words)).casefold()
         return all(word in haystack for word in query.casefold().split())
@@ -178,7 +183,7 @@ async def choose(title: str, items: list[Item], *, info: str = "", hint: str = "
                 event.app.exit(result=(action, rows[state["index"]]))
         bindings.add(key)(_extra)
 
-    header: list[Any] = [Window(FormattedTextControl([("class:title", " " + title)]), height=1)]
+    header: list[Any] = [Window(FormattedTextControl([("class:title", " " + rd.clean(title))]), height=1)]
     if info:
         header.append(Window(FormattedTextControl(ANSI(info)), wrap_lines=True,
                              height=Dimension(max=12)))
@@ -271,7 +276,7 @@ async def ask(title: str, question: str, *, secret: bool = False, default: str =
 
     from prompt_toolkit.layout.processors import PasswordProcessor
 
-    parts: list[Any] = [Window(FormattedTextControl([("class:title", " " + title)]), height=1),
+    parts: list[Any] = [Window(FormattedTextControl([("class:title", " " + rd.clean(title))]), height=1),
                         Window(height=1, char=" ")]
     if info:
         parts.append(Window(FormattedTextControl(ANSI(info)), wrap_lines=True, height=Dimension(max=14)))

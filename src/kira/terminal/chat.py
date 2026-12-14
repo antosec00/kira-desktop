@@ -363,8 +363,11 @@ class Turn:
             self._flush_texts()
             self._commit_reasoning()
             self.box_open = True
+        # The description becomes the receipt's label: its sequences go whole, not only their ESC.
+        described = ({**arguments, "description": rd.clean(arguments["description"])}
+                     if isinstance(arguments.get("description"), str) else arguments)
         step = Step(tool_id, name, arguments=arguments,
-                    evidence=Receipts._receipt_evidence(name, arguments, result=False))
+                    evidence=Receipts._receipt_evidence(name, described, result=False))
         self.steps.append(step)
         self.box_items.append(step)
 
@@ -524,7 +527,7 @@ class Turn:
     def _note_row(note: Note) -> tuple[RenderableType, list[RenderableType]]:
         if note.level == "notice":
             return rd.Renderer.dim(note.text), []
-        return Text("▸ " + note.text, style="italic"), []
+        return Text("▸ " + rd.clean(note.text), style="italic"), []
 
     def _step_row(self, step: Step) -> tuple[RenderableType, list[RenderableType]]:
         fields = step.receipt()
@@ -532,7 +535,7 @@ class Turn:
         detail: list[RenderableType] = []
         error = str(fields.get("receiptError") or "")
         if error:
-            detail.append(Text(error, style=rd.ERROR if state in {"error", "unconfirmed"} else rd.WARNING))
+            detail.append(Text(rd.clean(error), style=rd.ERROR if state in {"error", "unconfirmed"} else rd.WARNING))
         result = step.result or {}
         for change in result.get("changes", []) if isinstance(result.get("changes"), list) else []:
             if isinstance(change, dict) and isinstance(change.get("diff"), str) and change["diff"].strip():
@@ -554,43 +557,47 @@ class Turn:
         for step in self.steps:
             if step.status in RUNNING:
                 fields = step.receipt()
-                out.append((str(fields.get("receiptLabel") or step.name), step.target(self.root),
+                out.append((rd.clean(fields.get("receiptLabel") or step.name), rd.clean(step.target(self.root)),
                             bool(fields.get("receiptCode"))))
         return out
 
     def details(self) -> RenderableType:
-        """Everything about the turn's reasoning and tools, for Ctrl+O: whole commands, output, changes."""
+        """Everything about the turn's reasoning and tools, for Ctrl+O: whole commands, output, changes.
+
+        All of it as text, without the control sequences it may hold (:func:`rd.clean`).
+        """
+        clean = rd.clean
         parts: list[RenderableType] = []
-        reasoning = self.reasoning_text()
+        reasoning = clean(self.reasoning_text())
         if reasoning:
             parts.append(Text(tr("Ragionamento"), style=f"bold {rd.ACCENT}"))
             parts.append(Text(reasoning, style="italic"))
             parts.append(Text(""))
         for index, step in enumerate(self.steps, start=1):
             fields = step.receipt()
-            parts.append(Text.assemble((f"{index}. ", rd.MUTED), (str(fields.get("receiptLabel") or step.name), "bold"),
+            parts.append(Text.assemble((f"{index}. ", rd.MUTED), (clean(fields.get("receiptLabel") or step.name), "bold"),
                                        ("  " + rd_state(step.status), rd.MUTED)))
-            command = step.command()
+            command = clean(step.command())
             if command:
                 parts.append(Text.assemble((tr("Comando") + ": ", rd.MUTED), (command, "cyan")))
-            target = str(fields.get("receiptTarget") or "")
+            target = clean(fields.get("receiptTarget") or "")
             if target and not command:
                 parts.append(Text.assemble((tr("Su") + ": ", rd.MUTED), target))
-            error = str(fields.get("receiptError") or "")
+            error = clean(fields.get("receiptError") or "")
             if error:
                 parts.append(Text(error, style=rd.ERROR))
             result = step.result or {}
             for key, label in (("stdout", tr("Uscita")), ("stderr", tr("Errori"))):
                 value = result.get(key)
                 if isinstance(value, str) and value.strip():
-                    lines = Receipts._shown(value.rstrip("\n")).splitlines()
+                    lines = clean(Receipts._shown(value.rstrip("\n"))).splitlines()
                     parts.append(Text(label + ":", style=rd.MUTED))
                     parts.append(Text("\n".join(lines[:OUTPUT_LINES])))
                     if len(lines) > OUTPUT_LINES:
                         parts.append(rd.Renderer.dim(tr("… altre {count} righe", count=len(lines) - OUTPUT_LINES)))
             for change in result.get("changes", []) if isinstance(result.get("changes"), list) else []:
                 if isinstance(change, dict) and isinstance(change.get("diff"), str) and change["diff"].strip():
-                    parts.append(Text(str(change.get("path") or ""), style=rd.MUTED))
+                    parts.append(Text(clean(change.get("path") or ""), style=rd.MUTED))
                     parts.append(self.renderer.diff(change["diff"], limit=100_000))
             if step.diff:
                 parts.append(self.renderer.diff(step.diff, limit=100_000))
@@ -614,7 +621,10 @@ class Turn:
         return parts
 
     def activity(self) -> str:
-        """The status line while the turn works (the window's activity label)."""
+        """The status line while the turn works (the window's activity label), without control sequences."""
+        return rd.clean(self._activity())
+
+    def _activity(self) -> str:
         if self.ended:
             return ""
         if self.approval:

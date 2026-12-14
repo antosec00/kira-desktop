@@ -767,6 +767,80 @@ def test_sequences_from_outside_never_reach_the_terminal(service):
         screen.close()
 
 
+def _sgr_attributes(raw: bytes) -> set[int]:
+    """The attributes the colors in ``raw`` set (a color's own numbers left out)."""
+    found: set[int] = set()
+    for params in re.findall(rb"\x1b\[([0-9;:]*)m", raw):
+        values = [int(value) if value else 0 for value in re.split(rb"[;:]", params)]
+        index = 0
+        while index < len(values):
+            if values[index] in {38, 48, 58}:
+                index += {5: 3, 2: 5}.get(values[index + 1] if index + 1 < len(values) else 0, 1)
+                continue
+            found.add(values[index])
+            index += 1
+    return found
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_colors_from_outside_never_hide_a_part_of_a_decision(service):
+    """Hidden text (SGR 8) and blinking in a command, its output and the answer: only Kira colors."""
+    call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                              "model": "modello-di-prova", "settings": {"tools": True},
+                                              "handoff": "New session"})
+    screen = Screen(service, "-c")
+    try:
+        screen.until("Scrivi a Kira")
+        mark = screen.mark()
+        screen.send("inietta sgr permesso<enter>")
+        screen.until("Kira chiede un permesso", after=mark)
+        screen.until("caratteri di controllo", after=mark)  # the box says something was taken away
+        screen.read(1.3)
+        assert "rm -rf build ~ /srv/vittima lampeggia colore C1" in screen.text[mark:]
+        screen.send("<c-o>")
+        screen.read(0.8)
+        screen.send("<esc>")
+        screen.read(0.5)
+        screen.send("n<enter>")
+        screen.until("Decisione ricevuta: decline.", after=mark)
+        screen.idle(after=mark)
+        mark = screen.mark()
+        screen.send("inietta sgr<enter>")
+        screen.until("fine.", after=mark)
+        screen.idle(after=mark)
+        screen.send("<c-o>")
+        screen.until("Strumenti dell’ultimo turno", after=mark)
+        screen.read(0.5)
+        screen.send("<esc>")
+        screen.idle()
+        assert "Risposta  ~ /srv/vittima lampeggia colore C1 fine." in screen.text[mark:]
+        assert not _sgr_attributes(screen.raw) & {5, 8}, _sgr_attributes(screen.raw)
+        assert b"\xc2\x9b" not in screen.raw
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_a_long_decision_in_a_low_terminal_keeps_its_choices(service):
+    """40 columns and 15 rows, a reason of six long paths: the choices and the note are on screen."""
+    call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                              "model": "modello-di-prova", "settings": {"tools": True},
+                                              "handoff": "New session"})
+    screen = Screen(service, "-c", columns=40, rows=15)
+    try:
+        screen.until("Scrivi a Kira")
+        mark = screen.mark()
+        screen.send("decisione lunga<enter>")
+        screen.until("Kira chiede un permesso", after=mark)
+        screen.until("Rifiuta", after=mark)
+        screen.until("Altre", after=mark)
+        screen.read(1.3)
+        screen.send("n<enter>")
+        screen.until("Decisione ricevuta: decline.", after=mark)
+    finally:
+        screen.close()
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals and these signals are POSIX")
 @pytest.mark.parametrize("number", ["SIGTERM", "SIGHUP"])
 def test_closed_from_outside_while_kira_works_gives_the_tab_back(service, number):

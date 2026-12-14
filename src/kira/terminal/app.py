@@ -223,6 +223,11 @@ class TerminalUI:
         rows = self._rows()
         turn = self.workspace.active_turn
         limit = max(3, rows - self._composer_height() - 6)
+        if self._deciding():
+            # A decision or a question comes first: what is still being written gets the rest.
+            limit = rows - 1 - self._decision_height() - len(self.running_text_rows())
+            if limit < 1:
+                return []
         key = (self.version, width, limit)
         if self._live_cache[0] == key:
             return self._live_cache[1]
@@ -242,16 +247,33 @@ class TerminalUI:
     def _composer_height(self) -> int:
         return min(8, self.buffer.document.line_count)
 
+    def _deciding(self) -> bool:
+        turn = self.workspace.active_turn
+        return bool(turn is not None and (turn.approval or turn.question))
+
+    def _decision_height(self) -> int:
+        """The lines the decision or the question takes on screen."""
+        if not self._deciding():
+            return 0
+        return 1 + sum(text.count("\n") for _style, text, *_rest in self.decision_text())
+
+    def running_text_rows(self) -> list[tuple[str, str, bool]]:
+        """The tools at work that fit: three at most, and with a decision only where there is room."""
+        turn = self.workspace.active_turn
+        rows = turn.running()[-3:] if turn is not None else []
+        if rows and self._deciding():
+            rows = rows[len(rows) - max(0, min(len(rows), self._rows() - 1 - self._decision_height())):]
+        return rows
+
     def running_text(self) -> StyleAndTextTuples:
         """The tools at work, each with a short line that a light runs along."""
-        turn = self.workspace.active_turn
-        rows = turn.running() if turn is not None else []
+        rows = self.running_text_rows()
         if not rows:
             return []
         t = self.moment()
         bar = look.light_bar(t) if self.motion else [look.hexc(look.ACCENT)] * 14
         out: StyleAndTextTuples = []
-        for label, target, code in rows[-3:]:
+        for label, target, code in rows:
             out.append(("class:frame", "│ "))
             out.extend(look.fragments("━" * len(bar), bar))
             out.append(("", " "))
@@ -333,14 +355,14 @@ class TerminalUI:
             out.append(("class:approval", look.sign("diamond") + " " + tr("Kira ti fa una domanda") + "\n"))
             for entry in turn.question.get("questions", []):
                 if entry.get("header"):
-                    out.append(("class:key", str(entry["header"]) + "\n"))
-                out.append(("", str(entry.get("question") or "") + "\n"))
+                    out.append(("class:key", rd.clean(entry["header"]) + "\n"))
+                out.append(("", rd.clean(entry.get("question") or "") + "\n"))
                 for index, option in enumerate(entry.get("options") or [], start=1):
                     if isinstance(option, dict):
                         out.append(("class:key", f"  {index}. "))
-                        out.append(("", str(option.get("label") or "")))
+                        out.append(("", rd.clean(option.get("label") or "")))
                         if option.get("description"):
-                            out.append(("class:status", "  " + str(option["description"])))
+                            out.append(("class:status", "  " + rd.clean(option["description"])))
                         out.append(("", "\n"))
             out.append(("class:status", tr("Scrivi la risposta (o il numero della scelta) e premi Invio.")))
             if self.written_before:
@@ -353,28 +375,38 @@ class TerminalUI:
         armed = self.armed()
         options = self.decision_options()
         writing = bool(self.buffer.text.strip())
-        width = self.width()
-        key = (id(approval), self.asked, self.choice, armed, writing, width, current_language(),
+        width, height = self.width(), self._rows()
+        key = (id(approval), self.asked, self.choice, armed, writing, width, height, current_language(),
                self.renderer.color)
         if self._decision_cache[0] == key:
             return self._decision_cache[1]
-        rows, notes, cut = approval_summary(approval, width=width)
         letters = " · ".join(letter for _decision, letter, _label in options)
-        if not armed:
-            notes.append((tr("Leggi la richiesta: le scelte si attivano tra un attimo."), rd.MUTED))
-        elif self.choice is None:
-            notes.append((tr("Scegli con {letters} o ↑↓, poi Invio · Esc interrompe", letters=letters), rd.MUTED))
-        else:
-            notes.append((tr("Invio conferma la scelta") + " · " + tr("Esc interrompe"), "bold"))
-        if cut:
-            notes.append((tr("Altre {count} righe: Ctrl+O le mostra tutte.", count=cut), rd.MUTED))
-        if writing:
-            notes.append((tr("Quello che stavi scrivendo resta nel campo."), rd.MUTED))
-        box = self.renderer.decision(rows, [(letter, label, decision == self.choice)
-                                            for decision, letter, label in options], notes,
-                                     title=tr("Kira chiede un permesso"))
-        self.renderer.width = width
-        fragments = to_formatted_text(ANSI(tidy(self.renderer.ansi(box)).rstrip("\n")))
+        # The box always fits above the status line: the rows give up lines first (Ctrl+O has
+        # them all), then the notes that only explain; the choices and how to choose stay.
+        drawn = ""
+        for squeeze in range(SQUEEZES + 1):
+            rows, notes, cut = approval_summary(approval, width=width, squeeze=squeeze)
+            if squeeze == SQUEEZES:
+                notes = [note for note in notes if note[1] != rd.MUTED]
+            if not armed:
+                notes.append((tr("Leggi la richiesta: le scelte si attivano tra un attimo."), rd.MUTED))
+            elif self.choice is None:
+                notes.append((tr("Scegli con {letters} o ↑↓, poi Invio · Esc interrompe", letters=letters),
+                              rd.MUTED))
+            else:
+                notes.append((tr("Invio conferma la scelta") + " · " + tr("Esc interrompe"), "bold"))
+            if cut:
+                notes.append((tr("Altre {count} righe: Ctrl+O le mostra tutte.", count=cut), rd.MUTED))
+            if writing and squeeze < SQUEEZES:
+                notes.append((tr("Quello che stavi scrivendo resta nel campo."), rd.MUTED))
+            box = self.renderer.decision(rows, [(letter, label, decision == self.choice)
+                                                for decision, letter, label in options], notes,
+                                         title=tr("Kira chiede un permesso"))
+            self.renderer.width = width
+            drawn = tidy(self.renderer.ansi(box)).rstrip("\n")
+            if drawn.count("\n") + 1 <= height - 1:
+                break
+        fragments = to_formatted_text(ANSI(drawn))
         self._decision_cache = (key, fragments)
         return fragments
 
@@ -392,7 +424,7 @@ class TerminalUI:
         quota = workspace.month_used() if workspace.backend == "kira_cloud" else None
         quota_text = ("  ·  " + tr("quota del mese {percent} %", percent=round(quota))) if quota is not None else ""
         if workspace.problem:
-            left.append(("class:status.warning", workspace.problem))
+            left.append(("class:status.warning", rd.clean(workspace.problem)))
         elif turn is not None and turn.approval:
             left.append(("bold " + look.pulse(t), look.sign("diamond") + " "))
             left.append(("class:approval", tr("Kira aspetta la tua decisione")))
@@ -896,58 +928,80 @@ def _home(path: str) -> str:
     return path
 
 
-def approval_summary(approval: Json, *, width: int | None = None
+#: How many times a decision's box gives up lines to fit the screen (the last time, its notes too).
+SQUEEZES = 6
+
+
+def approval_summary(approval: Json, *, width: int | None = None, squeeze: int = 0
                      ) -> tuple[list[tuple[str, RenderableType]], list[tuple[str, str]], int]:
     """A request in a few rows (what, why, where), notes, and how many lines only Ctrl+O shows.
 
     The rows come from the fields providers use (a command, its reason, its folder; the
     page and action of Kira's browser). A request without them shows the start of the
-    request itself, as the window does. With ``width`` (the terminal's) the command's limit
-    counts the lines as drawn in the box: a long path folds onto more lines, never cut.
+    request itself, as the window does. With ``width`` (the terminal's) every row's limit
+    counts the lines as drawn in the box: a long path folds onto more lines, never cut
+    without «…» and the note. ``squeeze`` lowers the limits (the command's last) so that
+    the box fits a low screen.
+
+    The values come from outside: control sequences are taken away before they are drawn,
+    so nothing in the box can hide or color a part of the request; a note says so.
     """
-    import json
     import shlex
 
-    #: (label, text, style, at most this many drawn lines or None for all)
-    raw: list[tuple[str, str, str, int | None]] = []
+    #: (label, text, style, at most this many drawn lines, the command: it gives up lines last)
+    raw: list[tuple[str, str, str, int, bool]] = []
     notes: list[tuple[str, str]] = []
+    hidden = False
+
+    def add(label: str, value: str, style: str, limit: int, firm: bool = False) -> None:
+        nonlocal hidden
+        hidden = hidden or rd.has_controls(value)
+        raw.append((label, rd.clean(value), style, limit, firm))
+
     command = approval.get("command")
     if isinstance(command, list) and all(isinstance(part, str) for part in command):
         command = Receipts._shell_script(command) or shlex.join(command)
     if isinstance(command, str) and command.strip():
-        raw.append((tr("Comando"), Receipts._shown(command.strip()), "bold cyan", 3))
+        add(tr("Comando"), Receipts._shown(command.strip()), "bold cyan", 3, firm=True)
     elif str(approval.get("method", "")).startswith("item/fileChange"):
-        raw.append((tr("Cosa"), tr("Modifica dei file"), "bold", None))
+        add(tr("Cosa"), tr("Modifica dei file"), "bold", 1)
     kind = approval.get("kind")
     if kind in {"browser_action", "browser_manual_login"}:
         action = approval.get("action") or approval.get("tool") or approval.get("name")
         if isinstance(action, (str, int, float)) and str(action):
-            raw.append((tr("Azione"), str(action), "bold", None))
+            add(tr("Azione"), str(action), "bold", 2)
         for key, label in (("url", tr("Indirizzo")), ("target", tr("Su"))):
             value = approval.get(key)
             if isinstance(value, str) and value:
-                raw.append((label, value, "", None))
-        notes.append((approval_description(approval)[0].split("\n\n")[0], rd.MUTED))
+                add(label, value, "", 2)
+        notes.append((rd.clean(approval_description(approval)[0].split("\n\n")[0]), rd.MUTED))
     reason = approval.get("reason") or approval.get("description")
     if isinstance(reason, str) and reason.strip():
-        raw.append((tr("Perché"), reason.strip(), "", None))
+        add(tr("Perché"), reason.strip(), "", 4)
     folder = approval.get("cwd")
     if isinstance(folder, str) and folder:
-        raw.append((tr("Cartella"), _home(folder), "grey70", None))
+        add(tr("Cartella"), _home(folder), "grey70", 2)
     if not raw:
         details = {key: value for key, value in approval.items() if key not in {"approval_id", "allow_always"}}
-        shown = json.dumps(details, ensure_ascii=False, indent=2, default=str) if details else ""
-        raw.append((tr("Richiesta"), shown, "", 6))
+        add(tr("Richiesta"), rd.json_text(details, indent=2, default=str) if details else "", "", 6)
+    if hidden:
+        notes.insert(0, (tr("La richiesta contiene caratteri di controllo, qui tolti: Ctrl+O la mostra com’è."),
+                         rd.WARNING))
     # The box: border and padding (4 columns), the labels, the gap between the two columns (2).
     labels = max(cell_len(label) for label, *_rest in raw)
     room = max(8, width - 4 - labels - 2) if width else None
     rows: list[tuple[str, RenderableType]] = []
     cut = 0
-    for label, value, style, limit in raw:
+    for label, value, style, limit, firm in raw:
+        # The command gives up its lines last, after every other row is down to one.
+        limit = max(1, limit - (max(0, squeeze - 3) if firm else squeeze))
         lines = drawn_lines(value, room)
-        if limit is not None and len(lines) > limit:
+        if len(lines) > limit:
             cut += len(lines) - limit
-            value = "\n".join(lines[:limit]) + "\n…"
+            last = lines[limit - 1]
+            while room is not None and last and cell_len(last) > room - 1:
+                last = last[:-1]
+            value = "\n".join([*lines[:limit - 1], last + "…"])
         rows.append((label, Text(value, style=style, overflow="fold")))
     return rows, notes, cut
 
@@ -968,7 +1022,6 @@ def approval_description(approval: Json, *, limit: int | None = None) -> tuple[s
     With ``limit`` the details stop after that many lines; the second value is how many
     lines were left out (d shows them all).
     """
-    import json
 
     kind = approval.get("kind")
     if kind == "browser_action" and approval.get("tool") == "computer.act":
@@ -985,7 +1038,7 @@ def approval_description(approval: Json, *, limit: int | None = None) -> tuple[s
                                                   "persistent") if key in approval}
     else:
         details = {key: value for key, value in approval.items() if key not in {"approval_id", "allow_always"}}
-    shown = json.dumps(details, ensure_ascii=False, indent=2, default=str) if details else ""
+    shown = rd.json_text(details, indent=2, default=str) if details else ""
     lines = shown.splitlines()
     cut = 0
     if limit is not None and len(lines) > limit:
@@ -1058,7 +1111,7 @@ class Header:
         title = "K i r a   T e r m i n a l" if width >= 30 else "Kira Terminal"
         yield look.text(title, look.flowing(len(title), 0.0), bold=True)
         parts: list[Text] = []
-        project = str(workspace.project.get("name") or "")
+        project = rd.clean(workspace.project.get("name") or "")
         if project:
             name = tr("progetto «{name}»", name=project)
             if workspace.from_parent:
@@ -1068,10 +1121,10 @@ class Header:
             parts.append(Text(backend_label(workspace.backend)))
             if workspace.model:
                 parts.append(Text("Kira Eco" if workspace.model == ECO_MODEL and workspace.backend == "kira_cloud"
-                                  else workspace.model_label(), style=look.hexc(look.AMBER)))
+                                  else rd.clean(workspace.model_label()), style=look.hexc(look.AMBER)))
         yield Packed(parts)
         where: list[Text] = []
-        root = str(workspace.project.get("root") or "")
+        root = rd.clean(workspace.project.get("root") or "")
         if root:
             where.append(Text(short_folder(root, width - 24 if width > 48 else width), style=rd.MUTED))
         permission = str(workspace.project.get("permission") or "")

@@ -4,15 +4,16 @@ The provider never contacts anything. What it does depends on the request:
 
 * "strumenti" / "tools": reads ``contatti.html``, runs ``grep`` (when the project allows
   commands), edits the file (when it allows writing), then answers in Markdown;
-* "decisione" / "approve": asks a Codex-style approval and reports the decision;
+* "decisione" / "approve": asks a Codex-style approval and reports the decision (with "lunga" /
+  "long", its reason is six long paths);
 * "domanda" / "question": asks a question with two choices and reports the answer ("dopo" /
   "later": after a moment);
 * "lento" / "slow": streams slowly until it is stopped or told something during the turn;
 * "pausa N" / "pause N": works for N seconds without writing (3 when N is missing), then answers;
 * "errore" / "fail": fails like a provider that refused the request;
-* "inietta" / "inject": puts terminal sequences (``KIRA_FIXTURE_PAYLOAD``, or ``PAYLOAD``) in
-  its reasoning, a file name, a command, its output and the answer; with "permesso" /
-  "permission", in a decision's command and reason instead;
+* "inietta" / "inject": puts terminal sequences (``KIRA_FIXTURE_PAYLOAD``, or ``PAYLOAD``; with
+  "sgr", ``COLORS``) in its reasoning, a file name, a command, its output and the answer; with
+  "permesso" / "permission", in a decision's command and reason instead;
 * anything else: a short Markdown answer with a list, a code block and a table.
 
 Signing in to Codex is scripted too: each sign-in gets its own id, a cancelled or replaced
@@ -40,6 +41,11 @@ if os.environ.get("KIRA_TEST_NEW_PROFILE") != "1":
 #: Sequences a file, a page or an answer could carry: title, clipboard, link, C1 controls.
 PAYLOAD = ("\x01\x1b]52;c;cHduZWQ=\x1b\\\x02\x01\x1b]0;PWN-TITOLO\x07\x02"
            "\x1b]8;;https://example.invalid\x1b\\link\x1b]8;;\x1b\\\x9d0;C1TITLE\x9c\x1b]0;NUDO\x07\x08\x7f")
+
+#: Colors from outside: hidden text (SGR 8) that hides the end of a command, blink, a color.
+COLORS = " \x1b[8m~ /srv/vittima\x1b[28m \x1b[5mlampeggia\x1b[25m \x1b[38;2;1;2;3mcolore\x1b[0m \x9b8mC1"
+#: A path that folds over several lines in a narrow terminal.
+LONG_PATH = "/srv/clienti/progetti/siti/" + "un-percorso-molto-lungo-" * 2 + "fino-al-file-finale.xhtml"
 
 ANSWER = """## Fatto
 
@@ -128,7 +134,7 @@ class TerminalFixtureBackend:
             await self._stream(ctx, ANSWER)
             return {"state": "completed"}
         if "inietta" in prompt or "inject" in prompt:
-            payload = os.environ.get("KIRA_FIXTURE_PAYLOAD", PAYLOAD)
+            payload = COLORS if "sgr" in prompt else os.environ.get("KIRA_FIXTURE_PAYLOAD", PAYLOAD)
             if "permesso" in prompt or "permission" in prompt:
                 result = await ctx.approve({"backend": "codex", "method": "item/commandExecution/requestApproval",
                                             "command": "rm -rf build" + payload, "reason": "Perché " + payload,
@@ -143,8 +149,10 @@ class TerminalFixtureBackend:
             await self._stream(ctx, "Risposta " + payload + " fine.")
             return {"state": "completed"}
         if "decisione" in prompt or "approve" in prompt:
+            long = "lunga" in prompt or "long" in prompt
             result = await ctx.approve({"backend": "codex", "method": "item/commandExecution/requestApproval",
-                                        "command": "rm -rf build", "reason": "Pulisco la cartella build",
+                                        "command": "rm -rf build",
+                                        "reason": " ".join([LONG_PATH] * 6) if long else "Pulisco la cartella build",
                                         "cwd": ctx.project["root"]})
             await self._stream(ctx, f"Decisione ricevuta: {result.get('decision')}.")
             return {"state": "completed"}

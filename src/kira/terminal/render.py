@@ -9,6 +9,8 @@ middle tones that read on dark and light terminals.
 from __future__ import annotations
 
 import io
+import json
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -51,6 +53,63 @@ THEME = Theme({
     "kira.accent": Style(color=ACCENT),
     "kira.muted": Style(color=MUTED),
 })
+
+
+#: A control sequence, whole: CSI (ESC [ or its C1 form) with its parameters, a string (OSC, DCS,
+#: SOS, PM, APC) with its end (BEL or ST), or another ESC with the characters that complete it.
+#: A string without its end loses only ESC and the bracket: what follows stays readable.
+SEQUENCE = re.compile(r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
+                      r"|(?:\x1b[\]PX^_]|[\x90\x98\x9d\x9e\x9f])[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)"
+                      r"|\x1b[ -/]*[0-~]")
+#: Every control character but newline and tab: C0 (ESC too), DEL, C1.
+CONTROLS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def clean(text: object) -> str:
+    """Text from outside (a model, a tool, a file, a page, a title), safe to draw.
+
+    Every ESC goes with its sequence, colors (SGR) too, and so does every other control
+    character but newline and tab: the colors on screen are only Kira's. Done before the
+    text reaches Rich, so widths, lines and «…» count what is really shown.
+    """
+    value = "" if text is None else str(text)
+    if not CONTROLS.search(value):
+        return value
+    return CONTROLS.sub("", SEQUENCE.sub("", value.replace("\r\n", "\n")))
+
+
+def has_controls(text: object) -> bool:
+    """``text`` holds something :func:`clean` takes away (a line end ``\\r\\n`` does not count)."""
+    return bool(CONTROLS.search(str(text or "").replace("\r\n", "\n")))
+
+
+def json_text(value: object, **options: Any) -> str:
+    """JSON with every control character written as ``\\u``: C0 (as json does), DEL and C1 too.
+
+    Lossless: whoever reads it gets the same characters; a terminal gets none of them.
+    """
+    text = json.dumps(value, ensure_ascii=False, **options)
+    # Outside its strings JSON is plain ASCII: these characters can only be inside a string.
+    return re.sub("[\x7f-\x9f]", lambda found: f"\\u{ord(found.group()):04x}", text)
+
+
+class Clean:
+    """A renderable whose drawn text has no control character (the last guard of :meth:`Renderer.ansi`).
+
+    Text from outside is cleaned before Rich sees it (:func:`clean`); whatever a new piece
+    forgets still loses here its ESC, C1 and other controls (Rich counts them as zero
+    columns, so the layout stays the same). Only Rich's own styles become colors.
+    """
+
+    def __init__(self, renderable: RenderableType):
+        self.renderable = renderable
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        for segment in console.render(self.renderable, options):
+            if segment.control is None and CONTROLS.search(segment.text):
+                yield Segment(CONTROLS.sub("", segment.text), segment.style)
+            else:
+                yield segment
 
 
 class LeftHeading(Heading):
@@ -261,17 +320,17 @@ class Renderer:
         stream = io.StringIO()
         console = self.console(stream, width)
         for renderable in renderables:
-            console.print(renderable)
+            console.print(Clean(renderable))
         return stream.getvalue()
 
     # -- pieces ---------------------------------------------------------------------------
     def markdown(self, text: str) -> RenderableType:
-        return Trimmed(KiraMarkdown(text, code_theme=self.code_theme, hyperlinks=False, inline_code_theme=None))
+        return Trimmed(KiraMarkdown(clean(text), code_theme=self.code_theme, hyperlinks=False, inline_code_theme=None))
 
     @staticmethod
     def user(text: str) -> RenderableType:
         """What the person wrote: ❯ in Kira's colors, then the words in bold."""
-        body = Text(text.rstrip("\n"), style="bold")
+        body = Text(clean(text).rstrip("\n"), style="bold")
         prompt = look.gradient(look.sign("prompt") + " ", look.ACCENT, look.PINK)
         return Group(Text(""), Gutter(body, prefix="  ", style="", first=prompt) if "\n" in text
                      else Text.assemble(prompt, body), Text(""))
@@ -280,15 +339,16 @@ class Renderer:
     def notice(text: str, level: str = "info") -> RenderableType:
         style = {"error": ERROR, "warning": WARNING}.get(level, MUTED)
         mark = {"error": look.sign("failed") + " ", "warning": "! "}.get(level, "· ")
-        return Gutter(Text(text, style=style if level != "info" else ""), prefix=mark, style=style)
+        return Gutter(Text(clean(text), style=style if level != "info" else ""), prefix=mark, style=style)
 
     @staticmethod
     def dim(text: str) -> RenderableType:
-        return Text(text, style=MUTED)
+        return Text(clean(text), style=MUTED)
 
     @staticmethod
     def reasoning(text: str, *, title: str = "", more: int = 0) -> RenderableType:
         """«Ragionamento», then the summary in grey italics, beside a bar from amber to violet."""
+        text, title = clean(text), clean(title)
         body = Text(tr("Ragionamento") + (" · " + title if title else ""), style=MUTED)
         if text.strip():
             body.append("\n")
@@ -312,14 +372,14 @@ class Renderer:
                        "running": (look.sign("diamond"), look.hexc(look.ACCENT)),
                        "waiting": ("…", look.hexc(look.ACCENT)), "cancelled": ("■", MUTED),
                        "queued": ("·", MUTED)}.get(state, ("·", MUTED))
-        return ToolLine(Text(icon + " ", style=style), label, target, code=code, result=result,
+        return ToolLine(Text(icon + " ", style=style), clean(label), clean(target), code=code, result=clean(result),
                         result_style=ERROR if failed else MUTED)
 
     def diff(self, text: str, limit: int = 8) -> RenderableType:
         """Changed lines with their numbers, on soft red and green; the rest with Ctrl+O."""
         from rich.table import Table
 
-        rows = numbered_diff(text)
+        rows = numbered_diff(clean(text))
         shown = rows[:limit]
         light = light_background()
         removed = "#7a1f1f on #fbe3e3" if light else "#ffb3b3 on #3a1c1c"
