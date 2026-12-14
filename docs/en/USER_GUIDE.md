@@ -124,6 +124,11 @@ a status line. **Enter** sends, **Alt+Enter** or **Ctrl+J** (or `\` and
 `/help`, `/exit`) and **@** suggests the project's files and folders.
 `kira -c` continues the project's latest chat, even one started in the window.
 
+In `/providers`, **Ctrl+A** opens the chosen provider's account. Kira Cloud and
+Codex sign in from the browser; Codex can also sign in with a code entered on
+any device, which works over SSH. When the Codex sign-in is no longer valid,
+Kira says so and how to sign in again.
+
 When Kira asks for a decision, nothing you type takes it: the choices become
 active after a second without typing, and they need their letter (**y** allow
 once, **a** always, where the window offers it, **n** decline) or **↑↓**, then

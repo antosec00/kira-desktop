@@ -125,6 +125,11 @@ scrittura e una riga di stato. **Invio** invia, **Alt+Invio** o **Ctrl+J** (oppu
 `/esci`) e **@** suggerisce file e cartelle del progetto. `kira -c` riprende
 l'ultima chat del progetto, anche se iniziata nella finestra.
 
+In `/provider`, **Ctrl+A** apre l'account del provider scelto. Kira Cloud e
+Codex si collegano dal browser; per Codex c'è anche l'accesso con un codice da
+scrivere su qualsiasi dispositivo, utile via SSH. Se l'accesso a Codex non vale
+più, Kira lo dice e indica come rifarlo.
+
 Quando Kira chiede una decisione, niente di quello che scrivi la prende: le
 scelte si attivano dopo un secondo senza scrivere, e serve la lettera (**s**
 consenti una volta, **a** sempre, dove la finestra lo offre, **n** rifiuta) o
