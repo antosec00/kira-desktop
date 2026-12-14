@@ -20,7 +20,7 @@ from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.completion import CompleteEvent, Completer, Completion, ThreadedCompleter
 from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition, has_completions
-from prompt_toolkit.formatted_text import ANSI, StyleAndTextTuples
+from prompt_toolkit.formatted_text import ANSI, StyleAndTextTuples, to_formatted_text
 from prompt_toolkit.history import FileHistory, InMemoryHistory
 from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent, merge_key_bindings
 from prompt_toolkit.key_binding.defaults import load_key_bindings
@@ -28,31 +28,41 @@ from prompt_toolkit.layout import ConditionalContainer, Dimension, FormattedText
 from prompt_toolkit.layout.controls import BufferControl
 from prompt_toolkit.layout.menus import CompletionsMenu
 from prompt_toolkit.layout.processors import AfterInput, ConditionalProcessor
-from prompt_toolkit.output import ColorDepth
+from prompt_toolkit.output import ColorDepth, Output
 from prompt_toolkit.shortcuts import print_formatted_text
 from prompt_toolkit.styles import Style
-from rich.console import Group, RenderableType
+from prompt_toolkit.utils import get_cwidth
+from rich.console import ConsoleOptions, Group, RenderableType, RenderResult
 from rich.text import Text
 
 from kira.backends.kira_cloud import ECO_MODEL
 from kira.domain.contracts import KiraError
 from kira.domain.mentions import detect_composer_token, search_universal_mentions
-from kira.terminal import commands
+from kira.terminal import commands, look
 from kira.terminal import render as rd
+from kira.terminal.chat import Turn
 from kira.terminal.connection import error_text
+from kira.terminal.settings import ALERT_SECONDS, TerminalSettings
+from kira.terminal.signals import BUSY, DONE, WAITING, TabSignals
 from kira.terminal.texts import permission_label
 from kira.terminal.workspace import Workspace
+from kira.ui.receipts import Receipts
 from kira.ui.text import current_language, tr
 
-SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+#: The characters of the status line while Kira works (the bars of its wave).
+BARS = look.BARS
+MUTED_FG = "#808080"
+#: The permission's dot: green read only, yellow writing, red commands as the user.
+PERMISSION_DOTS = {"read_only": "#6cc070", "project_write": "#e0b341", "trusted_host": "#e0605a",
+                   "full_access": "#e0605a"}
 STYLE = Style.from_dict({
     "prompt": f"bold {rd.ACCENT}",
-    "placeholder": "#808080",
-    "status": "#808080",
+    "placeholder": MUTED_FG,
+    "status": MUTED_FG,
     "status.busy": rd.ACCENT,
     "status.warning": rd.WARNING,
-    "rule": "#808080",
-    "approval": f"bold {rd.WARNING}",
+    "frame": look.FRAME,
+    "approval": f"bold {look.hexc(look.AMBER)}",
     "choice": f"bold {rd.ACCENT}",
     "key": "bold",
     "completion-menu": "bg:#303030 #d0d0d0",
@@ -110,7 +120,8 @@ class TerminalUI:
         self.flush_scheduled = False
         self.inline_running = False
         self.version = 0
-        self._live_cache: tuple[int, int, int, str] = (-1, 0, 0, "")
+        self._live_cache: tuple[tuple[int, int, int], StyleAndTextTuples] = ((-1, 0, 0), [])
+        self._decision_cache: tuple[tuple[Any, ...], StyleAndTextTuples] = ((), [])
         self.exit_armed = 0.0
         self.leaving_busy = False
         # The decision or question on screen: which one, when keys start to count, the chosen row.
@@ -123,6 +134,15 @@ class TerminalUI:
         self.written_before = False
         self.attachments: list[Json] = []
         self.result: str | tuple[str, str] | None = None
+        self.settings = TerminalSettings(workspace.connection.paths.config)
+        self.output = terminal_output()
+        self.signals = TabSignals(self.output, enabled=look.sequences_allowed())
+        # The closing line of the last turn waits while its sparks fade (only in the redrawn area).
+        self.finale: RenderableType | None = None
+        self.sparks_from = 0.0
+        self.sparks_until = 0.0
+        self._wake = asyncio.Event()
+        workspace.turn_end = self._turn_end
         try:
             history: Any = FileHistory(str(history_file)) if history_file else InMemoryHistory()
         except OSError:
@@ -134,9 +154,22 @@ class TerminalUI:
         self.buffer.on_text_changed += self._field_changed
         self.app = self._application()
 
+    @property
+    def motion(self) -> bool:
+        """Whether anything moves: the setting, the window's choice and KIRA_TERMINAL_ANIMATIONS."""
+        return self.settings.animations and look.sequences_allowed()
+
+    def moment(self) -> float:
+        return time.monotonic() if self.motion else 0.0
+
     # -- output -----------------------------------------------------------------------------
     def commit(self, renderable: RenderableType) -> None:
         """A finished block for the terminal's history; printed above the composer."""
+        if self.finale is not None and renderable is not self.finale:
+            # Something new arrives while the sparks fade: the closing line goes first.
+            self.pending.append(self.finale)
+            self.finale = None
+            self.sparks_until = 0.0
         self.pending.append(renderable)
         self.version += 1
         if not self.flush_scheduled:
@@ -162,29 +195,35 @@ class TerminalUI:
         blocks, self.pending = self.pending, []
         self.renderer.width = self.width()
         text = "".join(tidy(self.renderer.ansi(block)) for block in blocks)
-        print_formatted_text(ANSI(text), end="", style=STYLE)
+        options: dict[str, Any] = {"color_depth": prompt_color_depth()}
+        if self.output is not None:
+            options["output"] = self.output
+        print_formatted_text(ANSI(text), end="", style=STYLE, **options)
 
     def changed(self) -> None:
         self.version += 1
+        self._wake.set()
+        self._follow_tab()
         if self.inline_running:
             self.app.invalidate()
 
     # -- what is drawn ------------------------------------------------------------------------
-    def live_ansi(self) -> str:
+    def live_text(self) -> StyleAndTextTuples:
+        """Kira's work still in progress: the open tool tree and the words being written."""
         width = self.width()
         rows = self._rows()
         turn = self.workspace.active_turn
-        limit = max(3, rows - self._composer_height() - 4)
+        limit = max(3, rows - self._composer_height() - 6)
         key = (self.version, width, limit)
-        if self._live_cache[:3] == key:
-            return self._live_cache[3]
+        if self._live_cache[0] == key:
+            return self._live_cache[1]
         parts = turn.live() if turn is not None else []
-        text = ""
+        fragments: StyleAndTextTuples = []
         if parts:
             self.renderer.width = width
-            text = rd.bounded_tail(tidy(self.renderer.ansi(Group(*parts))), limit)
-        self._live_cache = (*key, text)
-        return text
+            fragments = to_formatted_text(ANSI(rd.bounded_tail(tidy(self.renderer.ansi(Group(*parts))), limit)))
+        self._live_cache = (key, fragments)
+        return fragments
 
     def _rows(self) -> int:
         with contextlib.suppress(Exception):
@@ -194,8 +233,37 @@ class TerminalUI:
     def _composer_height(self) -> int:
         return min(8, self.buffer.document.line_count)
 
-    def live_text(self) -> Any:
-        return ANSI(self.live_ansi())
+    def running_text(self) -> StyleAndTextTuples:
+        """The tools at work, each with a short line that a light runs along."""
+        turn = self.workspace.active_turn
+        rows = turn.running() if turn is not None else []
+        if not rows:
+            return []
+        t = self.moment()
+        bar = look.light_bar(t) if self.motion else [look.hexc(look.ACCENT)] * 14
+        out: StyleAndTextTuples = []
+        for label, target, code in rows[-3:]:
+            out.append(("class:frame", "│ "))
+            out.extend(look.fragments("━" * len(bar), bar))
+            out.append(("", " "))
+            out.append(("#5fd7d7" if code else "bold", label))
+            if target:
+                out.append(("", " "))
+                out.append((MUTED_FG, target))
+            out.append(("", "\n"))
+        out.pop()
+        return out
+
+    def sparks_text(self) -> StyleAndTextTuples:
+        """The sparks after a turn: they fade in about a second and never reach the history."""
+        now = time.monotonic()
+        if now >= self.sparks_until:
+            return []
+        k = (now - self.sparks_from) / max(0.01, self.sparks_until - self.sparks_from)
+        out: StyleAndTextTuples = [("", "  ")]
+        for char, color in look.sparks(k):
+            out.append((color, char + " "))
+        return out
 
     # -- decisions and questions ------------------------------------------------------------------
     def _asked(self) -> str:
@@ -249,30 +317,11 @@ class TerminalUI:
         if turn is None:
             return []
         self._asked()
-        out: StyleAndTextTuples = []
         if turn.approval:
-            description, cut = approval_description(turn.approval, limit=DETAIL_LINES)
-            out.append(("class:approval", tr("Decisione richiesta") + "\n"))
-            out.append(("", description.rstrip() + "\n"))
-            if cut:
-                out.append(("class:status", tr("Altre {count} righe: Ctrl+O le mostra tutte.", count=cut) + "\n"))
-            for decision, letter, label in self.decision_options():
-                chosen = decision == self.choice
-                out.append(("class:choice" if chosen else "", ("› " if chosen else "  ") + label))
-                out.append(("class:status", f"  {letter}\n"))
-            letters = " · ".join(letter for _decision, letter, _label in self.decision_options())
-            if not self.armed():
-                out.append(("class:status", tr("Leggi la richiesta: le scelte si attivano tra un attimo.")))
-            elif self.choice is None:
-                out.append(("class:status", tr("Scegli con {letters} o ↑↓, poi Invio · Esc interrompe",
-                                               letters=letters)))
-            else:
-                out.append(("class:key", tr("Invio conferma la scelta")))
-                out.append(("class:status", " · " + tr("Esc interrompe")))
-            if self.buffer.text.strip():
-                out.append(("class:status", "\n" + tr("Quello che stavi scrivendo resta nel campo.")))
-        elif turn.question:
-            out.append(("class:approval", tr("Kira ti fa una domanda") + "\n"))
+            return self._approval_box(turn.approval)
+        out: StyleAndTextTuples = []
+        if turn.question:
+            out.append(("class:approval", "◆ " + tr("Kira ti fa una domanda") + "\n"))
             for entry in turn.question.get("questions", []):
                 if entry.get("header"):
                     out.append(("class:key", str(entry["header"]) + "\n"))
@@ -290,41 +339,85 @@ class TerminalUI:
                                                                "Invio lo manderebbe come risposta.")))
         return out
 
+    def _approval_box(self, approval: Json) -> StyleAndTextTuples:
+        """The request in short (command, why, folder) in a rounded box, with the choices as keys."""
+        armed = self.armed()
+        options = self.decision_options()
+        writing = bool(self.buffer.text.strip())
+        width = self.width()
+        key = (id(approval), self.asked, self.choice, armed, writing, width, current_language(),
+               self.renderer.color)
+        if self._decision_cache[0] == key:
+            return self._decision_cache[1]
+        rows, notes, cut = approval_summary(approval)
+        letters = " · ".join(letter for _decision, letter, _label in options)
+        if not armed:
+            notes.append((tr("Leggi la richiesta: le scelte si attivano tra un attimo."), rd.MUTED))
+        elif self.choice is None:
+            notes.append((tr("Scegli con {letters} o ↑↓, poi Invio · Esc interrompe", letters=letters), rd.MUTED))
+        else:
+            notes.append((tr("Invio conferma la scelta") + " · " + tr("Esc interrompe"), "bold"))
+        if cut:
+            notes.append((tr("Altre {count} righe: Ctrl+O le mostra tutte.", count=cut), rd.MUTED))
+        if writing:
+            notes.append((tr("Quello che stavi scrivendo resta nel campo."), rd.MUTED))
+        box = self.renderer.decision(rows, [(letter, label, decision == self.choice)
+                                            for decision, letter, label in options], notes,
+                                     title=tr("Kira chiede un permesso"))
+        self.renderer.width = width
+        fragments = to_formatted_text(ANSI(tidy(self.renderer.ansi(box)).rstrip("\n")))
+        self._decision_cache = (key, fragments)
+        return fragments
+
     def status_text(self) -> StyleAndTextTuples:
+        """What Kira is doing, for how long, the month's quota; the keys that matter on the right."""
         workspace = self.workspace
         turn = workspace.active_turn
-        out: StyleAndTextTuples = []
         width = self.width()
-        hints = ""
+        t = self.moment()
+        left: StyleAndTextTuples = []
+        elastic = ""
+        tail: StyleAndTextTuples = []
+        hints = short = ""
+        quota = workspace.month_used() if workspace.backend == "kira_cloud" else None
+        quota_text = ("  ·  " + tr("quota del mese {percent} %", percent=round(quota))) if quota is not None else ""
         if workspace.problem:
-            out.append(("class:status.warning", workspace.problem))
+            left.append(("class:status.warning", workspace.problem))
+        elif turn is not None and turn.approval:
+            left.append(("bold " + look.pulse(t), "◆ "))
+            left.append(("class:approval", tr("Kira aspetta la tua decisione")))
+            hints = tr("lettera o ↑↓, poi Invio · Ctrl+O dettagli")
+        elif turn is not None and turn.question:
+            left.append(("bold " + look.pulse(t), "◆ "))
+            left.append(("class:approval", tr("Kira ti fa una domanda")))
+            hints = tr("Invio risponde alla domanda · Esc interrompe")
         elif turn is not None or workspace.sending:
-            frame = SPINNER[int(time.monotonic() * 10) % len(SPINNER)]
-            label = turn.activity() if turn is not None else tr("Invio della richiesta…")
-            seconds = int(time.monotonic() - workspace.started_at) if workspace.started_at else 0
-            out.append(("class:status.busy", f"{frame} {label}"))
+            for bar, color in look.wave(t):
+                left.append((color, bar))
+            left.append(("", "  "))
+            elastic = turn.activity() if turn is not None else tr("Invio della richiesta…")
+            started = turn.started if turn is not None and turn.started else workspace.started_at
+            seconds = int(time.monotonic() - started) if started else 0
             if seconds:
-                out.append(("class:status", f" · {seconds} s"))
-            # While a decision or a question waits, Enter confirms or answers it: it sends no guidance.
-            if turn is not None and turn.approval:
-                hints = tr("Esc interrompe")
-            elif turn is not None and turn.question:
-                hints = tr("Invio risponde alla domanda · Esc interrompe")
-            else:
-                hints = (tr("Esc interrompe · Invio manda indicazioni") if workspace.backend in STEERING
-                         else tr("Esc interrompe"))
+                tail.append((MUTED_FG, f"  {seconds} s"))
+            if quota is not None:
+                tail.append((MUTED_FG, " · " + tr("quota del mese {percent} %", percent=round(quota))))
+            hints = (tr("Esc interrompe · Invio manda indicazioni") if workspace.backend in STEERING
+                     else tr("Esc interrompe"))
+            short = tr("Esc interrompe")
         else:
-            out.append(("class:status", permission_label(str(workspace.project.get("permission", "")))
-                        if workspace.project else ""))
+            permission = str(workspace.project.get("permission", "")) if workspace.project else ""
+            if permission:
+                left.append((PERMISSION_DOTS.get(permission, MUTED_FG), "● "))
+                left.append(("#a8a8a8", permission_label(permission).split(" · ")[0]))
+            if quota_text:
+                left.append((MUTED_FG, quota_text))
             if self.attachments:
-                out.append(("class:status.busy", " · " + tr("{count} immagini allegate", count=len(self.attachments))
-                            if len(self.attachments) > 1 else " · " + tr("1 immagine allegata")))
+                count = len(self.attachments)
+                left.append(("class:status.busy", "  ·  " + (tr("{count} immagini allegate", count=count)
+                                                              if count > 1 else tr("1 immagine allegata"))))
             hints = tr("Invio invia · Alt+Invio a capo · / comandi")
-        used = sum(len(text) for _style, text, *_ in out)
-        if hints and used + len(hints) + 4 <= width:
-            out.append(("", " " * (width - used - len(hints) - 1)))
-            out.append(("class:status", hints))
-        return out
+        return fit_status(left, elastic, tail, (hints, short), width, t)
 
     # -- application ----------------------------------------------------------------------------
     def _application(self) -> Application[Any]:
@@ -333,35 +426,109 @@ class TerminalUI:
         placeholder = ConditionalProcessor(
             AfterInput(lambda: tr("Scrivi a Kira…"), style="class:placeholder"),
             filter=Condition(lambda: not self.buffer.text))
-        composer = VSplit([
-            Window(FormattedTextControl([("class:prompt", "› ")]), width=2, dont_extend_width=True),
-            Window(BufferControl(self.buffer, input_processors=[placeholder]), wrap_lines=True,
-                   height=Dimension(min=1, max=8)),
+
+        def border(left: str, right: str) -> Window:
+            return Window(FormattedTextControl(lambda: [("class:frame", left + "─" * max(0, self.width() - 2) + right)]),
+                          height=1)
+
+        # The composer in a rounded box with a soft orange border. Every width is exact: prompt_toolkit
+        # shares out flexible widths one column at a time, on every redraw.
+        composer = HSplit([
+            Window(height=1),
+            border("╭", "╮"),
+            VSplit([
+                Window(char="│", style="class:frame", width=1),
+                Window(FormattedTextControl([("", " "), ("class:prompt", "› ")]), width=3),
+                Window(BufferControl(self.buffer, input_processors=[placeholder]), wrap_lines=True,
+                       width=lambda: max(1, self.width() - 6), height=Dimension(min=1, max=8),
+                       dont_extend_height=True),
+                Window(char=" ", width=1),
+                Window(char="│", style="class:frame", width=1),
+            ]),
+            border("╰", "╯"),
         ])
         body = HSplit([
-            Window(FormattedTextControl(self.live_text, show_cursor=False), wrap_lines=False,
-                   dont_extend_height=True),
+            ConditionalContainer(Window(FormattedTextControl(self.live_text, show_cursor=False), wrap_lines=False,
+                                        dont_extend_height=True), filter=Condition(lambda: bool(self.live_text()))),
+            ConditionalContainer(Window(FormattedTextControl(self.running_text, show_cursor=False), wrap_lines=False,
+                                        dont_extend_height=True), filter=Condition(lambda: bool(self.running_text()))),
             ConditionalContainer(Window(FormattedTextControl(self.decision_text), wrap_lines=True,
                                         dont_extend_height=True),
                                  filter=Condition(lambda: bool(workspace.active_turn and (
                                      workspace.active_turn.approval or workspace.active_turn.question)))),
-            Window(height=1, char="─", style="class:rule"),
+            ConditionalContainer(Window(FormattedTextControl(self.sparks_text, show_cursor=False),
+                                        dont_extend_height=True),
+                                 filter=Condition(lambda: time.monotonic() < self.sparks_until)),
             ConditionalContainer(composer, filter=~deciding),
             # Suggestions open below the composer: an inline screen has no room above it.
             ConditionalContainer(CompletionsMenu(max_height=8, scroll_offset=1, display_arrows=True),
                                  filter=has_completions & ~deciding),
             Window(FormattedTextControl(self.status_text), height=1),
         ])
-        root = body
+        options: dict[str, Any] = {}
+        if self.output is not None:
+            options["output"] = self.output
+        # No periodic redraw: the ticker redraws while Kira works or waits, and only then.
         app: Application[Any] = Application(
-            layout=Layout(root, focused_element=self.buffer),
+            layout=Layout(body, focused_element=self.buffer),
             key_bindings=merge_key_bindings([load_key_bindings(), self._keys(deciding)]),
             style=STYLE, full_screen=False, erase_when_done=True, mouse_support=False,
-            refresh_interval=0.25, min_redraw_interval=0.04,
-            color_depth=ColorDepth.DEPTH_1_BIT if rd.no_color() else None)
+            refresh_interval=None, min_redraw_interval=1 / 14, color_depth=prompt_color_depth(), **options)
         app.ttimeoutlen = 0.08
         app.timeoutlen = 0.4
         return app
+
+    def _moving(self) -> bool:
+        workspace = self.workspace
+        return (workspace.active_turn is not None or workspace.sending
+                or time.monotonic() < self.sparks_until)
+
+    async def _tick(self) -> None:
+        """Redraw while Kira works or waits: 12 times a second with animations, else once a second."""
+        while True:
+            if not self._moving():
+                self._wake.clear()
+                await self._wake.wait()
+                continue
+            if self.inline_running and self.app.is_running:
+                self.app.invalidate()
+            await asyncio.sleep(1 / look.FRAMES_PER_SECOND if self.motion else 1.0)
+
+    def _follow_tab(self) -> None:
+        """The tab's title and progress ring follow what Kira does."""
+        workspace = self.workspace
+        turn = workspace.active_turn
+        if turn is not None and (turn.approval or turn.question):
+            self.signals.show(WAITING)
+        elif turn is not None or workspace.sending:
+            self.signals.show(BUSY)
+        elif self.signals.state in {BUSY, WAITING}:
+            self.signals.show(DONE)
+
+    def _turn_end(self, turn: Turn, finale: RenderableType | None) -> None:
+        """A turn seen here ended: the tab, the sound after a long job, the sparks and «Fatto»."""
+        self._follow_tab()
+        duration = (turn.finished or time.monotonic()) - turn.started if turn.started else 0.0
+        if self.settings.alert and duration >= ALERT_SECONDS:
+            self.signals.bell()
+        if finale is None:
+            return
+        if self.motion and self.inline_running:
+            now = time.monotonic()
+            self.finale = finale
+            self.sparks_from, self.sparks_until = now, now + look.SPARKS_SECONDS
+            self._wake.set()
+            with contextlib.suppress(RuntimeError):
+                asyncio.get_running_loop().call_later(look.SPARKS_SECONDS, self._finale_now, finale)
+            return
+        self.commit(finale)
+
+    def _finale_now(self, finale: RenderableType) -> None:
+        if self.finale is finale:
+            self.finale = None
+            self.sparks_until = 0.0
+            self.commit(finale)
+            self.changed()
 
     def _keys(self, deciding: Condition) -> KeyBindings:
         keys = KeyBindings()
@@ -473,9 +640,14 @@ class TerminalUI:
         for key in sorted({"s", "y", "a", "n", "1", "2", "3", "S", "Y", "A", "N"}):
             keys.add(key, filter=deciding)(_choose)
 
+        # Ctrl+O: during a decision its details; otherwise the tools of the last turn.
         @keys.add("c-o", filter=deciding)
         def _details(event: KeyPressEvent) -> None:
             self.open_panel("decision")
+
+        @keys.add("c-o", filter=typing)
+        def _tools(event: KeyPressEvent) -> None:
+            self.open_panel("tools")
 
         def _move(step: int) -> None:
             self.choice_keys = ""
@@ -549,6 +721,19 @@ class TerminalUI:
 
     async def run(self) -> None:
         """The inline screen until the person leaves; panels in between."""
+        ticker = asyncio.ensure_future(self._tick())
+        try:
+            await self._run()
+        finally:
+            ticker.cancel()
+            with contextlib.suppress(BaseException):
+                await ticker
+            if self.finale is not None:
+                self.pending.append(self.finale)
+                self.finale = None
+            self.flush_now()
+
+    async def _run(self) -> None:
         while True:
             self.flush_now()
             self.inline_running = True
@@ -582,6 +767,130 @@ def tidy(text: str) -> str:
     import re
 
     return "\n".join(re.sub(r" +((?:\x1b\[[0-9;]*m)*)$", r"\1", line) for line in text.split("\n"))
+
+
+def terminal_output() -> Output | None:
+    """prompt_toolkit's output for this terminal (None without one: the default is used)."""
+    from prompt_toolkit.output.defaults import create_output
+
+    try:
+        return create_output()
+    except Exception:  # noqa: BLE001 - no console (a pipe, a service): prompt_toolkit decides later
+        return None
+
+
+def prompt_color_depth() -> ColorDepth | None:
+    """The colors prompt_toolkit writes: none with NO_COLOR, else what the terminal says it shows."""
+    if os.environ.get("PROMPT_TOOLKIT_COLOR_DEPTH"):
+        return None
+    return {"none": ColorDepth.DEPTH_1_BIT, "16": ColorDepth.DEPTH_4_BIT, "256": ColorDepth.DEPTH_8_BIT,
+            "truecolor": ColorDepth.DEPTH_24_BIT}[look.color_depth()]
+
+
+def _width(parts: StyleAndTextTuples) -> int:
+    return sum(get_cwidth(text) for _style, text, *_rest in parts)
+
+
+def _cut(parts: StyleAndTextTuples, room: int) -> StyleAndTextTuples:
+    """The fragments that fit in ``room`` columns, with «…» where they were cut."""
+    if _width(parts) <= room:
+        return parts
+    out: StyleAndTextTuples = []
+    used = 0
+    for style, text, *_rest in parts:
+        for char in text:
+            width = get_cwidth(char)
+            if used + width > room - 1:
+                out.append(("", "…"))
+                return out
+            out.append((style, char))
+            used += width
+    return out
+
+
+def fit_status(left: StyleAndTextTuples, elastic: str, tail: StyleAndTextTuples, choices: tuple[str, str],
+               width: int, moment: float) -> StyleAndTextTuples:
+    """One status line that never wraps: the long hint, else the short one, else none; then the
+    activity is shortened."""
+    room = width - 1
+    fixed = _width(left) + _width(tail)
+    hints = ""
+    for index, candidate in enumerate(choices):
+        need = get_cwidth(elastic) if index == 0 else min(get_cwidth(elastic), 16)
+        if candidate and fixed + need + get_cwidth(candidate) + 2 <= room:
+            hints = candidate
+            break
+    hint_width = get_cwidth(hints) + 2 if hints else 0
+    keep_hints = bool(hints)
+    available = room - fixed - (hint_width if keep_hints else 0)
+    parts: StyleAndTextTuples = list(left)
+    if elastic:
+        if available < 8 and tail:
+            tail, available = [], available + _width(tail)
+        text = elastic if get_cwidth(elastic) <= available else elastic[:max(1, available - 1)] + "…"
+        parts.extend(look.fragments(text, look.flowing(len(text), moment, speed=0.35), bold=True))
+    parts.extend(tail)
+    parts = _cut(parts, room)
+    if keep_hints:
+        parts.append(("", " " * max(2, room - _width(parts) - get_cwidth(hints))))
+        parts.append((MUTED_FG, hints))
+    return parts
+
+
+def _home(path: str) -> str:
+    """A folder with ~ for the home folder, as people write it."""
+    with contextlib.suppress(ValueError, RuntimeError, OSError):
+        home = str(Path.home())
+        if path == home or path.startswith(home + os.sep):
+            return "~" + path[len(home):]
+    return path
+
+
+def approval_summary(approval: Json) -> tuple[list[tuple[str, RenderableType]], list[tuple[str, str]], int]:
+    """A request in a few rows (what, why, where), notes, and how many lines only Ctrl+O shows.
+
+    The rows come from the fields providers use (a command, its reason, its folder; the
+    page and action of Kira's browser). A request without them shows the start of the
+    request itself, as the window does.
+    """
+    import json
+    import shlex
+
+    rows: list[tuple[str, RenderableType]] = []
+    notes: list[tuple[str, str]] = []
+    cut = 0
+    command = approval.get("command")
+    if isinstance(command, list) and all(isinstance(part, str) for part in command):
+        command = Receipts._shell_script(command) or shlex.join(command)
+    if isinstance(command, str) and command.strip():
+        lines = Receipts._shown(command.strip()).splitlines()
+        cut += max(0, len(lines) - 3)
+        rows.append((tr("Comando"), Text("\n".join(lines[:3]) + ("\n…" if len(lines) > 3 else ""),
+                                         style="bold cyan")))
+    elif str(approval.get("method", "")).startswith("item/fileChange"):
+        rows.append((tr("Cosa"), Text(tr("Modifica dei file"), style="bold")))
+    kind = approval.get("kind")
+    if kind in {"browser_action", "browser_manual_login"}:
+        action = approval.get("action") or approval.get("tool") or approval.get("name")
+        if isinstance(action, (str, int, float)) and str(action):
+            rows.append((tr("Azione"), Text(str(action), style="bold")))
+        for key, label in (("url", tr("Indirizzo")), ("target", tr("Su"))):
+            value = approval.get(key)
+            if isinstance(value, str) and value:
+                rows.append((label, Text(value)))
+        notes.append((approval_description(approval)[0].split("\n\n")[0], rd.MUTED))
+    reason = approval.get("reason") or approval.get("description")
+    if isinstance(reason, str) and reason.strip():
+        rows.append((tr("Perché"), Text(reason.strip())))
+    folder = approval.get("cwd")
+    if isinstance(folder, str) and folder:
+        rows.append((tr("Cartella"), Text(_home(folder), style="grey70")))
+    if not rows:
+        details = {key: value for key, value in approval.items() if key not in {"approval_id", "allow_always"}}
+        lines = json.dumps(details, ensure_ascii=False, indent=2, default=str).splitlines() if details else []
+        cut = max(0, len(lines) - 6)
+        rows.append((tr("Richiesta"), Text("\n".join(lines[:6]) + ("\n…" if cut else ""))))
+    return rows, notes, cut
 
 
 def approval_description(approval: Json, *, limit: int | None = None) -> tuple[str, int]:
@@ -623,35 +932,79 @@ def can_always(workspace: Workspace, approval: Json) -> bool:
             and bool(workspace.session))
 
 
-def header(workspace: Workspace) -> RenderableType:
-    """The first lines: Kira Terminal, the project, the provider and model, the month's quota."""
-    project = str(workspace.project.get("name") or "")
-    parts = [Text("Kira Terminal", style=f"bold {rd.ACCENT}")]
-    if project:
-        name = tr("progetto «{name}»", name=project)
-        if workspace.from_parent:
-            name += " " + tr("(cartella madre)")
-        parts.append(Text(name))
-    if workspace.backend:
+class Packed:
+    """Parts on one line with «  ·  » between them; a part that does not fit starts a new line."""
+
+    def __init__(self, parts: list[Text]):
+        self.parts = [part for part in parts if part.plain]
+
+    def __rich_console__(self, console: Any, options: ConsoleOptions) -> RenderResult:
+        width = options.max_width
+        line = Text()
+        for part in self.parts:
+            if part.cell_len > width:
+                part = part.copy()
+                part.truncate(width - 1)
+                part.append("…")
+            if line.plain and line.cell_len + 5 + part.cell_len > width:
+                yield line
+                line = Text()
+            if line.plain:
+                line.append("  ·  ", style="grey42")
+            line.append_text(part)
+        if line.plain:
+            yield line
+
+
+def short_folder(path: str, width: int) -> str:
+    """A long folder shortened from the left («…/sito/pagine»), so that it never wraps."""
+    shown = _home(path)
+    return shown if len(shown) <= width else "…" + shown[-(width - 1):]
+
+
+class Header:
+    """K i r a   T e r m i n a l, the project with provider and model, the folder with the
+    permission's dot, and a line from orange to violet."""
+
+    def __init__(self, workspace: Workspace):
+        self.workspace = workspace
+
+    def __rich_console__(self, console: Any, options: ConsoleOptions) -> RenderResult:
         from kira.terminal.texts import backend_label
 
-        parts.append(Text(backend_label(workspace.backend)))
-        if workspace.model:
-            parts.append(Text("Kira Eco" if workspace.model == ECO_MODEL and workspace.backend == "kira_cloud"
-                              else workspace.model_label()))
-    line = Text(" ")
-    for index, part in enumerate(parts):
-        if index:
-            line.append(" · ", style=rd.MUTED)
-        line.append_text(part)
-    rows: list[RenderableType] = [line]
-    used = workspace.month_used() if workspace.backend == "kira_cloud" else None
-    if used is not None:
-        rows.append(Text(" " + tr("Quota del mese") + f" {round(used)}%", style=rd.MUTED))
-    if workspace.project.get("root"):
-        rows.append(Text(" " + str(workspace.project["root"]), style=rd.MUTED))
-    rows.append(Text(""))
-    return Group(*rows)
+        workspace = self.workspace
+        width = options.max_width
+        title = "K i r a   T e r m i n a l" if width >= 30 else "Kira Terminal"
+        yield look.text(title, look.flowing(len(title), 0.0), bold=True)
+        parts: list[Text] = []
+        project = str(workspace.project.get("name") or "")
+        if project:
+            name = tr("progetto «{name}»", name=project)
+            if workspace.from_parent:
+                name += " " + tr("(cartella madre)")
+            parts.append(Text(name, style="bold"))
+        if workspace.backend:
+            parts.append(Text(backend_label(workspace.backend)))
+            if workspace.model:
+                parts.append(Text("Kira Eco" if workspace.model == ECO_MODEL and workspace.backend == "kira_cloud"
+                                  else workspace.model_label(), style=look.hexc(look.AMBER)))
+        yield Packed(parts)
+        where: list[Text] = []
+        root = str(workspace.project.get("root") or "")
+        if root:
+            where.append(Text(short_folder(root, width - 24 if width > 48 else width), style=rd.MUTED))
+        permission = str(workspace.project.get("permission") or "")
+        if permission:
+            where.append(Text.assemble(("● ", PERMISSION_DOTS.get(permission, rd.MUTED)),
+                                       (permission_label(permission).split(" · ")[0], "grey62")))
+        yield Packed(where)
+        yield look.gradient("━" * min(width, 64), look.ACCENT, look.VIOLET, bold=False)
+        yield Text("")
+
+
+def header(workspace: Workspace) -> RenderableType:
+    """The first lines: Kira Terminal, the project, the provider and model, the folder and permission."""
+    return Header(workspace)
 
 
 def history_path(workspace: Workspace) -> Path | None:

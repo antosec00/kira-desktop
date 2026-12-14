@@ -11,12 +11,15 @@ from pathlib import Path
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import ANSI
+from rich.console import Group, RenderableType
+from rich.text import Text
 
 from kira.domain.contracts import KiraError
 from kira.terminal import commands
 from kira.terminal import render as rd
 from kira.terminal.app import TerminalUI, header, history_path, tidy
 from kira.terminal.connection import Connection, ServiceProblem, error_text
+from kira.terminal.texts import ago
 from kira.terminal.workspace import Workspace, project_for, sensitive_folder
 from kira.ui.text import tr
 
@@ -154,6 +157,8 @@ async def run_interactive(*, continue_last: bool) -> int:
             await workspace.open_chat(chosen)
         elif continue_last:
             workspace.say(tr("Nessuna chat da continuare in questo progetto: ne inizia una nuova."))
+        elif workspace.sessions:
+            ui.commit(welcome(workspace.last_session()))
         if not workspace.enabled:
             workspace.say(tr("Nessun provider acceso: scegline uno con /provider."), "warning")
         elif not workspace.model:
@@ -169,12 +174,25 @@ async def run_interactive(*, continue_last: bool) -> int:
               file=sys.stderr)
         return 1
     finally:
+        ui.signals.restore()
         if watcher is not None:
             watcher.cancel()
             with contextlib.suppress(BaseException):
                 await watcher
         await workspace.close()
         await connection.close()
+
+
+def welcome(session: dict) -> RenderableType:
+    """The project's last chat, when it was used, and how to go on with it."""
+    title = str(session.get("title") or tr("Nuova chat"))
+    line = Text.assemble((tr("Ultima chat") + ": ", rd.MUTED), (f"«{title}»", "bold"))
+    when = ago(str(session.get("updated_at") or session.get("created_at") or ""))
+    if when:
+        line.append("  ·  " + when, style=rd.MUTED)
+    line.append("  ·  " + tr("per continuarla:") + " ", style=rd.MUTED)
+    line.append("kira -c", style=f"bold {rd.ACCENT}")
+    return Group(line, Text(""))
 
 
 def main(*, continue_last: bool = False) -> int:

@@ -45,6 +45,8 @@ COMMANDS: tuple[tuple[str, tuple[str, ...], tuple[str, ...], Callable[[], str]],
     ("permissions", ("/permessi",), ("/permissions",), lambda: tr("Permessi del progetto")),
     ("provider", ("/provider", "/account"), ("/providers",), lambda: tr("Provider e account")),
     ("attach", ("/allega",), ("/attach",), lambda: tr("Allega un’immagine dal suo percorso")),
+    ("sound", ("/suono",), ("/sound",), lambda: tr("Suono a fine lavoro: acceso o spento")),
+    ("animations", ("/animazioni",), ("/animations",), lambda: tr("Animazioni: accese o spente")),
     ("help", ("/aiuto",), ("/help", "/?"), lambda: tr("Comandi e tasti")),
     ("exit", ("/esci",), ("/exit", "/quit"), lambda: tr("Esci da Kira Terminal")),
 )
@@ -121,6 +123,8 @@ async def run(ui: TerminalUI, name: str, argument: str, raw: str) -> None:
                                 topic=argument))
     elif name == "attach":
         await attach(ui, argument)
+    elif name in {"sound", "animations"}:
+        switch_setting(ui, name, argument)
     elif name == "later":
         workspace.say(tr("{command} non c’è ancora in Kira Terminal: usalo nella finestra (kira-desktop).",
                          command=argument), "warning")
@@ -128,6 +132,35 @@ async def run(ui: TerminalUI, name: str, argument: str, raw: str) -> None:
         workspace.say(tr("Comando sconosciuto: {command}. Scrivi /aiuto per l’elenco.", command=argument), "warning")
     else:
         ui.open_panel(name, argument)
+
+
+def switch_setting(ui: TerminalUI, name: str, argument: str) -> None:
+    """/suono and /animazioni: on, off, or the opposite of now; saved for the next starts."""
+    from kira.terminal.settings import ALERT_SECONDS, ENV_ANIMATIONS, switch
+
+    workspace = ui.workspace
+    settings = ui.settings
+    key = "alert" if name == "sound" else "animations"
+    value = switch(argument, settings.values[key])
+    if value is None:
+        command = _names(next(entry for entry in COMMANDS if entry[0] == name))[0]
+        workspace.say(tr("Scrivi {command} sì oppure {command} no.", command=command), "warning")
+        return
+    saved = settings.set(key, value)
+    if key == "alert":
+        text = (tr("Suono a fine lavoro acceso: quando un lavoro di Kira dura più di {seconds} secondi, alla fine "
+                   "il terminale suona.", seconds=round(ALERT_SECONDS)) if value
+                else tr("Suono a fine lavoro spento."))
+    else:
+        text = tr("Animazioni accese.") if value else tr("Animazioni spente: le righe restano ferme.")
+        if value and settings.env_stills():
+            text = tr("Animazioni accese, ma la variabile {name} le tiene spente in questa sessione.",
+                      name=ENV_ANIMATIONS)
+        elif value and settings.window_stills():
+            text = tr("Animazioni accese, ma nella finestra è attivo «Riduci le animazioni»: restano spente.")
+    if not saved:
+        text += " " + tr("Non riesco a salvare la scelta: vale fino alla chiusura di Kira Terminal.")
+    workspace.say(text)
 
 
 async def attach(ui: TerminalUI, argument: str) -> None:
@@ -167,6 +200,9 @@ async def panel(ui: TerminalUI, name: str, argument: str) -> None:
     if name == "decision":
         await decision_details(ui)
         return
+    if name == "tools":
+        await tool_details(ui)
+        return
     handler = {"chat": chats, "projects": projects, "model": model, "quota": quota,
                "permissions": permissions, "provider": providers, "help": help_panel}.get(name)
     if handler is not None:
@@ -182,6 +218,16 @@ async def decision_details(ui: TerminalUI) -> None:
         return
     await panels.show(tr("Decisione richiesta"), approval_description(turn.approval)[0],
                       hint=tr("↑↓ scorri · Esc torna alla decisione"))
+
+
+async def tool_details(ui: TerminalUI) -> None:
+    """Ctrl+O outside a decision: the reasoning and the tools of the last turn, in full."""
+    turn = ui.workspace.last_turn()
+    if turn is None:
+        ui.workspace.say(tr("Nessun turno in questa chat: Ctrl+O mostra gli strumenti dell’ultimo turno."))
+        return
+    await panels.show(tr("Strumenti dell’ultimo turno"), rd_ansi(ui, turn.details()),
+                      hint=tr("↑↓ scorri · Esc torna alla conversazione"))
 
 
 def _when(value: Any) -> str:
@@ -751,8 +797,16 @@ async def help_panel(ui: TerminalUI) -> None:
                       ("Ctrl+C", tr("cancella il testo; mentre Kira lavora la ferma; due volte esce")),
                       ("Ctrl+D", tr("esce, con il campo vuoto")),
                       (_decision_letters(), tr("nelle decisioni: consenti una volta, sempre, rifiuta; poi Invio")),
-                      ("Ctrl+O", tr("nelle decisioni: mostra tutti i dettagli"))):
+                      ("Ctrl+O", tr("durante una decisione: i suoi dettagli; negli altri casi: gli strumenti "
+                                    "dell’ultimo turno, con comandi interi, uscita e modifiche"))):
         rows.append(Text.assemble((f"  {key:<20}", "bold"), what))
+    rows.append(Text(""))
+    rows.append(Text(tr("Aspetto"), style=f"bold {rd.ACCENT}"))
+    rows.append(Text(tr("  La scheda del terminale dice «Kira · lavora», «Kira · aspetta te» o «Kira · finito»; "
+                        "in Windows Terminal gira anche il cerchio di avanzamento.")))
+    rows.append(Text(tr("  /suono: un suono quando un lavoro di oltre 30 secondi finisce (acceso di serie).")))
+    rows.append(Text(tr("  /animazioni: accende o spegne le animazioni; anche con {name}=0 all’avvio.",
+                        name="KIRA_TERMINAL_ANIMATIONS")))
     rows.append(Text(""))
     rows.append(Text(tr("Menzioni"), style=f"bold {rd.ACCENT}"))
     rows.append(Text(tr("  @file:percorso, @folder:percorso, @git, @git:log, @web: come nella finestra.")))
