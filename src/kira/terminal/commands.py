@@ -179,6 +179,7 @@ async def chats(ui: TerminalUI) -> None:
     if not workspace.project:
         workspace.say(tr("Apri un progetto prima delle sue chat: /progetti."), "warning")
         return
+    selected = str(workspace.session.get("id") or "")
     while True:
         sessions = await workspace.load_sessions()
         items = [panels.Item("__new__", tr("Nuova chat"), style="class:section")]
@@ -190,10 +191,11 @@ async def chats(ui: TerminalUI) -> None:
                                      words=str(row.get("model") or "")))
         choice = await panels.choose(tr("Chat di «{project}»", project=workspace.project.get("name")), items,
                                      hint=tr("↑↓ scegli · Invio apri · Ctrl+R rinomina · Esc torna"),
-                                     keys={"c-r": "rename"}, selected=str(workspace.session.get("id") or ""))
+                                     keys={"c-r": "rename"}, selected=selected)
         if choice is None:
             return
         action, item = choice
+        selected = item.key
         if item.key == "__new__":
             workspace.new_chat()
             workspace.say(tr("Nuova chat: il prossimo messaggio la crea."))
@@ -478,6 +480,7 @@ async def permissions(ui: TerminalUI) -> None:
 
 async def providers(ui: TerminalUI) -> None:
     workspace = ui.workspace
+    selected = ""
     while True:
         on = set(workspace.enabled)
         items = []
@@ -494,10 +497,11 @@ async def providers(ui: TerminalUI) -> None:
                                        "non lo accendi."), style=rd.ACCENT))
         choice = await panels.choose(tr("Provider e account"), items, info=info,
                                      hint=tr("↑↓ scegli · Invio accendi o spegni · Ctrl+A account · Esc torna"),
-                                     keys={"c-a": "account"})
+                                     keys={"c-a": "account"}, selected=selected)
         if choice is None:
             return
         action, item = choice
+        selected = item.key
         if action == "account":
             await account(ui, item.key)
             continue
