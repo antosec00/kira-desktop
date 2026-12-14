@@ -424,3 +424,23 @@ def test_reasoning_levels_follow_the_language():
         assert [effort_label(value) for value in ("low", "xhigh")] == ["low", "very high"]
     finally:
         text.use_language("it")
+
+
+def test_json_names_kira_cloud_models_by_kiras_ids_only():
+    from kira.terminal.script import summary
+
+    class Workspace:
+        project = {"name": "sito"}
+        session = {"title": "Chat"}
+        backend = "kira_cloud"
+        model = "kira-eco"
+
+        def model_label(self):
+            return "Kira Eco" if self.model == "kira-eco" else "GLM 5.4"
+
+    workspace = Workspace()
+    data = summary(workspace, None, ok=True, error=None)  # type: ignore[arg-type]
+    assert (data["provider"], data["model"], data["model_name"]) == ("Kira Cloud", "kira-eco", "Kira Eco")
+    workspace.model = "supplier/glm-5.4"
+    data = summary(workspace, None, ok=True, error=None)  # type: ignore[arg-type]
+    assert "supplier" not in json.dumps(data)

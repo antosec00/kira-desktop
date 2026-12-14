@@ -123,9 +123,21 @@ def hide_profile(value: Any, paths: Paths) -> Any:
     return value
 
 
+def _model_id(workspace: Workspace) -> str:
+    """The model as --modello takes it back: Kira's own id.
+
+    For Kira Cloud that is the id of Kira's catalog (kira-eco, …). A route that names a supplier
+    behind Kira Cloud ("vendor/model") is never shown: the name the window shows takes its place.
+    """
+    if workspace.backend == "kira_cloud" and "/" in workspace.model:
+        return workspace.model_label()
+    return workspace.model
+
+
 def summary(workspace: Workspace, turn: Any, *, ok: bool, error: Json | None) -> Json:
     """The --json result: what happened, in words a script can rely on.
 
+    ``model`` is the id --modello takes, ``model_name`` the name the window shows.
     ``tools[].status`` is ``completed``, ``error``, ``unconfirmed``, ``running``, ``waiting``,
     ``cancelled`` or ``queued`` (the window's receipt states).
     """
@@ -142,7 +154,8 @@ def summary(workspace: Workspace, turn: Any, *, ok: bool, error: Json | None) ->
         "project": str(workspace.project.get("name") or ""),
         "chat": str(workspace.session.get("title") or ""),
         "provider": backend_label(workspace.backend) if workspace.backend else "",
-        "model": workspace.model,
+        "model": _model_id(workspace),
+        "model_name": workspace.model_label() if workspace.model else "",
         "tools": tools,
         "error": error,
     }
