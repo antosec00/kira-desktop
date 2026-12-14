@@ -323,7 +323,7 @@ class TerminalUI:
             return self._approval_box(turn.approval)
         out: StyleAndTextTuples = []
         if turn.question:
-            out.append(("class:approval", "◆ " + tr("Kira ti fa una domanda") + "\n"))
+            out.append(("class:approval", look.sign("diamond") + " " + tr("Kira ti fa una domanda") + "\n"))
             for entry in turn.question.get("questions", []):
                 if entry.get("header"):
                     out.append(("class:key", str(entry["header"]) + "\n"))
@@ -386,11 +386,11 @@ class TerminalUI:
         if workspace.problem:
             left.append(("class:status.warning", workspace.problem))
         elif turn is not None and turn.approval:
-            left.append(("bold " + look.pulse(t), "◆ "))
+            left.append(("bold " + look.pulse(t), look.sign("diamond") + " "))
             left.append(("class:approval", tr("Kira aspetta la tua decisione")))
             hints = tr("lettera o ↑↓, poi Invio · Ctrl+O dettagli")
         elif turn is not None and turn.question:
-            left.append(("bold " + look.pulse(t), "◆ "))
+            left.append(("bold " + look.pulse(t), look.sign("diamond") + " "))
             left.append(("class:approval", tr("Kira ti fa una domanda")))
             hints = tr("Invio risponde alla domanda · Esc interrompe")
         elif turn is not None or workspace.sending:

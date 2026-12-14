@@ -443,3 +443,79 @@ def test_sequences_from_outside_are_removed_from_everything_shown(color, tmp_pat
     for block in shown:
         assert_safe(block)
     assert "Risposta" in output and "Penso" in output and "Titolo" in shown[3]
+
+
+#: Characters beyond Latin-1 that Consolas (the old Windows console's font) has, read from its
+#: table of characters (C:\Windows\Fonts\consola.ttf); the test also reads the font when it can.
+CONSOLAS = set("’‘“”…·•─│━┃╭╮╰╯├┤┌┐└┘┬┴┼═║▄█▀░▒▓■▪♦›‹√×←→↑↓−–—€«»●") | {chr(code) for code in range(0x20, 0x7f)} \
+    | {chr(code) for code in range(0xa0, 0x100)} | {"\n"}
+
+
+def font_characters(path):
+    """The characters a TrueType font maps (its cmap, formats 4 and 12)."""
+    import struct
+
+    data = path.read_bytes()
+    tables = {data[12 + 16 * i:16 + 16 * i].decode("latin1"): struct.unpack(">II", data[20 + 16 * i:28 + 16 * i])
+              for i in range(struct.unpack(">H", data[4:6])[0])}
+    offset = tables["cmap"][0]
+    found = set()
+    for index in range(struct.unpack(">H", data[offset + 2:offset + 4])[0]):
+        start = offset + struct.unpack(">I", data[offset + 8 + 8 * index:offset + 12 + 8 * index])[0]
+        kind = struct.unpack(">H", data[start:start + 2])[0]
+        if kind == 4:
+            half = struct.unpack(">H", data[start + 6:start + 8])[0]
+            ends = struct.unpack(f">{half // 2}H", data[start + 14:start + 14 + half])
+            starts = struct.unpack(f">{half // 2}H", data[start + 16 + half:start + 16 + 2 * half])
+            found |= {chr(code) for a, b in zip(starts, ends, strict=True) if a != 0xFFFF for code in range(a, b + 1)}
+        elif kind == 12:
+            for group in range(struct.unpack(">I", data[start + 12:start + 16])[0]):
+                a, b, _ = struct.unpack(">III", data[start + 16 + 12 * group:start + 28 + 12 * group])
+                found |= {chr(code) for code in range(a, b + 1)}
+    return found
+
+
+def test_the_old_windows_console_gets_only_signs_its_font_has(monkeypatch, tmp_path):
+    """Windows without Windows Terminal (conhost, Consolas): no sign that would show as a box."""
+    from pathlib import Path
+
+    from kira.terminal.start import welcome
+
+    font = Path("/mnt/c/Windows/Fonts/consola.ttf")
+    if font.exists():
+        assert CONSOLAS - {"\n"} <= font_characters(font)
+    monkeypatch.setenv("COLORTERM", "truecolor")
+    renderer = render.Renderer(width=80, color=True)
+    workspace = fake_workspace(tmp_path)
+    ui = TerminalUI(workspace, renderer, None)  # type: ignore[arg-type]
+    monkeypatch.setattr(sys, "platform", "win32")  # from here on, what conhost would get
+    turn, output = run_turn([*TOOLS[:-2], ("tool.started", {"tool_id": "4", "name": "read_file",
+                                                            "arguments": {"path": "altro.txt"}}),
+                             ("tool.completed", {"tool_id": "4", "name": "read_file",
+                                                 "result": {"ok": False, "error": "non trovato"}}),
+                             *TOOLS[-2:]], color=True)
+    rows, notes, _cut = approval_summary({"command": "rm -rf build", "reason": "Pulisco", "cwd": "/tmp/sito"},
+                                         width=80)
+    workspace.active_turn = turn
+    drawn = [output, tidy(renderer.ansi(turn.details())), tidy(renderer.ansi(Header(workspace))),
+             tidy(renderer.ansi(render.Renderer.user("ciao\nsu due righe"))),
+             tidy(renderer.ansi(render.Renderer.notice("errore", "error"))),
+             tidy(renderer.ansi(render.Renderer.finale(42, 3, 12.0))),
+             tidy(renderer.ansi(renderer.decision(rows, [("s", "Consenti", True)], notes, title="Permesso"))),
+             tidy(renderer.ansi(welcome({"title": "Il sito"}))),
+             "".join(char for char, _color in look.wave(0.3) + look.sparks(0.2)),
+             "".join(char for _style, char, *_rest in look.fragments("x", ["#ffffff"]))]
+    for state in (None, {"approval_id": "a", "command": "ls"}, {"questions": []}):
+        turn.approval = state if state and "command" in state else None
+        turn.question = state if state and "questions" in state else None
+        turn.state = "running"
+        drawn.append(status(ui))
+    turn.state = "completed"
+    workspace.active_turn = None
+    drawn.append(status(ui))
+    shown = strip_ansi("".join(drawn))
+    assert "Strumenti" in shown and "√" in shown and "×" in shown and "›" in shown
+    assert set(shown) <= CONSOLAS, sorted(set(shown) - CONSOLAS)
+    # Windows Terminal keeps the full set.
+    monkeypatch.setenv("WT_SESSION", "x")
+    assert look.sign("prompt") == "❯" and look.bars() == look.BARS

@@ -137,7 +137,7 @@ class Bar:
         lines = console.render_lines(self.content, options.update(width=max(10, options.max_width - 2)), pad=False)
         colors = look.ramp(len(lines), self.top, self.bottom)
         for line, color in zip(lines, colors, strict=False):
-            yield Segment("▏ ", console.get_style(color))
+            yield Segment(look.sign("rail") + " ", console.get_style(color))
             yield from line
             yield Segment.line()
 
@@ -227,7 +227,7 @@ def numbered_diff(text: str) -> list[tuple[str, str, str]]:
         hunk = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", line)
         if hunk:
             if rows:
-                rows.append(("", "⋯", ""))
+                rows.append(("", look.sign("gap"), ""))
             old, new = int(hunk.group(1)), int(hunk.group(2))
         elif line.startswith("+"):
             rows.append((str(new), "+", line[1:]))
@@ -272,14 +272,14 @@ class Renderer:
     def user(text: str) -> RenderableType:
         """What the person wrote: ❯ in Kira's colors, then the words in bold."""
         body = Text(text.rstrip("\n"), style="bold")
-        prompt = look.gradient("❯ ", look.ACCENT, look.PINK)
+        prompt = look.gradient(look.sign("prompt") + " ", look.ACCENT, look.PINK)
         return Group(Text(""), Gutter(body, prefix="  ", style="", first=prompt) if "\n" in text
                      else Text.assemble(prompt, body), Text(""))
 
     @staticmethod
     def notice(text: str, level: str = "info") -> RenderableType:
         style = {"error": ERROR, "warning": WARNING}.get(level, MUTED)
-        mark = {"error": "✗ ", "warning": "! "}.get(level, "· ")
+        mark = {"error": look.sign("failed") + " ", "warning": "! "}.get(level, "· ")
         return Gutter(Text(text, style=style if level != "info" else ""), prefix=mark, style=style)
 
     @staticmethod
@@ -307,8 +307,9 @@ class Renderer:
     @staticmethod
     def tool_line(state: str, label: str, target: str = "", *, code: bool = False, result: str = "",
                   failed: bool = False) -> RenderableType:
-        icon, style = {"completed": ("✓", f"bold {SUCCESS}"), "error": ("✗", f"bold {ERROR}"),
-                       "unconfirmed": ("?", WARNING), "running": ("◆", look.hexc(look.ACCENT)),
+        icon, style = {"completed": (look.sign("done"), f"bold {SUCCESS}"),
+                       "error": (look.sign("failed"), f"bold {ERROR}"), "unconfirmed": ("?", WARNING),
+                       "running": (look.sign("diamond"), look.hexc(look.ACCENT)),
                        "waiting": ("…", look.hexc(look.ACCENT)), "cancelled": ("■", MUTED),
                        "queued": ("·", MUTED)}.get(state, ("·", MUTED))
         return ToolLine(Text(icon + " ", style=style), label, target, code=code, result=result,
@@ -340,7 +341,7 @@ class Renderer:
     @staticmethod
     def finale(seconds: int, tools: int, quota: float | None) -> RenderableType:
         """«✓ Fatto in N s», then how many tools and, with Kira Cloud, the month's quota."""
-        out = Text("✓ ", style=f"bold {SUCCESS}")
+        out = Text(look.sign("done") + " ", style=f"bold {SUCCESS}")
         out.append_text(look.gradient(tr("Fatto in {seconds} s", seconds=seconds), look.AMBER, look.PINK))
         parts = []
         if tools:

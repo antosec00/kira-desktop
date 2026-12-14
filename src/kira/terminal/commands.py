@@ -21,7 +21,7 @@ from kira.backends.kira_cloud import ECO_MODEL
 from kira.domain.contracts import KiraError
 from kira.domain.mentions import parse_inline_slash_command
 from kira.domain.providers import PROVIDER_SWITCHES, PROVIDERS
-from kira.terminal import panels
+from kira.terminal import look, panels
 from kira.terminal import render as rd
 from kira.terminal.connection import error_text
 from kira.terminal.texts import (HOST_PERMISSIONS, PERMISSIONS, backend_label, effort_label, permission_description,
@@ -324,7 +324,7 @@ def model_detail(workspace: Any, backend: str, row: Json) -> tuple[str, str]:
         own = labels.get(language) if isinstance(labels, dict) else None
         label = str(own or retention.get("label") or "").strip()
         if label:
-            words.append(("✓ " if retention.get("mode") == "zero" else "! " if retention.get("mode") == "retained"
+            words.append((look.sign("done") + " " if retention.get("mode") == "zero" else "! " if retention.get("mode") == "retained"
                           else "? ") + label)
     usage = row.get("usage_estimate") if isinstance(row.get("usage_estimate"), dict) else None
     eco = backend == "kira_cloud" and (row.get("id") == ECO_MODEL or bool(usage and usage.get("eco_daily_new_chat")))

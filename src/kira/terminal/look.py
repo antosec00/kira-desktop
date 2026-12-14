@@ -32,6 +32,12 @@ WHITE: RGB = (245, 245, 245)
 FLOW = (ACCENT, AMBER, PINK, VIOLET, PINK, AMBER, ACCENT)
 BARS = "▁▂▃▄▅▆▇█"
 SPARKS = "✦✧⋆✧✦"
+#: The same signs with characters that Consolas, the old Windows console's font, really has
+#: (read from its table of characters): conhost shows a box for any other one.
+CONSOLE_BARS = "░▒▓█"
+CONSOLE_SPARKS = "*+·+*"
+SIGNS = {"prompt": "❯", "done": "✓", "failed": "✗", "diamond": "◆", "gap": "⋯", "rail": "▏"}
+CONSOLE_SIGNS = {"prompt": "›", "done": "√", "failed": "×", "diamond": "♦", "gap": "…", "rail": "│"}
 #: Redraws per second while something moves; prompt_toolkit never draws more than 14.
 FRAMES_PER_SECOND = 12
 #: How long the sparks at the end of a turn take to fade.
@@ -85,6 +91,21 @@ FRAME = hexc(mix(ACCENT, DARK, 0.45))
 MUTED = "grey50"
 
 
+# -- the signs this console can show ------------------------------------------------------------
+def old_console() -> bool:
+    """Windows outside Windows Terminal: conhost, whose fonts lack many signs and borrow none."""
+    return sys.platform == "win32" and not os.environ.get("WT_SESSION")
+
+
+def sign(name: str) -> str:
+    """One of Kira's signs (prompt, done, failed, diamond, gap, rail) as this console shows it."""
+    return (CONSOLE_SIGNS if old_console() else SIGNS)[name]
+
+
+def bars() -> str:
+    return CONSOLE_BARS if old_console() else BARS
+
+
 # -- colors per character -----------------------------------------------------------------------
 def flat() -> bool:
     """With 16 colors a gradient would become noise: one color instead."""
@@ -111,10 +132,11 @@ def wave(t: float, count: int = 10) -> list[tuple[str, str]]:
     """The bars of the status line at the moment ``t``: (bar, color)."""
     out = []
     single = flat()
+    levels = bars()
     for index in range(count):
         height = (math.sin(t * 7 - index * 0.65) + 1) / 2
         color = hexc(ACCENT) if single else hexc(along(FLOW, index / 12 - t * 0.15))
-        out.append((BARS[min(7, int(height * 8))], color))
+        out.append((levels[min(len(levels) - 1, int(height * len(levels)))], color))
     return out
 
 
@@ -136,7 +158,8 @@ def pulse(t: float, a: RGB = AMBER, b: RGB = CREAM, speed: float = 3.0) -> str:
 
 def sparks(k: float, count: int = 15) -> list[tuple[str, str]]:
     """The sparks at the end of a turn, ``k`` from 0 (bright) to 1 (gone)."""
-    chars = (SPARKS * (count // len(SPARKS) + 1))[:count]
+    signs = CONSOLE_SPARKS if old_console() else SPARKS
+    chars = (signs * (count // len(signs) + 1))[:count]
     if flat():
         return [(char, hexc(ACCENT) if k < 0.6 else "#808080") for char in chars]
     return [(char, hexc(mix(along(FLOW, index / count + k), DARK, smooth(k)))) for index, char in enumerate(chars)]
