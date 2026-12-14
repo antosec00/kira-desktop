@@ -388,6 +388,7 @@ class TerminalUI:
         elastic = ""
         tail: StyleAndTextTuples = []
         hints = short = ""
+        extras: list[StyleAndTextTuples] = []
         quota = workspace.month_used() if workspace.backend == "kira_cloud" else None
         quota_text = ("  ·  " + tr("quota del mese {percent} %", percent=round(quota))) if quota is not None else ""
         if workspace.problem:
@@ -410,7 +411,9 @@ class TerminalUI:
             if seconds:
                 tail.append((MUTED_FG, f"  {seconds} s"))
             if quota is not None:
-                tail.append((MUTED_FG, " · " + tr("quota del mese {percent} %", percent=round(quota))))
+                # What Kira is doing comes first: the quota only where it fits, if need be short.
+                extras = [[(MUTED_FG, " · " + tr("quota del mese {percent} %", percent=round(quota)))],
+                          [(MUTED_FG, " · " + tr("quota {percent} %", percent=round(quota)))]]
             hints = (tr("Esc interrompe · Invio manda indicazioni") if workspace.backend in STEERING
                      else tr("Esc interrompe"))
             short = tr("Esc interrompe")
@@ -426,7 +429,7 @@ class TerminalUI:
                 left.append(("class:status.busy", "  ·  " + (tr("{count} immagini allegate", count=count)
                                                               if count > 1 else tr("1 immagine allegata"))))
             hints = tr("Invio invia · Alt+Invio a capo · / comandi")
-        return fit_status(left, elastic, tail, (hints, short), width, t)
+        return fit_status(left, elastic, tail, (hints, short), width, t, extras)
 
     # -- application ----------------------------------------------------------------------------
     def _application(self) -> Application[Any]:
@@ -847,10 +850,19 @@ def _cut(parts: StyleAndTextTuples, room: int) -> StyleAndTextTuples:
 
 
 def fit_status(left: StyleAndTextTuples, elastic: str, tail: StyleAndTextTuples, choices: tuple[str, str],
-               width: int, moment: float) -> StyleAndTextTuples:
+               width: int, moment: float, extras: list[StyleAndTextTuples] | None = None) -> StyleAndTextTuples:
     """One status line that never wraps: the long hint, else the short one, else none; then the
-    activity is shortened."""
+    activity is shortened.
+
+    ``extras`` (the quota, long then short) come after the whole activity and a hint, never in
+    their place: without room for them the line is drawn as if they were not there.
+    """
     room = width - 1
+    need = _width(left) + _width(tail) + get_cwidth(elastic)
+    for hint in choices:
+        for extra in extras or []:
+            if hint and need + _width(extra) + get_cwidth(hint) + 2 <= room:
+                return fit_status(left, elastic, tail + extra, (hint, ""), width, moment)
     fixed = _width(left) + _width(tail)
     hints = ""
     for index, candidate in enumerate(choices):

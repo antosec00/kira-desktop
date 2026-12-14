@@ -212,6 +212,7 @@
   "per continuarla:": "to continue it:",
   "progetto «{name}»": "project “{name}”",
   "quota del mese {percent} %": "month's quota {percent}%",
+  "quota {percent} %": "quota {percent}%",
   "spento": "off",
   "va a capo": "new line",
   "va a capo, in ogni terminale": "new line, in every terminal",

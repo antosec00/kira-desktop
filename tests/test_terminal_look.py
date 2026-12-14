@@ -186,10 +186,17 @@ def test_the_status_line_says_what_kira_does_for_how_long_and_the_quota(tmp_path
     workspace = fake_workspace(tmp_path, turn=turn)
     ui = TerminalUI(workspace, renderer, None)  # type: ignore[arg-type]
     busy = status(ui)
-    assert busy[:10].strip(look.BARS) == "" and "Sta leggendo: contatti" in busy
-    assert "Sta leggendo: contatti.html" in status(ui, 100)
-    assert "12 s · quota del mese 12 %" in busy and busy.rstrip().endswith("Esc interrompe")
+    # At 80 columns with Kira Cloud, what Kira does is whole; the quota only where it fits.
+    assert busy[:10].strip(look.BARS) == "" and "Sta leggendo: contatti.html  12 s" in busy
+    assert "12 s · quota 12 %" in busy and busy.rstrip().endswith("Esc interrompe")
+    assert "Sta leggendo: contatti.html  12 s · quota del mese 12 %" in status(ui, 100)
     assert status(ui, 120).rstrip().endswith("Esc interrompe · Invio manda indicazioni")
+    turn.receive(events(("tool.started", {"tool_id": "2", "name": "run_command", "arguments": {
+        "argv": ["npm", "run", "build", "--", "--watch"], "description": "Costruisce il sito di prova"}}))[0])
+    longer = status(ui)
+    activity = turn.activity()
+    assert activity in longer and longer.rstrip().endswith("Esc interrompe") and len(longer) <= 79, longer
+    assert "quota 12 %" in longer or "quota" not in longer
     narrow = status(ui, 40)
     assert len(narrow) <= 39 and "Sta leggendo" in narrow and "indicazioni" not in narrow
     # Waiting for a decision: a slow heartbeat and the keys.
