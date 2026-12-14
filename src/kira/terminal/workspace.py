@@ -1,0 +1,555 @@
+"""Kira Terminal's state: the project, its chat, the model, and what the person asks for.
+
+Everything that matters is kept by the service, as for the window: projects, chats,
+turns, permissions, accounts. Here there is only what this terminal shows and the
+requests it sends, with the window's rules (tools by provider, guidance during a turn,
+the queue, approvals, quota notices).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from rich.console import RenderableType
+
+from kira.backends.kira_cloud import ECO_MODEL, QUOTA_ERRORS
+from kira.domain.contracts import TERMINAL_STATES, KiraError
+from kira.domain.mentions import extract_inline_mentions, format_prompt_with_mentions
+from kira.domain.provider_choice import SETUP_KEY, SETUP_NEW, setup_state
+from kira.domain.providers import LOCAL_MODEL_BACKENDS, PROVIDERS
+from kira.terminal import render as rd
+from kira.terminal.chat import Turn
+from kira.terminal.connection import Connection, error_text
+from kira.terminal.texts import TOOL_BACKENDS, backend_label
+from kira.ui.model_catalog import kind as model_kind
+from kira.ui.preferences import read_preferences
+from kira.ui.text import tr
+from kira.ui.run_errors import run_error_presentation
+
+Json = dict[str, Any]
+#: Providers whose turns accept guidance while they work (the window's steeringAvailable).
+STEERING_BACKENDS = frozenset({"openai_chatgpt", "ollama", "deepseek_account", "google_cloud", "openrouter",
+                               "kira_cloud", "openai_compatible", "claude_api", "kira_local"})
+#: Turns of a chat shown again when it is opened; older ones stay in the service.
+REPLAY_TURNS = 10
+ACTIVE = frozenset({"queued", "running", "awaiting_input", "cancelling"})
+
+
+def project_for(projects: list[Json], folder: Path) -> tuple[Json | None, bool]:
+    """The project of ``folder``: its own, else the closest project that contains it.
+
+    Returns the project and whether it was found through a parent folder.
+    """
+    try:
+        here = folder.resolve()
+    except OSError:
+        here = folder.absolute()
+    best: tuple[int, Json] | None = None
+    for project in projects:
+        try:
+            root = Path(str(project.get("root") or "")).resolve()
+        except OSError:
+            continue
+        if here == root:
+            return project, False
+        if here.is_relative_to(root) and (best is None or len(root.parts) > best[0]):
+            best = (len(root.parts), project)
+    return (best[1], True) if best else (None, False)
+
+
+def sensitive_folder(folder: Path) -> bool:
+    """The home folder or the root of a drive: a project there reaches everything below."""
+    try:
+        here = folder.resolve()
+    except OSError:
+        return True
+    return here == Path.home().resolve() or here == Path(here.anchor)
+
+
+class Workspace:
+    """The open project and chat; the service decides, this keeps what the terminal shows."""
+
+    def __init__(self, connection: Connection, renderer: rd.Renderer, *,
+                 commit: Callable[[RenderableType], None], changed: Callable[[], None]):
+        self.connection = connection
+        self.renderer = renderer
+        self.commit = commit
+        self.changed = changed
+        self.preferences: Json = read_preferences(connection.paths.config)
+        self.projects: list[Json] = []
+        self.project: Json = {}
+        self.from_parent = False
+        self.sessions: list[Json] = []
+        self.session: Json = {}
+        self.backend = ""
+        self.model = ""
+        self.effort = ""
+        self.models: dict[str, list[Json]] = {}
+        self.turns: dict[str, Turn] = {}
+        self.order: list[str] = []
+        self.queue_items: set[str] = set()
+        self.kira_cloud: Json = {}
+        self.problem = ""
+        self.sending = False
+        self._pump: asyncio.Task | None = None
+        self._tasks: set[asyncio.Task] = set()
+        self.started_at = 0.0
+
+    # -- service --------------------------------------------------------------------------
+    @property
+    def enabled(self) -> list[str]:
+        on = self.connection.enabled()
+        return [name for name in PROVIDERS if name in on]
+
+    @property
+    def first_start(self) -> bool:
+        """A new profile with no provider on yet: the choice opens, as in the window."""
+        return setup_state(self.connection.settings.get(SETUP_KEY)) == SETUP_NEW and not self.enabled
+
+    async def request(self, method: str, params: Json | None = None, **options: Any) -> Any:
+        return await self.connection.request(method, params, **options)
+
+    def start_pump(self) -> None:
+        self._pump = asyncio.create_task(self._events())
+
+    async def _events(self) -> None:
+        while True:
+            event = await self.connection.events.get()
+            turn = self.turns.get(str(event.get("run_id", "")))
+            if turn is None:
+                continue
+            if not turn.receive(event):
+                # An event is missing (sent before the subscription): fetch the rest in order.
+                self.spawn(self._catch_up(turn))
+            if turn.ended:
+                self._turn_ended(turn)
+            self.changed()
+
+    def spawn(self, work: Any) -> asyncio.Task:
+        task = asyncio.ensure_future(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._task_done)
+        return task
+
+    def _task_done(self, task: asyncio.Task) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            self.say(error_text(task.exception(), tr("Operazione non riuscita.")), "error")  # type: ignore[arg-type]
+
+    async def close(self) -> None:
+        for task in [self._pump, *self._tasks]:
+            if task is not None:
+                task.cancel()
+        for task in [self._pump, *self._tasks]:
+            if task is not None:
+                with contextlib.suppress(BaseException):
+                    await task
+
+    def say(self, text: str, level: str = "info") -> None:
+        """A notice in the conversation (errors, confirmations)."""
+        self.commit(self.renderer.notice(text, level))
+        self.changed()
+
+    # -- projects -------------------------------------------------------------------------
+    async def load_projects(self) -> list[Json]:
+        self.projects = list((await self.request("project.list")).get("projects", []))
+        return self.projects
+
+    async def create_project(self, folder: Path, name: str) -> Json:
+        permission = str(self.preferences.get("default_permission") or "read_only")
+        result = await self.request("project.create", {"name": name, "root": str(folder),
+                                                       "instructions": "", "permission": permission})
+        project = result["project"]
+        self.projects.insert(0, project)
+        return project
+
+    async def open_project(self, project: Json, *, from_parent: bool = False) -> None:
+        self.project = dict(project)
+        self.from_parent = from_parent
+        self.session = {}
+        self.turns.clear()
+        self.order.clear()
+        await self.load_sessions()
+
+    async def load_sessions(self) -> list[Json]:
+        if not self.project:
+            self.sessions = []
+            return []
+        result = await self.request("session.list", {"project_id": self.project["id"], "limit": 200})
+        self.sessions = [row for row in result.get("sessions", []) if not row.get("team_id")]
+        return self.sessions
+
+    async def set_permission(self, permission: str) -> None:
+        result = await self.request("project.update", {"project_id": self.project["id"],
+                                                       "permission": permission})
+        self.project = {**self.project, **result.get("project", {})}
+        self.changed()
+
+    # -- chats ----------------------------------------------------------------------------
+    def last_session(self) -> Json:
+        """The chat to continue: the one last chosen in the window, else the latest one."""
+        selected = self.preferences.get("selected_sessions")
+        wanted = selected.get(str(self.project.get("id", ""))) if isinstance(selected, dict) else None
+        chosen = next((row for row in self.sessions if row.get("id") == wanted), None)
+        if chosen is None and self.sessions:
+            chosen = max(self.sessions, key=lambda row: str(row.get("updated_at") or row.get("created_at") or ""))
+        return chosen or {}
+
+    def default_model(self) -> None:
+        """For a new chat: the provider and model of the project's latest chat, else none."""
+        if self.backend and self.backend in self.enabled:
+            return
+        for row in sorted(self.sessions, key=lambda r: str(r.get("updated_at") or ""), reverse=True):
+            if row.get("backend") in self.enabled:
+                self.backend, self.model = str(row["backend"]), str(row.get("model") or "")
+                self.effort = str((row.get("settings") or {}).get("reasoning_effort") or "")
+                return
+        self.backend = self.enabled[0] if self.enabled else ""
+        self.model = ""
+
+    def new_chat(self) -> None:
+        if self.session:
+            self.backend = str(self.session.get("backend") or self.backend)
+            self.model = str(self.session.get("model") or self.model)
+        self.session = {}
+        self.turns.clear()
+        self.order.clear()
+        self.changed()
+
+    async def open_chat(self, session: Json) -> None:
+        """Show a chat again: its latest turns, then live work if a turn is running."""
+        result = await self.request("session.snapshot", {"project_id": self.project["id"],
+                                                         "session_id": session["id"]})
+        self.session = dict(result.get("session", session))
+        self.backend = str(self.session.get("backend") or "")
+        self.model = str(self.session.get("model") or "")
+        self.effort = str((self.session.get("settings") or {}).get("reasoning_effort") or "")
+        self.turns.clear()
+        self.order.clear()
+        runs = [run for run in result.get("runs", []) if not run.get("team_id")]
+        if len(runs) > REPLAY_TURNS:
+            self.commit(rd.Renderer.dim(tr("… {count} turni precedenti: li trovi nella finestra di Kira.",
+                                           count=len(runs) - REPLAY_TURNS)))
+            runs = runs[-REPLAY_TURNS:]
+        for run in runs:
+            # The turn is rebuilt from its events, from the start; its stored state comes last.
+            turn = self._turn({**run, "state": "queued"}, replay=True)
+            await self._catch_up(turn)
+            if run.get("state") in TERMINAL_STATES:
+                if not turn.ended:
+                    turn.run.update(run)
+                    turn.state = str(run["state"])
+                    turn.end()
+                self._turn_ended(turn)
+            else:
+                await self.request("run.subscribe", {"run_id": turn.id, "after_seq": turn.cursor})
+        self.changed()
+
+    def _turn(self, run: Json, *, own_prompt: str = "", replay: bool = False) -> Turn:
+        turn = Turn(run, self.renderer, self.commit, own_prompt=own_prompt, replay=replay)
+        turn.root = str(self.project.get("root") or "")
+        self.turns[turn.id] = turn
+        self.order.append(turn.id)
+        return turn
+
+    async def _catch_up(self, turn: Turn) -> None:
+        while True:
+            page = await self.request("run.events", {"run_id": turn.id, "after_seq": turn.cursor, "limit": 500})
+            events = page.get("events", [])
+            for event in events:
+                turn.receive(event)
+            if not page.get("has_more") or not events:
+                break
+        if turn.ended:
+            self._turn_ended(turn)
+
+    @property
+    def active_turn(self) -> Turn | None:
+        for run_id in reversed(self.order):
+            turn = self.turns[run_id]
+            if not turn.ended:
+                return turn
+        return None
+
+    @property
+    def busy(self) -> bool:
+        return self.sending or self.active_turn is not None
+
+    def tools_for_new_chat(self) -> bool:
+        if self.backend in TOOL_BACKENDS:
+            return True
+        row = next((m for m in self.models.get(self.backend, []) if m.get("id") == self.model), {})
+        caps = row.get("capabilities", {})
+        return bool(isinstance(caps, dict) and (caps.get("tools") or row.get("tools_metadata")))
+
+    async def _create_session(self) -> None:
+        settings: Json = {"tools": self.tools_for_new_chat()}
+        if self.effort:
+            settings["reasoning_effort"] = self.effort
+        result = await self.request("session.create", {
+            "project_id": self.project["id"], "backend": self.backend, "model": self.model,
+            "settings": settings, "handoff": "New session; use explicit project memory as portable context."})
+        self.session = result["session"]
+        self.sessions.insert(0, self.session)
+
+    def expand_mentions(self, prompt: str) -> str:
+        """@file, @folder, @git… become context blocks, with the window's rules."""
+        _, mentions = extract_inline_mentions(prompt)
+        if not mentions:
+            return prompt
+        root = Path(str(self.project.get("root") or "")) if self.project else None
+        enriched, _effects = format_prompt_with_mentions(prompt, [], root)
+        return enriched
+
+    async def send(self, prompt: str, *, mode: str = "execute", attachments: list[str] | None = None) -> bool:
+        """Send a message: a new turn, guidance to the running turn, or a queued request."""
+        if not self.project:
+            self.say(tr("Apri un progetto e scegli esplicitamente un modello."), "warning")
+            return False
+        if not self.backend or not self.model:
+            self.say(tr("Scegli un modello con /modello prima di scrivere."), "warning")
+            return False
+        if self.backend not in self.enabled:
+            self.say(tr("Il provider {provider} è spento: accendilo con /provider.",
+                        provider=backend_label(self.backend)), "warning")
+            return False
+        active = self.active_turn
+        if active is not None:
+            if (self.backend in STEERING_BACKENDS and active.state in {"running", "awaiting_input"}
+                    and not attachments):
+                return await self._steer(active, prompt)
+            return await self._enqueue(prompt, mode, attachments or [])
+        self.sending = True
+        self.changed()
+        try:
+            if not self.session:
+                await self._create_session()
+            effective = self.expand_mentions(prompt)
+            params: Json = {"session_id": self.session["id"], "prompt": effective, "mode": mode,
+                            "request_id": str(uuid.uuid4())}
+            if attachments:
+                params["attachments"] = attachments
+            result = await self.request("run.start", params)
+            run = result["run"]
+            turn = self._turn(run, own_prompt=prompt)
+            self.started_at = time.monotonic()
+            replay = await self.request("run.subscribe", {"run_id": turn.id, "after_seq": 0})
+            for event in replay.get("events", []):
+                turn.receive(event)
+            if replay.get("has_more"):
+                await self._catch_up(turn)
+            return True
+        except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+            self.say(error_text(exc, tr("Avvio non riuscito")), "error")
+            return False
+        finally:
+            self.sending = False
+            self.changed()
+
+    async def _steer(self, turn: Turn, prompt: str) -> bool:
+        try:
+            result = await self.request("run.steer", {"run_id": turn.id, "prompt": prompt,
+                                                      "request_id": str(uuid.uuid4())})
+        except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+            self.say(error_text(exc, tr("Indicazioni non consegnate")), "error")
+            return False
+        state = str(result.get("delivery_state") or ("provider_accepted" if result.get("accepted") else "unknown"))
+        label = {"queued": tr("Indicazioni in attesa del prossimo passaggio"),
+                 "submitted": tr("Indicazioni inviate al provider"),
+                 "provider_accepted": tr("Indicazioni ricevute dal provider"),
+                 "not_delivered": tr("Indicazioni non consegnate")}.get(state, tr("Consegna delle indicazioni da verificare"))
+        self.say(label, "warning" if state == "not_delivered" else "info")
+        return state != "not_delivered"
+
+    async def _enqueue(self, prompt: str, mode: str, attachments: list[str]) -> bool:
+        if not self.session:
+            self.say(tr("Un’altra chat sta lavorando. Puoi accodare una richiesta separata per questa chat."), "warning")
+            return False
+        params: Json = {"session_id": self.session["id"], "prompt": self.expand_mentions(prompt), "mode": mode,
+                        "request_id": str(uuid.uuid4())}
+        if attachments:
+            params["attachments"] = attachments
+        try:
+            result = await self.request("queue.add", params)
+        except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+            self.say(error_text(exc, tr("Richiesta non accodata")), "error")
+            return False
+        item = result.get("item") or {}
+        self.queue_items.add(str(item.get("item_id") or item.get("id") or ""))
+        self.say(tr("In coda: parte quando Kira finisce il turno in corso."))
+        return True
+
+    async def watch_queue(self) -> None:
+        """Follow requests queued from here: each one becomes a turn once the service starts it."""
+        while self.queue_items and self.project:
+            await asyncio.sleep(1)
+            if self.active_turn is not None:
+                continue
+            try:
+                listing = await self.request("queue.list", {"project_id": self.project["id"]})
+            except (KiraError, OSError, ConnectionError, TimeoutError):
+                continue
+            for item in listing.get("items", []):
+                identity = str(item.get("item_id") or item.get("id") or "")
+                run_id = str(item.get("run_id") or "")
+                if identity in self.queue_items and run_id:
+                    self.queue_items.discard(identity)
+                    if run_id not in self.turns:
+                        turn = self._turn({"id": run_id, "state": "running", "session_id": item.get("session_id")},
+                                          own_prompt=str(item.get("prompt") or ""))
+                        await self.request("run.subscribe", {"run_id": run_id, "after_seq": 0})
+                        await self._catch_up(turn)
+                elif identity in self.queue_items and item.get("status") in {"removed", "failed", "cancelled"}:
+                    self.queue_items.discard(identity)
+            self.changed()
+
+    async def cancel(self) -> bool:
+        turn = self.active_turn
+        if turn is None:
+            return False
+        try:
+            await self.request("run.cancel", {"run_id": turn.id})
+        except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+            self.say(error_text(exc, tr("Arresto non riuscito")), "error")
+            return False
+        return True
+
+    async def approve(self, decision: str) -> None:
+        turn = self.active_turn
+        if turn is None or not turn.approval:
+            return
+        approval = turn.approval
+        try:
+            await self.request("run.approve", {"run_id": turn.id, "approval_id": approval["approval_id"],
+                                               "decision": decision})
+        except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+            self.say(error_text(exc, tr("Impossibile inviare la decisione. Riprova.")), "error")
+            return
+        if turn.approval is approval:
+            turn.approval = {}
+        self.changed()
+
+    async def answer(self, text: str) -> None:
+        turn = self.active_turn
+        if turn is None or not turn.question:
+            return
+        question = turn.question
+        answers = {}
+        for entry in question.get("questions", []):
+            options = [str(option.get("label")) for option in entry.get("options") or [] if isinstance(option, dict)]
+            value = text.strip()
+            if value.isdigit() and 1 <= int(value) <= len(options):
+                value = options[int(value) - 1]
+            answers[str(entry.get("id"))] = {"answers": [value]}
+        try:
+            await self.request("input.answer", {"run_id": turn.id, "request_id": question["request_id"],
+                                                "answers": answers})
+        except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+            self.say(error_text(exc, tr("Risposta non inviata")), "error")
+            return
+        turn.question = {}
+        self.changed()
+
+    def _turn_ended(self, turn: Turn) -> None:
+        if getattr(turn, "_closed_here", False):
+            return
+        turn._closed_here = True  # type: ignore[attr-defined]
+        self._show_error(turn)
+        if self.backend == "kira_cloud" and not turn.replay:
+            outcome = turn.run.get("outcome")
+            if isinstance(outcome, dict) and outcome.get("error_code") in QUOTA_ERRORS:
+                self.spawn(self.refresh_kira_cloud())
+            usage = turn.usage
+            quota = self.kira_cloud.get("quota") if isinstance(self.kira_cloud.get("quota"), dict) else None
+            if quota is not None:
+                for field, part in (("quota_month_used_pct", "month"), ("quota_eco_used_pct", "eco")):
+                    value = usage.get(field)
+                    if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100:
+                        quota.setdefault(part, {})["used_pct"] = round(float(value), 1)
+        if self.queue_items:
+            self.spawn(self.watch_queue())
+
+    def _show_error(self, turn: Turn) -> None:
+        if getattr(turn, "_error_shown", False):
+            return
+        presentation = run_error_presentation(turn.run, "", fallback_backend=str(self.session.get("backend") or ""),
+                                              fallback_model=self.model, report=False)
+        turn._error_shown = True  # type: ignore[attr-defined]
+        if not presentation.get("visible"):
+            if turn.state == "cancelled" and not turn.replay:
+                self.commit(rd.Renderer.dim(tr("Annullato")))
+            return
+        lines = [str(presentation.get("title") or "")]
+        for key in ("summary", "errorPreview"):
+            value = str(presentation.get(key) or "")
+            if value and value not in lines:
+                lines.append(value)
+        self.commit(self.renderer.notice("\n".join(lines), "error"))
+
+    # -- models and accounts ---------------------------------------------------------------
+    async def discover(self, backend: str) -> list[Json]:
+        result = await self.request("backend.discover", {"backend": backend}, timeout=60)
+        models = [row for row in result.get("models", []) if isinstance(row, dict)]
+        self.models[backend] = models
+        return models
+
+    def model_row(self) -> Json:
+        return next((row for row in self.models.get(self.backend, []) if row.get("id") == self.model), {})
+
+    def model_label(self) -> str:
+        if self.backend == "kira_cloud" and self.model == ECO_MODEL:
+            return "Kira Eco"
+        row = self.model_row()
+        return str(row.get("name") or self.model or tr("nessun modello"))
+
+    async def choose_model(self, backend: str, model: str, effort: str = "") -> str:
+        """Use ``model`` from now on: in this chat when the provider is the same, else in a new chat."""
+        if self.session and backend == self.session.get("backend"):
+            if self.busy:
+                return tr("Kira sta lavorando: cambia il modello quando ha finito.")
+            params: Json = {"project_id": self.project["id"], "session_id": self.session["id"], "model": model}
+            if effort or self.effort:
+                params["reasoning_effort"] = effort
+            result = await self.request("session.configure", params)
+            self.session = result.get("session", self.session)
+            self.backend, self.model, self.effort = backend, model, effort
+            return ""
+        self.backend, self.model, self.effort = backend, model, effort
+        if self.session:
+            self.new_chat()
+            return tr("Il provider cambia: la conversazione continua in una chat nuova con {model}.",
+                      model=self.model_label())
+        return ""
+
+    def local_model(self) -> bool:
+        return self.backend in LOCAL_MODEL_BACKENDS
+
+    async def refresh_kira_cloud(self) -> Json:
+        if "kira_cloud" not in self.enabled:
+            self.kira_cloud = {}
+            return {}
+        try:
+            self.kira_cloud = dict(await self.request("backend.account", {"backend": "kira_cloud",
+                                                                          "action": "refresh"}))
+        except (KiraError, OSError, ConnectionError, TimeoutError):
+            self.kira_cloud = {}
+        self.changed()
+        return self.kira_cloud
+
+    def quota(self) -> Json:
+        quota = self.kira_cloud.get("quota")
+        return quota if isinstance(quota, dict) and self.kira_cloud.get("connected") is True else {}
+
+    def month_used(self) -> float | None:
+        part = self.quota().get("month")
+        value = part.get("used_pct") if isinstance(part, dict) else None
+        return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+    def text_models(self, backend: str) -> list[Json]:
+        return [row for row in self.models.get(backend, []) if model_kind(row) == "text"]

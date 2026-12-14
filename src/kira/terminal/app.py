@@ -1,0 +1,475 @@
+"""Kira Terminal's screen: the conversation inline, the composer and a status line below.
+
+The conversation is written into the terminal's normal history. Only the composer, the
+status line and the block Kira is still writing are redrawn. Panels (chats, projects,
+model, quota, permissions, providers, help) open full screen and close with Esc.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import time
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+from prompt_toolkit.application import Application, run_in_terminal
+from prompt_toolkit.buffer import Buffer
+from prompt_toolkit.completion import CompleteEvent, Completer, Completion
+from prompt_toolkit.document import Document
+from prompt_toolkit.filters import Condition, has_completions
+from prompt_toolkit.formatted_text import ANSI, StyleAndTextTuples
+from prompt_toolkit.history import FileHistory, InMemoryHistory
+from prompt_toolkit.key_binding import KeyBindings, KeyPressEvent, merge_key_bindings
+from prompt_toolkit.key_binding.defaults import load_key_bindings
+from prompt_toolkit.layout import ConditionalContainer, Dimension, FormattedTextControl, HSplit, Layout, VSplit, Window
+from prompt_toolkit.layout.controls import BufferControl
+from prompt_toolkit.layout.menus import CompletionsMenu
+from prompt_toolkit.layout.processors import AfterInput, ConditionalProcessor
+from prompt_toolkit.output import ColorDepth
+from prompt_toolkit.shortcuts import print_formatted_text
+from prompt_toolkit.styles import Style
+from rich.console import Group, RenderableType
+from rich.text import Text
+
+from kira.backends.kira_cloud import ECO_MODEL
+from kira.domain.contracts import KiraError
+from kira.domain.mentions import detect_composer_token, search_universal_mentions
+from kira.terminal import commands
+from kira.terminal import render as rd
+from kira.terminal.connection import error_text
+from kira.terminal.texts import permission_label
+from kira.terminal.workspace import Workspace
+from kira.ui.text import tr
+
+SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+STYLE = Style.from_dict({
+    "prompt": f"bold {rd.ACCENT}",
+    "placeholder": "#808080",
+    "status": "#808080",
+    "status.busy": rd.ACCENT,
+    "status.warning": rd.WARNING,
+    "rule": "#808080",
+    "approval": f"bold {rd.WARNING}",
+    "key": "bold",
+    "completion-menu": "bg:#303030 #d0d0d0",
+    "completion-menu.completion.current": f"bg:{rd.ACCENT} #000000",
+    "completion-menu.meta.completion": "bg:#303030 #909090",
+    "completion-menu.meta.completion.current": f"bg:{rd.ACCENT} #000000",
+})
+
+
+class ComposerCompleter(Completer):
+    """/ commands at the start, @ mentions anywhere: the window's rules and names."""
+
+    def __init__(self, workspace: Workspace):
+        self.workspace = workspace
+
+    def get_completions(self, document: Document, complete_event: CompleteEvent) -> Iterable[Completion]:
+        token = detect_composer_token(document.text, document.cursor_position)
+        if token is None:
+            return
+        start = int(token["start"]) - document.cursor_position
+        if token["trigger"] == "/":
+            for name, description in commands.matching(str(token["query"])):
+                yield Completion(name + " ", start_position=start, display=name, display_meta=description)
+            return
+        root = Path(str(self.workspace.project.get("root") or "")) if self.workspace.project else None
+        for item in search_universal_mentions(str(token["query"]), root, has_terminal=False, limit=12):
+            insert = str(item.get("token") or "")
+            if insert:
+                yield Completion(insert + " ", start_position=start, display=str(item.get("label") or insert),
+                                 display_meta=str(item.get("badge") or ""))
+
+
+class TerminalUI:
+    """The inline screen and its keys; the panels are run between two inline sessions."""
+
+    def __init__(self, workspace: Workspace, renderer: rd.Renderer, history_file: Path | None):
+        self.workspace = workspace
+        self.renderer = renderer
+        self.pending: list[RenderableType] = []
+        self.flush_scheduled = False
+        self.inline_running = False
+        self.version = 0
+        self._live_cache: tuple[int, int, int, str] = (-1, 0, 0, "")
+        self.exit_armed = 0.0
+        self.attachments: list[Json] = []
+        self.result: str | tuple[str, str] | None = None
+        try:
+            history: Any = FileHistory(str(history_file)) if history_file else InMemoryHistory()
+        except OSError:
+            history = InMemoryHistory()
+        self.buffer = Buffer(multiline=True, completer=ComposerCompleter(workspace), complete_while_typing=True,
+                             history=history, enable_history_search=False)
+        self.app = self._application()
+
+    # -- output -----------------------------------------------------------------------------
+    def commit(self, renderable: RenderableType) -> None:
+        """A finished block for the terminal's history; printed above the composer."""
+        self.pending.append(renderable)
+        self.version += 1
+        if not self.flush_scheduled:
+            self.flush_scheduled = True
+            with contextlib.suppress(RuntimeError):
+                asyncio.get_running_loop().call_later(0.03, self._flush_soon)
+
+    def _flush_soon(self) -> None:
+        self.flush_scheduled = False
+        if self.inline_running and self.app.is_running:
+            asyncio.ensure_future(run_in_terminal(self.flush_now))
+        elif not self.inline_running and not getattr(self, "panel_open", False):
+            self.flush_now()
+
+    def width(self) -> int:
+        with contextlib.suppress(Exception):
+            return max(30, self.app.output.get_size().columns)
+        return 80
+
+    def flush_now(self) -> None:
+        if not self.pending:
+            return
+        blocks, self.pending = self.pending, []
+        self.renderer.width = self.width()
+        text = "".join(tidy(self.renderer.ansi(block)) for block in blocks)
+        print_formatted_text(ANSI(text), end="", style=STYLE)
+
+    def changed(self) -> None:
+        self.version += 1
+        if self.inline_running:
+            self.app.invalidate()
+
+    # -- what is drawn ------------------------------------------------------------------------
+    def live_ansi(self) -> str:
+        width = self.width()
+        rows = self._rows()
+        turn = self.workspace.active_turn
+        limit = max(3, rows - self._composer_height() - 4)
+        key = (self.version, width, limit)
+        if self._live_cache[:3] == key:
+            return self._live_cache[3]
+        parts = turn.live() if turn is not None else []
+        text = ""
+        if parts:
+            self.renderer.width = width
+            text = rd.bounded_tail(tidy(self.renderer.ansi(Group(*parts))), limit)
+        self._live_cache = (*key, text)
+        return text
+
+    def _rows(self) -> int:
+        with contextlib.suppress(Exception):
+            return int(self.app.output.get_size().rows)
+        return 24
+
+    def _composer_height(self) -> int:
+        return min(8, self.buffer.document.line_count)
+
+    def live_text(self) -> Any:
+        return ANSI(self.live_ansi())
+
+    def decision_text(self) -> StyleAndTextTuples:
+        turn = self.workspace.active_turn
+        if turn is None:
+            return []
+        out: StyleAndTextTuples = []
+        if turn.approval:
+            description = approval_description(turn.approval)
+            out.append(("class:approval", tr("Decisione richiesta") + "\n"))
+            out.append(("", description.rstrip() + "\n"))
+            out.append(("class:key", "[s] "))
+            out.append(("", tr("Consenti una volta") + "   "))
+            if can_always(self.workspace, turn.approval):
+                out.append(("class:key", "[a] "))
+                out.append(("", tr("Consenti sempre in questa chat") + "   "))
+            out.append(("class:key", "[n] "))
+            out.append(("", tr("Rifiuta") + "   "))
+            out.append(("class:status", tr("Esc interrompe")))
+        elif turn.question:
+            out.append(("class:approval", tr("Kira ti fa una domanda") + "\n"))
+            for entry in turn.question.get("questions", []):
+                if entry.get("header"):
+                    out.append(("class:key", str(entry["header"]) + "\n"))
+                out.append(("", str(entry.get("question") or "") + "\n"))
+                for index, option in enumerate(entry.get("options") or [], start=1):
+                    if isinstance(option, dict):
+                        out.append(("class:key", f"  {index}. "))
+                        out.append(("", str(option.get("label") or "")))
+                        if option.get("description"):
+                            out.append(("class:status", "  " + str(option["description"])))
+                        out.append(("", "\n"))
+            out.append(("class:status", tr("Scrivi la risposta (o il numero della scelta) e premi Invio.")))
+        return out
+
+    def status_text(self) -> StyleAndTextTuples:
+        workspace = self.workspace
+        turn = workspace.active_turn
+        out: StyleAndTextTuples = []
+        width = self.width()
+        if workspace.problem:
+            out.append(("class:status.warning", workspace.problem))
+        elif turn is not None or workspace.sending:
+            frame = SPINNER[int(time.monotonic() * 10) % len(SPINNER)]
+            label = turn.activity() if turn is not None else tr("Invio della richiesta…")
+            seconds = int(time.monotonic() - workspace.started_at) if workspace.started_at else 0
+            out.append(("class:status.busy", f"{frame} {label}"))
+            if seconds:
+                out.append(("class:status", f" · {seconds} s"))
+            hints = tr("Esc interrompe · Invio manda indicazioni") if workspace.backend in STEERING else tr("Esc interrompe")
+        else:
+            out.append(("class:status", permission_label(str(workspace.project.get("permission", "")))
+                        if workspace.project else ""))
+            if self.attachments:
+                out.append(("class:status.busy", " · " + tr("{count} immagini allegate", count=len(self.attachments))
+                            if len(self.attachments) > 1 else " · " + tr("1 immagine allegata")))
+            hints = tr("Invio invia · Alt+Invio a capo · / comandi")
+        used = sum(len(text) for _style, text, *_ in out)
+        if used + len(hints) + 4 <= width:
+            out.append(("", " " * (width - used - len(hints) - 1)))
+            out.append(("class:status", hints))
+        return out
+
+    # -- application ----------------------------------------------------------------------------
+    def _application(self) -> Application[Any]:
+        workspace = self.workspace
+        deciding = Condition(lambda: bool(workspace.active_turn and workspace.active_turn.approval))
+        placeholder = ConditionalProcessor(
+            AfterInput(lambda: tr("Scrivi a Kira…"), style="class:placeholder"),
+            filter=Condition(lambda: not self.buffer.text))
+        composer = VSplit([
+            Window(FormattedTextControl([("class:prompt", "› ")]), width=2, dont_extend_width=True),
+            Window(BufferControl(self.buffer, input_processors=[placeholder]), wrap_lines=True,
+                   height=Dimension(min=1, max=8)),
+        ])
+        body = HSplit([
+            Window(FormattedTextControl(self.live_text, show_cursor=False), wrap_lines=False,
+                   dont_extend_height=True),
+            ConditionalContainer(Window(FormattedTextControl(self.decision_text), wrap_lines=True,
+                                        dont_extend_height=True),
+                                 filter=Condition(lambda: bool(workspace.active_turn and (
+                                     workspace.active_turn.approval or workspace.active_turn.question)))),
+            Window(height=1, char="─", style="class:rule"),
+            ConditionalContainer(composer, filter=~deciding),
+            # Suggestions open below the composer: an inline screen has no room above it.
+            ConditionalContainer(CompletionsMenu(max_height=8, scroll_offset=1, display_arrows=True),
+                                 filter=has_completions & ~deciding),
+            Window(FormattedTextControl(self.status_text), height=1),
+        ])
+        root = body
+        app: Application[Any] = Application(
+            layout=Layout(root, focused_element=self.buffer),
+            key_bindings=merge_key_bindings([load_key_bindings(), self._keys(deciding)]),
+            style=STYLE, full_screen=False, erase_when_done=True, mouse_support=False,
+            refresh_interval=0.25, min_redraw_interval=0.04,
+            color_depth=ColorDepth.DEPTH_1_BIT if rd.no_color() else None)
+        app.ttimeoutlen = 0.08
+        app.timeoutlen = 0.4
+        return app
+
+    def _keys(self, deciding: Condition) -> KeyBindings:
+        keys = KeyBindings()
+        workspace = self.workspace
+        typing = ~deciding
+
+        @keys.add("enter", filter=typing & has_completions & Condition(
+            lambda: self.buffer.complete_state is not None and self.buffer.complete_state.current_completion is not None))
+        def _complete(event: KeyPressEvent) -> None:
+            completion = self.buffer.complete_state.current_completion  # type: ignore[union-attr]
+            self.buffer.apply_completion(completion)  # type: ignore[arg-type]
+
+        @keys.add("enter", filter=typing)
+        def _submit(event: KeyPressEvent) -> None:
+            text = self.buffer.text
+            if text.endswith("\\") and self.buffer.cursor_position == len(text):
+                # A backslash at the end goes to a new line, as in many terminal tools.
+                self.buffer.delete_before_cursor(1)
+                self.buffer.insert_text("\n")
+                return
+            if not text.strip() and not self.attachments:
+                return
+            self.buffer.append_to_history()
+            self.buffer.reset()
+            workspace.spawn(self.submit(text))
+
+        @keys.add("escape", "enter", filter=typing)
+        @keys.add("c-j", filter=typing)
+        def _newline(event: KeyPressEvent) -> None:
+            self.buffer.insert_text("\n")
+
+        @keys.add("escape", eager=False)
+        def _escape(event: KeyPressEvent) -> None:
+            if self.buffer.complete_state is not None:
+                self.buffer.cancel_completion()
+                return
+            if workspace.active_turn is not None:
+                workspace.spawn(workspace.cancel())
+                workspace.problem = ""
+                return
+            workspace.problem = ""
+
+        @keys.add("c-c")
+        def _interrupt(event: KeyPressEvent) -> None:
+            if self.buffer.text:
+                self.buffer.reset()
+                return
+            if workspace.active_turn is not None:
+                workspace.spawn(workspace.cancel())
+                return
+            if time.monotonic() - self.exit_armed < 2:
+                event.app.exit(result="exit")
+                return
+            self.exit_armed = time.monotonic()
+            workspace.problem = tr("Premi di nuovo Ctrl+C per uscire.")
+            asyncio.get_running_loop().call_later(2, self._clear_problem)
+
+        @keys.add("c-d", filter=Condition(lambda: not self.buffer.text))
+        def _quit(event: KeyPressEvent) -> None:
+            event.app.exit(result="exit")
+
+        for key, decision in (("s", "accept"), ("y", "accept"), ("1", "accept"), ("a", "accept_always"),
+                              ("2", "accept_always"), ("n", "decline"), ("3", "decline")):
+            def _decide(event: KeyPressEvent, decision: str = decision) -> None:
+                turn = workspace.active_turn
+                if decision == "accept_always" and (turn is None or not can_always(workspace, turn.approval)):
+                    return
+                workspace.spawn(workspace.approve(decision))
+            keys.add(key, filter=deciding)(_decide)
+        return keys
+
+    def _clear_problem(self) -> None:
+        self.workspace.problem = ""
+        self.changed()
+
+    # -- requests ---------------------------------------------------------------------------------
+    async def submit(self, text: str) -> None:
+        workspace = self.workspace
+        workspace.problem = ""
+        turn = workspace.active_turn
+        if turn is not None and turn.question:
+            await workspace.answer(text)
+            return
+        parsed = commands.parse(text)
+        if parsed is not None:
+            name, argument = parsed
+            await commands.run(self, name, argument, text)
+            return
+        attachments = [str(item["id"]) for item in self.attachments]
+        if await workspace.send(text, attachments=attachments):
+            self.attachments = []
+
+    def open_panel(self, name: str, argument: str = "") -> None:
+        """Leave the inline screen to show a full-screen panel, then come back."""
+        self.result = (name, argument)
+        if self.app.is_running:
+            self.app.exit(result=self.result)
+
+    async def run(self) -> None:
+        """The inline screen until the person leaves; panels in between."""
+        while True:
+            self.flush_now()
+            self.inline_running = True
+            try:
+                result = await self.app.run_async()
+            finally:
+                self.inline_running = False
+            if result in {None, "exit"}:
+                break
+            if isinstance(result, tuple):
+                self.panel_open = True
+                try:
+                    await commands.panel(self, result[0], result[1])
+                except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+                    self.workspace.say(error_text(exc, tr("Operazione non riuscita.")), "error")
+                finally:
+                    self.panel_open = False
+        self.flush_now()
+
+
+STEERING = frozenset({"openai_chatgpt", "ollama", "deepseek_account", "google_cloud", "openrouter",
+                      "kira_cloud", "openai_compatible", "claude_api", "kira_local"})
+Json = dict[str, Any]
+
+
+def tidy(text: str) -> str:
+    """Rendered text without the spaces Rich pads lines with (they would be copied too)."""
+    import re
+
+    return "\n".join(re.sub(r" +((?:\x1b\[[0-9;]*m)*)$", r"\1", line) for line in text.split("\n"))
+
+
+def approval_description(approval: Json) -> str:
+    """What the approval is about, with the window's explanation for Kira's browser."""
+    import json
+
+    kind = approval.get("kind")
+    if kind == "browser_action" and approval.get("tool") == "computer.act":
+        explanation = tr("Computer di Kira chiede di agire sulla pagina osservata. Controlla l’azione e il suo obiettivo prima di consentirla. Se la schermata cambia, Kira deve osservarla di nuovo.")
+    elif kind == "browser_action":
+        explanation = tr("Kira chiede di interagire con questa pagina. Un clic o l’inserimento di testo può inviare informazioni al sito o modificare dati. Controlla l’azione e consenti solo se corrisponde alla tua richiesta.")
+    elif kind == "browser_manual_login":
+        explanation = tr("Completa l’accesso manualmente nel browser integrato di Kira. Inserisci le credenziali solo sul sito, mai nella chat. Premi Ho finito per restituire il controllo a Kira, oppure Mantieni il controllo per continuare da solo.")
+    else:
+        explanation = ""
+    # The same details as the window's dialog: the whole request, or for Kira's browser its action.
+    if explanation:
+        details = {key: approval[key] for key in ("tool", "name", "action", "url", "arguments", "target",
+                                                  "persistent") if key in approval}
+    else:
+        details = {key: value for key, value in approval.items() if key not in {"approval_id", "allow_always"}}
+    shown = json.dumps(details, ensure_ascii=False, indent=2, default=str) if details else ""
+    lines = shown.splitlines()
+    if len(lines) > 14:
+        shown = "\n".join(lines[:14]) + "\n…"
+    return "\n\n".join(part for part in (explanation, shown) if part)
+
+
+def can_always(workspace: Workspace, approval: Json) -> bool:
+    """The window offers «always» only for its own browser actions (Workspace.approvalCanAlways)."""
+    return (approval.get("allow_always") is True and approval.get("kind") == "browser_action"
+            and approval.get("tool") in {"browser.click", "browser.type", "browser.press", "computer.act"}
+            and bool(workspace.session))
+
+
+def header(workspace: Workspace) -> RenderableType:
+    """The first lines: Kira Terminal, the project, the provider and model, the month's quota."""
+    project = str(workspace.project.get("name") or "")
+    parts = [Text("Kira Terminal", style=f"bold {rd.ACCENT}")]
+    if project:
+        name = tr("progetto «{name}»", name=project)
+        if workspace.from_parent:
+            name += " " + tr("(cartella madre)")
+        parts.append(Text(name))
+    if workspace.backend:
+        from kira.terminal.texts import backend_label
+
+        parts.append(Text(backend_label(workspace.backend)))
+        if workspace.model:
+            parts.append(Text("Kira Eco" if workspace.model == ECO_MODEL and workspace.backend == "kira_cloud"
+                              else workspace.model_label()))
+    line = Text(" ")
+    for index, part in enumerate(parts):
+        if index:
+            line.append(" · ", style=rd.MUTED)
+        line.append_text(part)
+    rows: list[RenderableType] = [line]
+    used = workspace.month_used() if workspace.backend == "kira_cloud" else None
+    if used is not None:
+        rows.append(Text(" " + tr("Quota del mese") + f" {round(used)}%", style=rd.MUTED))
+    if workspace.project.get("root"):
+        rows.append(Text(" " + str(workspace.project["root"]), style=rd.MUTED))
+    rows.append(Text(""))
+    return Group(*rows)
+
+
+def history_path(workspace: Workspace) -> Path | None:
+    state = workspace.connection.paths.state
+    try:
+        state.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path = state / "terminal-history"
+        if not path.exists():
+            path.touch(mode=0o600)
+        os.chmod(path, 0o600)
+        return path
+    except OSError:
+        return None

@@ -1,0 +1,151 @@
+"""Kira Terminal's link to the Kira service: start it when needed, talk to it, explain failures.
+
+The service is Kira's engine for the window and for the terminal alike: one database, the
+same chats, accounts and permissions. The terminal is only another client of it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import os
+import sys
+from typing import Any
+
+from kira import __version__
+from kira.client import SYSTEMD_UNIT, Client, ensure_service, running_installed_package
+from kira.domain.contracts import KiraError
+from kira.domain.paths import Paths
+from kira.domain.providers import PROVIDER_SWITCHES, provider_request_allowed
+from kira.ui.text import tr
+from kira.ui.service_errors import service_error_text
+
+Json = dict[str, Any]
+START_SECONDS = 40
+
+
+class ServiceProblem(Exception):
+    """The service cannot be used; the message is for the person, in the app's language."""
+
+
+def unreachable_text(paths: Paths) -> str:
+    log = paths.state / "service.log"
+    return tr("Kira Terminal non riesce a raggiungere il servizio di Kira. Riprova tra qualche secondo; "
+              "se continua, guarda il registro del servizio: {log}", log=str(log))
+
+
+def version_text(service_version: Any) -> str:
+    return tr("Il servizio di Kira acceso è la versione {service}, Kira Terminal è la {terminal}. Quando Kira ha "
+              "finito il lavoro in corso, fermalo con «kira-desktop stop-service» e riprova.",
+              service=str(service_version or "?"), terminal=__version__)
+
+
+def installed_unit_applies() -> bool:
+    """A copy of Kira (not the installed package) on a computer where Kira is installed.
+
+    The installed service is that computer's Kira: the terminal starts that one, never a
+    service of its own on the same profile.
+    """
+    return (sys.platform.startswith("linux") and not running_installed_package() and SYSTEMD_UNIT.exists()
+            and not os.environ.get("KIRA_HOME"))
+
+
+async def _reachable(paths: Paths) -> Json | None:
+    client = Client(paths)
+    try:
+        return await asyncio.wait_for(client.connect(same_version=False), 5)
+    except (OSError, ConnectionError, TimeoutError, KiraError):
+        return None
+    finally:
+        await client.close()
+
+
+async def start_service(paths: Paths) -> None:
+    """Make sure a service answers on ``paths``; start it the way this Kira is installed."""
+    if not installed_unit_applies():
+        await ensure_service(paths)
+        return
+    if await _reachable(paths) is not None:
+        return
+    process = await asyncio.create_subprocess_exec(
+        "systemctl", "--user", "start", "kira-desktop.service",
+        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+    await asyncio.wait_for(process.wait(), 15)
+    for _ in range(100):
+        if await _reachable(paths) is not None:
+            return
+        await asyncio.sleep(0.1)
+    raise ConnectionError("Kira service did not start")
+
+
+class Connection:
+    """One IPC connection, with the window's guard for providers that are off."""
+
+    def __init__(self, paths: Paths | None = None):
+        self.paths = paths or Paths.from_env()
+        self.client: Client | None = None
+        self.hello: Json = {}
+        self.settings: Json = {}
+
+    async def open(self, *, start: bool = True) -> Json:
+        try:
+            if start:
+                await asyncio.wait_for(start_service(self.paths), START_SECONDS)
+            client = Client(self.paths)
+            self.hello = await asyncio.wait_for(client.connect(), 15)
+        except KiraError as exc:
+            if exc.code == "VERSION_MISMATCH":
+                found = await _reachable(self.paths)
+                raise ServiceProblem(version_text((found or {}).get("app_version"))) from exc
+            raise ServiceProblem(service_error_text({"code": exc.code, "message": str(exc)},
+                                                    unreachable_text(self.paths))) from exc
+        except (OSError, ConnectionError, TimeoutError, ValueError) as exc:
+            raise ServiceProblem(unreachable_text(self.paths)) from exc
+        self.client = client
+        await self.request("settings.get")
+        return self.hello
+
+    @property
+    def alive(self) -> bool:
+        task = self.client._reader_task if self.client is not None else None
+        return task is not None and not task.done()
+
+    @property
+    def events(self) -> asyncio.Queue[Json]:
+        assert self.client is not None
+        return self.client.events
+
+    def enabled(self) -> set[str]:
+        return {name for name, flag in PROVIDER_SWITCHES.items() if self.settings.get(flag) is True}
+
+    async def request(self, method: str, params: Json | None = None, *, timeout: float = 45) -> Any:
+        if self.client is None or not self.alive:
+            raise ConnectionError("Not connected to Kira service")
+        params = params or {}
+        if not provider_request_allowed(method, params, self.enabled()):
+            raise KiraError("PROVIDER_DISABLED", "This provider is off")
+        result = await self.client.request(method, params, timeout=timeout)
+        if method in {"settings.get", "settings.update"} and isinstance(result, dict):
+            self.settings = dict(result.get("settings", result))
+        return result
+
+    async def close(self) -> None:
+        if self.client is not None:
+            with contextlib.suppress(Exception):
+                await self.client.close()
+        self.client = None
+
+
+def error_text(error: BaseException, fallback: str) -> str:
+    """A failure as the window says it: a known code explained, else the service's words."""
+    if isinstance(error, ServiceProblem):
+        return str(error)
+    if isinstance(error, KiraError):
+        if error.code == "PROVIDER_DISABLED":
+            return tr("Questo provider è spento: accendilo con /provider.")
+        return service_error_text({"code": error.code, "message": str(error)}, fallback)
+    if isinstance(error, (ConnectionError, OSError)):
+        return tr("Connessione al servizio persa: Kira Terminal si ricollega…")
+    if isinstance(error, TimeoutError):
+        return tr("Il servizio di Kira non ha risposto in tempo. Riprova.")
+    return fallback

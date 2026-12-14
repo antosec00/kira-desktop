@@ -1,0 +1,131 @@
+"""Deterministic service for Kira Terminal tests: the real service, a scripted provider.
+
+The provider never contacts anything. What it does depends on the request:
+
+* "strumenti" / "tools": reads ``contatti.html``, runs ``grep`` (when the project allows
+  commands), edits the file (when it allows writing), then answers in Markdown;
+* "decisione" / "approve": asks a Codex-style approval and reports the decision;
+* "domanda" / "question": asks a question with two choices and reports the answer;
+* "lento" / "slow": streams slowly until it is stopped or told something during the turn;
+* "errore" / "fail": fails like a provider that refused the request;
+* anything else: a short Markdown answer with a list, a code block and a table.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import os
+import signal
+
+from kira.backends.guidance import BoundaryGuidance
+from kira.domain import provider_choice
+from kira.domain.questions import validate_request
+from kira.service.server import Service
+
+if os.environ.get("KIRA_TEST_NEW_PROFILE") != "1":
+    # Like the test suite: the fixture's empty profile starts as an upgraded one (providers on).
+    provider_choice.profile_is_new = lambda paths: False
+
+ANSWER = """## Fatto
+
+Ecco cosa ho controllato:
+
+- il link nella pagina dei contatti;
+- il nome del file `contatti.html`.
+
+```python
+def saluta(nome: str) -> str:
+    return f"Ciao {nome}"
+```
+
+| File | Stato |
+|---|---|
+| contatti.html | corretto |
+"""
+
+
+class TerminalFixtureBackend:
+    async def discover(self):
+        return {"available": True, "fixture": True, "capabilities": {"tools": True},
+                "models": [{"id": "modello-di-prova", "name": "Modello di prova", "capabilities": {"tools": True},
+                            "supported_reasoning_efforts": ["low", "medium", "high"]},
+                           {"id": "modello-veloce", "name": "Modello veloce", "capabilities": {"tools": True}}]}
+
+    async def _stream(self, ctx, text: str, *, delay: float = 0.01, item: str = "answer") -> None:
+        words = text.split(" ")
+        for index, word in enumerate(words):
+            await ctx.emit("message.delta", {"item_id": item, "content": word + (" " if index < len(words) - 1 else "")})
+            await asyncio.sleep(delay)
+        await ctx.emit("message.completed", {"item_id": item, "content": text})
+
+    async def run(self, ctx):
+        prompt = ctx.prompt.casefold()
+        await ctx.emit("reasoning.summary.delta", {"item_id": "think", "content": "**Controllo la richiesta**"})
+        await ctx.emit("reasoning.summary.completed", {"item_id": "think", "content": "**Controllo la richiesta**"})
+        if "strumenti" in prompt or "tools" in prompt:
+            await self._stream(ctx, "Guardo la pagina dei contatti.", item="intro")
+            read = await ctx.execute_tool("read_file", {"path": "contatti.html"})
+            await ctx.execute_tool("run_command", {"argv": ["grep", "-n", "href", "contatti.html"],
+                                                   "description": "Cerca i link nella pagina"})
+            content = str(read.get("content") or "")
+            if content:
+                await ctx.execute_tool("write_file", {
+                    "path": "contatti.html", "content": content.replace('href="/contatto"', 'href="/contatti.html"'),
+                    "expected_sha256": hashlib.sha256(content.encode()).hexdigest()})
+            await self._stream(ctx, ANSWER)
+            return {"state": "completed"}
+        if "decisione" in prompt or "approve" in prompt:
+            result = await ctx.approve({"backend": "codex", "method": "item/commandExecution/requestApproval",
+                                        "command": "rm -rf build", "reason": "Pulisco la cartella build",
+                                        "cwd": ctx.project["root"]})
+            await self._stream(ctx, f"Decisione ricevuta: {result.get('decision')}.")
+            return {"state": "completed"}
+        if "domanda" in prompt or "question" in prompt:
+            request = validate_request({"request_id": f"{ctx.run_id}:question", "blocking": True, "questions": [
+                {"id": "colore", "header": "Colore", "question": "Che colore preferisci per il pulsante?",
+                 "isOther": False, "options": [{"label": "Arancione", "description": "Il colore di Kira"},
+                                               {"label": "Blu", "description": "Più sobrio"}]}]})
+            assert ctx.request_input is not None
+            answer = await ctx.request_input(request)
+            await self._stream(ctx, f"Risposta ricevuta: {answer}.")
+            return {"state": "completed"}
+        if "lento" in prompt or "slow" in prompt:
+            guidance = BoundaryGuidance(ctx)
+            for index in range(600):
+                if ctx.cancel.is_set():
+                    return {"state": "cancelled"}
+                messages = await guidance.take()
+                if messages:
+                    await guidance.accepted()
+                    await self._stream(ctx, "Ho ricevuto le indicazioni: " + messages[0]["content"], item="steer")
+                    return {"state": "completed"}
+                await ctx.emit("message.delta", {"item_id": "slow", "content": f"parola{index} "})
+                await asyncio.sleep(0.05)
+            return {"state": "completed"}
+        if "errore" in prompt or "fail" in prompt:
+            await ctx.emit("message.delta", {"item_id": "fail", "content": "Provo…"})
+            return {"state": "failed", "error": "Il provider ha rifiutato la richiesta di prova",
+                    "outcome": {"error_code": "PROVIDER_ERROR"}}
+        await self._stream(ctx, ANSWER)
+        return {"state": "completed"}
+
+    async def close(self):
+        pass
+
+
+async def main():
+    if not os.environ.get("KIRA_HOME"):
+        raise SystemExit("This fixture service only runs on an isolated KIRA_HOME profile")
+    service = Service(backend_factory=lambda *_: TerminalFixtureBackend())
+    await service.start()
+    for value in (signal.SIGINT, signal.SIGTERM):
+        asyncio.get_running_loop().add_signal_handler(value, service.stopping.set)
+    try:
+        await service.stopping.wait()
+    finally:
+        await service.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

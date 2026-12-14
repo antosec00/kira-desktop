@@ -35,7 +35,9 @@ FILE_FILTERS = re.compile(r"\*\.[A-Za-z0-9]+")
 
 def source_messages(root: Path = ROOT) -> dict[str, set[str]]:
     messages: dict[str, set[str]] = {}
-    for path in sorted((root / "src/kira/ui").rglob("*.py")):
+    # The window and Kira Terminal share the catalogs.
+    sources = [*sorted((root / "src/kira/ui").rglob("*.py")), *sorted((root / "src/kira/terminal").rglob("*.py"))]
+    for path in sources:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call) or not node.args:
                 continue

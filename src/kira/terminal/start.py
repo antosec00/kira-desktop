@@ -1,0 +1,178 @@
+"""Interactive Kira Terminal: connect, find the project of this folder, then the conversation."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import sys
+from pathlib import Path
+
+from prompt_toolkit import PromptSession
+from prompt_toolkit.formatted_text import ANSI
+
+from kira.domain.contracts import KiraError
+from kira.terminal import commands
+from kira.terminal import render as rd
+from kira.terminal.app import TerminalUI, header, history_path, tidy
+from kira.terminal.connection import Connection, ServiceProblem, error_text
+from kira.terminal.workspace import Workspace, project_for, sensitive_folder
+from kira.ui.text import tr
+
+RECONNECT_SECONDS = 2.0
+
+
+async def _yes_no(question: str, *, default: bool) -> bool:
+    hint = tr("[S/n]") if default else tr("[s/N]")
+    try:
+        answer: str = await PromptSession().prompt_async(ANSI(f"{question} {hint} "))
+    except (EOFError, KeyboardInterrupt):
+        return False
+    answer = answer.strip().casefold()
+    if not answer:
+        return default
+    return answer[0] in {"s", "y"}
+
+
+async def choose_project(ui: TerminalUI, folder: Path) -> bool:
+    """The project of this folder: found, created after one question, or chosen from the list."""
+    workspace = ui.workspace
+    await workspace.load_projects()
+    project, from_parent = project_for(workspace.projects, folder)
+    if project is not None:
+        await workspace.open_project(project, from_parent=from_parent)
+        return True
+    name = folder.resolve().name or str(folder.resolve())
+    if sensitive_folder(folder):
+        ui.flush_now()
+        print(tidy(ui.renderer.ansi(ui.renderer.notice(
+            tr("Questa è la cartella {folder}: un progetto qui darebbe a Kira accesso a tutto quello che contiene.",
+               folder=str(folder.resolve())), "warning"))))
+        create = await _yes_no(tr("Vuoi davvero creare un progetto in questa cartella?"), default=False)
+    else:
+        create = await _yes_no(tr("Questa cartella non è ancora un progetto di Kira. Creo il progetto «{name}»?",
+                                  name=name), default=True)
+    if create:
+        created = await workspace.create_project(folder.resolve(), name)
+        await workspace.open_project(created)
+        workspace.say(tr("Progetto «{name}» creato. Permessi: {permission}.", name=name,
+                         permission=_permission(created)))
+        return True
+    if not workspace.projects:
+        print(tr("Nessun progetto aperto. Apri Kira Terminal nella cartella di un progetto."))
+        return False
+    await commands.projects(ui)
+    return bool(workspace.project)
+
+
+def _permission(project: dict) -> str:
+    from kira.terminal.texts import permission_label
+
+    return permission_label(str(project.get("permission") or ""))
+
+
+async def keep_connected(ui: TerminalUI) -> None:
+    """When the service goes away (restart, update), reconnect and follow the running turn again."""
+    workspace = ui.workspace
+    connection = workspace.connection
+    while True:
+        await asyncio.sleep(RECONNECT_SECONDS)
+        if connection.alive:
+            continue
+        workspace.problem = tr("Connessione al servizio persa: Kira Terminal si ricollega…")
+        ui.changed()
+        if workspace._pump is not None:
+            workspace._pump.cancel()
+        await connection.close()
+        try:
+            await connection.open()
+        except ServiceProblem as exc:
+            workspace.problem = str(exc).splitlines()[0]
+            ui.changed()
+            continue
+        workspace.problem = ""
+        workspace.start_pump()
+        turn = workspace.active_turn
+        if turn is not None:
+            with contextlib.suppress(KiraError, OSError, ConnectionError, TimeoutError):
+                await workspace.request("run.subscribe", {"run_id": turn.id, "after_seq": turn.cursor})
+                await workspace._catch_up(turn)
+        workspace.say(tr("Di nuovo collegato al servizio di Kira."))
+
+
+async def run_interactive(*, continue_last: bool) -> int:
+    renderer = rd.Renderer(width=80, color=not rd.no_color())
+    connection = Connection()
+    ui: TerminalUI | None = None
+    holder: dict[str, TerminalUI] = {}
+
+    def commit(block: object) -> None:
+        holder["ui"].commit(block)  # type: ignore[arg-type]
+
+    def changed() -> None:
+        if "ui" in holder:
+            holder["ui"].changed()
+
+    print(tidy(renderer.ansi(rd.Renderer.dim(tr("Mi collego a Kira…")))), flush=True)
+    try:
+        await connection.open()
+    except ServiceProblem as exc:
+        print(tidy(renderer.ansi(renderer.notice(str(exc), "error"))), file=sys.stderr)
+        return 1
+    workspace = Workspace(connection, renderer, commit=commit, changed=changed)
+    ui = holder["ui"] = TerminalUI(workspace, renderer, history_path(workspace))
+    watcher: asyncio.Task | None = None
+    try:
+        if workspace.first_start:
+            print(tidy(renderer.ansi(renderer.notice(
+                tr("Benvenuto in Kira. Scegli con quali provider lavorare: Kira non contatta un provider finché non "
+                   "lo accendi."), "info"))))
+            await commands.providers(ui)
+        if not await choose_project(ui, Path.cwd()):
+            return 0
+        workspace.default_model()
+        workspace.start_pump()
+        if continue_last:
+            chosen = workspace.last_session()
+            if chosen:
+                ui.commit(header(workspace))
+                await workspace.open_chat(chosen)
+            else:
+                workspace.say(tr("Nessuna chat da continuare in questo progetto: ne inizia una nuova."))
+        if workspace.backend:
+            with contextlib.suppress(KiraError, OSError, ConnectionError, TimeoutError):
+                await asyncio.wait_for(workspace.discover(workspace.backend), 10)
+        if "kira_cloud" in workspace.enabled:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(workspace.refresh_kira_cloud(), 8)
+        if not (continue_last and workspace.session):
+            ui.commit(header(workspace))
+        if not workspace.enabled:
+            workspace.say(tr("Nessun provider acceso: scegline uno con /provider."), "warning")
+        elif not workspace.model:
+            workspace.say(tr("Scegli un modello con /modello prima di scrivere."), "warning")
+        watcher = asyncio.create_task(keep_connected(ui))
+        await ui.run()
+        return 0
+    except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+        ui.flush_now()
+        print(tidy(renderer.ansi(renderer.notice(error_text(exc, tr("Operazione non riuscita.")), "error"))),
+              file=sys.stderr)
+        return 1
+    finally:
+        if watcher is not None:
+            watcher.cancel()
+            with contextlib.suppress(BaseException):
+                await watcher
+        await workspace.close()
+        await connection.close()
+
+
+def main(*, continue_last: bool = False) -> int:
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        sys.stderr.write(tr("Kira Terminal ha bisogno di un terminale. Da uno script usa: kira -p \"richiesta\" "
+                            "(oppure: echo \"richiesta\" | kira -p).") + "\n")
+        return 2
+    try:
+        return asyncio.run(run_interactive(continue_last=continue_last))
+    except KeyboardInterrupt:
+        return 130
