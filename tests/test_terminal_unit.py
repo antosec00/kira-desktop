@@ -389,3 +389,28 @@ async def test_an_idle_service_of_another_version_is_replaced_and_said(monkeypat
 
 async def _value(value):
     return value
+
+
+def test_script_output_never_shows_the_profiles_paths(tmp_path, monkeypatch):
+    from kira.domain.paths import Paths
+    from kira.terminal.script import hide_profile
+
+    monkeypatch.setenv("KIRA_HOME", str(tmp_path / "profilo-segreto"))
+    paths = Paths.from_env()
+    image = paths.data / "artifacts" / "r1" / "img.png"
+    shown = hide_profile({"reply": f"Salvata in {image}.", "tools": [{"target": str(paths.state / "service.log")}],
+                          "project": "sito", "n": 3}, paths)
+    assert "profilo-segreto" not in json.dumps(shown)
+    assert shown["reply"] == "Salvata in (cartella del profilo di Kira)." and shown["n"] == 3
+
+
+def test_an_unreachable_service_is_explained_without_paths(tmp_path):
+    """The independent check's case: KIRA_HOME is a file, so no service can start."""
+    home = tmp_path / "profilo-segreto"
+    home.write_text("not a folder")
+    env = {**os.environ, "KIRA_HOME": str(home), "PYTHONPATH": str(SOURCE)}
+    result = subprocess.run([sys.executable, "-m", "kira.terminal", "-p", "ciao", "--json"], cwd=tmp_path, env=env,
+                            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    assert result.returncode == 1
+    error = json.loads(result.stdout)["error"]
+    assert error["code"] == "SERVICE_UNAVAILABLE" and "profilo-segreto" not in result.stdout + result.stderr

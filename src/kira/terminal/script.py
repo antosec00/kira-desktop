@@ -21,12 +21,14 @@ import io
 import json
 import os
 import queue
+import re
 import sys
 import threading
 from pathlib import Path
 from typing import Any, TextIO
 
 from kira.domain.contracts import KiraError
+from kira.domain.paths import Paths
 from kira.terminal import render as rd
 from kira.terminal.connection import Connection, ServiceProblem, error_text
 from kira.terminal.texts import backend_label
@@ -99,6 +101,27 @@ def _read_if_soon(stdin: TextIO, wait: float) -> str:
     return "".join(data)
 
 
+def hide_profile(value: Any, paths: Paths) -> Any:
+    """``value`` without the paths of Kira's profile (its database, logs, keys, artifacts).
+
+    A script's output ends up in logs and tickets: what is inside the profile is named, not shown.
+    """
+    if isinstance(value, dict):
+        return {key: hide_profile(item, paths) for key, item in value.items()}
+    if isinstance(value, list):
+        return [hide_profile(item, paths) for item in value]
+    if not isinstance(value, str):
+        return value
+    roots = {str(folder) for folder in (paths.config, paths.data, paths.state, paths.runtime)}
+    roots |= {str(Path(root).parent) for root in roots if os.environ.get("KIRA_HOME")}
+    for root in sorted(roots, key=len, reverse=True):
+        if root and root in value:
+            # The path runs to a space or a quote; a closing stop or bracket stays in the sentence.
+            value = re.sub(re.escape(root) + r"(?:[^\s\"'`]*[^\s\"'`.,;:!?)\]])?",
+                           tr("(cartella del profilo di Kira)").replace("\\", "\\\\"), value)
+    return value
+
+
 def summary(workspace: Workspace, turn: Any, *, ok: bool, error: Json | None) -> Json:
     """The --json result: what happened, in words a script can rely on.
 
@@ -132,8 +155,10 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
     turn = None
 
     def fail(code: str, message: str, status: int = EXIT_FAILED) -> int:
+        message = hide_profile(message, connection.paths)
         if as_json:
-            out.write(json.dumps(summary(workspace, turn, ok=False, error={"code": code, "message": message}),
+            out.write(json.dumps(hide_profile(summary(workspace, turn, ok=False,
+                                                      error={"code": code, "message": message}), connection.paths),
                                  ensure_ascii=False) + "\n")
         else:
             err.write(message.rstrip() + "\n")
@@ -215,12 +240,13 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
         error_code = outcome.get("error_code") if isinstance(outcome, dict) else None
         error = {"code": str(error_code or turn.state.upper()), "message": message}
     if as_json:
-        out.write(json.dumps(summary(workspace, turn, ok=ok, error=error), ensure_ascii=False) + "\n")
+        out.write(json.dumps(hide_profile(summary(workspace, turn, ok=ok, error=error), connection.paths),
+                             ensure_ascii=False) + "\n")
     else:
         if turn.final_text:
             out.write(turn.final_text.rstrip() + "\n")
         if error:
-            err.write(error["message"].rstrip() + "\n")
+            err.write(hide_profile(error["message"], connection.paths).rstrip() + "\n")
     out.flush()
     return 0 if ok else EXIT_FAILED
 

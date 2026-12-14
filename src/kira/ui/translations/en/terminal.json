@@ -1,5 +1,6 @@
 {
   "  @file:percorso, @folder:percorso, @git, @git:log, @web: come nella finestra.": "  @file:path, @folder:path, @git, @git:log, @web: as in the window.",
+  "(cartella del profilo di Kira)": "(Kira profile folder)",
   "(cartella madre)": "(parent folder)",
   "1 immagine allegata": "1 image attached",
   "Accedi con /provider.": "Sign in with /providers.",
@@ -64,7 +65,7 @@
   "Kira Terminal aspetta la conferma; quando arriva, questa pagina si chiude.": "Kira Terminal is waiting for the confirmation; when it arrives, this page closes.",
   "Kira Terminal ha bisogno di un terminale. Da uno script usa: kira -p \"richiesta\" (oppure: echo \"richiesta\" | kira -p).": "Kira Terminal needs a terminal. From a script use: kira -p \"request\" (or: echo \"request\" | kira -p).",
   "Kira Terminal lavora nella cartella del progetto scelto. Per un progetto nuovo apri Kira Terminal nella sua cartella.": "Kira Terminal works in the chosen project's folder. For a new project, open Kira Terminal in its folder.",
-  "Kira Terminal non riesce a raggiungere il servizio di Kira. Riprova tra qualche secondo; se continua, guarda il registro del servizio: {log}": "Kira Terminal cannot reach the Kira service. Try again in a few seconds; if it keeps happening, look at the service log: {log}",
+  "Kira Terminal non riesce a raggiungere il servizio di Kira. Riprova tra qualche secondo; se continua, apri la finestra (kira-desktop): la sua diagnostica mostra cosa non va.": "Kira Terminal cannot reach the Kira service. Try again in a few seconds; if it goes on, open the window (kira-desktop): its diagnostics show what is wrong.",
   "Kira Terminal non è disponibile in questa installazione: mancano le librerie {names}. La finestra (kira-desktop) funziona lo stesso.": "Kira Terminal is not available in this installation: the libraries {names} are missing. The window (kira-desktop) works anyway.",
   "Kira ha chiesto una decisione: rifiutata (in modalità script serve --consenti).": "Kira asked for a decision: declined (in script mode it needs --allow).",
   "Kira ha fatto una domanda a cui in modalità script non si può rispondere. Apri la chat con kira -c.": "Kira asked a question that cannot be answered in script mode. Open the chat with kira -c.",

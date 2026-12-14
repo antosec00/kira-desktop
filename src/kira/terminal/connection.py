@@ -30,9 +30,11 @@ class ServiceProblem(Exception):
 
 
 def unreachable_text(paths: Paths) -> str:
-    log = paths.state / "service.log"
-    return tr("Kira Terminal non riesce a raggiungere il servizio di Kira. Riprova tra qualche secondo; "
-              "se continua, guarda il registro del servizio: {log}", log=str(log))
+    # No path: messages may end up in a script's log (--json). The log is service.log in Kira's
+    # state folder, and the window's Diagnostics shows it.
+    del paths
+    return tr("Kira Terminal non riesce a raggiungere il servizio di Kira. Riprova tra qualche secondo; se "
+              "continua, apri la finestra (kira-desktop): la sua diagnostica mostra cosa non va.")
 
 
 def version_text(service_version: Any) -> str:
