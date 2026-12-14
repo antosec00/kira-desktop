@@ -13,7 +13,8 @@ The provider never contacts anything. What it does depends on the request:
 * "errore" / "fail": fails like a provider that refused the request;
 * "inietta" / "inject": puts terminal sequences (``KIRA_FIXTURE_PAYLOAD``, or ``PAYLOAD``; with
   "sgr", ``COLORS``) in its reasoning, a file name, a command, its output and the answer; with
-  "permesso" / "permission", in a decision's command and reason instead;
+  "permesso" / "permission", in a decision's command and reason instead; with "errore" /
+  "fail", in the provider's error;
 * anything else: a short Markdown answer with a list, a code block and a table.
 
 Signing in to Codex is scripted too: each sign-in gets its own id, a cancelled or replaced
@@ -135,6 +136,9 @@ class TerminalFixtureBackend:
             return {"state": "completed"}
         if "inietta" in prompt or "inject" in prompt:
             payload = COLORS if "sgr" in prompt else os.environ.get("KIRA_FIXTURE_PAYLOAD", PAYLOAD)
+            if "errore" in prompt or "fail" in prompt:
+                await ctx.emit("message.delta", {"item_id": "fail", "content": "Provo " + payload})
+                return {"state": "failed", "error": "Rifiutata " + payload, "outcome": {"error_code": "PROVIDER_ERROR"}}
             if "permesso" in prompt or "permission" in prompt:
                 result = await ctx.approve({"backend": "codex", "method": "item/commandExecution/requestApproval",
                                             "command": "rm -rf build" + payload, "reason": "Perché " + payload,

@@ -9,7 +9,11 @@ with ``-c``), with the project's permissions. Nobody is there to answer, so:
 * the exit code is 0 only when the turn completed.
 
 ``--json`` prints one JSON object (see :func:`summary`), without the service's internal
-identifiers.
+identifiers; every control character in it is written as ``\\u`` (lossless).
+
+What goes to a pipe or a file is the model's text byte for byte. What goes to a terminal
+(the answer, the errors) loses every control sequence first: an answer could otherwise set
+the terminal's title or clipboard, or hide a part of itself.
 """
 
 from __future__ import annotations
@@ -18,14 +22,13 @@ import asyncio
 import codecs
 import contextlib
 import io
-import json
 import os
 import queue
 import re
 import sys
 import threading
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, TextIO, cast
 
 from kira.domain.contracts import KiraError
 from kira.domain.paths import Paths
@@ -102,6 +105,31 @@ def _read_if_soon(stdin: TextIO, wait: float) -> str:
     return "".join(data)
 
 
+class ScreenText:
+    """A terminal's stream that shows text without control sequences (:func:`rd.clean`)."""
+
+    def __init__(self, stream: TextIO):
+        self.stream = stream
+
+    def write(self, text: str) -> int:
+        return self.stream.write(rd.clean(text))
+
+    def flush(self) -> None:
+        self.stream.flush()
+
+    def isatty(self) -> bool:
+        return True
+
+
+def for_screen(stream: TextIO) -> TextIO:
+    """``stream`` as it is for a pipe or a file; cleaned when it is a terminal."""
+    try:
+        terminal = stream.isatty()
+    except (AttributeError, OSError, ValueError):
+        terminal = False
+    return cast(TextIO, ScreenText(stream)) if terminal else stream
+
+
 def hide_profile(value: Any, paths: Paths) -> Any:
     """``value`` without the paths of Kira's profile (its database, logs, keys, artifacts).
 
@@ -163,6 +191,7 @@ def summary(workspace: Workspace, turn: Any, *, ok: bool, error: Json | None) ->
 
 async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: bool, model: str,
                      out: TextIO, err: TextIO) -> int:
+    out, err = for_screen(out), for_screen(err)
     renderer = rd.Renderer(width=100, color=False)
     connection = Connection()
     workspace = Workspace(connection, renderer, commit=lambda _block: None, changed=lambda: None)
@@ -171,9 +200,9 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
     def fail(code: str, message: str, status: int = EXIT_FAILED) -> int:
         message = hide_profile(message, connection.paths)
         if as_json:
-            out.write(json.dumps(hide_profile(summary(workspace, turn, ok=False,
-                                                      error={"code": code, "message": message}), connection.paths),
-                                 ensure_ascii=False) + "\n")
+            out.write(rd.json_text(hide_profile(summary(workspace, turn, ok=False,
+                                                        error={"code": code, "message": message}),
+                                                connection.paths)) + "\n")
         else:
             err.write(message.rstrip() + "\n")
         return status
@@ -262,8 +291,7 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
         error_code = outcome.get("error_code") if isinstance(outcome, dict) else None
         error = {"code": str(error_code or turn.state.upper()), "message": message}
     if as_json:
-        out.write(json.dumps(hide_profile(summary(workspace, turn, ok=ok, error=error), connection.paths),
-                             ensure_ascii=False) + "\n")
+        out.write(rd.json_text(hide_profile(summary(workspace, turn, ok=ok, error=error), connection.paths)) + "\n")
     else:
         if turn.final_text:
             out.write(turn.final_text.rstrip() + "\n")
@@ -283,7 +311,7 @@ def main(text: str | None, *, as_json: bool, allow: bool, continue_last: bool, m
     try:
         prompt = read_prompt(text, sys.stdin)
     except (ValueError, OSError) as exc:
-        sys.stderr.write(str(exc) + "\n")
+        for_screen(sys.stderr).write(str(exc) + "\n")
         return EXIT_USAGE
     if not prompt:
         sys.stderr.write(tr("Scrivi la richiesta dopo -p, oppure mandala sullo standard input: "

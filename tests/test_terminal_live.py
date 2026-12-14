@@ -841,6 +841,68 @@ def test_a_long_decision_in_a_low_terminal_keeps_its_choices(service):
         screen.close()
 
 
+def _on_terminal(service, *arguments, stdout_to_pipe=False, timeout=60):
+    """``kira`` with standard input and errors on a pseudo-terminal, and its output too unless piped.
+
+    Returns what the terminal received, what the pipe received, and the exit code.
+    """
+    fd, child = os.openpty()
+    process = subprocess.Popen([sys.executable, "-I", "-m", "kira.terminal", *arguments], cwd=service["project"],
+                               env={**service["env"], "TERM": "xterm-256color"}, stdin=child,
+                               stdout=subprocess.PIPE if stdout_to_pipe else child, stderr=child)
+    os.close(child)
+    screen, piped = b"", b""
+    streams = [fd] + ([process.stdout.fileno()] if process.stdout else [])
+    end = time.monotonic() + timeout
+    while streams and time.monotonic() < end:
+        ready, _, _ = select.select(streams, [], [], 0.1)
+        for stream in ready:
+            try:
+                data = os.read(stream, 65536)
+            except OSError:
+                data = b""
+            if not data:
+                streams.remove(stream)
+            elif stream == fd:
+                screen += data
+            else:
+                piped += data
+        if process.poll() is not None and not ready:
+            break
+    code = process.wait(timeout=10)
+    os.close(fd)
+    if process.stdout:
+        process.stdout.close()
+    return screen, piped, code
+
+
+#: Bytes no terminal should get from an answer: ESC, other C0 (but newline, carriage return, tab), DEL, C1.
+CONTROL_BYTES = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\xc2[\x80-\x9f]")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_script_mode_cleans_what_goes_to_a_terminal_and_keeps_pipes_intact(service):
+    # On a terminal: the answer without any sequence or control character.
+    screen, _piped, code = _on_terminal(service, "-p", "inietta", *MODEL)
+    assert code == 0 and b"Risposta link fine." in screen, screen
+    assert not CONTROL_BYTES.search(screen), screen
+    # In a pipe: the model's text byte for byte.
+    result = kira(service, "-c", "-p", "inietta")
+    assert result.returncode == 0 and "Risposta " + PAYLOAD + " fine." in result.stdout
+    # The answer to a file, the error on the terminal: the error is cleaned, the file is not.
+    screen, piped, code = _on_terminal(service, "-c", "-p", "inietta errore", stdout_to_pipe=True)
+    assert code == 1 and b"Rifiutata link" in screen and not CONTROL_BYTES.search(screen), screen
+    assert b"Rifiutata" not in piped  # the error goes to the terminal only
+
+
+def test_script_mode_json_writes_every_control_character_as_an_escape(service):
+    result = kira(service, "-p", "inietta", "--json", *MODEL)
+    assert result.returncode == 0, result.stderr
+    assert not re.search("[\x00-\x1f\x7f-\x9f]", result.stdout.rstrip("\n")), result.stdout
+    assert "\\u009d" in result.stdout and "\\u007f" in result.stdout
+    assert json.loads(result.stdout)["reply"] == "Risposta " + PAYLOAD + " fine."  # lossless
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals and these signals are POSIX")
 @pytest.mark.parametrize("number", ["SIGTERM", "SIGHUP"])
 def test_closed_from_outside_while_kira_works_gives_the_tab_back(service, number):
