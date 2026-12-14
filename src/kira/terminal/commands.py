@@ -265,8 +265,9 @@ def model_detail(workspace: Any, backend: str, row: Json) -> tuple[str, str]:
                           else "? ") + label)
     usage = row.get("usage_estimate") if isinstance(row.get("usage_estimate"), dict) else None
     eco = backend == "kira_cloud" and (row.get("id") == ECO_MODEL or bool(usage and usage.get("eco_daily_new_chat")))
+    lines: list[str] = []
     if eco:
-        words.append(tr("Kira Eco ha un uso libero ogni giorno, che riparte a mezzanotte, ora italiana."))
+        lines.append(tr("Kira Eco ha un uso libero ogni giorno, che riparte a mezzanotte, ora italiana."))
     elif usage and workspace.quota() and model_catalog.kind(row) == "text":
         dots = usage.get("dots")
         if isinstance(dots, (int, float)) and dots >= 1:
@@ -275,8 +276,9 @@ def model_detail(workspace: Any, backend: str, row: Json) -> tuple[str, str]:
     efforts = [str(value.get("reasoningEffort", value.get("reasoning_effort", "")))
                if isinstance(value, dict) else str(value) for value in row.get("supported_reasoning_efforts", [])]
     efforts = [effort for effort in efforts if effort]
-    description = (tr("Ragionamento") + ": " + ", ".join(efforts)) if efforts else ""
-    return "  ".join(words), description
+    if efforts:
+        lines.append(tr("Ragionamento") + ": " + ", ".join(efforts))
+    return "  ".join(words), "\n".join(lines)
 
 
 async def model(ui: TerminalUI) -> None:

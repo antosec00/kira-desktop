@@ -131,21 +131,22 @@ async def run_interactive(*, continue_last: bool) -> int:
             return 0
         workspace.default_model()
         workspace.start_pump()
-        if continue_last:
-            chosen = workspace.last_session()
-            if chosen:
-                ui.commit(header(workspace))
-                await workspace.open_chat(chosen)
-            else:
-                workspace.say(tr("Nessuna chat da continuare in questo progetto: ne inizia una nuova."))
-        if workspace.backend:
+        chosen = workspace.last_session() if continue_last else {}
+        if chosen:
+            # The header names the chat's own provider and model.
+            workspace.backend = str(chosen.get("backend") or workspace.backend)
+            workspace.model = str(chosen.get("model") or workspace.model)
+        if workspace.backend in workspace.enabled:
             with contextlib.suppress(KiraError, OSError, ConnectionError, TimeoutError):
                 await asyncio.wait_for(workspace.discover(workspace.backend), 10)
         if "kira_cloud" in workspace.enabled:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(workspace.refresh_kira_cloud(), 8)
-        if not (continue_last and workspace.session):
-            ui.commit(header(workspace))
+        ui.commit(header(workspace))
+        if chosen:
+            await workspace.open_chat(chosen)
+        elif continue_last:
+            workspace.say(tr("Nessuna chat da continuare in questo progetto: ne inizia una nuova."))
         if not workspace.enabled:
             workspace.say(tr("Nessun provider acceso: scegline uno con /provider."), "warning")
         elif not workspace.model:

@@ -88,6 +88,14 @@ class Step:
     result: Json | None = None
     diff: str = ""
 
+    def target(self, root: str = "") -> str:
+        """What the step worked on; a path inside the project is shown from the project's folder."""
+        target = str(self.receipt().get("receiptTarget") or "")
+        base = root.rstrip("/\\")
+        if base and target.startswith(base + ("\\" if sys.platform == "win32" else "/")):
+            target = target[len(base) + 1:]
+        return target
+
     def receipt(self) -> Json:
         return Receipts._receipt_fields({"kind": "tool", "title": self.name, "status": self.status,
                                          "_receiptEvidence": self.evidence})
@@ -447,9 +455,7 @@ class Turn:
         saved = result.get("path") if step.name in {"kira_cloud.image_generation", "kira_cloud.audio_generation"} else None
         if isinstance(saved, str) and saved:
             detail.append(rd.Renderer.dim(tr("Aprilo con: {command}", command=open_command(saved))))
-        target = str(fields.get("receiptTarget") or "")
-        if self.root and target.startswith(self.root.rstrip("/\\") + ("\\" if sys.platform == "win32" else "/")):
-            target = target[len(self.root.rstrip("/\\")) + 1:]
+        target = step.target(self.root)
         if step.diff:
             added = sum(1 for line in step.diff.splitlines() if line.startswith("+") and not line.startswith("+++"))
             removed = sum(1 for line in step.diff.splitlines() if line.startswith("-") and not line.startswith("---"))

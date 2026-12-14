@@ -48,12 +48,17 @@ def read_prompt(text: str | None, stdin: TextIO) -> str:
 
 
 def summary(workspace: Workspace, turn: Any, *, ok: bool, error: Json | None) -> Json:
-    """The --json result: what happened, in words a script can rely on."""
+    """The --json result: what happened, in words a script can rely on.
+
+    ``tools[].status`` is ``completed``, ``error``, ``unconfirmed``, ``running``, ``waiting``,
+    ``cancelled`` or ``queued`` (the window's receipt states).
+    """
     tools = []
     for step in (turn.steps if turn is not None else []):
         receipt = step.receipt()
-        tools.append({"tool": str(receipt.get("receiptLabel") or step.name), "target": str(receipt.get("receiptTarget") or ""),
-                      "status": step.status, "ok": step.status == "confermato"})
+        state = str(receipt.get("receiptState") or "running")
+        tools.append({"tool": str(receipt.get("receiptLabel") or step.name), "target": step.target(turn.root),
+                      "status": state, "ok": state == "completed"})
     return {
         "ok": ok,
         "state": turn.state if turn is not None else "not_started",

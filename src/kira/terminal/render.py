@@ -91,6 +91,28 @@ class KiraMarkdown(Markdown):
                 "code_block": PlainCodeBlock}
 
 
+class Trimmed:
+    """A renderable without its leading and trailing blank lines.
+
+    Rich puts a blank line before lists and tables; Kira Terminal decides the spacing
+    between blocks itself, so a message written in pieces looks like one written at once.
+    """
+
+    def __init__(self, renderable: RenderableType):
+        self.renderable = renderable
+
+    def __rich_console__(self, console: Console, options: ConsoleOptions) -> RenderResult:
+        lines = console.render_lines(self.renderable, options, pad=False)
+        blank = [not "".join(segment.text for segment in line).strip() for line in lines]
+        if all(blank):
+            return
+        first = blank.index(False)
+        last = len(lines) - blank[::-1].index(False)
+        for line in lines[first:last]:
+            yield from line
+            yield Segment.line()
+
+
 @dataclass
 class Gutter:
     """A renderable drawn after a fixed prefix on every line (the side of a receipt)."""
@@ -132,7 +154,7 @@ class Renderer:
 
     # -- pieces ---------------------------------------------------------------------------
     def markdown(self, text: str) -> RenderableType:
-        return KiraMarkdown(text, code_theme=self.code_theme, hyperlinks=False, inline_code_theme=None)
+        return Trimmed(KiraMarkdown(text, code_theme=self.code_theme, hyperlinks=False, inline_code_theme=None))
 
     @staticmethod
     def user(text: str) -> RenderableType:
