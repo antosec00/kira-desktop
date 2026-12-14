@@ -171,13 +171,15 @@ def test_a_turn_with_tools_has_one_box_with_receipts_and_the_diff():
         ("run.state", {"state": "completed"}),
     ])
     assert turn.ended
-    assert output.index("› Sistema il link") < output.index("Ragionamento") < output.index("Guardo la pagina.")
-    assert output.count("╭─ Strumenti · 3 passi") == 1 and "╰─" in output
+    assert output.index("❯ Sistema il link") < output.index("Ragionamento") < output.index("Guardo la pagina.")
+    assert output.count("╭ Strumenti · 3 passi") == 1 and "╰ ✓ Scrittura del file" in output
+    assert "├ ✓ Lettura del file contatti.html" in output and "2 righe" in output
     assert "Cerca i link" in output and "grep -n href contatti.html" in output
     assert "memoria esaurita" in output
-    assert "contatti.html  (+1 −1)" in output
-    assert '-<a href="/contatto">' in output and '+<a href="/contatti.html">' in output
-    assert output.index("╰─") < output.index("Fatto")
+    write = next(line for line in output.splitlines() if "Scrittura del file" in line)
+    assert "contatti.html" in write and write.rstrip().endswith("+1 −1")
+    assert '1  - <a href="/contatto">' in output and '1  + <a href="/contatti.html">' in output
+    assert output.index("╰ ✓") < output.index("Fatto")
 
 
 def test_secrets_in_commands_stay_masked():

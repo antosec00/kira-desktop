@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from kira.client import Client
-from kira.terminal.app import SPINNER
+from kira.terminal.app import BARS
 from kira.domain.paths import Paths
 from test_ui_support import isolated_service_environment, start_service, stop_service
 
@@ -87,6 +87,8 @@ def test_script_mode_prints_the_answer_and_runs_the_tools(service):
     result = kira(service, "-p", "Sistema il link con gli strumenti", *MODEL)
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("## Fatto")
+    # Scripts get the answer only: no colors, titles, progress or sounds.
+    assert not any(mark in result.stdout + result.stderr for mark in ("\x1b", "\a"))
     assert 'href="/contatti.html"' in (service["project"] / "contatti.html").read_text()
 
     result = kira(service, "-c", "-p", "ciao", "--json")
@@ -141,7 +143,7 @@ def test_script_mode_needs_a_project_and_a_model(service, tmp_path):
 class Screen:
     """Kira Terminal in a pseudo-terminal: keys in, text out (colors and cursor moves removed)."""
 
-    def __init__(self, service, *arguments, columns=80, rows=30):
+    def __init__(self, service, *arguments, columns=80, rows=30, env=None):
         import fcntl
         import struct
         import termios
@@ -149,7 +151,7 @@ class Screen:
         self.fd, child = os.openpty()
         fcntl.ioctl(child, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
         environment = {**service["env"], "TERM": "xterm-256color", "PROMPT_TOOLKIT_NO_CPR": "1",
-                       "COLUMNS": str(columns), "LINES": str(rows)}
+                       "COLUMNS": str(columns), "LINES": str(rows), **(env or {})}
         self.process = subprocess.Popen([sys.executable, "-I", "-m", "kira.terminal", *arguments],
                                         cwd=service["project"], env=environment, stdin=child, stdout=child,
                                         stderr=child, start_new_session=True)
@@ -192,7 +194,8 @@ class Screen:
             status = text[start + len(COMPOSER):].strip() if start >= after else ""
             # The idle status line (the project's permission, and the hints when they fit) is drawn
             # in full after the composer; while Kira works it has a spinner and «Esc interrompe».
-            if len(status) > 4 and BUSY not in status and not any(frame in status for frame in SPINNER):
+            if (len(status) > 4 and BUSY not in status and not any(bar in status for bar in BARS)
+                    and "aspetta la tua decisione" not in status):
                 return
             self.read(0.2)
         raise AssertionError(self.failure("Kira never went back to idle"))
@@ -242,12 +245,13 @@ def test_interactive_conversation_with_tools_approval_and_stop(service):
     screen = Screen(service)
     try:
         screen.until("Scrivi a Kira")
-        assert "Kira Terminal · progetto «sito» · Ollama · Modello di prova" in screen.text
+        assert "K i r a   T e r m i n a l" in screen.text
+        assert "progetto «sito»  ·  Ollama  ·  Modello di prova" in screen.text
         screen.send("Sistema il link con gli strumenti<enter>")
         # The answer can show before the turn closes its box: wait for the box itself.
         screen.until("corretto")
         screen.until("Strumenti · 3 passi")
-        screen.until("(+1 −1)")
+        screen.until("+1 −1")
         screen.send("decisione<enter>")
         screen.until("Consenti una volta")
         screen.read(1.3)  # the choices count only after a moment
@@ -271,7 +275,7 @@ def test_interactive_conversation_with_tools_approval_and_stop(service):
         screen.until("Annullato")
         mark = screen.mark()
         screen.send("riga uno<alt-enter>riga due<enter>")
-        screen.until("› riga uno", after=mark)
+        screen.until("❯ riga uno", after=mark)
         screen.until("riga due", after=mark)
         screen.until("corretto", after=mark)  # the answer to it
         screen.idle(after=mark)  # leaving while Kira works only warns
@@ -293,7 +297,7 @@ def test_continue_shows_the_chat_started_elsewhere(service):
     try:
         screen.until("Scrivi a Kira")
         screen.until("corretto")
-        assert "› Sistema il link con gli strumenti" in screen.text
+        assert "❯ Sistema il link con gli strumenti" in screen.text
         assert "Strumenti · 3 passi" in screen.text
     finally:
         screen.close()
@@ -382,7 +386,7 @@ def test_typing_while_a_decision_arrives_never_decides_it(service):
             screen.send(char)
             screen.read(0.06)
         screen.send("<enter>")
-        screen.until("Decisione richiesta")
+        screen.until("Kira chiede un permesso")
         screen.read(2.5)
         assert "Decisione ricevuta" not in screen.text and "Decisione:" not in screen.text
         assert "resta nel campo" in screen.text
@@ -406,7 +410,7 @@ def test_writing_after_a_pause_during_a_decision_loses_no_letter(service):
     try:
         screen.until("Scrivi a Kira")
         screen.send("decisione<enter>")
-        screen.until("Decisione richiesta")
+        screen.until("Kira chiede un permesso")
         screen.read(1.5)
         screen.send("s")  # looks like a choice…
         screen.read(0.3)
@@ -532,5 +536,74 @@ def test_ctrl_c_twice_quits_with_a_warning_in_between(service):
         assert screen.process.poll() is None and "Exception" not in screen.text
         screen.send("\x03")
         assert screen.exits() == 0
+    finally:
+        screen.close()
+
+
+def _new_chat(service):
+    call(service["paths"], "session.create", {"project_id": service["id"], "backend": "ollama",
+                                              "model": "modello-di-prova", "settings": {"tools": True},
+                                              "handoff": "New session"})
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_ctrl_o_shows_the_last_turns_tools_and_the_tab_follows_kira(service):
+    """Outside a decision Ctrl+O opens the last turn's tools; the tab's title follows the turn."""
+    _new_chat(service)
+    screen = Screen(service, env={"WT_SESSION": "prova"})
+    try:
+        screen.until("Scrivi a Kira")
+        screen.send("Sistema il link con gli strumenti<enter>")
+        screen.until("Strumenti · 3 passi")
+        mark = screen.mark()
+        screen.idle(after=mark)
+        screen.until("Fatto in")
+        screen.send("<c-o>")
+        screen.until("Strumenti dell’ultimo turno")
+        screen.until("Comando: grep -n href contatti.html")
+        screen.until('1:<a href="/contatto">Contatti</a>')  # the command's output, only here
+        screen.send("<esc>")
+        screen.read(1)
+        raw = screen.raw.decode("utf-8", "replace")
+        assert "\x1b]2;Kira · lavora\x07" in raw and "\x1b]2;Kira · finito\x07" in raw
+        assert "\x1b]9;4;3;0\x07" in raw and raw.rindex("\x1b]9;4;0;0\x07") > raw.rindex("\x1b]9;4;3;0\x07")
+        screen.send("<c-d>")
+        assert screen.exits() == 0
+        screen.read(0.3)
+        # The title Kira Terminal found comes back (or a neutral one where there is no title stack).
+        assert screen.raw.decode("utf-8", "replace").endswith("\x1b]2;\x07\x1b[23;0t") or \
+            "\x1b]2;\x07\x1b[23;0t" in screen.raw.decode("utf-8", "replace")
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+@pytest.mark.parametrize("animations", ["1", "0"])
+def test_nothing_is_redrawn_at_rest_and_little_without_animations(service, animations):
+    """At rest the screen is still; while Kira works it moves, unless the animations are off."""
+    _new_chat(service)
+    screen = Screen(service, env={"KIRA_TERMINAL_ANIMATIONS": animations})
+    try:
+        screen.until("Scrivi a Kira")
+        screen.read(1)
+        before = len(screen.raw)
+        screen.read(2)
+        assert len(screen.raw) == before, screen.failure("redrawn at rest")
+        screen.send("pausa 4<enter>")
+        screen.until("Esc interrompe")
+        start = len(screen.raw)
+        screen.read(2)
+        drawn = len(screen.raw) - start
+        if animations == "1":
+            assert drawn > 4000, drawn  # about 12 frames a second
+        else:
+            assert drawn < 1500, drawn  # the seconds, once a second
+        screen.until("Pausa finita")
+        screen.until("Fatto in")
+        screen.idle()
+        screen.read(1)
+        before = len(screen.raw)
+        screen.read(2)
+        assert len(screen.raw) == before, screen.failure("redrawn at rest after a turn")
     finally:
         screen.close()

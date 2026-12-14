@@ -8,6 +8,7 @@ The provider never contacts anything. What it does depends on the request:
 * "domanda" / "question": asks a question with two choices and reports the answer ("dopo" /
   "later": after a moment);
 * "lento" / "slow": streams slowly until it is stopped or told something during the turn;
+* "pausa N" / "pause N": works for N seconds without writing (3 when N is missing), then answers;
 * "errore" / "fail": fails like a provider that refused the request;
 * anything else: a short Markdown answer with a list, a code block and a table.
 """
@@ -107,6 +108,16 @@ class TerminalFixtureBackend:
                     return {"state": "completed"}
                 await ctx.emit("message.delta", {"item_id": "slow", "content": f"parola{index} "})
                 await asyncio.sleep(0.05)
+            return {"state": "completed"}
+        if "pausa" in prompt or "pause" in prompt:
+            words = [word for word in prompt.split() if word.isdigit()]
+            seconds = float(words[0]) if words else 3.0
+            try:
+                await asyncio.wait_for(ctx.cancel.wait(), seconds)
+                return {"state": "cancelled"}
+            except TimeoutError:
+                pass
+            await self._stream(ctx, "Pausa finita.")
             return {"state": "completed"}
         if "errore" in prompt or "fail" in prompt:
             await ctx.emit("message.delta", {"item_id": "fail", "content": "Provo…"})
