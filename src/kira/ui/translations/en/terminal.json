@@ -30,6 +30,7 @@
   "Comandi": "Commands",
   "Comandi e tasti": "Commands and keys",
   "Comando sconosciuto: {command}. Scrivi /aiuto per l’elenco.": "Unknown command: {command}. Type /help for the list.",
+  "Con --modello indica anche il provider, per esempio --modello ollama:{model}.": "With --model also give the provider, for example --model ollama:{model}.",
   "Connessione al servizio persa: Kira Terminal si ricollega…": "Connection to the service lost: Kira Terminal is reconnecting…",
   "Console aperta nel browser.": "Console opened in the browser.",
   "Decisione: {choice}": "Decision: {choice}",

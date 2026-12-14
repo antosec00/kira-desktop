@@ -354,3 +354,13 @@ def test_script_mode_says_when_it_uses_a_parent_folders_project(service):
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["project"] == "sito"
     assert "della cartella superiore" in result.stderr and "Host fidato" in result.stderr
+
+
+def test_a_model_name_with_a_colon_is_a_model_of_the_projects_provider(service):
+    """--modello prova:8b (like qwen3:8b): not a provider called «prova»."""
+    first = kira(service, "-p", "ciao", "--json", *MODEL)
+    assert first.returncode == 0, first.stderr
+    result = kira(service, "-c", "-p", "ciao", "--json", "--modello", "prova:8b")
+    assert result.returncode == 0, result.stdout + result.stderr
+    data = json.loads(result.stdout)
+    assert data["provider"] == "Ollama" and data["model"] == "prova:8b"

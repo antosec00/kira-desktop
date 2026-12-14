@@ -50,7 +50,9 @@ class TerminalFixtureBackend:
         return {"available": True, "fixture": True, "capabilities": {"tools": True},
                 "models": [{"id": "modello-di-prova", "name": "Modello di prova", "capabilities": {"tools": True},
                             "supported_reasoning_efforts": ["low", "medium", "high"]},
-                           {"id": "modello-veloce", "name": "Modello veloce", "capabilities": {"tools": True}}]}
+                           {"id": "modello-veloce", "name": "Modello veloce", "capabilities": {"tools": True}},
+                           # Local model names often carry a tag after a colon, like qwen3:8b.
+                           {"id": "prova:8b", "name": "prova:8b", "capabilities": {"tools": True}}]}
 
     async def _stream(self, ctx, text: str, *, delay: float = 0.01, item: str = "answer") -> None:
         words = text.split(" ")

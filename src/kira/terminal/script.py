@@ -29,6 +29,7 @@ from typing import Any, TextIO
 
 from kira.domain.contracts import KiraError
 from kira.domain.paths import Paths
+from kira.domain.providers import PROVIDER_SWITCHES
 from kira.terminal import render as rd
 from kira.terminal.connection import Connection, ServiceProblem, error_text
 from kira.terminal.texts import backend_label
@@ -187,7 +188,13 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
                     return fail("BUSY", tr("Kira sta già lavorando in questa chat: aspetta che finisca."))
         workspace.default_model()
         if model:
-            backend, _, name = model.partition(":") if ":" in model else (workspace.backend, "", model)
+            # "provider:model" only when the part before the colon is a provider: local models are
+            # often called like qwen3:8b, and that is a model of the project's provider.
+            prefix, colon, rest = model.partition(":")
+            backend, name = (prefix, rest) if colon and prefix in PROVIDER_SWITCHES else (workspace.backend, model)
+            if not backend:
+                return fail("NO_PROVIDER", tr("Con --modello indica anche il provider, per esempio "
+                                              "--modello ollama:{model}.", model=model), EXIT_USAGE)
             if backend not in workspace.enabled:
                 return fail("PROVIDER_DISABLED", tr("Il provider {provider} è spento: accendilo con /provider.",
                                                     provider=backend_label(backend) if backend else "?"), EXIT_USAGE)
