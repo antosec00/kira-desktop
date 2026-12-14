@@ -1,0 +1,11 @@
+{
+  "Annulla la chiusura": "Cancel closing",
+  "Chiuso dal sistema": "Ended by the system",
+  "Chiuso dal sistema per memoria esaurita: il comando usava più RAM di quella disponibile.": "Ended by the system because memory ran out: the command used more RAM than was available.",
+  "Il servizio di Kira si sta riavviando: riprova tra qualche secondo.": "Kira’s service is restarting: try again in a few seconds.",
+  "Kira si chiude appena finisce il lavoro in corso, quindi non ne comincia altro. Per continuare, annulla la chiusura.": "Kira closes as soon as the current work is done, so it starts nothing else. To go on, cancel closing.",
+  "Kira si chiude appena finisce il lavoro in corso. Le richieste in coda restano in pausa e non parte nient’altro.": "Kira closes as soon as the current work is done. Queued requests stay paused and nothing else starts.",
+  "Kira si è riavviata da sola dopo un arresto imprevisto. Il lavoro si è interrotto: controlla l’ultimo passo e chiedi a Kira di continuare.": "Kira restarted on its own after an unexpected stop. The work was interrupted: check the last step and ask Kira to continue.",
+  "Kira si è riavviata perché il computer ha finito la memoria (un comando usava troppa RAM). Il lavoro si è interrotto: controlla l’ultimo passo e chiedi a Kira di continuare.": "Kira restarted because the computer ran out of memory (a command used too much RAM). The work was interrupted: check the last step and ask Kira to continue.",
+  "Memoria esaurita: il comando usava più RAM di quella disponibile.": "Memory ran out: the command used more RAM than was available."
+}

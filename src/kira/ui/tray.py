@@ -112,7 +112,8 @@ class TrayIcon(QObject):
         parts = status_parts(activity)
         status: list[Json] = [{"id": "status", "label": " · ".join(parts) if parts else str(tr("Pronta")),
                                "enabled": False, "dot": WORKING_COLOR if parts else ""}]
-        if self.shell.quitState == "when_done":
+        # Read from the service as well: Kira may close when done although this window did not ask.
+        if self.shell.quitState == "when_done" or activity.get("closing_when_done") is True:
             status = [{"id": "status", "label": str(tr("Si chiude appena finisce")), "enabled": False,
                        "dot": WORKING_COLOR},
                       {"id": "cancel-quit", "label": str(tr("Annulla")), "enabled": True,
@@ -129,7 +130,8 @@ class TrayIcon(QObject):
             *([{"id": "stop-kira-local", "label": str(tr("Spegni Kira Local")), "enabled": True,
                 "action": self.shell.stopKiraLocal}] if local_on else []),
             {"id": "separator-quit", "separator": True},
-            {"id": "quit", "label": str(tr("Esci da Kira")), "enabled": True, "action": self.shell.requestQuit},
+            {"id": "quit", "label": str(tr("Esci da Kira")), "enabled": True,
+             "action": lambda: self.shell.requestQuit("tray")},
         ]
 
     @Slot()

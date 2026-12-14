@@ -483,6 +483,9 @@ def present_event_details(raw: str, is_run: bool = True) -> Json:
     exit_code = merged.get("exit_code", merged.get("exitCode"))
     if exit_code is not None:
         outcome_rows.append({"label": tr("Codice di uscita"), "value": str(exit_code)})
+    if isinstance(merged.get("out_of_memory"), dict):
+        outcome_rows.append({"label": tr("Chiuso dal sistema"),
+                             "value": tr("Memoria esaurita: il comando usava più RAM di quella disponibile.")})
     if merged.get("sha256"):
         outcome_rows.append({"label": "SHA-256", "value": str(merged["sha256"])})
     output_parts = [str(merged[k]).strip() for k in ("content", "stdout", "aggregatedOutput", "stderr") if merged.get(k)]
@@ -527,6 +530,8 @@ def tool_summary(data: Json) -> str:
     exit_code = data.get("exit_code", data.get("exitCode"))
     if exit_code is not None:
         sections.append(tr("Codice di uscita: ") + str(exit_code))
+    if isinstance(data.get("out_of_memory"), dict):
+        sections.append(tr("Chiuso dal sistema per memoria esaurita: il comando usava più RAM di quella disponibile."))
     for key in ("content", "stdout", "aggregatedOutput", "stderr"):
         if data.get(key):
             prefix = "stderr:\n" if key == "stderr" else ""
@@ -2577,7 +2582,15 @@ class Workspace(QObject):
             fallback_model=str(run.get("model") or self._session.get("model") or self._model or ""),
             reported_code=self._reported_run_errors.get(run_id, ""),
             installation_id=self._installation_id(),
+            restart_reason=self._restart_reason(run_id),
         )
+
+    def _restart_reason(self, run_id: str) -> str:
+        """Why the service restarted on its own, when this run ended with that stop (from ``hello``)."""
+        notice = (self.client.hello or {}).get("restart_notice")
+        if not isinstance(notice, dict) or not isinstance(notice.get("run_ids"), list):
+            return ""
+        return str(notice.get("reason") or "") if run_id in notice["run_ids"] else ""
 
     @qt_property("QVariantList", notify=changed)
     def activity(self) -> list[Json]:
@@ -3172,7 +3185,7 @@ class Workspace(QObject):
         def failed(error: Json) -> None:
             if current():
                 self._sessions_loading = False
-                self._problem(str(error.get("message", tr("Chat non disponibili"))))
+                self._problem(service_error_text(error, tr("Chat non disponibili")))
 
         self.client.request("session.list", {"project_id": project_id, "offset": offset, "limit": 50}, done, failed)
 
@@ -3315,7 +3328,7 @@ class Workspace(QObject):
             self._artifact_paths.clear()
             self.chatChanged.emit()
             self.changed.emit()
-            self._problem(str(error.get("message", tr("Chat non disponibile"))))
+            self._problem(service_error_text(error, tr("Chat non disponibile")))
 
         self.client.request("session.snapshot", {"project_id": project_id, "session_id": session_id}, loaded, failed)
 
@@ -3706,7 +3719,7 @@ class Workspace(QObject):
         def failed(error: Json) -> None:
             if generation == self._shared_context_generation:
                 self._shared_context_loading = False
-                self._problem(str(error.get("message", tr("Contesto non disponibile"))))
+                self._problem(service_error_text(error, tr("Contesto non disponibile")))
         params = {"project_id": self._project["id"]}
         if self.sessionId:
             params["session_id"] = self.sessionId
@@ -4261,7 +4274,7 @@ class Workspace(QObject):
                 self._chat_failed = True
                 self._finish_replay()
             if error.get("code") != "DISCONNECTED":
-                self._problem(str(error.get("message", tr("Cronologia non disponibile"))))
+                self._problem(service_error_text(error, tr("Cronologia non disponibile")))
 
         self.client.request("run.subscribe", {"run_id": run_id,
                             "after_seq": self._cursors.get(run_id, 0)}, received, failed)

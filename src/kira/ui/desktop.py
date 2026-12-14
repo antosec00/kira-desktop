@@ -178,6 +178,9 @@ class DesktopShell(QObject):
         # "" | "asking" (the service is asked) | "confirm" (the user chooses) | "stopping"
         self._quit_state = ""
         self._quit_lines: list[str] = []
+        # Who asked to quit, for the service's log: shortcut, menu, tray, close_button, close_shortcut, installer.
+        self._quit_origin = "menu"
+        self._close_origin = "close_button"
         self._quit_requested_at = 0.0
         self._service: tuple[int, str] = (0, "")
         self._answer_timer = QTimer(self)
@@ -261,14 +264,19 @@ class DesktopShell(QObject):
 
     @Slot()
     def refreshActivity(self) -> None:
-        """Ask the service what Kira is doing; only where the icon can show it."""
-        if not self._tray_available or self._quit_state in {"stopping", "done"} or not self.workspace.connected:
+        """Ask the service what Kira is doing; where the icon can show it, or while Kira closes when done."""
+        if ((not self._tray_available and self._quit_state != "when_done")
+                or self._quit_state in {"stopping", "done"} or not self.workspace.connected):
             return
         self.workspace.client.request("service.activity", {}, self._receive_activity, lambda _error: None)
 
     def _receive_activity(self, activity: Json) -> None:
         previous = self._activity
         self._activity = dict(activity) if isinstance(activity, dict) else {}
+        if self._activity.get("closing_when_done") is True and self._quit_state == "":
+            # The service closes when the work is done (asked before this window started, or by
+            # another one): this window follows it, shows it and can cancel it.
+            self._adopt_when_done()
         if previous and self._notices_wanted():
             for notice in notices(previous, self._activity):
                 self.noticeRequested.emit(*notice)
@@ -359,14 +367,16 @@ class DesktopShell(QObject):
         return "quit" if self.workspace.uiPreferences.get("close_action") == "quit" else "tray"
 
     @Slot()
-    def windowCloseRequested(self) -> None:
+    @Slot(str)
+    def windowCloseRequested(self, origin: str = "close_button") -> None:
         """The X or Ctrl+W: hide next to the clock, quit, or ask which the first time."""
+        self._close_origin = origin
         if not self._tray_available:
-            self.requestQuit()
+            self.requestQuit(origin)
         elif not self.workspace.uiPreferences.get("close_question_seen"):
             self.closeQuestionRequested.emit()
         elif self.closeAction == "quit":
-            self.requestQuit()
+            self.requestQuit(origin)
         else:
             self.hideWindow()
 
@@ -379,7 +389,7 @@ class DesktopShell(QObject):
         self.workspace.setUiPreference("close_question_seen", True)
         self.changed.emit()
         if action == "quit":
-            self.requestQuit()
+            self.requestQuit(self._close_origin)
         else:
             self.hideWindow()
 
@@ -393,13 +403,22 @@ class DesktopShell(QObject):
     def quitLines(self) -> list[str]:
         return list(self._quit_lines)
 
+    @qt_property(bool, notify=changed)
+    def closingWhenDone(self) -> bool:
+        """Kira closes as soon as the work is done: the window says it and offers to cancel."""
+        return self._quit_state == "when_done"
+
     def _set_quit_state(self, state: str) -> None:
         self._quit_state = state
         self.changed.emit()
 
     @Slot()
-    def requestQuit(self) -> None:
-        """Quit Kira: at once when nothing runs, after a confirmation otherwise."""
+    @Slot(str)
+    def requestQuit(self, origin: str = "menu") -> None:
+        """Quit Kira: at once when nothing runs, after a confirmation otherwise.
+
+        ``origin`` says who asked, for the service's log only.
+        """
         if self._quit_state == "confirm":
             self.quitConfirmationRequested.emit()
             return
@@ -409,6 +428,7 @@ class DesktopShell(QObject):
             # No service to stop from here (it is not running, or not reachable).
             self._finish()
             return
+        self._quit_origin = origin
         self._set_quit_state("asking")
         self._ask_service({})
 
@@ -431,26 +451,37 @@ class DesktopShell(QObject):
         if self._quit_state != "asking":
             return
         self._answer_timer.stop()
-        self.workspace.holdService(True)
-        if self._window is not None:
+        if self._tray_available and self._window is not None:
+            # The icon next to the clock says it and can cancel it. Without an icon the
+            # window stays, so that the wait is never invisible.
             self._window.hide()
-        self._quit_lines = []
-        self._set_quit_state("when_done")
+        self._adopt_when_done()
         self.refreshActivity()
 
+    def _adopt_when_done(self) -> None:
+        self.workspace.holdService(True)
+        self._quit_lines = []
+        self._set_quit_state("when_done")
+
     @Slot()
-    def cancelWhenDone(self) -> None:
-        """«Annulla» in the icon's menu: Kira does not close after all; the queues go on."""
-        if self._quit_state != "when_done":
+    @Slot(str)
+    def cancelWhenDone(self, origin: str = "tray") -> None:
+        """«Annulla» in the icon's menu or «Annulla la chiusura» in the window: Kira does not close
+        after all; the queues go on. Asked whenever the service says it closes, even if this window
+        did not ask for it."""
+        if self._quit_state != "when_done" and self._activity.get("closing_when_done") is not True:
             return
 
         def cancelled(_result: Json) -> None:
             if self._quit_state == "when_done":
                 self.workspace.holdService(False)
                 self._set_quit_state("")
-                self.refreshActivity()
+            self._activity = {**self._activity, "closing_when_done": False}
+            self.activityChanged.emit()
+            self.refreshActivity()
 
-        self.workspace.client.request("service.shutdown_cancel", {}, cancelled, lambda _error: None)
+        self.workspace.client.request("service.shutdown_cancel", {"origin": origin}, cancelled,
+                                      lambda _error: None)
 
     @Slot()
     def cancelQuit(self) -> None:
@@ -463,6 +494,7 @@ class DesktopShell(QObject):
         client = self.workspace.client
         self._service = (int(client.hello.get("pid") or 0), str(client.hello.get("process_started") or ""))
         self._answer_timer.start(int(ANSWER_SECONDS * 1000))
+        params = {**params, "origin": self._quit_origin}
         if not client.request("service.shutdown", params, accepted or self._service_stopping, self._service_refused):
             self._answer_timer.stop()
             self._finish()
@@ -561,7 +593,7 @@ class DesktopShell(QObject):
             self.showWindow()
         elif command == ui_instance.QUIT:
             # The installer: as "Quit Kira", with the confirmation if Kira is working.
-            self.requestQuit()
+            self.requestQuit("installer")
         elif command != ui_instance.PING:
             return "unknown"
         return ui_instance.ANSWER_OK

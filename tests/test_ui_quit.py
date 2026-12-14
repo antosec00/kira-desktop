@@ -29,7 +29,9 @@ class Service:
 
     def request(self, method, params, callback, failed=None, **_kwargs):
         self.requests.append((method, dict(params)))
-        answer = self.answers.get((method, tuple(sorted(params.items()))), self.answers.get(method))
+        # Who asked (origin) goes to the service's log; the answers do not depend on it.
+        key = tuple(sorted((k, v) for k, v in params.items() if k != "origin"))
+        answer = self.answers.get((method, key), self.answers.get(method))
         if answer is None:
             return True  # never answered
         if "error" in answer:
@@ -86,7 +88,7 @@ def test_a_service_that_stops_but_keeps_running_is_ended_by_its_pid(quitting, mo
     pid, started = running_process
     service = connect(workspace, monkeypatch, {"service.shutdown": {"stopping": True}}, pid, started)
     shell.requestQuit()
-    assert service.requests == [("service.shutdown", {})]
+    assert service.requests == [("service.shutdown", {"origin": "menu"})]
     # Kira looks closed at once and does not restart the service meanwhile.
     assert not window.isVisible() and shell.quitState == "stopping" and workspace._service_hold
     qtbot.waitUntil(lambda: exits == [0], timeout=5000)
@@ -137,7 +139,7 @@ def test_busy_asks_first_and_kira_does_not_quit(quitting, monkeypatch, qtbot, ru
     assert shell.quitState == "" and exits == [] and window.isVisible()
     shell.requestQuit()
     shell.confirmQuit("stop")
-    assert service.requests[-1] == ("service.shutdown", {"stop_work": True})
+    assert service.requests[-1] == ("service.shutdown", {"stop_work": True, "origin": "menu"})
     qtbot.waitUntil(lambda: exits == [0], timeout=5000)
 
 
@@ -191,7 +193,7 @@ def test_quit_when_done_waits_next_to_the_clock_and_can_be_cancelled(quitting, m
     shell.configure(tray_available=True)
     shell.requestQuit()
     shell.confirmQuit("when_done")
-    assert ("service.shutdown", {"when_done": True}) in service.requests
+    assert ("service.shutdown", {"when_done": True, "origin": "menu"}) in service.requests
     assert shell.quitState == "when_done" and not window.isVisible() and exits == []
     assert workspace._service_hold
     # «Annulla» from the icon's menu: Kira stays.

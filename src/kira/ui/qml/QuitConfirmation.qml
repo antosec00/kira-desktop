@@ -18,7 +18,20 @@ Window {
     visible: false
     // Closing this window is "Cancel".
     onClosing: desktop.cancelQuit()
-    onVisibleChanged: if (visible) whenDoneButton.forceActiveFocus()
+    // The keyboard starts on «Annulla»: a key still held from Ctrl+Q, or pressed a moment
+    // too late, never quits. The two ways to quit take the keyboard focus only after a
+    // second; the mouse can choose them at once.
+    property bool armed: false
+    onVisibleChanged: {
+        armed = false
+        if (visible) {
+            armTimer.restart()
+            cancelButton.forceActiveFocus()
+        } else {
+            armTimer.stop()
+        }
+    }
+    Timer { id: armTimer; interval: 1000; onTriggered: quitWindow.armed = true }
 
     function present() {
         show()
@@ -77,10 +90,23 @@ Window {
         Flow {
             objectName: "quitActions"
             Layout.fillWidth: true; spacing: 8; layoutDirection: Qt.RightToLeft
-            KButton { id: whenDoneButton; objectName: "quitWhenDone"; text: qsTr("Esci quando ha finito"); primary: true; onClicked: desktop.confirmQuit("when_done") }
-            KButton { objectName: "quitStop"; text: qsTr("Ferma ed esci"); onClicked: desktop.confirmQuit("stop") }
-            KButton { objectName: "quitCancel"; text: qsTr("Annulla"); onClicked: { quitWindow.hide(); desktop.cancelQuit() } }
+            KButton { id: whenDoneButton; objectName: "quitWhenDone"; text: qsTr("Esci quando ha finito"); primary: true
+                      focusPolicy: quitWindow.armed ? Qt.StrongFocus : Qt.NoFocus
+                      onClicked: desktop.confirmQuit("when_done") }
+            KButton { objectName: "quitStop"; text: qsTr("Ferma ed esci")
+                      focusPolicy: quitWindow.armed ? Qt.StrongFocus : Qt.NoFocus
+                      onClicked: desktop.confirmQuit("stop") }
+            KButton { id: cancelButton; objectName: "quitCancel"; text: qsTr("Annulla"); onClicked: { quitWindow.hide(); desktop.cancelQuit() } }
         }
     }
     Shortcut { sequence: "Esc"; onActivated: { quitWindow.hide(); desktop.cancelQuit() } }
+    // Enter and Return choose the button with the focus: «Annulla» until the others are armed.
+    Shortcut { sequence: "Return"; onActivated: quitWindow.activateFocused() }
+    Shortcut { sequence: "Enter"; onActivated: quitWindow.activateFocused() }
+    function activateFocused() {
+        var item = quitWindow.activeFocusItem
+        if (item === whenDoneButton && armed) desktop.confirmQuit("when_done")
+        else if (item && item.objectName === "quitStop" && armed) desktop.confirmQuit("stop")
+        else { quitWindow.hide(); desktop.cancelQuit() }
+    }
 }

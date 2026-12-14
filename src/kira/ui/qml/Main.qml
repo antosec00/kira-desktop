@@ -147,6 +147,8 @@ ApplicationWindow {
     readonly property real readingColumnWidth: Math.round(780 * chatFontSize / 14)
     // Set when the window may close without asking anything (Kira is quitting, or a test ends).
     property bool closeConfirmed: false
+    // Who asked the window to close (close_button, close_shortcut, menu), read by onClosing.
+    property string closeOrigin: "close_button"
     property bool followOutput: true
     property bool memoryExport: false
     property string eventDetails: ""
@@ -358,11 +360,14 @@ ApplicationWindow {
         if (closeConfirmed) return
         // The window only hides next to the clock, or Kira quits where there is no icon.
         close.accepted = false
+        // Who closed the window, for the service's log if Kira quits: the X unless said otherwise.
+        var origin = window.closeOrigin
+        window.closeOrigin = "close_button"
         // After the close event: a window hidden while it handles it would show again.
-        Qt.callLater(function() { desktop.windowCloseRequested() })
+        Qt.callLater(function() { desktop.windowCloseRequested(origin) })
     }
-    Shortcut { sequence: "Ctrl+W"; onActivated: window.close() }
-    Shortcut { sequence: "Ctrl+Q"; onActivated: desktop.requestQuit() }
+    Shortcut { sequence: "Ctrl+W"; onActivated: { window.closeOrigin = "close_shortcut"; window.close() } }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: desktop.requestQuit("shortcut") }
     Shortcut { sequence: "Ctrl+Shift+Q"; enabled: hasProject; onActivated: inputDialog.open() }
     Shortcut { sequence: "Ctrl+Shift+P"; onActivated: { commandStart = -1; openActions("") } }
     Shortcut { sequence: "Ctrl+K"; onActivated: actionDialog.open() }
@@ -517,8 +522,8 @@ ApplicationWindow {
                 { id: "menuFileDeleteProject", label: qsTr("Elimina progetto…"), shortcut: "", icon: "trash", enabled: hasProject, action: function() { window.promptDeleteProject(workspace.project) } },
                 { separator: true },
                 { id: "menuFileSettings", label: qsTr("Impostazioni"), shortcut: "", icon: "settings", enabled: true, action: function() { window.page = 3 } },
-                { id: "menuFileCloseWindow", label: qsTr("Chiudi finestra"), shortcut: "Ctrl+W", icon: "close", enabled: true, action: function() { window.close() } },
-                { id: "menuFileQuit", label: qsTr("Esci da Kira"), shortcut: "Ctrl+Q", icon: "close", enabled: true, action: function() { desktop.requestQuit() } }
+                { id: "menuFileCloseWindow", label: qsTr("Chiudi finestra"), shortcut: "Ctrl+W", icon: "close", enabled: true, action: function() { window.closeOrigin = "menu"; window.close() } },
+                { id: "menuFileQuit", label: qsTr("Esci da Kira"), shortcut: "Ctrl+Q", icon: "close", enabled: true, action: function() { desktop.requestQuit("menu") } }
             ]
         }
         if (menuKey === "more") {
@@ -1349,6 +1354,26 @@ ApplicationWindow {
                     anchors.fill: parent; anchors.margins: 10; anchors.leftMargin: 26
                     Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; id: noticeText; Layout.fillWidth: true; text: workspace.notice; color: appearance.colors.warning; wrapMode: Text.Wrap; textFormat: Text.PlainText; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1) }
                     KButton { objectName: "dismissNoticeButton"; text: "×"; subtle: true; implicitWidth: Math.ceil(26 * appearance.uiFont.pixelSize / 13); implicitHeight: 26 + Math.max(0, appearance.uiFont.pixelSize - 13); toolTipText: qsTr("Chiudi avviso"); Accessible.name: toolTipText; onClicked: workspace.dismissNotice() }
+                }
+            }
+            Rectangle {
+                // «Esci quando ha finito»: the wait is said, and can be cancelled, while the window shows.
+                objectName: "closingBanner"
+                Layout.fillWidth: true
+                visible: desktop.closingWhenDone || desktop.activity.closing_when_done === true
+                implicitHeight: closingBannerRow.implicitHeight + 16
+                color: appearance.colors.surfaceAlt
+                RowLayout {
+                    id: closingBannerRow
+                    anchors.fill: parent; anchors.margins: 8; anchors.leftMargin: 24; anchors.rightMargin: 24
+                    Text {
+                        objectName: "closingBannerText"
+                        font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic
+                        Layout.fillWidth: true
+                        text: qsTr("Kira si chiude appena finisce il lavoro in corso. Le richieste in coda restano in pausa e non parte nient’altro.")
+                        color: appearance.colors.text; wrapMode: Text.Wrap; textFormat: Text.PlainText; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1)
+                    }
+                    KButton { objectName: "closingCancel"; text: qsTr("Annulla la chiusura"); primary: true; onClicked: desktop.cancelWhenDone("window") }
                 }
             }
             Rectangle {

@@ -7,7 +7,7 @@ from typing import Any
 from kira import __version__
 from kira.ui.presentation import tr
 from kira.ui.local_runs import failure_summary as local_answer_summary
-from kira.ui.service_errors import claude_api_error_summary, local_engine_error_summary
+from kira.ui.service_errors import claude_api_error_summary, local_engine_error_summary, restart_summary
 from kira.ui.updates import detect_os_platform, redact_report_text
 
 Json = dict[str, Any]
@@ -98,8 +98,13 @@ def run_error_presentation(
     fallback_model: str = "",
     reported_code: str = "",
     installation_id: str = "",
+    restart_reason: str = "",
 ) -> Json:
-    """Derive labels from durable state without interpreting provider prose."""
+    """Derive labels from durable state without interpreting provider prose.
+
+    ``restart_reason`` is the service's word (``out_of_memory``, ``unexpected``)
+    when systemd restarted it on its own and this run ended with that stop.
+    """
     state = run.get("state")
     if state not in {"failed", "interrupted"}:
         return {"visible": False}
@@ -107,13 +112,18 @@ def run_error_presentation(
     literal_error = error if isinstance(error, str) else ""
     outcome = run.get("outcome")
     status = outcome.get("http_status") if isinstance(outcome, dict) else None
+    if state == "interrupted" and isinstance(outcome, dict) and outcome.get("service_stop"):
+        restart_reason = str(outcome["service_stop"])
+    restarted = restart_summary(restart_reason) if state == "interrupted" else None
     summary: Any = ""
     # A local model's long answer (silence past the limit, length cap) before Kira Local's own codes.
     long_answer = local_answer_summary(outcome)
     local = local_engine_error_summary(outcome.get("error_code")) if isinstance(outcome, dict) else None
     # The Claude API's codes: a translated explanation instead of the provider's English.
     claude = claude_api_error_summary(outcome.get("error_code"), outcome) if isinstance(outcome, dict) else None
-    if claude:
+    if restarted:
+        summary = restarted
+    elif claude:
         summary = claude
     elif long_answer:
         summary = long_answer
@@ -136,7 +146,7 @@ def run_error_presentation(
     known = _known_failure(literal_error)
     if known is not None:
         preview = known[0]
-    elif claude:
+    elif claude or restarted:
         # The summary says it in the interface language; the service's English stays in Details.
         preview = ""
     request = " ".join(str(run.get("prompt") or "").split())
@@ -145,7 +155,9 @@ def run_error_presentation(
     title = tr("Richiesta non riuscita") if state == "failed" else tr("Esecuzione interrotta")
     backend = str(run.get("backend") or fallback_backend or "")
     model = str(run.get("model") or fallback_model or "")
-    code = known[1] if known is not None else _derive_error_code(str(state), literal_error, outcome)
+    code = (known[1] if known is not None
+            else ("SERVICE_RESTARTED_OUT_OF_MEMORY" if restart_reason == "out_of_memory" else "SERVICE_RESTARTED")
+            if restarted else _derive_error_code(str(state), literal_error, outcome))
     clean_install_id = str(installation_id or "").strip()
     report_preview = build_run_error_report_preview(
         title=str(title),

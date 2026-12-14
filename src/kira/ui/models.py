@@ -655,6 +655,11 @@ class TranscriptModel(QAbstractListModel):
                 exit_code = values.get("exitCode", values.get("exit_code"))
                 if not evidence["error"] and type(exit_code) is int and exit_code != 0:
                     evidence["error"] = f"exit {exit_code}"
+                memory = values.get("out_of_memory")
+                if isinstance(memory, dict) and memory.get("code") == "command_out_of_memory":
+                    # The system ended the command for lack of memory: said as such, not as a bare exit code.
+                    evidence["error_code"] = "command_out_of_memory"
+                    evidence["error"] = evidence["error"] or "command_out_of_memory"
             # A completed call can still report a page that did not load, a
             # network budget that ran out or a command that nothing confined;
             # each keeps its literal details.

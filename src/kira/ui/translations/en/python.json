@@ -507,7 +507,6 @@
   "Esportazione Studio non verificata.": "Studio export not verified.",
   "Funzione non disponibile in questo momento.": "This feature is not available right now.",
   "Il servizio ha rifiutato la richiesta perché non è valida.": "The service rejected the request because it is not valid.",
-  "Il servizio locale si sta arrestando: riprova dopo il riavvio.": "The local service is shutting down: try again after it restarts.",
   "Il servizio sta completando altro lavoro o aggiornando le impostazioni. Riprova quando ha finito.": "The service is finishing other work or updating its settings. Try again when it is done.",
   "La cartella delle preferenze non appartiene al tuo utente.": "The preferences folder does not belong to your user.",
   "La cartella delle preferenze non può essere un collegamento.": "The preferences folder cannot be a symbolic link.",

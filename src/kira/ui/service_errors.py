@@ -7,6 +7,7 @@ literal beside it, so no detail is lost and no service text is translated.
 
 from typing import Any
 
+from kira.domain.contracts import DRAIN_REFUSAL
 from kira.service import image_attachments as limits
 from kira.ui.presentation import join_ui, tr
 
@@ -107,7 +108,7 @@ def error_summary(code: Any) -> str | None:
         "ARCHIVED": tr("La chat è archiviata: ripristinala prima di continuare."),
         "QUEUE_FULL": tr("La coda del progetto è piena: attendi la fine delle richieste o rimuovine alcune."),
         "CONFLICT": tr("La richiesta non corrisponde più allo stato registrato dal servizio. Aggiorna la vista e riprova."),
-        "SHUTTING_DOWN": tr("Il servizio locale si sta arrestando: riprova dopo il riavvio."),
+        "SHUTTING_DOWN": tr("Il servizio di Kira si sta riavviando: riprova tra qualche secondo."),
         "AUTH_REQUIRED": tr("Serve l’accesso al provider: collegalo da Modelli e riprova."),
         "UNSUPPORTED": tr("Operazione non supportata da questo provider o in questa chat."),
         "INVALID_ARGUMENT": tr("Il servizio ha rifiutato la richiesta perché non è valida."),
@@ -119,6 +120,25 @@ def error_summary(code: Any) -> str | None:
         "LIMIT_REACHED": tr("È stato raggiunto un limite del servizio."),
         "PROVIDER_DISABLED": tr("Questo provider è spento: accendilo in Modelli con «Attiva provider»."),
     }.get(code)
+
+
+def shutting_down_text(message: Any) -> str:
+    """SHUTTING_DOWN in the interface language: closing «when done», or a service that restarts."""
+    if message == DRAIN_REFUSAL:
+        return tr("Kira si chiude appena finisce il lavoro in corso, quindi non ne comincia altro. "
+                  "Per continuare, annulla la chiusura.")
+    return tr("Il servizio di Kira si sta riavviando: riprova tra qualche secondo.")
+
+
+def restart_summary(reason: Any) -> str | None:
+    """Why a run ended when systemd restarted Kira's service on its own."""
+    if reason == "out_of_memory":
+        return tr("Kira si è riavviata perché il computer ha finito la memoria (un comando usava troppa RAM). "
+                  "Il lavoro si è interrotto: controlla l’ultimo passo e chiedi a Kira di continuare.")
+    if reason == "unexpected":
+        return tr("Kira si è riavviata da sola dopo un arresto imprevisto. Il lavoro si è interrotto: "
+                  "controlla l’ultimo passo e chiedi a Kira di continuare.")
+    return None
 
 
 def browser_error_summary(code: Any) -> str | None:
@@ -135,6 +155,9 @@ def browser_error_summary(code: Any) -> str | None:
 
 def tool_error_summary(tool: str, code: Any) -> str | None:
     """Explain a recorded tool result code, which can depend on the tool that reported it."""
+    if code == "command_out_of_memory":
+        # The kernel ended the command (or the program it waited for); Kira went on.
+        return tr("Chiuso dal sistema per memoria esaurita: il comando usava più RAM di quella disponibile.")
     if code == "write_confinement_unavailable":
         # A completed command under Trusted host that nothing confined.
         return tr("Eseguito senza blocco delle scritture: questo sistema non lo offre.")
@@ -166,6 +189,9 @@ def service_error_text(error: Any, fallback: str) -> str:
     if not isinstance(error, dict):
         return fallback
     message = error.get("message")
+    if error.get("code") == "SHUTTING_DOWN":
+        # The service's English adds nothing to the explanation.
+        return shutting_down_text(message)
     literal = message if isinstance(message, str) and message.strip() else ""
     summary = error_summary(error.get("code"))
     if summary is None:
