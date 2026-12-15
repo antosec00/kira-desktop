@@ -101,8 +101,9 @@ After installation start Kira from the application menu or with
 
 The package installs the `/usr/bin/kira-desktop` command (the window) and
 `/usr/bin/kira` (Kira Terminal), the application code with all its Python dependencies (Qt
-included) in `/opt/kira-desktop/`, the **Kira Desktop** entry of the application
-menu with its icon (in the `hicolor` theme, 16 to 512 pixels), the systemd
+included) in `/opt/kira-desktop/`, the **Kira Desktop** (the window) and
+**Kira Terminal** (`kira` in a terminal) entries of the application
+menu with their icon (in the `hicolor` theme, 16 to 512 pixels), the systemd
 user service
 `/usr/lib/systemd/user/kira-desktop.service` and, in
 `/usr/share/doc/kira-desktop/`, the documentation with the same layout as the
@@ -162,7 +163,11 @@ directly on the system, without needing WSL:
    build accepts Python and libraries only when they match the SHA-256 digests
    pinned in the repository. The installer is about 110 MB and the
    installation takes about 470 MB.
-3. Launch **Kira Desktop** from the Start menu or the Desktop.
+3. Launch **Kira Desktop** from the Start menu or the Desktop. The Start menu
+   also has **Kira Terminal**, which opens Kira in the terminal: in Windows
+   Terminal if it is installed, otherwise in a console. In a terminal opened
+   after the installation the `kira` (Kira Terminal) and `kira-desktop` (the
+   window) commands work too.
 
 The installation folder contains:
 
@@ -170,7 +175,8 @@ The installation folder contains:
 | --- | --- |
 | `runtime\` | Kira's private Python with its libraries, laid out as a virtual environment. In `runtime\Scripts\`, `KiraDesktop.exe` is the program of Kira's window (`pythonw.exe` with Kira's name and icon). |
 | `app\` | Kira's code. |
-| `launch_kira.pyw`, `kira.cmd`, `Kira Desktop (Console).cmd` | Starting the interface, the terminal commands and a start with a console for diagnostics. |
+| `launch_kira.pyw`, `kira.cmd`, `kira-desktop.cmd`, `Kira Desktop (Console).cmd` | Starting the interface, the terminal commands (`kira.cmd` opens Kira Terminal, `kira-desktop.cmd` the window) and a start with a console for diagnostics. |
+| `bin\` | Only `kira.cmd` and `kira-desktop.cmd`: the folder the installation adds to your `PATH`. |
 | `tools\uv.exe` | `uv` at a pinned version: only the optional Claude Code procedure in [Providers](PROVIDERS.md#claude-code--personal-use-experimental) uses it. |
 | `licenses\`, `requirements.lock.txt` | The licenses of the third-party components and the list of libraries with their digests. |
 | `Uninstall Kira Desktop.exe` | The uninstaller. |
@@ -194,18 +200,20 @@ Start-Process .\kira-desktop_windows_amd64_setup.exe -ArgumentList '/S','/TELEME
 
 Compared with Ubuntu, this is what changes on the native Windows installation:
 
-- **Terminal commands.** `kira` and `kira-desktop` are not added to the `PATH`.
-  The installation folder contains `kira.cmd`, which accepts the same arguments
-  described in this guide, for example
-  `"%LOCALAPPDATA%\Programs\Kira Desktop\kira.cmd" doctor` from the Command
-  Prompt, or `& "$env:LOCALAPPDATA\Programs\Kira Desktop\kira.cmd" doctor`
-  from PowerShell. Where the guide writes `kira-desktop <command>`, on Windows
-  use `kira.cmd <command>`. `kira.cmd` without arguments opens Kira Terminal in
-  the current folder; the window opens from the **Kira Desktop** shortcut.
+- **Terminal commands.** The installation adds the `bin\` folder to your
+  user's `PATH` (only that entry, never the system `PATH`) and uninstalling
+  removes it. In a Command Prompt, PowerShell or Windows Terminal opened
+  **after** installing or updating, `kira` opens Kira Terminal in the current
+  folder and `kira-desktop` opens the window, as on Ubuntu; both take the
+  arguments described in this guide, for example `kira doctor`. A terminal
+  that was already open does not find them until you open it again. The same
+  commands are also in the installation folder:
+  `& "$env:LOCALAPPDATA\Programs\Kira Desktop\kira.cmd" doctor` from
+  PowerShell always works.
 - **Service.** There is no systemd: the interface starts the service as a
   windowless background process, which keeps working after the window is
   closed. Its log is `%LOCALAPPDATA%\Kira\state\service.log` and it is
-  stopped with `kira.cmd stop-service`.
+  stopped with `kira stop-service`.
 - **Data.** The profile lives in `%LOCALAPPDATA%\Kira` (see
   [Where the data lives](#where-the-data-lives)); `KIRA_HOME` works on Windows
   too.
@@ -514,7 +522,8 @@ On native Windows you uninstall Kira from **Settings → Apps → Installed apps
 Kira Desktop → Uninstall** (or with `Uninstall Kira Desktop.exe` in the
 installation folder). Uninstalling closes Kira (also when it is only by
 the clock) and the service, removes the program, the shortcuts, the Windows
-entry and the start-with-the-computer entry, and asks what to do with the
+entry, the start-with-the-computer entry and the `bin\` folder from your
+user's `PATH`, and asks what to do with the
 data: **Keep my
 data** (the default) leaves `%LOCALAPPDATA%\Kira` as it is, **Also delete my
 data** deletes it. If you had set `KIRA_HOME`, that folder is never touched. If
@@ -655,6 +664,13 @@ Updating the code does not change accounts, models, project permissions or the
 browser consent: those stay in the profile. From the version where providers
 start off, an upgrade keeps the same providers on as before (those turned off in
 **Models** stay off) and shows no first-start choice.
+
+From 0.46.0 `kira` opens Kira Terminal and the window opens with
+`kira-desktop`, from the icon or from the menu: if you had a script or a
+shortcut that used `kira` to open the window, change it to `kira-desktop`. An
+upgrade gets the new commands and the **Kira Terminal** menu entry with nothing
+to do; on Windows `kira` and `kira-desktop` work in terminals opened after the
+upgrade.
 
 ### Updating from Kira
 

@@ -118,6 +118,14 @@ cartella. Altrimenti chiede una volta se crearlo: un progetto creato dal
 terminale parte sempre in **Sola lettura**, e si cambia con `/permessi`. Nella
 cartella personale o nella radice del disco chiede una conferma esplicita.
 
+`kira` funziona in qualsiasi terminale, su Ubuntu e su Windows (in un terminale
+aperto dopo l'installazione). Kira Terminal si apre anche dalla voce **Kira
+Terminal** del menu: su Windows nel menu Start, dove parte in Windows Terminal
+se è installato, altrimenti in una console; su Linux nel menu delle
+applicazioni. Dal menu parte dalla tua cartella personale, e Kira ti propone i
+progetti che hai già. Fino alla 0.45 `kira` apriva la finestra: ora la finestra
+si apre con `kira-desktop`, dall'icona o dal menu.
+
 La conversazione resta nella cronologia del terminale; sotto ci sono il campo di
 scrittura e una riga di stato. **Invio** invia, **Alt+Invio** o **Ctrl+J** (oppure
 `\` e **Invio**) va a capo, **Esc** ferma Kira, **/** apre i comandi (`/chat`,
@@ -137,7 +145,10 @@ clic seleziona una parola. Con del testo selezionato, scrivere o incollare
 cancellano, **Ctrl+C** lo copia e la selezione resta (un secondo **Ctrl+C**
 copia di nuovo), **Ctrl+X** lo taglia (**Ctrl+Y** lo rimette). Senza selezione
 **Ctrl+C** svuota il campo, e **Ctrl+Z** lo rimette com'era; a campo vuoto,
-mentre Kira lavora, la ferma, e due volte di fila esce. **Ctrl+Z** annulla
+mentre Kira lavora, la ferma, e due volte di fila esce. Quando Kira aspetta una
+tua decisione o una risposta a una sua domanda, **Ctrl+C** fa come **Esc**: la
+ferma (la decisione risulta annullata) e non tocca quello che hai scritto nel
+campo. **Ctrl+Z** annulla
 l'ultima modifica nel campo, anche più volte; non tocca le decisioni né i
 messaggi già mandati (per quelli c'è **↑**). **Esc** toglie la selezione e,
 mentre Kira lavora, la ferma: per fermarla c'è sempre **Esc**. La copia va negli

@@ -117,6 +117,14 @@ folder. Otherwise it asks once whether to create it: a project created from the
 terminal always starts **Read only**, and `/permissions` changes that. In the
 home folder or the root of a drive it asks for an explicit confirmation.
 
+`kira` works in any terminal, on Ubuntu and on Windows (in a terminal opened
+after the installation). Kira Terminal also opens from the **Kira Terminal**
+menu entry: on Windows in the Start menu, where it starts in Windows Terminal if
+it is installed, otherwise in a console; on Linux in the application menu. From
+the menu it starts in your home folder, and Kira offers the projects you already
+have. Up to 0.45 `kira` opened the window: now the window opens with
+`kira-desktop`, from the icon or from the menu.
+
 The conversation stays in the terminal's history; below are the text field and
 a status line. **Enter** sends, **Alt+Enter** or **Ctrl+J** (or `\` and
 **Enter**) starts a new line, **Esc** stops Kira, **/** opens the commands
@@ -136,7 +144,9 @@ text selected, typing or pasting (the terminal's **Ctrl+V**) replaces it,
 stays (a second **Ctrl+C** copies again), **Ctrl+X** cuts it (**Ctrl+Y** puts it
 back). Without a selection **Ctrl+C** empties the field, and **Ctrl+Z** brings it
 back as it was; with the field empty, while Kira works, it stops it, and twice
-in a row it quits. **Ctrl+Z** undoes the last change in the field, again and
+in a row it quits. When Kira waits for your decision or for an answer to one of
+its questions, **Ctrl+C** does what **Esc** does: it stops Kira (the decision
+counts as cancelled) and leaves what you wrote in the field alone. **Ctrl+Z** undoes the last change in the field, again and
 again; it never touches decisions or messages already sent (**↑** brings those
 back). **Esc** clears the selection and, while Kira works, stops it: **Esc**
 always stops Kira. Copies go to the clipboard through OSC 52, which Windows Terminal
