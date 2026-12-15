@@ -23,7 +23,7 @@ from kira.domain.paths import Paths
 
 #: The window shows itself (a second start, a click on a shortcut).
 SHOW = "show"
-#: The window shows itself with the Spotlight open (``kira --spotlight``).
+#: The window shows itself with the Spotlight open (``kira-desktop --spotlight``).
 SPOTLIGHT = "spotlight"
 #: The window quits Kira as "Quit Kira" does, asking first if Kira is working (the installer).
 QUIT = "quit"

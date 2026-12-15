@@ -161,7 +161,7 @@ class AmbientController(QObject):
 
     @qt_property(str, notify=changed)
     def spotlightCommandHint(self) -> str:
-        return "kira --spotlight"
+        return "kira-desktop --spotlight"
 
     @Slot()
     def openSpotlight(self) -> None:
@@ -234,7 +234,7 @@ class AmbientController(QObject):
 
     @Slot()
     def copySpotlightCommand(self) -> None:
-        self.workspace.copy("kira --spotlight")
+        self.workspace.copy("kira-desktop --spotlight")
 
     @Slot(bool)
     def setAutoSendVoice(self, enabled: bool) -> None:

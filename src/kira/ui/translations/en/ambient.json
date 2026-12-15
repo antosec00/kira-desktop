@@ -1,7 +1,7 @@
 {
   "Alt+Spazio · Globale: %1": "Alt+Space · Global: %1",
   "Apri Kira Spotlight": "Open Kira Spotlight",
-  "Apri Kira Spotlight (Alt+Spazio · globale: kira --spotlight)": "Open Kira Spotlight (Alt+Space · global: kira --spotlight)",
+  "Apri Kira Spotlight (Alt+Spazio · globale: kira-desktop --spotlight)": "Open Kira Spotlight (Alt+Space · global: kira-desktop --spotlight)",
   "Apri in Kira": "Open in Kira",
   "Ascolto vocale in corso ({sec}s)… Clicca per trascrivere": "Voice listening ({sec}s)… Click to transcribe",
   "Avvia dettatura vocale": "Start voice dictation",

@@ -366,3 +366,11 @@ def test_the_installer_adds_bin_to_the_path_and_the_uninstaller_takes_it_away():
     # The PATH is never read or written by NSIS itself (its strings stop at 1024 characters).
     assert not re.search(r"(Read|Write)Reg(Expand)?Str[^\n]*Environment", nsi)
     assert "EnVar::" not in nsi and "HKLM" not in nsi
+
+
+def test_the_window_suggests_its_own_command_for_spotlight():
+    # `kira` is Kira Terminal now: the window's texts suggest `kira-desktop --spotlight`.
+    files = [*(ROOT / "src/kira/ui").rglob("*.py"), *(ROOT / "src/kira/ui").rglob("*.qml"),
+             *(ROOT / "src/kira/ui/translations").rglob("*.json")]
+    assert [path.name for path in files if re.search(r"\bkira --spotlight", path.read_text(encoding="utf-8"))] == []
+    assert "kira-desktop --spotlight" in (ROOT / "src/kira/ui/ambient_controller.py").read_text(encoding="utf-8")
