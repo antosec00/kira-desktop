@@ -294,7 +294,10 @@ async def ensure_service(paths: Paths | None = None) -> None:
                 "stdout": log_fd,
                 "stderr": log_fd,
                 "start_new_session": True,
-                "close_fds": sys.platform != "win32",
+                # On Windows too: the service gets only the three handles above. Inheriting the
+                # caller's (a pipe, as in `kira.cmd rpc … | findstr`) would keep that pipe open
+                # for as long as the service runs, and the command reading it would never end.
+                "close_fds": True,
                 "env": child_env,
                 # Never the caller's folder (often a project): -P keeps it off sys.path, and the
                 # service does not hold it open (on Windows it could not be renamed or deleted).

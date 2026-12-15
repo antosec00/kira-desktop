@@ -153,3 +153,59 @@ def test_detached_service_gets_relative_pythonpath_entries_made_absolute(tmp_pat
     assert started["cwd"] == str(Paths.from_env().state)
     assert started["env"]["PYTHONPATH"].split(os.pathsep) == [
         source, str(tmp_path / "work" / "src"), str(tmp_path / "lib"), str(tmp_path / "extra")]
+
+
+def test_detached_service_on_windows_inherits_none_of_the_callers_handles(tmp_path, monkeypatch):
+    """`kira.cmd rpc … | findstr`: a pipe the service inherited would stay open while it runs."""
+    import sys
+
+    import kira.client as client_module
+
+    monkeypatch.setenv("KIRA_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(client_module, "START_POLLS", 0)
+    monkeypatch.setattr(client_module, "running_installed_package", lambda: False)
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    async def refuse(self, *args, **kwargs):
+        raise ConnectionError("no service")
+
+    monkeypatch.setattr(client_module.Client, "connect", refuse)
+    started = {}
+    monkeypatch.setattr(client_module.subprocess, "Popen", lambda command, **kwargs: started.update(kwargs))
+    with pytest.raises(ConnectionError):
+        asyncio.run(client_module.ensure_service(Paths.from_env()))
+    # Only stdin (nothing) and the log: Python passes just those three handles to the service.
+    assert started["close_fds"] is True
+    assert started["stdin"] == client_module.subprocess.DEVNULL
+    assert isinstance(started["stdout"], int) and started["stderr"] == started["stdout"]
+    assert started["creationflags"] == getattr(client_module.subprocess, "CREATE_NO_WINDOW", 0x08000000)
+
+
+def test_a_command_in_a_pipe_ends_while_the_service_it_started_goes_on(tmp_path):
+    """`kira rpc … | cat`: the pipe closes when the command ends, not when the service it started does."""
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    source = str(Path(__file__).resolve().parents[1] / "src")
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("KIRA_", "PYTHON"))}
+    env.update({"KIRA_HOME": str(tmp_path / "home"), "PYTHONPATH": source, "XDG_RUNTIME_DIR": str(tmp_path / "run")})
+    (tmp_path / "run").mkdir(mode=0o700)
+    try:
+        services = []
+        for _service in ("to start", "already on"):
+            started = time.monotonic()
+            # A pipe whose reader waits for its end, as `| findstr` or `| cat` do.
+            with subprocess.Popen([sys.executable, "-P", "-m", "kira.cli", "rpc", "hello"], cwd=tmp_path, env=env,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                output, errors = process.communicate(timeout=90)
+            assert process.returncode == 0, errors[-2000:]
+            services.append(json.loads(output)["pid"])
+            assert time.monotonic() - started < 60
+        # The service the first command started is still on, and the second command used it.
+        assert services[0] == services[1]
+        os.kill(services[0], 0)
+    finally:
+        subprocess.run([sys.executable, "-P", "-m", "kira.cli", "stop-service"], cwd=tmp_path, env=env,
+                       capture_output=True, timeout=60)
