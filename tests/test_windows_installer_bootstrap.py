@@ -304,7 +304,7 @@ def test_exported_requirements_are_hash_locked_runtime_dependencies_only(build_w
 def test_package_launchers_use_the_bundled_python_and_no_vbs(build_windows, tmp_path):
     build_windows._write_launchers(tmp_path, "", python="runtime\\Scripts\\python.exe")
     assert sorted(path.name for path in tmp_path.iterdir()) == [
-        "Kira Desktop (Console).cmd", "kira-desktop.cmd", "kira.cmd", "launch_kira.pyw"]
+        "Kira Desktop (Console).cmd", "bin", "kira-desktop.cmd", "kira.cmd", "launch_kira.pyw"]
     assert ('"%~dp0runtime\\Scripts\\python.exe" -I "%~dp0launch_kira.pyw" --kira-entry=terminal %*'
             in (tmp_path / "kira.cmd").read_text())
 

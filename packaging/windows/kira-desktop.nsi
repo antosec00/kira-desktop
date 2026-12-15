@@ -58,6 +58,10 @@ XPStyle on
 !ifndef PINNED
   !define PINNED "$APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"
 !endif
+; The user's environment, where bin\ joins the PATH (an isolated test build names another key).
+!ifndef ENVIRONMENT_KEY
+  !define ENVIRONMENT_KEY "Environment"
+!endif
 !ifndef DATA_DIR
   !define DATA_DIR "$LOCALAPPDATA\Kira"
 !endif
@@ -768,6 +772,11 @@ Section "-Kira Desktop"
   File "${STAGE}/kira-desktop.cmd"
   File "${STAGE}/Kira Desktop (Console).cmd"
   File "${STAGE}/requirements.lock.txt"
+  ; Only the two commands: this folder goes into the user's PATH.
+  SetOutPath "$INSTDIR\bin"
+  File "${STAGE}/bin/kira.cmd"
+  File "${STAGE}/bin/kira-desktop.cmd"
+  SetOutPath "$INSTDIR"
   RMDir /r "$INSTDIR\licenses"
   SetOutPath "$INSTDIR\licenses"
   File /r "${STAGE}/licenses/*"
@@ -806,6 +815,13 @@ Section "-Kira Desktop"
   ${AndIf} $TelemetryArg != ""
     MessageBox MB_OK|MB_ICONEXCLAMATION "$(ErrorTelemetry)" /SD IDOK
   ${EndIf}
+
+  ; `kira` and `kira-desktop` in every new terminal: bin\ joins the user's PATH (never the
+  ; system's), once. Kira's Python edits the value: NSIS strings would cut a long PATH.
+  ExecWait '"$INSTDIR\runtime\Scripts\pythonw.exe" -I "$INSTDIR\app\kira_setup.py" path-add "$INSTDIR\bin" "${ENVIRONMENT_KEY}"' $0
+  SetDetailsPrint listonly
+  DetailPrint "path-add: $0"
+  SetDetailsPrint both
 
   DetailPrint "$(StepShortcuts)"
   Call WriteShortcuts
@@ -889,6 +905,14 @@ Section "Uninstall"
   SetOutPath "$TEMP"
 
   DetailPrint "$(UnStepRemove)"
+  ; Only the entry of bin\ leaves the user's PATH, while Kira's Python is still there.
+  ${If} ${FileExists} "$INSTDIR\runtime\Scripts\pythonw.exe"
+  ${AndIf} ${FileExists} "$INSTDIR\app\kira_setup.py"
+    ExecWait '"$INSTDIR\runtime\Scripts\pythonw.exe" -I "$INSTDIR\app\kira_setup.py" path-remove "$INSTDIR\bin" "${ENVIRONMENT_KEY}"' $0
+    SetDetailsPrint listonly
+    DetailPrint "path-remove: $0"
+    SetDetailsPrint both
+  ${EndIf}
   RMDir /r "$INSTDIR\runtime"
   RMDir /r "$INSTDIR\runtime.new"
   RMDir /r "$INSTDIR\runtime.old"
@@ -904,6 +928,9 @@ Section "Uninstall"
   Delete "$INSTDIR\kira.cmd"
   Delete "$INSTDIR\kira-desktop.cmd"
   Delete "$INSTDIR\Kira Desktop (Console).cmd"
+  Delete "$INSTDIR\bin\kira.cmd"
+  Delete "$INSTDIR\bin\kira-desktop.cmd"
+  RMDir "$INSTDIR\bin"
   Delete "$INSTDIR\requirements.lock.txt"
   Delete "$INSTDIR\Kira Desktop.vbs"
   Delete "$INSTDIR\setup_windows_env.py"

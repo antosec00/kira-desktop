@@ -127,7 +127,7 @@ def _sync_tree(src: Path, dst: Path) -> int:
 
 def _write_launchers(install_dir: Path, wsl_repo_win_path: str,
                      python: str = "venv\\Scripts\\python.exe") -> None:
-    """launch_kira.pyw and the three command files; ``python`` is the console interpreter."""
+    """launch_kira.pyw, the three command files and bin\\; ``python`` is the console interpreter."""
     # A packaged installation follows no development copy. An empty path must
     # not become Path(""), which is the current directory of whoever starts Kira.
     dev_repo = f"Path({wsl_repo_win_path!r})" if wsl_repo_win_path else "None"
@@ -321,6 +321,17 @@ if __name__ == "__main__":
             f'"%~dp0{python}" -I "%~dp0launch_kira.pyw" %*\r\n'
         ).encode("ascii")
     )
+    # The same two commands in bin\, a folder with nothing else, which the installer puts in
+    # the user's PATH: `kira` and `kira-desktop` typed in any new terminal.
+    commands = install_dir / "bin"
+    commands.mkdir(exist_ok=True)
+    for name, entry in (("kira.cmd", " --kira-entry=terminal"), ("kira-desktop.cmd", "")):
+        (commands / name).write_bytes(
+            (
+                '@echo off\r\n'
+                f'"%~dp0..\\{python}" -I "%~dp0..\\launch_kira.pyw"{entry} %*\r\n'
+            ).encode("ascii")
+        )
 
 
 def _build_branded_executable(install_dir: Path) -> None:

@@ -7,6 +7,7 @@ The installed package itself is checked by scripts/installed_smoke.py inside che
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 from pathlib import Path
 
@@ -176,3 +177,129 @@ def test_elsewhere_the_menu_entry_is_kira_terminal_itself(monkeypatch):
     assert cli.main(["--kira-entry=terminal-window"]) == 0
     assert calls == [{"continue_last": False, "prompt": None, "as_json": False, "allow": False, "model": ""}]
 
+
+
+# -- Windows: `kira` and `kira-desktop` in the user's PATH ---------------------------------------------
+@pytest.fixture(scope="module")
+def setup_helper():
+    spec = importlib.util.spec_from_file_location("kira_setup_path", ROOT / "packaging/windows/kira_setup.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_bin_holds_only_the_two_commands_with_paths_to_the_installation(build_windows, tmp_path):
+    build_windows._write_launchers(tmp_path, "", python="runtime\\Scripts\\python.exe")
+    assert sorted(path.name for path in (tmp_path / "bin").iterdir()) == ["kira-desktop.cmd", "kira.cmd"]
+    assert (tmp_path / "bin" / "kira.cmd").read_bytes() == (
+        b'@echo off\r\n"%~dp0..\\runtime\\Scripts\\python.exe" -I "%~dp0..\\launch_kira.pyw" '
+        b'--kira-entry=terminal %*\r\n')
+    assert (tmp_path / "bin" / "kira-desktop.cmd").read_bytes() == (
+        b'@echo off\r\n"%~dp0..\\runtime\\Scripts\\python.exe" -I "%~dp0..\\launch_kira.pyw" %*\r\n')
+
+
+FOLDER = r"D:\Profili\prova\AppData\Local\Programs\Kira Desktop\bin"
+EXPAND = {"%LOCALAPPDATA%": r"D:\Profili\prova\AppData\Local", "%USERPROFILE%": r"D:\Profili\prova"}
+
+
+def expand(value: str) -> str:
+    for name, folder in EXPAND.items():
+        value = value.replace(name, folder)
+    return value
+
+
+def test_the_path_gets_the_folder_once_and_keeps_everything_else(setup_helper):
+    long = ";".join(f"%USERPROFILE%\\strumenti\\cartella-numero-{index:04d}" for index in range(80))
+    assert len(long) > 2048
+    added = setup_helper.path_with(long, FOLDER, expand)
+    assert added == long + ";" + FOLDER  # whole, variables unexpanded
+    assert setup_helper.path_with(added, FOLDER, expand) is None  # already there: unchanged
+    for written in (FOLDER.upper() + "\\", f'"{FOLDER}"', r"%LOCALAPPDATA%\Programs\Kira Desktop\bin"):
+        assert setup_helper.path_with(f"C:\\uno;{written};D:\\due", FOLDER, expand) is None, written
+    assert setup_helper.path_with("", FOLDER, expand) == FOLDER  # an empty PATH
+    assert setup_helper.path_with("C:\\uno;", FOLDER, expand) == "C:\\uno;" + FOLDER
+
+
+def test_removing_takes_away_only_that_entry(setup_helper):
+    value = r"%USERPROFILE%\bin;;C:\uno;" + FOLDER + r";%LOCALAPPDATA%\x"
+    assert setup_helper.path_without(value, FOLDER, expand) == r"%USERPROFILE%\bin;;C:\uno;%LOCALAPPDATA%\x"
+    assert setup_helper.path_without(r"C:\uno;D:\due", FOLDER, expand) is None  # not there: unchanged
+    assert setup_helper.path_without(FOLDER, FOLDER, expand) == ""
+    long = ";".join(f"C:\\cartella-{index:04d}" for index in range(300))
+    assert setup_helper.path_without(long + ";" + FOLDER, FOLDER, expand) == long
+
+
+class FakeRegistry:
+    """The few winreg calls the helper makes, over one value."""
+
+    HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_SET_VALUE, REG_SZ, REG_EXPAND_SZ, REG_BINARY = 1, 2, 4, 1, 2, 3
+
+    def __init__(self, value=None):
+        self.value, self.keys = value, []
+
+    def CreateKeyEx(self, root, key, reserved, access):  # noqa: N802
+        self.keys.append(key)
+        import contextlib
+        return contextlib.nullcontext(self)
+
+    def QueryValueEx(self, handle, name):  # noqa: N802
+        if self.value is None:
+            raise FileNotFoundError(name)
+        return self.value
+
+    def SetValueEx(self, handle, name, reserved, kind, value):  # noqa: N802
+        self.value = (value, kind)
+
+    def DeleteValue(self, handle, name):  # noqa: N802
+        self.value = None
+
+    @staticmethod
+    def ExpandEnvironmentStrings(value):  # noqa: N802
+        return expand(value)
+
+
+def test_the_registry_value_keeps_its_type_and_only_the_users_key_changes(setup_helper, monkeypatch):
+    import sys
+
+    registry = FakeRegistry((r"%USERPROFILE%\bin;C:\uno", FakeRegistry.REG_EXPAND_SZ))
+    monkeypatch.setitem(sys.modules, "winreg", registry)
+    assert setup_helper.update_user_path(FOLDER, True, announce=False) == 0
+    assert registry.value == (r"%USERPROFILE%\bin;C:\uno;" + FOLDER, FakeRegistry.REG_EXPAND_SZ)
+    assert setup_helper.update_user_path(FOLDER, True, announce=False) == 0  # a second update: once
+    assert registry.value[0].count("Kira Desktop") == 1
+    assert setup_helper.update_user_path(FOLDER, False, announce=False) == 0
+    assert registry.value == (r"%USERPROFILE%\bin;C:\uno", FakeRegistry.REG_EXPAND_SZ)
+    assert registry.keys == ["Environment"] * 3
+    # A plain REG_SZ stays REG_SZ; no PATH at all becomes REG_EXPAND_SZ; another type is left alone.
+    registry = FakeRegistry(("C:\\uno", FakeRegistry.REG_SZ))
+    monkeypatch.setitem(sys.modules, "winreg", registry)
+    setup_helper.update_user_path(FOLDER, True, announce=False)
+    assert registry.value == ("C:\\uno;" + FOLDER, FakeRegistry.REG_SZ)
+    registry = FakeRegistry()
+    monkeypatch.setitem(sys.modules, "winreg", registry)
+    setup_helper.update_user_path(FOLDER, True, "Software\\KiraProva", announce=False)
+    assert registry.value == (FOLDER, FakeRegistry.REG_EXPAND_SZ) and registry.keys == ["Software\\KiraProva"]
+    setup_helper.update_user_path(FOLDER, False, "Software\\KiraProva", announce=False)
+    assert registry.value is None  # it had no PATH before
+    registry = FakeRegistry((b"\x00", FakeRegistry.REG_BINARY))
+    monkeypatch.setitem(sys.modules, "winreg", registry)
+    assert setup_helper.update_user_path(FOLDER, True, announce=False) == 3 and registry.value == (b"\x00", 3)
+
+
+def test_the_installer_adds_bin_to_the_path_and_the_uninstaller_takes_it_away():
+    nsi = NSI.read_text(encoding="utf-8")
+    assert '!define ENVIRONMENT_KEY "Environment"' in nsi
+    install = nsi[nsi.index('Section "-Kira Desktop"'):nsi.index("Function LaunchKira")]
+    assert 'SetOutPath "$INSTDIR\\bin"\n  File "${STAGE}/bin/kira.cmd"\n  File "${STAGE}/bin/kira-desktop.cmd"' in install
+    add = ('ExecWait \'"$INSTDIR\\runtime\\Scripts\\pythonw.exe" -I "$INSTDIR\\app\\kira_setup.py" path-add '
+           '"$INSTDIR\\bin" "${ENVIRONMENT_KEY}"\' $0')
+    assert install.count(add) == 1 and install.index("Call SwapFolders") < install.index(add)
+    uninstall = nsi[nsi.index('Section "Uninstall"'):]
+    remove = add.replace("path-add", "path-remove")
+    assert uninstall.count(remove) == 1
+    assert uninstall.index(remove) < uninstall.index('RMDir /r "$INSTDIR\\runtime"')
+    assert 'RMDir "$INSTDIR\\bin"' in uninstall and "RMDir /r \"$INSTDIR\\bin\"" not in uninstall
+    # The PATH is never read or written by NSIS itself (its strings stop at 1024 characters).
+    assert not re.search(r"(Read|Write)Reg(Expand)?Str[^\n]*Environment", nsi)
+    assert "EnVar::" not in nsi and "HKLM" not in nsi
