@@ -1,3 +1,17 @@
+## Novità in Kira Desktop 0.46.0
+
+- **Kira Terminal**: la stessa Kira nel terminale, con gli stessi modelli, account, progetti e chat della finestra. Una chat iniziata nel terminale la ritrovi nella finestra, e viceversa.
+  - **Come si apre:** scrivi `kira` nella cartella del progetto; `kira -c` continua l'ultima chat. Per gli script, `kira -p "richiesta"` manda una sola richiesta e stampa la risposta, e con `--json` la stampa in JSON. C'è anche la voce **Kira Terminal** nel menu Start di Windows (si apre in Windows Terminal, se c'è) e nel menu delle applicazioni su Linux.
+  - **Esc** ferma Kira; durante una decisione lo fa anche Ctrl+C.
+  - **I permessi** arrivano in un riquadro con **Comando**, **Perché** e **Cartella**: scegli con la lettera o con ↑↓ e confermi con Invio. Niente di quello che stai scrivendo prende la decisione al posto tuo.
+  - **Il campo di testo** funziona come un normale campo: selezione con il mouse e con Maiusc+frecce, Ctrl+C per copiare, Ctrl+Z per annullare.
+  - **Ctrl+O** mostra i dettagli: della decisione in corso, oppure degli strumenti dell'ultimo turno, con i comandi interi e la loro uscita.
+  - **In Windows Terminal** la scheda dice cosa fa Kira («lavora», «aspetta te», «finito») e il cerchio di avanzamento gira mentre lavora.
+  - Con `kira -p` e `--json`, se una richiesta non riesce, il messaggio riporta anche la spiegazione del provider, come nella finestra.
+- **Il comando della finestra cambia:** prima `kira` apriva la finestra, ora apre Kira Terminal. La finestra si apre con `kira-desktop` oppure, come sempre, dall'icona e dal menu. Se avevi uno script o un collegamento che usava `kira` per aprire la finestra, cambialo in `kira-desktop`. Comandi come `kira doctor` o `kira stop-service` funzionano con tutti e due i nomi.
+- **Su Windows `kira` e `kira-desktop` funzionano in ogni terminale**, come su Linux: l'installazione aggiunge i due comandi al `PATH` del tuo utente. Valgono nei terminali aperti dopo l'installazione o l'aggiornamento; chi aggiorna dalla 0.45 non deve fare niente.
+- **Su Windows** un comando di Kira in una pipe, per esempio `kira rpc … | findstr …`, ora finisce subito anche quando accende il servizio di Kira; prima poteva restare in attesa.
+
 ## Novità in Kira Desktop 0.45.3
 
 - **Correzione di sicurezza: Kira non esegue più file Python della cartella da cui la avvii.** Prima, se avviavi Kira da un terminale dentro una cartella con certi file Python, per esempio quella di un progetto, Kira poteva eseguirli come se fossero suoi, con accesso alle chiavi dei tuoi account. Ora li ignora.
@@ -32,6 +46,20 @@
 - **Uguale per tutti i provider**: Kira Cloud, Claude API, Google Cloud, Ollama, Kira Local (anteprima), Codex, Claude Code e gli altri. Con Claude Code compare anche la descrizione che scrive per ogni comando.
 
 ---
+
+## What's New in Kira Desktop 0.46.0
+
+- **Kira Terminal**: the same Kira in the terminal, with the same models, accounts, projects and chats as the window. A chat started in the terminal is in the window too, and the other way round.
+  - **How to open it:** type `kira` in the project's folder; `kira -c` continues the latest chat. For scripts, `kira -p "request"` sends one request and prints the answer, and with `--json` prints it as JSON. There is also a **Kira Terminal** entry in the Windows Start menu (it opens in Windows Terminal, if you have it) and in the application menu on Linux.
+  - **Esc** stops Kira; during a decision Ctrl+C does too.
+  - **Permissions** come in a box with **Command**, **Why** and **Folder**: choose with the letter or with ↑↓ and confirm with Enter. Nothing you are typing takes the decision for you.
+  - **The text field** works like an ordinary field: selection with the mouse and with Shift+arrows, Ctrl+C to copy, Ctrl+Z to undo.
+  - **Ctrl+O** shows the details: of the decision on screen, or of the last turn's tools, with whole commands and their output.
+  - **In Windows Terminal** the tab says what Kira is doing ("working", "waiting for you", "done") and the progress circle turns while it works.
+  - With `kira -p` and `--json`, when a request fails, the message also gives the provider's explanation, as in the window.
+- **The window's command changes:** `kira` used to open the window, now it opens Kira Terminal. The window opens with `kira-desktop` or, as always, from the icon and the menu. If you had a script or a shortcut that used `kira` to open the window, change it to `kira-desktop`. Commands such as `kira doctor` or `kira stop-service` work with both names.
+- **On Windows `kira` and `kira-desktop` work in every terminal**, as on Linux: the installation adds the two commands to your user's `PATH`. They work in terminals opened after installing or updating; updating from 0.45 needs nothing from you.
+- **On Windows** a Kira command in a pipe, for example `kira rpc … | findstr …`, now ends at once even when it starts Kira's service; before, it could keep waiting.
 
 ## What's New in Kira Desktop 0.45.3
 
@@ -96,7 +124,7 @@ wget https://github.com/__REPOSITORY__/releases/download/__TAG__/kira-desktop_ub
 openssl pkeyutl -verify -pubin -inkey release-signing-key.pub.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
 sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install --no-remove ./kira-desktop_ubuntu24.04_amd64.deb
-kira
+kira-desktop
 ```
 
 Su Ubuntu 26.04 usa `kira-desktop_ubuntu26.04_amd64.deb`. Tutte le istruzioni per Windows nativo, Linux e WSL2 sono in
