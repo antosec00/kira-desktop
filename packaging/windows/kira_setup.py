@@ -15,7 +15,8 @@ network. The exit code is the result the installer checks.
   never the system's), or take it out again. Only that entry changes: the rest of the
   value, its type (REG_EXPAND_SZ) and its ``%VARIABLES%`` stay as they are, however
   long it is (NSIS's own strings stop at 1024 characters and would cut it). ``key`` is
-  another key under HKCU, for an isolated test build.
+  another key under HKCU, for an isolated test build. A folder with «;» or «%» is
+  refused with 4 and the PATH is left alone.
 """
 
 from __future__ import annotations
@@ -111,6 +112,16 @@ def configure(source: str, options: list[str]) -> int:
 #: Where Windows keeps the user's own environment variables (under HKEY_CURRENT_USER).
 ENVIRONMENT_KEY = "Environment"
 
+#: A folder with one of these is not one PATH entry: «;» splits it in two (the second one
+#: relative to the current folder) and «%» makes Windows expand a variable in it. The
+#: installer refuses such a folder; this is the second line of defence.
+UNSAFE_IN_PATH = (";", "%")
+
+
+def _check_folder(folder: str) -> None:
+    if any(character in folder for character in UNSAFE_IN_PATH):
+        raise ValueError(f"a folder with ; or % cannot be a PATH entry: {folder!r}")
+
 
 def _same_folder(entry: str, folder: str, expand) -> bool:
     def norm(value: str) -> str:
@@ -120,7 +131,11 @@ def _same_folder(entry: str, folder: str, expand) -> bool:
 
 
 def path_with(value: str, folder: str, expand=os.path.expandvars) -> str | None:
-    """The PATH ``value`` with ``folder`` at its end; None when it is already there."""
+    """The PATH ``value`` with ``folder`` at its end; None when it is already there.
+
+    ValueError when ``folder`` has «;» or «%»: it would not be one entry.
+    """
+    _check_folder(folder)
     if any(_same_folder(entry, folder, expand) for entry in value.split(";")):
         return None
     if not value:
@@ -129,7 +144,11 @@ def path_with(value: str, folder: str, expand=os.path.expandvars) -> str | None:
 
 
 def path_without(value: str, folder: str, expand=os.path.expandvars) -> str | None:
-    """The PATH ``value`` without ``folder``; None when it was not there."""
+    """The PATH ``value`` without ``folder``; None when it was not there.
+
+    ValueError when ``folder`` has «;» or «%»: no single entry can be that folder.
+    """
+    _check_folder(folder)
     entries = value.split(";")
     kept = [entry for entry in entries if not _same_folder(entry, folder, expand)]
     return None if len(kept) == len(entries) else ";".join(kept)
@@ -146,7 +165,14 @@ def _announce_environment() -> None:
 
 
 def update_user_path(folder: str, add: bool, key: str = ENVIRONMENT_KEY, announce: bool = True) -> int:
-    """Add ``folder`` to the user's PATH in ``HKCU\\key``, or remove it; 0 when done."""
+    """Add ``folder`` to the user's PATH in ``HKCU\\key``, or remove it; 0 when done.
+
+    4 when ``folder`` has «;» or «%»: the PATH is not even read.
+    """
+    try:
+        _check_folder(folder)
+    except ValueError:
+        return 4
     import winreg
 
     def expand(value: str) -> str:

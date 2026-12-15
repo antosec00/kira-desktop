@@ -121,6 +121,8 @@ Var KeepRadio
 !insertmacro MUI_PAGE_LICENSE "$(LicenseFile)"
 Page custom PrivacyPage PrivacyLeave
 !define MUI_PAGE_CUSTOMFUNCTION_PRE DirectoryPre
+; Kira's own text: .onVerifyInstDir swaps it with the reason Next is disabled, and back.
+!define MUI_DIRECTORYPAGE_TEXT_TOP "$(DirectoryTop)"
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom OptionsPage OptionsLeave
 !insertmacro MUI_PAGE_INSTFILES
@@ -211,6 +213,10 @@ LangString ErrorInUse ${LANG_ITALIAN} "Alcuni file di Kira Desktop sono in uso: 
 LangString ErrorInUse ${LANG_ENGLISH} "Some Kira Desktop files are in use: the installed version was left as it was. Close Kira and try again."
 LangString ErrorLongPath ${LANG_ITALIAN} "Il percorso della cartella di installazione è troppo lungo per Windows: scegline uno più corto ($INSTDIR)."
 LangString ErrorLongPath ${LANG_ENGLISH} "The installation folder path is too long for Windows: choose a shorter one ($INSTDIR)."
+LangString ErrorPathCharacters ${LANG_ITALIAN} "Il percorso della cartella di installazione non può contenere «;» o «%»: Windows li usa nel PATH e i comandi kira e kira-desktop non funzionerebbero. Scegli un'altra cartella."
+LangString ErrorPathCharacters ${LANG_ENGLISH} "The installation folder path cannot contain the characters ; or %: Windows uses them in the PATH and the kira and kira-desktop commands would not work. Choose another folder."
+LangString DirectoryTop ${LANG_ITALIAN} "Kira Desktop verrà installata in questa cartella. Per sceglierne un'altra, fai clic su Sfoglia. Fai clic su Avanti per continuare."
+LangString DirectoryTop ${LANG_ENGLISH} "Kira Desktop will be installed in this folder. To choose another one, click Browse. Click Next to continue."
 LangString ErrorTelemetry ${LANG_ITALIAN} "Kira è installata, ma la scelta sul conteggio delle installazioni non è stata salvata. Controllala in Kira: Impostazioni → Dati locali → Aggiornamenti."
 LangString ErrorTelemetry ${LANG_ENGLISH} "Kira is installed, but the choice about the installation count was not saved. Check it in Kira: Settings → Local data → Updates."
 LangString ShortcutComment ${LANG_ITALIAN} "Agente AI per i tuoi progetti"
@@ -563,11 +569,38 @@ FunctionEnd
 
 ; Windows paths stay under 260 characters: a folder longer than the payload
 ; allows (MAX_INSTDIR_LENGTH, computed by the build) keeps Next disabled.
+; A folder with «;» or «%» keeps it disabled too, and the page says why: its bin
+; folder would not be one entry of the PATH («;» splits it, «%» is a variable).
 Function .onVerifyInstDir
   StrLen $0 $INSTDIR
   ${If} $0 > ${MAX_INSTDIR_LENGTH}
     Abort
   ${EndIf}
+  Call UnsafePathCharacter
+  Pop $0
+  ; The text above the folder field of the page on screen (none when there is no page).
+  FindWindow $1 "#32770" "" $HWNDPARENT
+  GetDlgItem $1 $1 1006
+  ${If} $0 != ""
+    SendMessage $1 ${WM_SETTEXT} 0 "STR:$(ErrorPathCharacters)"
+    Abort
+  ${EndIf}
+  SendMessage $1 ${WM_SETTEXT} 0 "STR:$(DirectoryTop)"
+FunctionEnd
+
+; Pushes the first of «;» and «%» found in $INSTDIR, or "" when it has neither.
+Function UnsafePathCharacter
+  Push $1
+  ${StrStr} $1 $INSTDIR ";"
+  ${If} $1 != ""
+    StrCpy $1 ";"
+  ${Else}
+    ${StrStr} $1 $INSTDIR "%"
+    ${If} $1 != ""
+      StrCpy $1 "%"
+    ${EndIf}
+  ${EndIf}
+  Exch $1
 FunctionEnd
 
 ; An update keeps the folder it is in: a second copy elsewhere would be another installation.
@@ -741,6 +774,15 @@ Section "-Kira Desktop"
   StrLen $0 $INSTDIR
   ${If} $0 > ${MAX_INSTDIR_LENGTH}
     StrCpy $0 "$(ErrorLongPath)"
+    Call Fail
+  ${EndIf}
+  ; A new installation only: one already there (from 0.45 or earlier) is updated where it is,
+  ; and kira_setup.py leaves the PATH alone for such a folder.
+  Call UnsafePathCharacter
+  Pop $0
+  ${If} $0 != ""
+  ${AndIf} $Existing != 1
+    StrCpy $0 "$(ErrorPathCharacters)"
     Call Fail
   ${EndIf}
   SetOutPath "$INSTDIR"

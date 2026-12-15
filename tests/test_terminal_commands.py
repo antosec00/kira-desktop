@@ -312,6 +312,44 @@ def test_the_registry_value_keeps_its_type_and_only_the_users_key_changes(setup_
     assert setup_helper.update_user_path(FOLDER, True, announce=False) == 3 and registry.value == (b"\x00", 3)
 
 
+def test_a_folder_with_a_semicolon_or_a_percent_never_reaches_the_path(setup_helper, monkeypatch):
+    import sys
+
+    for folder in (r"C:\X;Y\Kira Desktop\bin", r"C:\100%TEMP%\Kira Desktop\bin", r"C:\a%b\bin"):
+        with pytest.raises(ValueError):
+            setup_helper.path_with(r"C:\uno", folder, expand)
+        with pytest.raises(ValueError):
+            setup_helper.path_without(r"C:\uno;" + folder, folder, expand)
+        registry = FakeRegistry((r"%USERPROFILE%\bin;C:\uno", FakeRegistry.REG_EXPAND_SZ))
+        monkeypatch.setitem(sys.modules, "winreg", registry)
+        for add in (True, False):
+            assert setup_helper.update_user_path(folder, add, announce=False) == 4
+        assert registry.value == (r"%USERPROFILE%\bin;C:\uno", FakeRegistry.REG_EXPAND_SZ) and registry.keys == []
+        assert setup_helper.main(["path-add", folder, "Software\\KiraProva"]) == 4
+
+
+def test_the_installer_refuses_a_folder_with_a_semicolon_or_a_percent():
+    nsi = NSI.read_text(encoding="utf-8")
+    # The wizard keeps Next disabled and says why, on the folder page itself.
+    verify = nsi[nsi.index("Function .onVerifyInstDir"):]
+    verify = verify[:verify.index("FunctionEnd")]
+    assert "Call UnsafePathCharacter" in verify and "Abort" in verify
+    assert 'SendMessage $1 ${WM_SETTEXT} 0 "STR:$(ErrorPathCharacters)"' in verify
+    assert 'SendMessage $1 ${WM_SETTEXT} 0 "STR:$(DirectoryTop)"' in verify
+    assert '!define MUI_DIRECTORYPAGE_TEXT_TOP "$(DirectoryTop)"' in nsi
+    check = nsi[nsi.index("Function UnsafePathCharacter"):]
+    check = check[:check.index("FunctionEnd")]
+    assert '${StrStr} $1 $INSTDIR ";"' in check and '${StrStr} $1 $INSTDIR "%"' in check
+    # A silent new installation with /D= stops before it changes anything (an update stays where it is).
+    install = nsi[nsi.index('Section "-Kira Desktop"'):]
+    install = install[:install.index("Call WaitForKira")]
+    assert ('Call UnsafePathCharacter\n  Pop $0\n  ${If} $0 != ""\n  ${AndIf} $Existing != 1\n'
+            '    StrCpy $0 "$(ErrorPathCharacters)"\n    Call Fail') in install
+    for language in ("ITALIAN", "ENGLISH"):
+        for name in ("ErrorPathCharacters", "DirectoryTop"):
+            assert f"LangString {name} ${{LANG_{language}}} " in nsi
+
+
 def test_the_installer_adds_bin_to_the_path_and_the_uninstaller_takes_it_away():
     nsi = NSI.read_text(encoding="utf-8")
     assert '!define ENVIRONMENT_KEY "Environment"' in nsi
