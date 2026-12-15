@@ -122,6 +122,64 @@ def test_kira_terminal_opens_in_windows_terminal_where_there_is_one(tmp_path):
     assert command[-1] == r"C:\a\;b\python.exe"
 
 
+def test_the_start_menus_console_is_called_kira_terminal_and_windows_terminal_gets_its_title(monkeypatch):
+    started = []
+    monkeypatch.setattr(window.subprocess, "Popen", lambda command, **options: started.append((command, options)))
+    monkeypatch.setenv("PATH_DI_PROVA", "resta")
+    monkeypatch.delenv(window.TITLE_VARIABLE, raising=False)
+    # A console of its own: the variable asks Kira Terminal to name the window.
+    monkeypatch.setattr(window, "windows_terminal", lambda: None)
+    assert window.open_terminal_window() == 0
+    command, options = started.pop()
+    assert options["env"][window.TITLE_VARIABLE] == "Kira Terminal" and options["env"]["PATH_DI_PROVA"] == "resta"
+    assert options["creationflags"] == 0x00000010 and window.TITLE_VARIABLE not in os.environ
+    # Windows Terminal: --title names the tab, the environment is left as it is.
+    monkeypatch.setattr(window, "windows_terminal", lambda: "C:\\WindowsApps\\wt.exe")
+    assert window.open_terminal_window() == 0
+    command, options = started.pop()
+    assert command[:4] == ["C:\\WindowsApps\\wt.exe", "new-tab", "--title", "Kira Terminal"] and options["env"] is None
+
+
+def test_the_title_variable_never_reaches_the_programs_kira_starts():
+    environ = {window.TITLE_VARIABLE: "Kira Terminal", "ALTRO": "x"}
+    assert window.take_window_title(environ) == "Kira Terminal" and environ == {"ALTRO": "x"}
+    environ = {window.TITLE_VARIABLE: "un altro titolo"}
+    assert window.take_window_title(environ) is None and environ == {}  # only Kira's own title, and gone
+    assert window.take_window_title({}) is None
+
+
+def test_the_console_title_is_set_only_on_windows(monkeypatch):
+    import sys
+    import types
+
+    titles = []
+    fake = types.SimpleNamespace(windll=types.SimpleNamespace(kernel32=types.SimpleNamespace(
+        SetConsoleTitleW=lambda title: titles.append(title) or 1)))
+    monkeypatch.setitem(sys.modules, "ctypes", fake)
+    monkeypatch.setattr(window.sys, "platform", "linux")
+    assert window.set_console_title("Kira Terminal") is False and titles == []
+    monkeypatch.setattr(window.sys, "platform", "win32")
+    assert window.set_console_title("Kira Terminal") is True and titles == ["Kira Terminal"]
+    monkeypatch.setitem(sys.modules, "ctypes", types.SimpleNamespace())  # no windll: nothing breaks
+    assert window.set_console_title("Kira Terminal") is False
+
+
+def test_kira_terminal_names_its_window_only_when_the_start_menu_asked_and_only_interactive(monkeypatch):
+    import kira.terminal as terminal
+    from kira.terminal import script, start
+
+    titles = []
+    monkeypatch.setattr(window, "set_console_title", lambda title: titles.append(title) or True)
+    monkeypatch.setattr(start, "main", lambda **options: 0)
+    monkeypatch.setattr(script, "main", lambda *arguments, **options: 0)
+    monkeypatch.setenv(window.TITLE_VARIABLE, "Kira Terminal")
+    assert terminal.main() == 0 and titles == ["Kira Terminal"] and window.TITLE_VARIABLE not in os.environ
+    assert terminal.main() == 0 and titles == ["Kira Terminal"]  # from a terminal of one's own: untouched
+    monkeypatch.setenv(window.TITLE_VARIABLE, "Kira Terminal")
+    assert terminal.main(prompt="ciao") == 0 and titles == ["Kira Terminal"]  # -p never names a window
+    assert window.TITLE_VARIABLE not in os.environ
+
+
 def test_kira_terminal_runs_with_the_console_python_next_to_the_windowless_one(tmp_path):
     scripts = tmp_path / "runtime" / "Scripts"
     scripts.mkdir(parents=True)

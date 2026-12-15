@@ -7,13 +7,18 @@ in the person's home folder (Kira then offers the projects they already have).
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import sys
+from collections.abc import MutableMapping
 from pathlib import Path
 
 #: The tab's first title; Kira Terminal then sets its own («Kira · lavora»…).
 TITLE = "Kira Terminal"
+#: Set only for the console this entry opens (Windows Terminal has ``--title``): Kira Terminal
+#: then gives that window its name, which would otherwise be python.exe's path.
+TITLE_VARIABLE = "KIRA_TERMINAL_TITLE"
 
 
 def windows_terminal(environ: dict[str, str] | None = None) -> str | None:
@@ -63,9 +68,30 @@ def open_terminal_window() -> int:
     # Windows Terminal first; if it cannot start, a console.
     for terminal in ([wt, None] if wt else [None]):
         command, flags = window_command(kira, home, terminal)
+        environment = None if terminal else {**os.environ, TITLE_VARIABLE: TITLE}
         try:
-            subprocess.Popen(command, cwd=home, creationflags=flags, close_fds=True)
+            subprocess.Popen(command, cwd=home, creationflags=flags, close_fds=True, env=environment)
             return 0
         except OSError:
             continue
     return 1
+
+
+def take_window_title(environ: MutableMapping[str, str] | None = None) -> str | None:
+    """The title the Start menu entry asked for its console, or None.
+
+    The variable leaves the environment either way: the programs Kira starts never see it.
+    """
+    environ = os.environ if environ is None else environ
+    return TITLE if environ.pop(TITLE_VARIABLE, None) == TITLE else None
+
+
+def set_console_title(title: str) -> bool:
+    """The title of this program's console window (Windows only); True when it was set."""
+    if sys.platform != "win32":
+        return False
+    with contextlib.suppress(AttributeError, OSError):
+        import ctypes
+
+        return bool(ctypes.windll.kernel32.SetConsoleTitleW(title))  # type: ignore[attr-defined]
+    return False

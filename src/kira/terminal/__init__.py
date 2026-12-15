@@ -29,8 +29,12 @@ def libraries_missing() -> str:
 def main(*, continue_last: bool = False, prompt: str | None = None, as_json: bool = False,
          allow: bool = False, model: str = "") -> int:
     """Run Kira Terminal: interactive, or one request with ``prompt`` (script mode)."""
+    from kira.terminal import window
     from kira.terminal.text_language import apply_language
 
+    title = window.take_window_title()  # the Start menu's console: «Kira Terminal», not python.exe
+    if title and prompt is None:
+        window.set_console_title(title)
     apply_language()
     if prompt is not None:
         from kira.terminal import script
