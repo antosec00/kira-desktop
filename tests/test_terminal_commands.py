@@ -243,7 +243,17 @@ def test_the_path_gets_the_folder_once_and_keeps_everything_else(setup_helper):
     for written in (FOLDER.upper() + "\\", f'"{FOLDER}"', r"%LOCALAPPDATA%\Programs\Kira Desktop\bin"):
         assert setup_helper.path_with(f"C:\\uno;{written};D:\\due", FOLDER, expand) is None, written
     assert setup_helper.path_with("", FOLDER, expand) == FOLDER  # an empty PATH
-    assert setup_helper.path_with("C:\\uno;", FOLDER, expand) == "C:\\uno;" + FOLDER
+    assert setup_helper.path_with("C:\\uno;", FOLDER, expand) == "C:\\uno;" + FOLDER + ";"  # the «;» stays last
+
+
+def test_adding_and_then_removing_gives_back_the_same_path(setup_helper):
+    windows_default = r"%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;"  # a new user's PATH
+    long = ";".join(f"C:\\cartella-{index:04d}" for index in range(300))
+    for before in (windows_default, "C:\\uno", "C:\\uno;", "C:\\uno;;", ";", long, long + ";"):
+        added = setup_helper.path_with(before, FOLDER, expand)
+        assert added.endswith(";") == before.endswith(";"), before[-20:]
+        assert setup_helper.path_with(added, FOLDER, expand) is None  # already there
+        assert setup_helper.path_without(added, FOLDER, expand) == before, before[-20:]
 
 
 def test_removing_takes_away_only_that_entry(setup_helper):
@@ -296,6 +306,14 @@ def test_the_registry_value_keeps_its_type_and_only_the_users_key_changes(setup_
     assert setup_helper.update_user_path(FOLDER, False, announce=False) == 0
     assert registry.value == (r"%USERPROFILE%\bin;C:\uno", FakeRegistry.REG_EXPAND_SZ)
     assert registry.keys == ["Environment"] * 3
+    # Windows' own user PATH ends with «;»: after the uninstall it is the very same value again.
+    windows_default = r"%USERPROFILE%\AppData\Local\Microsoft\WindowsApps;"
+    registry = FakeRegistry((windows_default, FakeRegistry.REG_EXPAND_SZ))
+    monkeypatch.setitem(sys.modules, "winreg", registry)
+    setup_helper.update_user_path(FOLDER, True, announce=False)
+    assert registry.value == (windows_default + FOLDER + ";", FakeRegistry.REG_EXPAND_SZ)
+    setup_helper.update_user_path(FOLDER, False, announce=False)
+    assert registry.value == (windows_default, FakeRegistry.REG_EXPAND_SZ)
     # A plain REG_SZ stays REG_SZ; no PATH at all becomes REG_EXPAND_SZ; another type is left alone.
     registry = FakeRegistry(("C:\\uno", FakeRegistry.REG_SZ))
     monkeypatch.setitem(sys.modules, "winreg", registry)

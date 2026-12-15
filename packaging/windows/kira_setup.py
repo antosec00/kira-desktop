@@ -131,8 +131,10 @@ def _same_folder(entry: str, folder: str, expand) -> bool:
 
 
 def path_with(value: str, folder: str, expand=os.path.expandvars) -> str | None:
-    """The PATH ``value`` with ``folder`` at its end; None when it is already there.
+    """The PATH ``value`` with ``folder`` as its last entry; None when it is already there.
 
+    A PATH that ends with «;» (Windows' own user PATH does) keeps ending with it, so that
+    ``path_without`` gives back exactly the value there was before.
     ValueError when ``folder`` has «;» or «%»: it would not be one entry.
     """
     _check_folder(folder)
@@ -140,7 +142,7 @@ def path_with(value: str, folder: str, expand=os.path.expandvars) -> str | None:
         return None
     if not value:
         return folder
-    return value + folder if value.endswith(";") else value + ";" + folder
+    return value + folder + ";" if value.endswith(";") else value + ";" + folder
 
 
 def path_without(value: str, folder: str, expand=os.path.expandvars) -> str | None:
