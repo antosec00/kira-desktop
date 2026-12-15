@@ -8,7 +8,6 @@ in the person's home folder (Kira then offers the projects they already have).
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -18,14 +17,24 @@ TITLE = "Kira Terminal"
 
 
 def windows_terminal(environ: dict[str, str] | None = None) -> str | None:
-    """Windows Terminal's program (``wt.exe``, an app alias in WindowsApps), or None."""
+    """Windows Terminal's program (``wt.exe``, an app alias in WindowsApps), or None.
+
+    Never from the current folder: Windows would look there first, and a ``wt.exe`` inside a
+    project would then run in Windows Terminal's place. The app alias comes first, then only
+    the PATH's absolute folders (a relative one is the current folder again).
+    """
     environ = dict(os.environ) if environ is None else environ
-    found = shutil.which("wt.exe", path=environ.get("PATH"))
-    if found:
-        return found
     local = environ.get("LOCALAPPDATA")
-    alias = Path(local) / "Microsoft" / "WindowsApps" / "wt.exe" if local else None
-    return str(alias) if alias is not None and os.path.lexists(alias) else None
+    folders = [str(Path(local) / "Microsoft" / "WindowsApps")] if local and os.path.isabs(local) else []
+    folders += [entry.strip().strip('"') for entry in environ.get("PATH", "").split(os.pathsep)]
+    for folder in folders:
+        if not folder or not os.path.isabs(folder):
+            continue
+        program = os.path.join(folder, "wt.exe")
+        # The alias is a link that only Windows follows: it has to exist, not to be a file.
+        if os.path.lexists(program) and not os.path.isdir(program):
+            return program
+    return None
 
 
 def kira_terminal_command(executable: str, launcher: str) -> list[str]:

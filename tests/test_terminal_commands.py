@@ -7,6 +7,7 @@ The installed package itself is checked by scripts/installed_smoke.py inside che
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -141,6 +142,30 @@ def test_windows_terminal_is_found_on_the_path_or_as_the_apps_alias(tmp_path):
     alias.parent.mkdir(parents=True)
     alias.write_bytes(b"")
     assert window.windows_terminal({"PATH": "", "LOCALAPPDATA": str(tmp_path)}) == str(alias)
+
+
+def test_windows_terminal_is_never_taken_from_the_current_folder(tmp_path, monkeypatch):
+    project = tmp_path / "progetto"
+    project.mkdir()
+    planted = project / "wt.exe"
+    planted.write_bytes(b"")
+    planted.chmod(0o755)
+    monkeypatch.chdir(project)
+    relative = os.pathsep.join([".", "", "progetto", '"."'])
+    assert window.windows_terminal({"PATH": relative, "LOCALAPPDATA": str(tmp_path)}) is None
+    # The app alias comes first, before any folder of the PATH.
+    alias = tmp_path / "Microsoft" / "WindowsApps" / "wt.exe"
+    alias.parent.mkdir(parents=True)
+    alias.write_bytes(b"")
+    elsewhere = tmp_path / "altrove"
+    elsewhere.mkdir()
+    (elsewhere / "wt.exe").write_bytes(b"")
+    environ = {"PATH": os.pathsep.join([".", str(elsewhere)]), "LOCALAPPDATA": str(tmp_path)}
+    assert window.windows_terminal(environ) == str(alias)
+    # Without the alias, only an absolute folder of the PATH; a relative LOCALAPPDATA counts for nothing.
+    alias.unlink()
+    assert window.windows_terminal(environ) == str(elsewhere / "wt.exe")
+    assert window.windows_terminal({"PATH": ".", "LOCALAPPDATA": "."}) is None
 
 
 def test_the_start_menu_entry_starts_a_terminal_and_returns(monkeypatch, tmp_path):
