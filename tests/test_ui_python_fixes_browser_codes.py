@@ -61,6 +61,7 @@ def test_surface_error_code_is_exposed_beside_the_literal_error(view):
     ("browser_error_page", "La pagina non è stata caricata"),
     ("browser_sandbox_unavailable", "Il browser non si è avviato perché il sistema blocca la sandbox"),
     ("network_budget_exhausted", "Il budget di rete del browser per questa pagina è esaurito"),
+    ("BROWSER_NOT_INSTALLED", "Il browser di Kira non è installato in questo profilo"),
 ])
 def test_browser_command_failures_are_explained_and_keep_the_literal_detail(view, code, start):
     workspace, calls = view
@@ -92,6 +93,9 @@ def test_receipts_explain_known_tool_codes_in_the_current_language(qapp, monkeyp
     timeout = append_tool(model, "browser.click", {"ok": False, "error": {
         "code": "browser_timeout", "message": "Synthetic"}}, "errore")
     assert timeout["receiptError"].startswith("L’operazione del browser ha superato il tempo massimo")
+    missing = append_tool(model, "browser.search", {"ok": False, "error": {
+        "code": "BROWSER_NOT_INSTALLED", "message": "Install Kira's browser"}}, "errore")
+    assert missing["receiptError"].startswith("Il browser di Kira non è installato in questo profilo")
     other = append_tool(model, "run_command", {"ok": False, "error": {
         "code": "UNSUPPORTED", "message": "Literal other"}}, "errore")
     assert other["receiptError"] == "UNSUPPORTED: Literal other"
@@ -107,4 +111,5 @@ def test_receipts_explain_known_tool_codes_in_the_current_language(qapp, monkeyp
     monkeypatch.setattr("kira.ui.service_errors.tr", lambda source, **values: "Translated: " + source)
     model.retranslate()
     assert model.rows[0]["receiptError"].startswith("Translated: Il file esistente")
-    assert model.rows[2]["receiptError"] == "UNSUPPORTED: Literal other"
+    assert model.rows[3]["receiptError"] == "UNSUPPORTED: Literal other"
+    assert model.rows[2]["receiptError"].startswith("Translated: Il browser di Kira non è installato")

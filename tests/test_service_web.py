@@ -296,6 +296,22 @@ async def test_browser_start_failure_has_a_recorded_outcome_and_visible_error(fi
     assert not service.web.sessions
 
 
+async def test_a_browser_that_is_not_installed_has_its_own_code_and_starts_nothing(fixture, monkeypatch):
+    from kira.tools import browser_install
+
+    service, transport, _, session = fixture
+    transport.outputs = [[call("navigate", {"url": "https://example.com/"})]]
+    monkeypatch.setattr(browser, "engine_available", lambda _: False)
+    monkeypatch.setattr(browser_install, "install_browser", lambda *_: 0)  # Windows would download it
+    run = await start(fixture)
+    await finish(service, run)
+    events = service.store.events(run["id"])["events"]
+    completed = next(e["payload"] for e in events if e["type"] == "tool.completed")
+    assert completed["result"]["error"]["code"] == "BROWSER_NOT_INSTALLED"
+    assert "kira-desktop browser-install" in completed["result"]["error"]["message"]
+    assert not Engine.instances and not service.web.sessions
+
+
 async def test_new_page_removes_previous_screenshot_preview(fixture):
     service, transport, _, session = fixture
     transport.outputs = [[call("navigate", {"url": "https://example.com/"})], [call("screenshot")],

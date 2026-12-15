@@ -162,6 +162,8 @@ def browser_error_summary(code: Any) -> str | None:
         "browser_error_page": tr("La pagina non è stata caricata: la scheda mostra la pagina di errore di Chromium."),
         "browser_sandbox_unavailable": tr("Il browser non si è avviato perché il sistema blocca la sandbox di Chromium (namespace utente limitati da AppArmor, per esempio su Ubuntu 24.04 e successivi). Kira non disattiva mai la sandbox: segui la risoluzione dei problemi della guida all’installazione."),
         "network_budget_exhausted": tr("Il budget di rete del browser per questa pagina è esaurito e la pagina può essere incompleta. Riparte con la navigazione successiva."),
+        # The service's own code: on Linux the browser is installed once, explicitly, per profile.
+        "BROWSER_NOT_INSTALLED": tr("Il browser di Kira non è installato in questo profilo: installalo una volta con kira-desktop browser-install, poi riprova."),
     }.get(code)
 
 

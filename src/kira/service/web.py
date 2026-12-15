@@ -648,7 +648,7 @@ class Web:
 
                     await asyncio.to_thread(install_browser, self.service.paths)
                 if not engine_available(self.engine_path):
-                    raise KiraError("BROWSER_UNAVAILABLE", "Install Kira's browser with kira-desktop browser-install for the selected profile")
+                    raise KiraError("BROWSER_NOT_INSTALLED", "Install Kira's browser with kira-desktop browser-install for the selected profile")
                 persistent = session["settings"].get("browser_persistent", False)
                 generation = self.service.provider_routing.current_generation(session["id"])
                 browser_id = new_id()

@@ -93,6 +93,24 @@ def test_tools_are_one_row_each_with_a_short_result_and_ctrl_o_has_the_rest():
     assert "15  + riga quindici" in details and "Pensiero 9." in details
 
 
+def test_a_browser_that_is_not_installed_is_said_in_italian_with_the_command_to_install_it():
+    failed = [
+        ("tool.started", {"tool_id": "1", "name": "browser.search", "arguments": {"query": "kira desktop"}}),
+        ("tool.completed", {"tool_id": "1", "name": "browser.search", "result": {"ok": False, "error": {
+            "code": "BROWSER_NOT_INSTALLED",
+            "message": "Install Kira's browser with kira-desktop browser-install for the selected profile"}}}),
+        ("tool.started", {"tool_id": "2", "name": "browser.search", "arguments": {"query": "kira desktop"}}),
+        ("tool.completed", {"tool_id": "2", "name": "browser.search", "result": {"ok": False, "error": {
+            "code": "BROWSER_UNAVAILABLE", "message": "The isolated browser could not start"}}}),
+        ("run.state", {"state": "completed"}),
+    ]
+    _turn, output = run_turn(failed, width=200)
+    assert ("Il browser di Kira non è installato in questo profilo: installalo una volta con "
+            "kira-desktop browser-install, poi riprova.") in output
+    assert "Install Kira's browser" not in output
+    assert "BROWSER_UNAVAILABLE: The isolated browser could not start" in output  # another cause: literal
+
+
 def test_a_tool_at_work_moves_below_the_tree_and_nowhere_else():
     renderer = render.Renderer(width=80, color=False)
     turn = chat.Turn({"id": "r", "state": "running"}, renderer, lambda _block: None)
