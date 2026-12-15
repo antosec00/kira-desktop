@@ -921,6 +921,14 @@ class TerminalUI:
 
         @keys.add("c-c", filter=~selected)
         def _interrupt(event: KeyPressEvent) -> None:
+            turn = workspace.active_turn
+            if turn is not None and (turn.approval or turn.question):
+                # While Kira waits for a decision or an answer, Ctrl+C does what Esc does: it stops
+                # her, which answers «cancel». The field (hidden during a decision) stays as it is.
+                self.buffer.exit_selection()
+                workspace.spawn(workspace.cancel())
+                workspace.problem = ""
+                return
             if self.buffer.text:
                 self.clear_field()
                 return

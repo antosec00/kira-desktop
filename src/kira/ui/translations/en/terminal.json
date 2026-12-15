@@ -231,7 +231,7 @@
   "clic sposta il cursore, trascinare seleziona, doppio clic: una parola": "a click moves the cursor, dragging selects, a double click: a word",
   "codice di uscita {code}": "exit code {code}",
   "completa comandi e @file": "completes commands and @file",
-  "con una selezione la copia, e la selezione resta; senza, svuota il campo (Ctrl+Z lo rimette); con il campo vuoto, mentre Kira lavora, la ferma; due volte esce": "with a selection, copies it and the selection stays; without, empties the field (Ctrl+Z brings it back); with the field empty, while Kira works, stops it; twice quits",
+  "con una selezione la copia, e la selezione resta; senza, svuota il campo (Ctrl+Z lo rimette); con il campo vuoto, mentre Kira lavora, la ferma; durante una decisione o una domanda la ferma come Esc e non tocca il campo; due volte esce": "with a selection, copies it and the selection stays; without, empties the field (Ctrl+Z brings it back); with the field empty, while Kira works, stops it; during a decision or a question stops it like Esc and leaves the field alone; twice quits",
   "durante una decisione: i suoi dettagli; negli altri casi: gli strumenti dell’ultimo turno, con comandi interi, uscita e modifiche": "during a decision: its details; otherwise: the tools of the last turn, with whole commands, output and changes",
   "esce, con il campo vuoto": "quits, with the field empty",
   "ieri": "yesterday",

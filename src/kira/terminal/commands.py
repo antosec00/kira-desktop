@@ -829,8 +829,9 @@ async def help_panel(ui: TerminalUI) -> None:
                       (tr("Mouse"), tr("clic sposta il cursore, trascinare seleziona, doppio clic: una parola")),
                       (tr("Con una selezione"), tr("scrivere o incollare la sostituisce, Canc la cancella")),
                       ("Ctrl+C", tr("con una selezione la copia, e la selezione resta; senza, svuota il campo "
-                                    "(Ctrl+Z lo rimette); con il campo vuoto, mentre Kira lavora, la ferma; due "
-                                    "volte esce")),
+                                    "(Ctrl+Z lo rimette); con il campo vuoto, mentre Kira lavora, la ferma; "
+                                    "durante una decisione o una domanda la ferma come Esc e non tocca il "
+                                    "campo; due volte esce")),
                       ("Ctrl+X", tr("taglia la selezione (Ctrl+Y la rimette)")),
                       ("Ctrl+Z", tr("annulla l’ultima modifica nel campo, anche più volte")),
                       ("Ctrl+D", tr("esce, con il campo vuoto")),

@@ -1183,11 +1183,6 @@ def test_a_decision_takes_the_selection_away_and_what_is_pasted_meanwhile_stays_
         screen.until("❯ decisione dopo 1.5")
         screen.send("ciao mondo" + SHIFT_HOME)
         screen.until("Kira chiede un permesso")
-        # The selection is gone with the field: Ctrl+C copies nothing hidden.
-        mark = len(screen.raw)
-        screen.send(CTRL_C)
-        screen.read(0.5)
-        assert b"\x1b]52;" not in screen.raw[mark:], screen.failure("a hidden selection was copied")
         # A paste of several lines is writing: it goes into the field and never decides.
         os.write(screen.fd, b"\x1b[200~s\r\nriga due\x1b[201~")
         screen.read(1.4)
@@ -1205,6 +1200,36 @@ def test_a_decision_takes_the_selection_away_and_what_is_pasted_meanwhile_stays_
         screen.send("<enter>")
         screen.until("❯ s", after=mark)
         screen.until("riga due", after=mark)
+        screen.idle(after=mark)
+        screen.read(1.5)
+        screen.send("<c-d>")
+        assert screen.exits() == 0
+    finally:
+        screen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")
+def test_ctrl_c_during_a_decision_stops_kira_like_esc_and_keeps_the_field(service):
+    """Ctrl+C on a decision answers «cancel», as Esc does; the hidden field and its text stay."""
+    _new_chat(service)
+    screen = Screen(service, cpr=True, env={"WT_SESSION": "prova"})
+    try:
+        screen.until("Scrivi a Kira")
+        screen.read(0.5)
+        screen.send("decisione dopo 1.5<enter>")
+        screen.until("❯ decisione dopo 1.5")
+        screen.send("ciao mondo" + SHIFT_HOME)
+        screen.until("Kira chiede un permesso")
+        raw, mark = len(screen.raw), screen.mark()
+        screen.send(CTRL_C)
+        screen.until("Decisione ricevuta: cancel.", after=mark)
+        screen.until("Fatto in", after=mark)  # the turn ended: the field is shown again
+        # Nothing hidden was copied, and the text written before the decision is still there.
+        assert b"\x1b]52;" not in screen.raw[raw:], screen.failure("a hidden selection was copied")
+        screen.read(1.5)
+        mark = screen.mark()
+        screen.send("<enter>")
+        screen.until("❯ ciao mondo", after=mark)
         screen.idle(after=mark)
         screen.read(1.5)
         screen.send("<c-d>")

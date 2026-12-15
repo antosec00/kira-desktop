@@ -390,7 +390,8 @@ def test_a_decision_takes_the_fields_selection_away(tmp_path, monkeypatch):
         assert ui.buffer.text in {"ciao mondo", "ciaomondo"} and not ui.toast[0], (key, ui.buffer.text)
     ui, space = type_keys(tmp_path, monkeypatch, [_decision_arrives, select_again, CTRL_C], start="ciao mondo")
     assert not ui.toast[0] and ui.app.clipboard.get_data().text == ""  # nothing copied
-    assert ui.buffer.text == "" and space.decided == []  # Ctrl+C empties the hidden field, as before
+    # Ctrl+C stops Kira as Esc does, and leaves the hidden field as it is.
+    assert ui.buffer.text == "ciao mondo" and space.decided == [] and space.cancelled == 1
     # Ctrl+Z writes nothing into the hidden field and decides nothing.
     ui, space = type_keys(tmp_path, monkeypatch, [_decision_arrives, CTRL_Z], start="ciao")
     assert ui.buffer.text == "ciao" and space.decided == []
@@ -451,3 +452,28 @@ def test_the_field_is_there_down_to_twenty_columns(tmp_path, monkeypatch):
     for columns, narrow in ((24, False), (20, False), (19, True), (8, True)):
         ui.columns = lambda columns=columns: columns  # type: ignore[method-assign]
         assert ui.narrow() is narrow and ui.width() == max(20, columns)
+
+
+def _question_arrives(ui):
+    ui.workspace.active_turn = SimpleNamespace(approval=None, question={"request_id": "q", "text": "Quale?"},
+                                               started=0.0, live=lambda: [], running=lambda: [],
+                                               activity=lambda: "")
+
+
+def test_ctrl_c_during_a_decision_or_a_question_does_what_esc_does(tmp_path, monkeypatch):
+    """It stops Kira (the decision is answered «cancel») and never touches the field."""
+    for arrives in (_decision_arrives, _question_arrives):
+        ui, space = type_keys(tmp_path, monkeypatch, [arrives, CTRL_C], start="sistema anche il css")
+        assert space.cancelled == 1 and space.decided == [], arrives
+        assert ui.buffer.text == "sistema anche il css", arrives
+        ui, esc = type_keys(tmp_path, monkeypatch, [arrives, "\x1b"], start="sistema anche il css")
+        assert (esc.cancelled, esc.decided, ui.buffer.text) == (1, [], "sistema anche il css"), arrives
+        # With an empty field too: one Ctrl+C stops her, it never counts towards leaving.
+        ui, space = type_keys(tmp_path, monkeypatch, [arrives, CTRL_C, CTRL_C])
+        assert space.cancelled == 2 and "Ctrl+C" not in space.problem, arrives
+    # Letters, Backspace and Canc during a decision are still writing in the hidden field.
+    ui, space = type_keys(tmp_path, monkeypatch, [_decision_arrives, "ab", "\x7f", DELETE], start="x")
+    assert ui.buffer.text == "xa" and space.cancelled == 0 and space.decided == []
+    # Without a decision nothing changes: Ctrl+C empties the field while Kira works.
+    ui, space = type_keys(tmp_path, monkeypatch, [CTRL_C], start="testo", busy=True)
+    assert ui.buffer.text == "" and space.cancelled == 0
