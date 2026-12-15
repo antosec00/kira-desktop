@@ -185,7 +185,7 @@ def main(argv: list[str]) -> int:
     command, source, options = argv[0], argv[1], argv[2:]
     if command in {"path-add", "path-remove"} and len(options) <= 1:
         try:
-            return update_user_path(source, command == "path-add", *options)
+            return update_user_path(source, command == "path-add", options[0] if options else ENVIRONMENT_KEY)
         except OSError:
             return 1
     if command == "stop-service" and not options:
