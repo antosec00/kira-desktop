@@ -62,6 +62,8 @@ async def stop_service() -> dict[str, Any]:
 #: The first argument the `kira` wrappers (Linux package, Windows kira.cmd) put before the
 #: person's own: the same program, started as Kira Terminal.
 TERMINAL_ENTRY = "--kira-entry=terminal"
+#: The Windows Start menu's «Kira Terminal»: Kira Terminal in a terminal window of its own.
+TERMINAL_WINDOW_ENTRY = "--kira-entry=terminal-window"
 
 
 def terminal_main(argv: list[str] | None = None) -> int:
@@ -71,6 +73,12 @@ def terminal_main(argv: list[str] | None = None) -> int:
 
 def main(argv: list[str] | None = None, entry: str = "desktop") -> int:
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments[:1] == [TERMINAL_WINDOW_ENTRY]:
+        if sys.platform == "win32":
+            from kira.terminal.window import open_terminal_window
+
+            return open_terminal_window()
+        arguments = [TERMINAL_ENTRY, *arguments[1:]]  # elsewhere the menu opens the terminal itself
     if arguments[:1] == [TERMINAL_ENTRY]:
         arguments, entry = arguments[1:], "terminal"
     terminal = entry == "terminal"

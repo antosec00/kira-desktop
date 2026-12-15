@@ -127,7 +127,7 @@ def _sync_tree(src: Path, dst: Path) -> int:
 
 def _write_launchers(install_dir: Path, wsl_repo_win_path: str,
                      python: str = "venv\\Scripts\\python.exe") -> None:
-    """launch_kira.pyw and the two command files; ``python`` is the console interpreter."""
+    """launch_kira.pyw and the three command files; ``python`` is the console interpreter."""
     # A packaged installation follows no development copy. An empty path must
     # not become Path(""), which is the current directory of whoever starts Kira.
     dev_repo = f"Path({wsl_repo_win_path!r})" if wsl_repo_win_path else "None"
@@ -305,12 +305,20 @@ if __name__ == "__main__":
         ).encode("ascii")
     )
 
-    # `kira` is Kira Terminal; the window is the shortcut and "Kira Desktop (Console).cmd".
+    # `kira` is Kira Terminal; `kira-desktop` is the window (what `kira` was before 0.46), as are
+    # the shortcuts and "Kira Desktop (Console).cmd". Every subcommand works with both names.
     cli_cmd = install_dir / "kira.cmd"
     cli_cmd.write_bytes(
         (
             '@echo off\r\n'
             f'"%~dp0{python}" -I "%~dp0launch_kira.pyw" --kira-entry=terminal %*\r\n'
+        ).encode("ascii")
+    )
+    window_cmd = install_dir / "kira-desktop.cmd"
+    window_cmd.write_bytes(
+        (
+            '@echo off\r\n'
+            f'"%~dp0{python}" -I "%~dp0launch_kira.pyw" %*\r\n'
         ).encode("ascii")
     )
 

@@ -183,8 +183,8 @@ LangString OptionsSubtitle ${LANG_ITALIAN} "Scegli da dove vuoi aprire Kira Desk
 LangString OptionsSubtitle ${LANG_ENGLISH} "Choose where you want to open Kira Desktop from."
 LangString OptionsDesktop ${LANG_ITALIAN} "Crea un collegamento sul Desktop"
 LangString OptionsDesktop ${LANG_ENGLISH} "Create a Desktop shortcut"
-LangString OptionsStart ${LANG_ITALIAN} "Aggiungi Kira Desktop al menu Start"
-LangString OptionsStart ${LANG_ENGLISH} "Add Kira Desktop to the Start menu"
+LangString OptionsStart ${LANG_ITALIAN} "Aggiungi Kira Desktop e Kira Terminal al menu Start"
+LangString OptionsStart ${LANG_ENGLISH} "Add Kira Desktop and Kira Terminal to the Start menu"
 LangString OptionsFolder ${LANG_ITALIAN} "Kira verrà installata in:$\r$\n$INSTDIR"
 LangString OptionsFolder ${LANG_ENGLISH} "Kira will be installed in:$\r$\n$INSTDIR"
 
@@ -199,8 +199,8 @@ LangString StepConfigure ${LANG_ENGLISH} "Saving your choices..."
 LangString StepShortcuts ${LANG_ITALIAN} "Creazione dei collegamenti e della voce di disinstallazione..."
 LangString StepShortcuts ${LANG_ENGLISH} "Creating shortcuts and the uninstall entry..."
 
-LangString CloseKira ${LANG_ITALIAN} "Kira Desktop è ancora aperta. Chiudi tutte le sue finestre, poi fai clic su Riprova."
-LangString CloseKira ${LANG_ENGLISH} "Kira Desktop is still open. Close all its windows, then click Retry."
+LangString CloseKira ${LANG_ITALIAN} "Kira Desktop è ancora aperta. Chiudi tutte le sue finestre, anche Kira Terminal, poi fai clic su Riprova."
+LangString CloseKira ${LANG_ENGLISH} "Kira Desktop is still open. Close all its windows, Kira Terminal too, then click Retry."
 LangString ErrorRunning ${LANG_ITALIAN} "Kira Desktop è ancora in esecuzione: non ho cambiato nulla. Chiudila e riprova."
 LangString ErrorRunning ${LANG_ENGLISH} "Kira Desktop is still running: nothing was changed. Close it and try again."
 LangString ErrorInUse ${LANG_ITALIAN} "Alcuni file di Kira Desktop sono in uso: la versione installata è rimasta com'era. Chiudi Kira e riprova."
@@ -211,6 +211,8 @@ LangString ErrorTelemetry ${LANG_ITALIAN} "Kira è installata, ma la scelta sul 
 LangString ErrorTelemetry ${LANG_ENGLISH} "Kira is installed, but the choice about the installation count was not saved. Check it in Kira: Settings → Local data → Updates."
 LangString ShortcutComment ${LANG_ITALIAN} "Agente AI per i tuoi progetti"
 LangString ShortcutComment ${LANG_ENGLISH} "AI agent for your projects"
+LangString TerminalComment ${LANG_ITALIAN} "Kira nel terminale: gli stessi progetti e le stesse chat"
+LangString TerminalComment ${LANG_ENGLISH} "Kira in the terminal: the same projects and chats"
 
 LangString FinishTitle ${LANG_ITALIAN} "Kira Desktop è pronta"
 LangString FinishTitle ${LANG_ENGLISH} "Kira Desktop is ready"
@@ -683,6 +685,14 @@ FunctionEnd
     "$INSTDIR\kira.ico" 0 SW_SHOWNORMAL "" "$(ShortcutComment)"
 !macroend
 
+; «Kira Terminal» in the Start menu: Kira's windowless Python opens Kira Terminal in Windows
+; Terminal where it is installed, otherwise in a console, in the user's folder.
+!macro KiraTerminalShortcut LINK
+  CreateShortcut "${LINK}" "$INSTDIR\runtime\Scripts\KiraDesktop.exe" \
+    '-I "$INSTDIR\launch_kira.pyw" --kira-entry=terminal-window' \
+    "$INSTDIR\kira.ico" 0 SW_SHOWNORMAL "" "$(TerminalComment)"
+!macroend
+
 Function WriteShortcuts
   SetOutPath "$INSTDIR"
   ${If} $WantDesktop == 1
@@ -692,8 +702,10 @@ Function WriteShortcuts
   ${EndIf}
   ${If} $WantStart == 1
     !insertmacro KiraShortcut "${STARTMENU_DIR}\Kira Desktop.lnk"
+    !insertmacro KiraTerminalShortcut "${STARTMENU_DIR}\Kira Terminal.lnk"
   ${Else}
     Delete "${STARTMENU_DIR}\Kira Desktop.lnk"
+    Delete "${STARTMENU_DIR}\Kira Terminal.lnk"
   ${EndIf}
   ; A taskbar pin made from an earlier version points to its old program.
   ${If} ${FileExists} "${PINNED}\Kira Desktop.lnk"
@@ -753,6 +765,7 @@ Section "-Kira Desktop"
   File "${STAGE}/launch_kira.pyw"
   File "${STAGE}/kira.ico"
   File "${STAGE}/kira.cmd"
+  File "${STAGE}/kira-desktop.cmd"
   File "${STAGE}/Kira Desktop (Console).cmd"
   File "${STAGE}/requirements.lock.txt"
   RMDir /r "$INSTDIR\licenses"
@@ -889,6 +902,7 @@ Section "Uninstall"
   Delete "$INSTDIR\launch_kira.pyw"
   Delete "$INSTDIR\kira.ico"
   Delete "$INSTDIR\kira.cmd"
+  Delete "$INSTDIR\kira-desktop.cmd"
   Delete "$INSTDIR\Kira Desktop (Console).cmd"
   Delete "$INSTDIR\requirements.lock.txt"
   Delete "$INSTDIR\Kira Desktop.vbs"
@@ -899,6 +913,7 @@ Section "Uninstall"
 
   Delete "${DESKTOP_DIR}\Kira Desktop.lnk"
   Delete "${STARTMENU_DIR}\Kira Desktop.lnk"
+  Delete "${STARTMENU_DIR}\Kira Terminal.lnk"
   Delete "${PINNED}\Kira Desktop.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${SETTINGS_KEY}"

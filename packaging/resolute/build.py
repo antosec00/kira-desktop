@@ -94,6 +94,8 @@ def build_inside() -> None:
         executable.chmod(0o755)
     placements = {
         "packaging/kira-desktop.desktop": "usr/share/applications/kira-desktop.desktop",
+        # «Kira Terminal» in the desktop's menu: `kira` in a terminal the desktop opens.
+        "packaging/kira-terminal.desktop": "usr/share/applications/kira-terminal.desktop",
         "packaging/kira-desktop.service": "usr/lib/systemd/user/kira-desktop.service",
         "LICENSE": "usr/share/doc/kira-desktop/copyright",
     }

@@ -225,6 +225,7 @@ print(json.dumps(result))
         assert self.report["python"].startswith(expected_python), self.report["python"]
         files = ["/usr/bin/kira-desktop", "/usr/bin/kira",
                  "/usr/share/applications/kira-desktop.desktop",
+                 "/usr/share/applications/kira-terminal.desktop",
                  "/usr/lib/systemd/user/kira-desktop.service",
                  "/usr/share/pixmaps/kira-desktop.png",
                  *(f"/usr/share/icons/hicolor/{size}x{size}/apps/kira-desktop.png"
@@ -287,6 +288,7 @@ print(json.dumps(result))
                     "assert not Path('/usr/bin/kira-desktop').exists(); "
                     "assert not Path('/usr/bin/kira').exists(); "
                     "assert not Path('/usr/share/applications/kira-desktop.desktop').exists(); "
+                    "assert not Path('/usr/share/applications/kira-terminal.desktop').exists(); "
                     "assert not Path('/usr/lib/systemd/user/kira-desktop.service').exists()")
         assert self.user_files() == before_removal
         self.record("package_removal_preserves_user_files", hashes=before_removal)

@@ -172,8 +172,35 @@ def verify_subscription_crypto():
     raise AssertionError("Installed JWT audience validation failed")
 
 
+def verify_commands():
+    """`kira` is Kira Terminal and `kira-desktop` the window; the menu has an entry for each."""
+    import subprocess
+
+    from kira import __version__
+
+    versions = {name: subprocess.run([f"/usr/bin/{name}", "--version"], capture_output=True, text=True,
+                                     timeout=60, check=True).stdout.strip() for name in ("kira", "kira-desktop")}
+    assert versions == {"kira": f"Kira Terminal {__version__}", "kira-desktop": f"Kira Desktop {__version__}"}, versions
+    # Kira Terminal really starts: from a script, without a terminal, it says how to use -p and ends.
+    plain = subprocess.run(["/usr/bin/kira"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    assert plain.returncode == 2 and "kira -p" in plain.stderr, (plain.returncode, plain.stderr[-500:])
+    entries = {}
+    for name in ("kira-desktop", "kira-terminal"):
+        lines = Path(f"/usr/share/applications/{name}.desktop").read_text().splitlines()
+        entries[name] = dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
+    # The application's entry always opens the window; «Kira Terminal» runs `kira` in a terminal.
+    assert (entries["kira-desktop"]["Exec"], entries["kira-desktop"]["Terminal"]) == ("kira-desktop", "false")
+    assert (entries["kira-terminal"]["Exec"], entries["kira-terminal"]["Terminal"]) == ("kira", "true")
+    assert entries["kira-terminal"]["Name"] == "Kira Terminal"
+    assert entries["kira-terminal"]["Icon"] == entries["kira-desktop"]["Icon"] == "kira-desktop"
+    return {"versions": versions, "without_terminal_exit": plain.returncode,
+            "menu_entries": {name: {key: fields[key] for key in ("Name", "Exec", "Terminal", "Icon")}
+                             for name, fields in entries.items()}}
+
+
 def main():
     project_id, report = asyncio.run(prepare())
+    report["commands"] = verify_commands()
     report["direct_subscription_crypto"] = verify_subscription_crypto()
     assert PySide6.__version__ == qVersion() == "6.11.3"
     report.update(qt=qVersion(), pyside6=PySide6.__version__, helper_sha256=
