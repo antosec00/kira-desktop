@@ -206,8 +206,9 @@ Compared with Ubuntu, this is what changes on the native Windows installation:
   **after** installing or updating, `kira` opens Kira Terminal in the current
   folder and `kira-desktop` opens the window, as on Ubuntu; both take the
   arguments described in this guide, for example `kira doctor`. A terminal
-  that was already open does not find them until you open it again. The same
-  commands are also in the installation folder:
+  that was already open does not find them until you open it again: if `kira`
+  is not found, open a new terminal or check that Kira's `bin\` folder is in
+  your user's `PATH`. The same commands are also in the installation folder:
   `& "$env:LOCALAPPDATA\Programs\Kira Desktop\kira.cmd" doctor` from
   PowerShell always works.
 - **Service.** There is no systemd: the interface starts the service as a
@@ -363,8 +364,10 @@ window does not appear. The decision is taken once and recorded in the service
 settings (`provider_setup`). The same holds for a separate profile with
 `KIRA_HOME`.
 
-The folder from which you launch the command has no effect: it neither selects
-nor creates a project. Choose the project and the chat from the interface. After
+The folder from which you launch `kira-desktop` has no effect on the window: it
+neither selects nor creates a project. Choose the project and the chat from the
+interface. `kira` instead opens Kira Terminal on the project of the folder you
+are in. After
 a restart of the system or of WSL, start the app again: the service restarts
 and the interrupted work is shown with its recorded state, without repeating
 operations with an uncertain outcome.

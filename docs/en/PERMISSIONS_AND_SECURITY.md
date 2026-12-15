@@ -325,6 +325,12 @@ profile with `KIRA_HOME`, choose a folder other users cannot read.
 
 In both cases the service is the only process that writes to the database.
 
+On Windows, in the Command Prompt (`cmd`), a `kira.cmd`, `kira.bat` or
+`kira.exe` in the current folder runs instead of Kira: `cmd` looks for
+commands there before the `PATH`. PowerShell does not. In repositories you do
+not know, use PowerShell or the full path, for example
+`"%LOCALAPPDATA%\Programs\Kira Desktop\bin\kira.cmd"`.
+
 If you use a separate profile with `KIRA_HOME`, set the same value for the
 interface, the service and every command concerning that profile: a command
 launched with a different `KIRA_HOME` talks to another service or finds none.

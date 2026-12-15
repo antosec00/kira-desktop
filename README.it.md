@@ -156,7 +156,7 @@ Una procedura guidata (in italiano o in inglese) installa Kira con il suo Python
 cd "$(mktemp -d)"
 wget https://github.com/antosec00/kira-desktop/releases/latest/download/kira-desktop_ubuntu24.04_amd64.deb
 sudo apt install --no-remove ./kira-desktop_ubuntu24.04_amd64.deb
-kira
+kira-desktop
 ```
 
 Per Ubuntu 26.04 usa `kira-desktop_ubuntu26.04_amd64.deb`. Tutte le versioni,
@@ -180,7 +180,7 @@ cd kira-desktop
 uv sync --frozen
 
 # 3. Avvia
-uv run kira
+uv run kira-desktop
 ```
 
 Su Linux dal sorgente servono anche le librerie di sistema elencate in

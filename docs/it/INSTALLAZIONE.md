@@ -205,7 +205,9 @@ Rispetto a Ubuntu, sull'installazione nativa di Windows cambia questo:
   apre Kira Terminal nella cartella corrente e `kira-desktop` apre la finestra,
   come su Ubuntu; tutti e due accettano gli stessi argomenti descritti in questa
   guida, per esempio `kira doctor`. Un terminale già aperto prima non li trova
-  finché non lo riapri. Gli stessi comandi sono anche nella cartella di
+  finché non lo riapri: se `kira` non si trova, apri un terminale nuovo o
+  controlla che nel `PATH` del tuo utente ci sia la cartella `bin\` di Kira.
+  Gli stessi comandi sono anche nella cartella di
   installazione: `& "$env:LOCALAPPDATA\Programs\Kira Desktop\kira.cmd" doctor`
   da PowerShell funziona sempre.
 - **Servizio.** Non c'è systemd: l'interfaccia avvia il servizio come processo
@@ -360,8 +362,9 @@ erano e la finestra non compare. La decisione si prende una volta sola e resta
 scritta nelle impostazioni del servizio (`provider_setup`). Vale anche per un
 profilo separato con `KIRA_HOME`.
 
-La cartella da cui lanci il comando non ha alcun effetto: non seleziona né crea un
-progetto. Scegli progetto e chat dall'interfaccia. Dopo un riavvio del sistema o
+La cartella da cui lanci `kira-desktop` non ha alcun effetto sulla finestra: non
+seleziona né crea un progetto. Scegli progetto e chat dall'interfaccia. `kira`
+invece apre Kira Terminal sul progetto della cartella in cui ti trovi. Dopo un riavvio del sistema o
 di WSL, avvia di nuovo l'app: il servizio riparte e il lavoro interrotto viene
 mostrato con il suo stato registrato, senza ripetere operazioni dall'esito
 incerto.

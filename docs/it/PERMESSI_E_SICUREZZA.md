@@ -335,6 +335,12 @@ leggere.
 
 In entrambi i casi il servizio è l'unico processo che scrive nel database.
 
+Su Windows, nel Prompt dei comandi (`cmd`), un `kira.cmd`, `kira.bat` o
+`kira.exe` che si trova nella cartella corrente viene eseguito al posto di Kira:
+`cmd` cerca i comandi lì prima che nel `PATH`. PowerShell non lo fa. Nei
+repository che non conosci usa PowerShell oppure il percorso intero, per
+esempio `"%LOCALAPPDATA%\Programs\Kira Desktop\bin\kira.cmd"`.
+
 Se usi un profilo separato con `KIRA_HOME`, imposta lo stesso valore per
 l'interfaccia, il servizio e ogni comando che riguarda quel profilo: un comando
 lanciato con un `KIRA_HOME` diverso parla con un altro servizio o non ne trova
