@@ -3,7 +3,7 @@
 - **Kira Terminal**: la stessa Kira nel terminale, con gli stessi modelli, account, progetti e chat della finestra. Una chat iniziata nel terminale la ritrovi nella finestra, e viceversa.
   - **Come si apre:** scrivi `kira` nella cartella del progetto; `kira -c` continua l'ultima chat. Per gli script, `kira -p "richiesta"` manda una sola richiesta e stampa la risposta, e con `--json` la stampa in JSON. C'è anche la voce **Kira Terminal** nel menu Start di Windows (si apre in Windows Terminal, se c'è) e nel menu delle applicazioni su Linux.
   - **Esc** ferma Kira; durante una decisione lo fa anche Ctrl+C.
-  - **I permessi** arrivano in un riquadro con **Comando**, **Perché** e **Cartella**: scegli con la lettera o con ↑↓ e confermi con Invio. Niente di quello che stai scrivendo prende la decisione al posto tuo.
+  - **Quando Kira ti chiede un permesso**, per esempio per agire su una pagina web con il suo browser, la richiesta arriva in un riquadro: scegli con la lettera o con ↑↓ e confermi con Invio. Lo stesso vale per le sue domande con delle scelte. Niente di quello che stai scrivendo prende la decisione al posto tuo.
   - **Il campo di testo** funziona come un normale campo: selezione con il mouse e con Maiusc+frecce, Ctrl+C per copiare, Ctrl+Z per annullare.
   - **Ctrl+O** mostra i dettagli: della decisione in corso, oppure degli strumenti dell'ultimo turno, con i comandi interi e la loro uscita.
   - **In Windows Terminal** la scheda dice cosa fa Kira («lavora», «aspetta te», «finito») e il cerchio di avanzamento gira mentre lavora.
@@ -21,7 +21,7 @@
 - **Kira Terminal**: the same Kira in the terminal, with the same models, accounts, projects and chats as the window. A chat started in the terminal is in the window too, and the other way round.
   - **How to open it:** type `kira` in the project's folder; `kira -c` continues the latest chat. For scripts, `kira -p "request"` sends one request and prints the answer, and with `--json` prints it as JSON. There is also a **Kira Terminal** entry in the Windows Start menu (it opens in Windows Terminal, if you have it) and in the application menu on Linux.
   - **Esc** stops Kira; during a decision Ctrl+C does too.
-  - **Permissions** come in a box with **Command**, **Why** and **Folder**: choose with the letter or with ↑↓ and confirm with Enter. Nothing you are typing takes the decision for you.
+  - **When Kira asks for a permission**, for example to act on a web page with its browser, the request comes in a box: choose with the letter or with ↑↓ and confirm with Enter. The same goes for its questions with choices. Nothing you are typing takes the decision for you.
   - **The text field** works like an ordinary field: selection with the mouse and with Shift+arrows, Ctrl+C to copy, Ctrl+Z to undo.
   - **Ctrl+O** shows the details: of the decision on screen, or of the last turn's tools, with whole commands and their output.
   - **In Windows Terminal** the tab says what Kira is doing ("working", "waiting for you", "done") and the progress circle turns while it works.
