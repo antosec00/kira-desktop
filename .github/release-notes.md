@@ -1,26 +1,34 @@
-## Novità in Kira Desktop 0.47.0
+## Novità in Kira Desktop 0.48.0
 
-- **Kira Terminal da sola**: Kira Terminal si installa anche senza la finestra, per esempio su un server o su un computer che usi via SSH. Ha lo stesso servizio, gli stessi progetti, chat, permessi e provider, le immagini allegate, `kira -p`, `kira doctor`, `kira rpc` e `kira stop-service`. La finestra, l'icona vicino all'orologio, Kira Spotlight, il browser di Kira e Computer, Studio, il Canvas e la modifica delle immagini ci sono solo in Kira Desktop: Kira non li propone e, se li chiedi, lo dice in una riga.
-- **Passare da un'edizione all'altra**: chiudi Kira (finestra e terminali) e installa l'altra edizione; profilo, chat e accessi restano. Su Ubuntu `apt` chiede prima di togliere l'edizione installata; su Windows l'installer di Kira Desktop prende il posto di Kira Terminal, mentre quello di Kira Terminal, sopra Kira Desktop, chiede prima di sostituirla. Se il servizio dell'edizione di prima è ancora acceso e non lavora, Kira lo ferma e avvia il suo, anche quando i file di prima non ci sono più. Su Ubuntu Kira Terminal toglie al primo avvio la voce dell'avvio all'accensione lasciata da Kira Desktop, se è quella di Kira.
-- **Aggiornamenti dal terminale**, in Kira Desktop e in Kira Terminal: all'avvio, al massimo una volta al giorno, una riga dice che c'è una versione nuova. Il controllo segue l'impostazione **Cerca aggiornamenti all'avvio e ogni giorno**: nella finestra in **Impostazioni → Dati locali → Aggiornamenti**, in Kira Terminal con `/aggiorna spento` e `/aggiorna acceso`. `/aggiorna` controlla subito. `kira update` scarica il file della tua edizione, ne verifica firma e impronta e lo installa solo dopo la tua conferma; su Ubuntu ti mostra prima il comando `sudo apt install` esatto. Mentre l'aggiornamento lavora, nessuna finestra e nessun `kira` riaccende il servizio: dicono «Kira si sta aggiornando: riprova tra poco.». Con Kira Desktop aperta (la finestra, o solo l'icona vicino all'orologio), `kira update` non installa e ti chiede di aggiornare dalla finestra (**Impostazioni → Dati locali → Aggiornamenti**) oppure di chiuderla e riprovare.
-- **Su Windows** la console classica mostra i colori di Kira Terminal, e un carattere che la console non sa scrivere non ferma più Kira: quando l'uscita va in un file o in un altro programma è in UTF-8, e il JSON solo in caratteri ASCII.
-- **Pacchetti per Ubuntu**: i comandi e il servizio di Kira non scrivono più file nella cartella del programma, anche quando Kira gira come root, e il pacchetto porta con sé il codice Python già compilato. Dopo un aggiornamento gira sempre il codice nuovo, e `apt remove` non lascia la cartella in `/opt`.
-- **Le immagini allegate** sono preparate in modo nuovo, senza le librerie della finestra: stesse regole di prima (orientamento, colori convertiti in sRGB, dimensioni e peso massimi).
+- **Installare Kira con un solo comando**, su Ubuntu 24.04 e 26.04 (anche in WSL2) e su Windows 10 e 11: `curl -fsSL https://kiradesktop.com/install.sh | sh` oppure, in PowerShell, `irm https://kiradesktop.com/install.ps1 | iex`. Se Kira non è installata chiede quale edizione vuoi, Kira Terminal o Kira Desktop (`--terminal`, `--desktop` e `--yes` evitano le domande; su Windows `-Terminal`, `-Desktop` e `-Yes`). Scarica i file di questa release, ne verifica l'impronta (su Ubuntu anche la firma di `SHA256SUMS`) e installa per il tuo utente su Windows, con `sudo apt` su Ubuntu dopo averti mostrato il comando. Con Kira già installata tiene la tua edizione e, se serve, passa a `kira update`. Gli script `install.sh` e `install.ps1` sono file della release, firmati con gli altri in `SHA256SUMS`: puoi leggerli prima di eseguirli. Non inviano dati.
+- **`kira stop-service --update`** ferma il servizio come `kira update`: rifiuta finché Kira Desktop è aperta. Lo usa il comando di installazione prima di sostituire Kira.
 
 ---
 
-## What's New in Kira Desktop 0.47.0
+## What's New in Kira Desktop 0.48.0
 
-- **Kira Terminal alone**: Kira Terminal can also be installed without the window, for example on a server or on a computer you use over SSH. It has the same service, the same projects, chats, permissions and providers, image attachments, `kira -p`, `kira doctor`, `kira rpc` and `kira stop-service`. The window, the icon next to the clock, Kira Spotlight, Kira's browser and Computer, Studio, the Canvas and picture editing are only in Kira Desktop: Kira does not offer them and, if you ask for them, says so in one line.
-- **Switching from one edition to the other**: close Kira (window and terminals) and install the other edition; profile, chats and sign-ins stay. On Ubuntu `apt` asks before it removes the installed edition; on Windows the Kira Desktop installer takes Kira Terminal's place, while the Kira Terminal installer, over Kira Desktop, asks before replacing it. If the previous edition's service is still running and idle, Kira stops it and starts its own, also when the previous files are gone. On Ubuntu Kira Terminal removes at its first start the start-at-login entry left by Kira Desktop, if it is Kira's.
-- **Updates from the terminal**, in Kira Desktop and in Kira Terminal: at start, at most once a day, one line says a new version is out. The check follows the **Check for updates at launch and every day** setting: in the window under **Settings → Local data → Updates**, in Kira Terminal with `/update off` and `/update on`. `/update` checks right away. `kira update` downloads your edition's file, verifies its signature and checksum, and installs it only after you confirm; on Ubuntu it first shows you the exact `sudo apt install` command. While the update runs, no window and no `kira` starts the service again: they say «Kira is updating: try again shortly.». With Kira Desktop open (the window, or only the icon by the clock), `kira update` installs nothing and asks you to update from the window (**Settings → Local data → Updates**) or to close it and try again.
-- **On Windows** the classic console shows Kira Terminal's colours, and a character the console cannot write no longer stops Kira: when the output goes to a file or another program it is UTF-8, and JSON only ASCII characters.
-- **Ubuntu packages**: Kira's commands and service no longer write files in the program's folder, also when Kira runs as root, and the package brings Kira's Python code already compiled. After an upgrade the new code always runs, and `apt remove` leaves no folder in `/opt`.
-- **Image attachments** are prepared in a new way, without the window's libraries: the same rules as before (orientation, colours converted to sRGB, maximum size and weight).
+- **Install Kira with one command**, on Ubuntu 24.04 and 26.04 (also in WSL2) and on Windows 10 and 11: `curl -fsSL https://kiradesktop.com/install.sh | sh` or, in PowerShell, `irm https://kiradesktop.com/install.ps1 | iex`. When Kira is not installed it asks which edition you want, Kira Terminal or Kira Desktop (`--terminal`, `--desktop` and `--yes` skip the questions; on Windows `-Terminal`, `-Desktop` and `-Yes`). It downloads this release's files, verifies their checksum (on Ubuntu also the signature of `SHA256SUMS`) and installs for your user on Windows, with `sudo apt` on Ubuntu after showing you the command. With Kira already installed it keeps your edition and, when needed, passes to `kira update`. The `install.sh` and `install.ps1` scripts are release files, signed with the others in `SHA256SUMS`: you can read them before running them. They send no data.
+- **`kira stop-service --update`** stops the service as `kira update` does: refused while Kira Desktop is open. The installation command uses it before it replaces Kira.
 
 ---
 
 ## Installazione
+
+**Con un comando** (consigliato). Su Ubuntu 24.04 / 26.04, anche in WSL2:
+
+```sh
+curl -fsSL https://kiradesktop.com/install.sh | sh
+```
+
+Su Windows 10 / 11, in PowerShell:
+
+```powershell
+irm https://kiradesktop.com/install.ps1 | iex
+```
+
+Con `| sh -s -- --desktop` (su Windows `& ([scriptblock]::Create((irm https://kiradesktop.com/install.ps1))) -Desktop`) installi Kira Desktop senza la domanda; `--terminal` / `-Terminal` installa Kira Terminal. Puoi leggere prima gli script di questa release: [`install.sh`](https://github.com/__REPOSITORY__/releases/download/__TAG__/install.sh) e [`install.ps1`](https://github.com/__REPOSITORY__/releases/download/__TAG__/install.ps1).
+
+**A mano**, con i file qui sotto:
 
 | Sistema | Pacchetto |
 | --- | --- |
@@ -78,6 +86,22 @@ Se aggiorni da una versione precedente, segui la
 [procedura di aggiornamento](https://github.com/__REPOSITORY__/blob/__COMMIT__/docs/it/INSTALLAZIONE.md#aggiornamento).
 
 ## Installation
+
+**With one command** (recommended). On Ubuntu 24.04 / 26.04, also in WSL2:
+
+```sh
+curl -fsSL https://kiradesktop.com/install.sh | sh
+```
+
+On Windows 10 / 11, in PowerShell:
+
+```powershell
+irm https://kiradesktop.com/install.ps1 | iex
+```
+
+With `| sh -s -- --desktop` (on Windows `& ([scriptblock]::Create((irm https://kiradesktop.com/install.ps1))) -Desktop`) you install Kira Desktop without the question; `--terminal` / `-Terminal` installs Kira Terminal. You can read this release's scripts first: [`install.sh`](https://github.com/__REPOSITORY__/releases/download/__TAG__/install.sh) and [`install.ps1`](https://github.com/__REPOSITORY__/releases/download/__TAG__/install.ps1).
+
+**By hand**, with the files below:
 
 | System | Package |
 | --- | --- |

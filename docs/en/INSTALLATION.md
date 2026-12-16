@@ -9,6 +9,90 @@ losing anything. It is meant for people who use Kira and for those who
 administer the installation; the everyday use of the app is described in the
 [User guide](USER_GUIDE.md).
 
+## Installing with one command
+
+The quickest way. On **Ubuntu 24.04 and 26.04** (also in WSL2), in a terminal:
+
+```sh
+curl -fsSL https://kiradesktop.com/install.sh | sh
+```
+
+Without `curl`, `wget -qO- https://kiradesktop.com/install.sh | sh` works too.
+
+On **Windows 10 and 11** (64-bit), in PowerShell:
+
+```powershell
+irm https://kiradesktop.com/install.ps1 | iex
+```
+
+When there is a terminal and Kira is not installed, the command asks which
+edition to install: **Kira Terminal** (the terminal only, the default) or **Kira
+Desktop** (the window and the terminal). Then it downloads the release's
+package, verifies it and installs it; at the end a box recalls `kira`,
+`kira update` and `kira --help` (with Kira Desktop also `kira-desktop`).
+
+The options skip the question:
+
+| Ubuntu | Windows | What it does |
+| --- | --- | --- |
+| `--terminal` | `-Terminal` | Installs Kira Terminal |
+| `--desktop` | `-Desktop` | Installs Kira Desktop |
+| `--yes` | `-Yes` | Answers yes to the questions (for example whether to replace Kira Desktop with Kira Terminal); never skips the verification |
+| `--help` | `-Help` | Shows the help |
+
+On Ubuntu the options go after `sh -s --`; on Windows you pass them like this:
+
+```sh
+curl -fsSL https://kiradesktop.com/install.sh | sh -s -- --desktop
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://kiradesktop.com/install.ps1))) -Desktop
+```
+
+What it does, in short:
+
+- **It checks before downloading**: the system (Ubuntu 24.04 or 26.04 on x86_64,
+  64-bit Windows 10 or 11) and, on Ubuntu, `openssl` (needed for the
+  verification: if it is missing the command stops and says how to install it)
+  and `sudo` (as root it uses `apt` directly).
+- **It downloads from the GitHub release** the files of its own version:
+  `kiradesktop.com/install.sh` and `install.ps1` lead to the scripts of the
+  latest release, and each script downloads the packages of the release it
+  belongs to.
+- **It verifies**: on Ubuntu the Ed25519 signature of `SHA256SUMS` with Kira's
+  key written in the script, and the package's SHA-256 checksum; on Windows the
+  installer's SHA-256 checksum, written in the script when the release is built.
+  If anything does not match it installs nothing and deletes the downloaded files.
+- **It installs**: on Ubuntu with `sudo apt install -y --no-remove`, showing you
+  the exact command before the password; on Windows with the installer for your
+  user, without windows (`/S`) and without administrator rights, in
+  `$env:LOCALAPPDATA\Programs\Kira Terminal` or `…\Kira Desktop`.
+- **With Kira already installed** it keeps your edition: if it is up to date it
+  says so and changes nothing, otherwise it passes to `kira update`. It switches
+  edition only with `--terminal`/`--desktop`, and asks before removing Kira
+  Desktop.
+- **It sends no data**: it only downloads from GitHub. Kira Desktop, once
+  installed, can send the anonymous installation count as when you install it by
+  hand; turn it off in **Settings → Local data → Updates**.
+- It writes in Italian when the system's language is Italian, otherwise in
+  English; with `NO_COLOR` it uses no colours.
+
+**Reading the script first.** The scripts are release files, listed in
+`SHA256SUMS` and so signed like the packages. You can download and read them
+before running them:
+[`install.sh`](https://github.com/antosec00/kira-desktop/releases/latest/download/install.sh) and
+[`install.ps1`](https://github.com/antosec00/kira-desktop/releases/latest/download/install.ps1).
+For example on Ubuntu:
+
+```sh
+curl -fsSLO https://kiradesktop.com/install.sh
+less install.sh
+sh install.sh
+```
+
+If you prefer to do everything by hand, the steps are in the sections below.
+
 ## Requirements and supported platforms
 
 Kira Desktop is a 64-bit (amd64 / x64) desktop application natively available
@@ -508,6 +592,7 @@ Terminal instead of the window (see [User guide](USER_GUIDE.md#kira-terminal)).
 | `kira-desktop doctor` | Queries the service and reports the real state of the resources (including the command confinement available, in `resources.sandbox`) and of every provider; one that is off answers `PROVIDER_DISABLED` without being contacted, and an unavailable one does not hide the others |
 | `kira-desktop service` | Runs the service in the foreground in the terminal, useful to see the logs while you try something |
 | `kira-desktop stop-service` | Stops the running service, but only if it is idle, even when it belongs to another version of Kira; if no service is running it starts none and says so |
+| `kira-desktop stop-service --update` | The same, but refused (`WINDOW_OPEN`) while Kira Desktop is open, as `kira update` is; the installation command uses it before it replaces Kira |
 | `kira-desktop browser-install` | Downloads the Chromium engine of the isolated browser for the selected profile |
 | `kira-desktop rpc database.backup` | Creates a consistent copy of the database and prints its path |
 
