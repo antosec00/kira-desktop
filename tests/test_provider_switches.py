@@ -2,6 +2,8 @@
 
 import json
 import os
+import shutil
+import socket
 import sqlite3
 import tempfile
 from pathlib import Path
@@ -55,6 +57,80 @@ def test_what_is_written_before_the_first_start_is_not_a_trace(tmp_path):
     assert profile_is_new(paths)
     write(paths.config / "ui.json", json.dumps({"anonymous_telemetry": True}))
     assert profile_is_new(paths)
+
+
+def test_what_kira_update_writes_before_the_first_start_is_not_a_trace(tmp_path):
+    # «kira update» (or its notice) as the very first command: the last check, the «updating»
+    # mark, the downloaded package and a download left half way; systemd's stop record.
+    paths = profile(tmp_path)
+    paths.ensure()
+    write(paths.state / "update-check.json", '{"checked_at": 1, "version": "0.48.0", "url": ""}')
+    write(paths.state / "updating.json", '{"pid": 1, "started": "", "at": 1}')
+    write(paths.state / "service-stop.json", '{"result": "exit-code"}')
+    write(paths.data / "updates" / "kira-terminal_0.48.0_ubuntu24.04_amd64.deb", "package")
+    write(paths.data / "updates" / ".kira-terminal_0.48.0_ubuntu24.04_amd64.deb.0123abcd.part", "half")
+    write(paths.data / "updates" / "kira-desktop_0.48.0_windows_amd64_setup.exe", "installer")
+    assert profile_is_new(paths)
+
+
+@pytest.mark.parametrize("trace", [
+    "data/update-check.json", "state/updates/update-check.json", "config/updating.json",
+    "state/.update-check.json.4242", "data/updates/notes.txt", "data/updates/kira-terminal_0.48.0.deb.sig",
+    "data/updates/folder/kira-terminal_0.48.0_ubuntu24.04_amd64.deb", "data/service-stop.json",
+])
+def test_the_same_names_elsewhere_are_traces(tmp_path, trace):
+    paths = profile(tmp_path)
+    paths.ensure()
+    write(tmp_path / trace, "x")
+    assert not profile_is_new(paths)
+
+
+def test_the_downloads_folder_counts_only_as_a_real_folder(tmp_path):
+    paths = profile(tmp_path / "link")
+    paths.ensure()
+    (tmp_path / "elsewhere").mkdir()
+    (paths.data / "updates").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    assert not profile_is_new(paths)
+
+    paths = profile(tmp_path / "file-link")
+    paths.ensure()
+    (paths.data / "updates").mkdir()
+    (paths.data / "updates" / "kira-terminal_0.48.0_ubuntu24.04_amd64.deb").symlink_to(tmp_path / "x.deb")
+    assert not profile_is_new(paths)
+
+    paths = profile(tmp_path / "many")
+    paths.ensure()
+    (paths.data / "updates").mkdir()
+    for number in range(5001):
+        (paths.data / "updates" / f"kira-terminal_0.{number}.0_ubuntu24.04_amd64.deb").touch()
+    assert not profile_is_new(paths)
+
+
+def test_the_window_socket_counts_only_where_the_window_listens():
+    # No XDG_RUNTIME_DIR and no KIRA_HOME: the runtime folder is inside the state folder, and
+    # the window listens there before it starts the service.
+    root = Path(tempfile.mkdtemp(prefix="kps-"))
+    try:
+        paths = Paths(root / "c", root / "d", root / "s", root / "s" / "runtime")
+        paths.ensure()
+        listening = socket.socket(socket.AF_UNIX)
+        try:
+            listening.bind(str(paths.runtime / "window.sock"))
+            assert profile_is_new(paths)
+            other = socket.socket(socket.AF_UNIX)
+            try:
+                other.bind(str(paths.state / "window.sock"))  # not the runtime folder
+                assert not profile_is_new(paths)
+            finally:
+                other.close()
+                (paths.state / "window.sock").unlink()
+        finally:
+            listening.close()
+        (paths.runtime / "window.sock").unlink()
+        write(paths.runtime / "window.sock", "not a socket")
+        assert not profile_is_new(paths)
+    finally:
+        shutil.rmtree(root)
 
 
 @pytest.mark.parametrize("trace", [

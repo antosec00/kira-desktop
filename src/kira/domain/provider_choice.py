@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 from pathlib import Path
 
@@ -29,10 +30,22 @@ SETUP_CHOSEN = "chosen"
 SETUP_UPGRADE = "upgrade"
 SETUP_VALUES = frozenset({SETUP_NEW, SETUP_CHOSEN, SETUP_UPGRADE})
 
-#: Files written before the first real start without any use of Kira: the service's
-#: lock and start log, the random installation identifier of the update check.
+#: Files that a command can write before the service's first start, none of them a use of
+#: Kira: the service's lock and start log, the record of why systemd stopped a service that
+#: had not decided yet, the random installation identifier of the update check, and what
+#: ``kira update`` keeps (the last check, the «updating» mark). Only at the top of their folder.
 _BEFORE_FIRST_START = frozenset({("data", "kira.lock"), ("data", "installation_id"),
-                                 ("state", "service.log"), ("state", "service.previous.log")})
+                                 ("state", "service.log"), ("state", "service.previous.log"),
+                                 ("state", "service-stop.json"),
+                                 ("state", "update-check.json"), ("state", "updating.json")})
+#: ``data/updates``: the packages ``kira update`` and the window download, and their ``.part``
+#: files (:func:`kira.ui.releases.prepare_package`). Only a real folder, holding only files
+#: with those names: never a link, nor a folder inside it.
+_DOWNLOADS = "updates"
+_DOWNLOADED = re.compile(r"\.?kira-(?:desktop|terminal)_[\w.+-]+\.(?:deb|exe)(?:\.[0-9a-f]+\.part)?")
+#: The socket the window listens on before it starts the service (:mod:`kira.domain.ui_instance`),
+#: seen only when the runtime folder lies inside the state folder (no XDG_RUNTIME_DIR, no KIRA_HOME).
+_WINDOW_SOCKET = "window.sock"
 _MAX_ENTRIES = 5000
 _MAX_PREFERENCES_BYTES = 16384
 
@@ -77,11 +90,16 @@ def profile_is_new(paths: Paths) -> bool:
     """True only when the profile holds nothing of an earlier Kira.
 
     Looked at: the config, data and state folders of ``paths`` (``KIRA_HOME`` included).
-    Empty folders, the service's lock and start log, the installation identifier and the
-    installer's ``ui.json`` are not traces. Settings, database, chats, keys and every other
-    file are. Links, unreadable entries and very large profiles count as traces.
+    Not traces, because a command writes them before the service's first start: empty
+    folders, the service's lock, start log and stop record, the installation identifier,
+    the installer's ``ui.json``, what ``kira update`` writes before any start (the last
+    check, the «updating» mark, the packages and ``.part`` files in ``data/updates``) and the
+    window's socket. Each only under its own name, in its own place. Settings, database,
+    chats, keys and every other file are traces. Links, unreadable entries and very large
+    profiles count as traces.
     """
     seen = 0
+    downloads = paths.data / _DOWNLOADS
     for part, root in (("config", paths.config), ("data", paths.data), ("state", paths.state)):
         try:
             info = root.lstat()
@@ -107,12 +125,24 @@ def profile_is_new(paths: Paths) -> bool:
                     if entry.is_symlink():
                         return False
                     if entry.is_dir(follow_symlinks=False):
+                        if folder == downloads:
+                            return False  # nothing kira update writes there is a folder
                         stack.append(Path(entry.path))
+                        continue
+                    if (folder == paths.runtime and entry.name == _WINDOW_SOCKET
+                            and stat.S_ISSOCK(entry.stat(follow_symlinks=False).st_mode)):
                         continue
                 except OSError:
                     return False
                 if folder == root and (part, entry.name) in _BEFORE_FIRST_START:
                     continue
+                if folder == downloads:
+                    try:
+                        downloaded = entry.is_file(follow_symlinks=False)
+                    except OSError:
+                        return False
+                    if downloaded and _DOWNLOADED.fullmatch(entry.name):
+                        continue
                 if part == "config" and folder == root and entry.name == "ui.json":
                     preferences = _read_preferences(Path(entry.path))
                     if preferences is not None and installer_preferences(preferences):
