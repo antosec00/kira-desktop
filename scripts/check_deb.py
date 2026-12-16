@@ -19,6 +19,7 @@ The container is offline except while apt-get runs.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import re
@@ -281,7 +282,14 @@ print(json.dumps({'service_processes':matches,'expected_uid':os.getuid()}))
                    "/tmp/installed_smoke.py"]
         if platform == "xcb":
             command = ["dbus-run-session", "--", "xvfb-run", "--auto-servernum", *command]
-        self.inside(*command, user=True, timeout=75)
+        try:
+            self.inside(*command, user=True, timeout=75)
+        except (RuntimeError, subprocess.TimeoutExpired):
+            # The service's own log says why it did not answer: keep it with the evidence.
+            with contextlib.suppress(RuntimeError, subprocess.TimeoutExpired):
+                self.copy_out(f"{TEST_HOME}/.local/state/kira/service.log",
+                              self.evidence / f"service-{phase}.log")
+            raise
         destination = self.evidence / f"package-{phase}.json"
         self.copy_out(f"{TEST_HOME}/installed-report.json", destination)
         self.copy_out(f"{TEST_HOME}/installed-kira.png", self.evidence / f"package-{phase}.png")
