@@ -226,3 +226,86 @@ def test_a_camera_mpo_photo_is_a_still_jpeg(tmp_path):
     with Image.open(preview(item)) as sent:
         red, _, blue = sent.convert("RGB").getpixel((20, 15))
     assert red > 150 and blue < 80  # the first view
+
+
+# Pictures whose header promises more pixels than Kira reads whole: refused from the header.
+
+def _chunk(kind: bytes, data: bytes) -> bytes:
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def streamed_png(width: int, height: int, *, before_pixels: bytes = b"") -> bytes:
+    """A transparent RGBA PNG written row by row: a few hundred KB for tens of millions of pixels."""
+    compressor = zlib.compressobj(9)
+    row = b"\0" * (1 + width * 4)
+    pixels = b"".join(compressor.compress(row) for _ in range(height)) + compressor.flush()
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", header) + before_pixels + _chunk(b"IDAT", pixels)
+            + _chunk(b"IEND", b""))
+
+
+def exif_chunk(orientation: int) -> bytes:
+    return _chunk(b"eXIf", b"II\x2a\0\x08\0\0\0\x01\0" + struct.pack("<HHIHHI", 0x0112, 3, 1, orientation, 0, 0))
+
+
+def test_a_png_bomb_is_refused_before_any_pixel_is_decoded(tmp_path, monkeypatch):
+    from PIL import Image, ImageFile
+
+    def no_decoding(self, *args, **kwargs):
+        raise AssertionError("pixels decoded before the size was checked")
+
+    monkeypatch.setattr(ImageFile.ImageFile, "load", no_decoding)
+    monkeypatch.setattr(Image.Image, "load", no_decoding)
+    images = ImageAttachments(tmp_path / "image-attachments")
+    # 5800 x 5800 = 33.6 million pixels, also with an EXIF orientation before the pixels.
+    for extra in (b"", exif_chunk(6)):
+        raw = streamed_png(5800, 5800, before_pixels=extra)
+        source = tmp_path / "bomb.png"
+        source.write_bytes(raw)
+        with pytest.raises(KiraError, match="32 million pixels"):
+            images.import_file(str(source))
+        # A picture that arrives from a model goes through the same reader.
+        with pytest.raises(KiraError, match="32 million pixels"):
+            images.import_bytes(raw, "generated.png")
+
+
+def test_kira_leaves_pillows_own_limit_as_it_is(tmp_path, monkeypatch):
+    from PIL import Image
+
+    assert Image.MAX_IMAGE_PIXELS == int(1024 * 1024 * 1024 // 4 // 3)
+    # Kira's limits decide, not Pillow's: a photo above Pillow's limit is still read.
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 10)  # Pillow alone would refuse beyond 20
+    item = ImageAttachments(tmp_path / "image-attachments").import_file(str(make_image(tmp_path / "a.jpg",
+                                                                                       format="JPEG")))
+    assert (item["width"], item["height"]) == (12, 8)
+
+
+def test_a_png_is_sent_as_the_window_shows_it_without_turning_by_exif(tmp_path):
+    from PySide6.QtGui import QImageReader
+
+    source = tmp_path / "turned.png"
+    source.write_bytes(streamed_png(64, 40, before_pixels=exif_chunk(6)))
+    reader = QImageReader(str(source))
+    reader.setAutoTransform(True)  # how the window reads a picture
+    shown = reader.read()
+    item = ImageAttachments(tmp_path / "image-attachments").import_file(str(source))
+    assert (item["width"], item["height"]) == (shown.width(), shown.height()) == (64, 40)
+
+
+def test_a_png_with_a_colour_profile_beyond_pillows_bound_is_read_without_it(tmp_path):
+    profile = b"Kira\0\0" + zlib.compress(b"\0" * (2 * 1024 * 1024), 9)  # 2 MB once unpacked
+    source = tmp_path / "large-profile.png"
+    source.write_bytes(streamed_png(30, 20, before_pixels=_chunk(b"iCCP", profile)))
+    item = ImageAttachments(tmp_path / "image-attachments").import_file(str(source))
+    assert (item["width"], item["height"]) == (30, 20)
+
+
+def test_a_gif_with_a_huge_screen_is_called_an_image(tmp_path):
+    # A 1x1 GIF whose logical screen says 65535 x 65535.
+    gif = (b"GIF89a" + struct.pack("<HH", 65535, 65535) + b"\x80\0\0" + b"\0\0\0\xff\xff\xff"
+           + b",\0\0\0\0\x01\0\x01\0\0" + b"\x02\x02\x44\x01\0" + b";")
+    source = tmp_path / "screen.gif"
+    source.write_bytes(gif)
+    with pytest.raises(KiraError) as refused:
+        ImageAttachments(tmp_path / "image-attachments").import_file(str(source))
+    assert image_attachments.WHOLE_PIXELS in str(refused.value) and "photo" not in str(refused.value)

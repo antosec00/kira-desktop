@@ -266,3 +266,28 @@ async def test_the_editor_recomposes_a_reduced_photo_at_its_saved_size(app, tmp_
     for x, y in ((10, 10), (width - 10, height - 10), (width - 10, 10)):
         assert color(full, x, y) == color(original, x, y), (x, y)
     assert color(full, width // 2, height // 2)[2] > 150
+
+
+def test_a_noisy_photo_without_transparency_keeps_its_size_as_rgb(tmp_path):
+    """A photo is saved as RGB: no alpha channel to weigh it down, so it keeps a larger side.
+
+    The byte target lies between the photo's RGB and RGBA PNG: an RGBA copy would have to
+    be reduced (with Qt, the 0.46.0 kept a 54 MP phone photo at 2560 px; RGBA alone made it 2048).
+    """
+    import io
+
+    from PIL import Image
+
+    picture = photo(1600, 1200, 40)
+    source = write(tmp_path / "noisy.png", picture)
+    decoded, _, _ = _read(source.read_bytes(), photo=True)
+    rgb = len(_png(decoded)[0])
+    with Image.open(source) as opened:
+        heavier = io.BytesIO()
+        opened.convert("RGBA").save(heavier, "PNG")
+    assert rgb < len(heavier.getvalue()) and rgb >= image_attachments.MIN_IMAGE_BYTES
+    limit = (rgb + len(heavier.getvalue())) // 2
+    item = ImageAttachments(tmp_path / "cache").import_file(str(source), limit)
+    assert (item["width"], item["height"]) == (1600, 1200) and item["bytes"] == rgb <= limit
+    with Image.open(saved(item)) as sent:
+        assert sent.mode == "RGB"

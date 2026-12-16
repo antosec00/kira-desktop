@@ -21,7 +21,7 @@ import zlib
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
+from PIL import GifImagePlugin, Image, ImageCms, ImageOps, JpegImagePlugin, PngImagePlugin, WebPImagePlugin
 
 from kira.domain.contracts import Json, KiraError
 
@@ -44,8 +44,6 @@ FIT_SIDES = (4096, 3072, 2560, 2048, 1536, 1024, 768, 512)
 #: Below this many pixels a picture is encoded at once; above, a few tiles estimate it first.
 ESTIMATE_PIXELS = 2_000_000
 SUPPORTED_FORMATS = frozenset({b"png", b"jpeg", b"webp", b"gif"})
-#: The only decoders Pillow may use here; a JPEG with extra pictures (MPF) opens as MPO.
-PILLOW_FORMATS = ("PNG", "JPEG", "WEBP", "GIF")
 FORMAT_NAMES = {"PNG": b"png", "JPEG": b"jpeg", "MPO": b"jpeg", "WEBP": b"webp", "GIF": b"gif"}
 ORIENTATION_TAG = 0x0112
 #: Brands of the HEIF container (HEIC photos of iPhones), which Kira cannot read here.
@@ -67,9 +65,19 @@ CHANGED = "The image changed while being read; attach it again"
 UNREADABLE = "The image cannot be opened or saved as a private regular file"
 
 _SRGB = ImageCms.createProfile("sRGB")
-# Pillow refuses a picture larger than twice this before reading its pixels; Kira's own limits
-# (MAX_PIXELS, MAX_PHOTO_PIXELS) are checked first and are lower.
-Image.MAX_IMAGE_PIXELS = MAX_PHOTO_PIXELS
+#: Pillow's reader of each format, called directly: it reads the header and no pixel. Not
+#: ``Image.open``, whose own limit (Image.MAX_IMAGE_PIXELS, left as Pillow sets it for the
+#: whole process) would refuse the large JPEG photos Kira reads already reduced; Kira's own,
+#: lower limits are checked right after, before anything is decoded.
+_OPENERS = {
+    b"png": PngImagePlugin.PngImageFile,
+    b"jpeg": JpegImagePlugin.jpeg_factory,
+    b"webp": WebPImagePlugin.WebPImageFile,
+    b"gif": GifImagePlugin.GifImageFile,
+}
+#: PNG chunks Kira never passes on; dropped to read a picture whose metadata Pillow refuses
+#: (a colour profile or a text over its 1 MB bound), as Qt read it.
+_PNG_METADATA = frozenset({b"iCCP", b"zTXt", b"iTXt", b"tEXt"})
 
 
 def _error(message: str) -> KiraError:
@@ -171,8 +179,15 @@ def _format(raw: bytes) -> bytes:
     return b""
 
 
-def _orientation(image: Image.Image) -> int:
-    """The EXIF orientation of a picture (1: as stored), whatever container carries it."""
+def _orientation(image: Image.Image, format_: bytes) -> int:
+    """The EXIF orientation of a JPEG photo (1: as stored); other formats are shown as stored.
+
+    Kira Desktop's window shows a picture as Qt reads it: Qt turns a JPEG by its EXIF
+    orientation and leaves PNG, WebP and GIF as stored, so the model gets the same picture.
+    A JPEG's EXIF comes with its header (APP1): reading it decodes no pixel.
+    """
+    if format_ != b"jpeg" or not image.info.get("exif"):
+        return 1
     try:
         value = image.getexif().get(ORIENTATION_TAG, 1)
     except (OSError, ValueError, SyntaxError, struct.error, TypeError):
@@ -229,6 +244,45 @@ def _to_srgb(image: Image.Image) -> Image.Image:
     return converted
 
 
+def _without_png_metadata(raw: bytes) -> bytes:
+    """The PNG without its colour profile and text chunks (the container is already checked)."""
+    parts, position = [raw[:8]], 8
+    while position + 12 <= len(raw):
+        length = int.from_bytes(raw[position:position + 4], "big")
+        end = position + length + 12
+        if raw[position + 4:position + 8] not in _PNG_METADATA:
+            parts.append(raw[position:end])
+        position = end
+    return b"".join(parts)
+
+
+def _open(raw: bytes, format_: bytes) -> Image.Image:
+    """Pillow's image of ``raw`` with its header read and no pixel decoded."""
+    attempts = [raw]
+    if format_ == b"png":
+        attempts.append(_without_png_metadata(raw))
+    for attempt, data in enumerate(attempts):
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+                image = _OPENERS[format_](io.BytesIO(data))
+        except Image.DecompressionBombError as exc:
+            # A frame beyond Pillow's own limit (GIF): an image, not a photo.
+            raise _error(WHOLE_PIXELS) from exc
+        except ValueError as exc:
+            # A colour profile or text beyond Pillow's bound: read again without them.
+            if attempt + 1 < len(attempts):
+                continue
+            raise _error(UNDECODABLE) from exc
+        except (OSError, SyntaxError, IndexError, struct.error, EOFError, TypeError, KeyError) as exc:
+            raise _error(UNDECODABLE) from exc
+        if FORMAT_NAMES.get(str(image.format or "")) != format_:
+            image.close()
+            raise _error(UNDECODABLE)
+        return image
+    raise _error(UNDECODABLE)
+
+
 def _read(raw: bytes, *, photo: bool = False) -> tuple[Image.Image, int, int]:
     """Decode one complete still image into sRGB pixels, refusing anything else.
 
@@ -240,51 +294,44 @@ def _read(raw: bytes, *, photo: bool = False) -> tuple[Image.Image, int, int]:
     if format_ not in SUPPORTED_FORMATS:
         raise _error(HEIF_PHOTO if _heif(raw) else NOT_AN_IMAGE)
     _check_container(raw, format_)
-    with warnings.catch_warnings():
-        # Kira's own limits below decide; Pillow's warning about large pictures is not a refusal.
-        warnings.simplefilter("ignore", Image.DecompressionBombWarning)
-        try:
-            image = Image.open(io.BytesIO(raw), formats=PILLOW_FORMATS)
-        except Image.DecompressionBombError as exc:
-            raise _error(TOO_MANY_PIXELS) from exc
-        except (UnidentifiedImageError, OSError, ValueError, SyntaxError, struct.error, EOFError,
-                TypeError) as exc:
-            raise _error(UNDECODABLE) from exc
-        if FORMAT_NAMES.get(str(image.format or "")) != format_:
-            image.close()
-            raise _error(UNDECODABLE)
-        # The size as seen: a quarter turn of the EXIF orientation swaps the sides.
+    image = _open(raw, format_)
+    try:
+        # Kira's limits, from the header alone: no pixel has been decoded yet. A quarter turn
+        # does not change how many pixels there are.
         stored_width, stored_height = image.size
-        turned = _orientation(image) in {5, 6, 7, 8}
-        width, height = (stored_height, stored_width) if turned else (stored_width, stored_height)
-        if width <= 0 or height <= 0:
+        if stored_width <= 0 or stored_height <= 0:
             raise _error(UNDECODABLE)
-        if width * height > MAX_PIXELS:
+        if stored_width * stored_height > MAX_PIXELS:
             if not photo:
                 raise _error("The image has invalid dimensions or exceeds 32 million pixels")
             if format_ != b"jpeg":
                 raise _error(WHOLE_PIXELS)
-            if width * height > MAX_PHOTO_PIXELS:
+            if stored_width * stored_height > MAX_PHOTO_PIXELS:
                 raise _error(TOO_MANY_PIXELS)
             # The JPEG decoder scales by 1/2, 1/4 or 1/8 while it reads: no full-size buffer.
-            step = next(step for step in (2, 4, 8) if -(-width // step) * -(-height // step) <= MAX_PIXELS)
+            step = next(step for step in (2, 4, 8)
+                        if -(-stored_width // step) * -(-stored_height // step) <= MAX_PIXELS)
             image.draft(image.mode, (-(-stored_width // step), -(-stored_height // step)))
         # Only the formats that animate have frames; a JPEG's extra pictures (MPF) are not frames.
         if format_ != b"jpeg" and getattr(image, "is_animated", False):
             raise _error(ANIMATED)
+        # The size as seen: a quarter turn of the EXIF orientation swaps the sides.
+        orientation = _orientation(image, format_)
+        turned = orientation in {5, 6, 7, 8}
+        width, height = (stored_height, stored_width) if turned else (stored_width, stored_height)
         try:
             image.load()
             if image.width <= 0 or image.height <= 0 or image.width * image.height > MAX_PIXELS:
                 raise _error("The decoded image exceeds the pixel limit")
-            upright = ImageOps.exif_transpose(image) if _orientation(image) != 1 else image
+            upright = ImageOps.exif_transpose(image) if orientation != 1 else image
             decoded = _to_srgb(upright)
         except KiraError:
             raise
         except (OSError, ValueError, SyntaxError, struct.error, EOFError, TypeError, MemoryError,
                 Image.DecompressionBombError) as exc:
             raise _error(UNDECODABLE) from exc
-        finally:
-            image.close()
+    finally:
+        image.close()
     if width != height and (width > height) != (decoded.width > decoded.height):
         width, height = height, width  # a reader that reported the size before turning it
     return decoded, max(width, decoded.width), max(height, decoded.height)
@@ -322,9 +369,13 @@ def _png(decoded: Image.Image, max_side: int = 0) -> tuple[bytes, int, int]:
     width, height = decoded.width, decoded.height
     # A new image copies sRGB pixels, not text chunks, EXIF, ICC profiles or comments.
     # The orientation was applied while decoding, so the picture is already upright.
+    # A picture without transparency is saved as RGB: a quarter fewer bytes to compress, so a
+    # photo fits its byte target at the same size as before.
     try:
-        pixels = decoded if decoded.mode == "RGBA" else decoded.convert("RGBA")
-        normalized = Image.frombytes("RGBA", (width, height), pixels.tobytes())
+        opaque = decoded.mode != "RGBA" or decoded.getchannel("A").getextrema() == (255, 255)
+        mode = "RGB" if opaque else "RGBA"
+        pixels = decoded if decoded.mode == mode else decoded.convert(mode)
+        normalized = Image.frombytes(mode, (width, height), pixels.tobytes())
         output = io.BytesIO()
         normalized.save(output, "PNG")
     except (MemoryError, ValueError, OSError) as exc:

@@ -92,12 +92,14 @@ async def chat(service, project, backend: str = "kira_cloud"):
         "project_id": project["id"], "backend": backend, "model": "nano-banana-3", "settings": {}}))["session"]
 
 
-async def turn(service, session, prompt: str, request_id: str, **extra):
+async def turn(service, session, prompt: str, request_id: str, *, wait: float = 10, **extra):
+    """One turn to its end. ``wait`` bounds it: a photo of 12 MP is recomposed at full size,
+    seconds of work that a busy computer (the whole suite) can stretch several times over."""
     result = await service.dispatch("run.start", {"session_id": session["id"], "prompt": prompt,
                                                   "request_id": request_id, "mode": "execute", **extra})
     task = service.tasks.get(result["run"]["id"])
     if task:
-        await asyncio.wait_for(asyncio.shield(task), 10)
+        await asyncio.wait_for(asyncio.shield(task), wait)
     finished = service.store.one("runs", result["run"]["id"])
     assert finished["state"] == "completed", finished.get("error")
     return result["run"]
@@ -531,7 +533,7 @@ async def test_a_large_photo_goes_to_the_model_reduced_and_is_recomposed_at_full
     answer = answer_like(decoded(private(service, reduced["id"]).read_bytes()), 864, 1152,
                          recolor=QRect(668, 924, 200, 200))
     backend.queued = [png(answer)]
-    run = await turn(service, session, "Seleziona — un vaso blu", "large-select",
+    run = await turn(service, session, "Seleziona — un vaso blu", "large-select", wait=120,
                      attachments=[reduced["id"], highlight["id"]], image_edit=edit)
     sent = backend.received[-1]
     assert [(image.width(), image.height()) for image in sent] == [(1536, 2048), (1536, 2048)]
@@ -553,7 +555,7 @@ async def test_a_large_photo_goes_to_the_model_reduced_and_is_recomposed_at_full
     (copy,) = described["attachments"]
     assert described["image_edit"] == {"tool": "describe", "source": photo["id"], "reduced": copy["id"]}
     backend.queued = [png(scene(864, 1152))]
-    await turn(service, session, "Descrivi — più luce", "large-describe", attachments=[copy["id"]],
+    await turn(service, session, "Descrivi — più luce", "large-describe", wait=120, attachments=[copy["id"]],
                image_edit=described["image_edit"])
     assert [(image.width(), image.height()) for image in backend.received[-1]] == [(1536, 2048)]
 
@@ -577,16 +579,17 @@ async def test_transparent_noisy_and_narrow_photos(app, tmp_path):
     kept = decoded(private(service, answer_of(service, run)["id"]).read_bytes())
     assert kept.pixelColor(10, 10).alpha() == 0 and kept.pixelColor(160, 120).alpha() == 255
 
-    # A photo full of noise, close to the 8 MiB of an attachment: the edit's pictures are
-    # reduced until they fit, the recomposed answer keeps the photo's size.
-    noise = QImage(1500, 1380, QImage.Format.Format_RGB32)
+    # A photo full of noise, close to the 8 MiB of an attachment (saved as RGB, without the
+    # alpha channel it does not need): the edit's pictures are reduced until they fit, the
+    # recomposed answer keeps the photo's size.
+    noise = QImage(1600, 1480, QImage.Format.Format_RGB32)
     noise.fill(QColor(0, 0, 0))
     bits = memoryview(noise.bits())
     bits[:] = os.urandom(len(bits))
     noisy = noise.convertToFormat(QImage.Format.Format_RGB32)
     big = await attach(service, photo_file(tmp_path, noisy, "rumore.png"))
     assert 6 * 1024 * 1024 < big["bytes"] <= 8 * 1024 * 1024
-    zone = [{"mode": "paint", "size": 200, "points": [[750, 690]]}]
+    zone = [{"mode": "paint", "size": 200, "points": [[800, 740]]}]
     prepared = await service.dispatch("image_edit.prepare", {
         "session_id": session["id"], "source": big["id"], "tool": "erase", "strokes": zone})
     sent = prepared["attachments"]
@@ -598,7 +601,7 @@ async def test_transparent_noisy_and_narrow_photos(app, tmp_path):
                      image_edit=prepared["image_edit"])
     result = answer_of(service, run)
     full = decoded(Path(result["path"]).read_bytes())
-    assert (full.width(), full.height()) == (1500, 1380)
+    assert (full.width(), full.height()) == (1600, 1480)
     # Noise everywhere: outside the zone the model's soft copy differs, so Kira keeps its picture
     # or the recomposed one; either way the answer is saved and nothing is lost.
     assert result["edit"]["outcome"] in {"recomposed", "model_image"}
