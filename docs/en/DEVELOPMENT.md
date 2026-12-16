@@ -88,6 +88,12 @@ service with `stop-service` before switching checkout. The `uv.lock` lock is
 the authority on dependencies: ordinary work on the interface requires
 updating neither the dependencies nor the operating system.
 
+A copy of the sources is Kira Desktop when PySide6 and Playwright are there,
+otherwise Kira Terminal alone; `KIRA_EDITION=terminal` (or `desktop`) chooses
+it by hand, to try the edition without the window. An installation always
+follows the `edition` file next to its launcher. `kira rpc hello` shows the
+edition and folder of the running service.
+
 Never copy credentials or personal content into test fixtures.
 [Installation](INSTALLATION.md) describes profiles, backups and upgrades.
 

@@ -43,6 +43,7 @@ WebAssembly descritto più avanti.
 | PyJWT | MIT | Gestione dei token dei provider diretti |
 | cryptography | Apache-2.0 oppure BSD-3-Clause | Validazione delle firme; include le note delle librerie crittografiche incluse nel wheel |
 | CFFI | MIT-0 | Dipendenza di cryptography |
+| Pillow 13.0.0 | MIT-CMU | Legge, raddrizza, converte in sRGB e riduce le immagini allegate, in Kira Desktop e in Kira Terminal da sola; i wheel incorporano librerie native (libjpeg-turbo, libpng, libwebp, zlib, LittleCMS, FreeType, HarfBuzz e altre) con licenze permissive, i cui testi sono in `packaging/licenses/Pillow-13.0.0-linux-wheels.txt` e `Pillow-13.0.0-windows-wheels.txt` |
 | pycparser | BSD-3-Clause | Dipendenza di CFFI |
 | Playwright 1.64.0 | Apache-2.0 | Pilota il browser isolato di Kira; il wheel contiene anche il driver upstream e le sue note |
 | pyee | MIT | Dipendenza di Playwright |

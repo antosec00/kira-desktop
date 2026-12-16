@@ -237,6 +237,53 @@ screen, go through a pipe, for example `kira -p "request" | cat`. With
 `--json` control characters are written as `\u…`: whoever reads the JSON gets
 the same characters.
 
+### Kira Terminal alone
+
+Kira Terminal can also be installed alone, without the window: for example on a
+server, in WSL without a graphical session, or on a computer you use over SSH.
+On Ubuntu 24.04 and 26.04 it is the `kira-terminal` package
+(`kira-terminal_ubuntu24.04_amd64.deb` or `kira-terminal_ubuntu26.04_amd64.deb`),
+on Windows the installer `kira-terminal_<version>_windows_amd64_setup.exe`, for
+your user, with a **Kira Terminal** entry in the Start menu. It opens with
+`kira`; there is no `kira-desktop` command.
+
+It has the same service, the same projects, chats, permissions and Kira tools on
+files and commands, image attachments and the providers: Kira Cloud, Kira
+Local (preview), Codex, Claude Code, the providers with a key and the others.
+Kira Cloud signs in from the browser, also on another device (the address shows
+in the terminal, useful over SSH), or with **Use a Console token**; Codex also
+with a code. Keys stay in files only your user can read. `kira -p`,
+`kira doctor` (service and providers), `kira rpc` and `kira stop-service` are
+there too.
+
+The window is not there, nor what lives in the window: the icon next to the
+clock and the start with the computer, Kira Spotlight, Kira's browser and
+Computer, Studio, the Canvas with its previews and picture editing. Kira knows
+it and does not offer them; if you ask for them (for example `kira --window`,
+`kira spotlight`, `/spotlight` or `/editor`) it answers with one line saying
+they are only in Kira Desktop.
+
+Kira Desktop includes Kira Terminal too. To switch from one edition to the
+other, install the other one: on Ubuntu the two packages exclude each other, so
+`apt` offers to remove the installed one; on Windows use the other edition's
+installer. Profile, projects, chats and sign-ins stay, because they live in your
+data folder and not in the program's. If the previous edition's service is
+still running and idle, Kira stops it and starts its own; if it is working,
+Kira says so: when it has finished, stop it with `kira stop-service`.
+
+**Updating.** At start Kira Terminal checks, at most once a day, whether there
+is a new version and says so in one line; it follows the window's **Check for
+updates at launch and every day** setting, and a version skipped in the window
+is not announced. `/update` checks right away; `/update off` and `/update on`
+turn the check off or on again. `kira update` downloads the file for your
+edition and system and verifies its signature and checksum: if the check fails
+it installs nothing. On Ubuntu it shows the exact command
+(`sudo apt install --no-remove <file>`) and runs it only after you confirm,
+once it has stopped the service if it is idle; without an interactive terminal
+or without `sudo` it only prints the commands to run. On Windows, after you
+confirm, it starts the verified installer. `kira update` works for Kira
+Desktop too.
+
 ### Choosing providers at the first start
 
 In a new installation every provider is off and Kira contacts none of them. At

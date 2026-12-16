@@ -204,12 +204,18 @@ browser frame is discarded.
 
 ### Handshake
 
-`hello {}` → `{version, app_version, capabilities, pid, process_started}`. The
+`hello {}` → `{version, app_version, edition, root, capabilities, pid,
+process_started}`. The
 GUI sends it first and refuses to continue if `app_version` does not match its
 own. `pid` and `process_started` (the process start time given by the system,
 in an opaque format to compare only for equality) identify the service
 process: with the pair, and never with the `pid` alone, the GUI recognizes
 that this service is still alive even after the number is reused.
+`edition` is `desktop` (Kira Desktop) or `terminal` (Kira Terminal alone) and
+`root` is the folder the service runs from: the installation folder, with the
+`edition` file next to the launcher, or the `src` folder of a copy of the
+sources. A client of the same version but of another edition or another
+folder treats the service like one of another version (see §8).
 `restart_notice` (`{reason, stopped_at, run_ids}`) is present only when systemd
 restarted the service on its own after a stop nobody asked for: `reason` is
 `out_of_memory` or `unexpected` and `run_ids` lists the runs that stop
@@ -218,8 +224,13 @@ interrupted; those still open at the start also have `outcome.service_stop`. The
 `workspaces`, `desktop_actions`, `diagnostics`, `teams`, `input_questions`,
 `workbench`, `prompt_queue`, `run_modes`, `chat_goals`, `autonomous_goals`,
 `provider_continuity`, `image_attachments`, `embedded_browser`,
+`image_editor`, `ambient_spotlight`, `interactive_canvas`,
 `project_research`, `knowledge`, `project_tools`, `personalized_souls`,
-`os_sandbox`, `shadow_checkpoints`, `semantic_code_index`). On the Windows TCP
+`os_sandbox`, `shadow_checkpoints`, `semantic_code_index`). In Kira Terminal
+alone `embedded_browser`, `image_editor`, `ambient_spotlight` and
+`interactive_canvas` are `false` and the Studio flags are missing: the requests
+that use them (browser, Studio, `image_edit.prepare`) answer `DESKTOP_ONLY`.
+On the Windows TCP
 transport `hello` follows the `auth` frame described in §1. `os_sandbox` is
 `true` only when the system can really confine a command (Landlock verified
 with a trial process, or a usable Bubblewrap); the detail is in
@@ -992,7 +1003,12 @@ configuration and events, peer UID verification).
   protocol is still listening, bootstrap requests `service.shutdown` and, when
   the service is idle, replaces it with the current version's service; if the
   running service replies `BUSY` because work is still active, that work is
-  preserved and startup reports the mismatch. To upgrade by hand, follow
+  preserved and startup reports the mismatch. The same holds for a service of
+  the same version but of another edition or another folder (a different
+  `edition` or `root` in `hello`), for example after switching from Kira
+  Desktop to Kira Terminal alone: also when the previous folder is gone. A
+  service that does not state `edition` and `root` is from an earlier version
+  and is recognized by its version. To upgrade by hand, follow
   [Installation](INSTALLATION.md#upgrading): finish the work, pause the queue,
   close the browser, make the backup, close the GUI, stop the service with
   `kira-desktop stop-service`, upgrade and restart. Updating from Kira calls
