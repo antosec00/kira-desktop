@@ -14,8 +14,14 @@
 # it; downloads the installer of this release's tag into a private temporary folder; checks its
 # SHA-256 against the checksum written here (Get-FileHash); runs it for the current user only,
 # silently (/S), without administrator rights. With Kira already installed it keeps that edition
-# and passes to `kira update`. It sends no data anywhere: it only downloads from GitHub. It never
-# closes the PowerShell window it runs in. Everything is in functions and the last lines run them.
+# and updates it: in a console and without -Yes it passes to `kira update` (from the version that
+# has it), otherwise it updates it itself the same way. It sends no data anywhere: it only
+# downloads from GitHub. It never closes the PowerShell window it runs in.
+#
+# The whole script is one script block, run with the options it was given (@args): with
+# irm | iex nothing of it stays in the person's session, neither functions nor variables (their
+# $Yes or $Help keep their values), and the TLS setting it may widen goes back as it was.
+& {
 param(
   [switch]$Terminal,
   [switch]$Desktop,
@@ -39,7 +45,7 @@ $KiraHasUpdate = '0.47.0'
 # (the published file writes them as \uXXXX, read back with [regex]::Unescape).
 function Get-KiraTexts {
   $it = @{
-    usage = "Installa Kira {0} su Windows 10 o 11 (64 bit), solo per il tuo utente.`n`nUso:  & ([scriptblock]::Create((irm https://kiradesktop.com/install.ps1))) [opzioni]`n`n  -Terminal   Kira Terminal: solo il terminale (è la scelta di serie)`n  -Desktop    Kira Desktop: la finestra e il terminale`n  -Yes        risponde sì alle domande (non salta mai la verifica)`n  -Help       questo aiuto`n`nCon Kira già installata tiene la tua edizione e passa a «kira update»."
+    usage = "Installa Kira {0} su Windows 10 o 11 (64 bit), solo per il tuo utente.`n`nUso:  & ([scriptblock]::Create((irm https://kiradesktop.com/install.ps1))) [opzioni]`n`n  -Terminal   Kira Terminal: solo il terminale (è la scelta di serie)`n  -Desktop    Kira Desktop: la finestra e il terminale`n  -Yes        risponde sì alle domande (non salta mai la verifica)`n  -Help       questo aiuto`n`nCon Kira già installata tiene la tua edizione e la aggiorna: in una console passa a «kira update» (dalla 0.47.0); senza console o con -Yes la aggiorna lo script, con la stessa verifica."
     two_editions = 'Scegli -Terminal oppure -Desktop, non tutte e due.'
     template = "Questo è lo stampo dello script, senza versione né impronte: usa quello della release."
     bad_test_server = 'KIRA_INSTALL_TEST_SERVER accetta solo http://127.0.0.1:PORTA (prove sul proprio computer).'
@@ -63,12 +69,13 @@ function Get-KiraTexts {
     installer_cancelled = "L'installazione è stata annullata."
     installer_failed = "L'installazione non è riuscita: se Kira è aperta, chiudila e riprova."
     installer_code = "Il programma di installazione si è fermato (codice {0})."
+    installer_refused = "Il programma di installazione non ha sostituito Kira Desktop (codice 3)."
     install_check_failed = "Il programma di installazione ha finito, ma {0} {1} non risulta installata."
     nothing_changed = 'Non ho cambiato nulla.'
     uptodate = '{0} {1} è già installata ed è aggiornata.'
     newer = '{0} {1} è già installata, più recente di questa ({2}).'
     will_update = '{0} {1} è installata: la aggiorno alla {2}.'
-    with_kira_update = '{0} {1} è installata: la aggiorno con «kira update».'
+    with_kira_update = '{0} {1} è installata: per aggiornarla passo a «kira update».'
     desktop_has_terminal = 'Kira Desktop {0} è già installata e comprende già Kira Terminal: scrivi kira in un terminale.'
     replace_question = 'Vuoi sostituire Kira Desktop con la sola Kira Terminal? La finestra di Kira non ci sarà più; progetti, chat, impostazioni e accessi restano dove sono.'
     replace_yes = 'Sostituisci Kira Desktop con Kira Terminal'
@@ -88,11 +95,14 @@ function Get-KiraTexts {
     c_start = 'per iniziare'
     c_update = 'per aggiornarla'
     c_help = 'tutti i comandi'
-    count_line = "Kira Desktop può inviare il conteggio anonimo delle installazioni (un identificativo casuale, la versione, il sistema e il tipo di installazione): lo spegni in Impostazioni → Dati locali → Aggiornamenti."
+    count_line = "Quando cerca gli aggiornamenti (all'avvio e ogni giorno) Kira Desktop invia statistiche anonime di versione (un identificativo casuale, la versione, il sistema e il tipo di installazione): le spegni in Impostazioni → Dati locali → Aggiornamenti → «Statistiche anonime di versione»."
     interrupted = 'Interrotto: ho cancellato il file scaricato.'
+    interrupted_running = 'Interrotto: il programma di installazione era già partito e finisce da solo. In una nuova finestra di PowerShell «kira --version» dice quale versione è installata.'
+    unexpected = 'Errore imprevisto: {0}'
+    unexpected_changed = 'Il programma di installazione era già partito: in una nuova finestra di PowerShell «kira --version» dice quale versione è installata.'
   }
   $en = @{
-    usage = "Installs Kira {0} on 64-bit Windows 10 or 11, for your user only.`n`nUsage:  & ([scriptblock]::Create((irm https://kiradesktop.com/install.ps1))) [options]`n`n  -Terminal   Kira Terminal: the terminal only (the default)`n  -Desktop    Kira Desktop: the window and the terminal`n  -Yes        answers yes to the questions (never skips the verification)`n  -Help       this help`n`nWith Kira already installed it keeps your edition and passes to ""kira update""."
+    usage = "Installs Kira {0} on 64-bit Windows 10 or 11, for your user only.`n`nUsage:  & ([scriptblock]::Create((irm https://kiradesktop.com/install.ps1))) [options]`n`n  -Terminal   Kira Terminal: the terminal only (the default)`n  -Desktop    Kira Desktop: the window and the terminal`n  -Yes        answers yes to the questions (never skips the verification)`n  -Help       this help`n`nWith Kira already installed it keeps your edition and updates it: in a console it passes to ""kira update"" (from 0.47.0); without a console or with -Yes the script updates it, with the same verification."
     two_editions = 'Choose -Terminal or -Desktop, not both.'
     template = 'This is the template of the script, without version or checksums: use the one of the release.'
     bad_test_server = 'KIRA_INSTALL_TEST_SERVER only accepts http://127.0.0.1:PORT (tests on your own computer).'
@@ -116,12 +126,13 @@ function Get-KiraTexts {
     installer_cancelled = 'The installation was cancelled.'
     installer_failed = 'The installation failed: if Kira is open, close it and try again.'
     installer_code = 'The installer stopped (code {0}).'
+    installer_refused = 'The installer did not replace Kira Desktop (code 3).'
     install_check_failed = 'The installer finished, but {0} {1} is not installed.'
     nothing_changed = 'Nothing was changed.'
     uptodate = '{0} {1} is already installed and up to date.'
     newer = '{0} {1} is already installed, newer than this one ({2}).'
     will_update = '{0} {1} is installed: updating it to {2}.'
-    with_kira_update = '{0} {1} is installed: updating it with "kira update".'
+    with_kira_update = '{0} {1} is installed: passing to "kira update" to update it.'
     desktop_has_terminal = 'Kira Desktop {0} is already installed and already comprises Kira Terminal: type kira in a terminal.'
     replace_question = "Do you want to replace Kira Desktop with Kira Terminal alone? Kira's window will be gone; projects, chats, settings and sign-ins stay where they are."
     replace_yes = 'Replace Kira Desktop with Kira Terminal'
@@ -141,57 +152,66 @@ function Get-KiraTexts {
     c_start = 'to start'
     c_update = 'to update it'
     c_help = 'every command'
-    count_line = 'Kira Desktop can send the anonymous installation count (a random identifier, the version, the system and the installation type): turn it off in Settings → Local data → Updates.'
+    count_line = 'When it checks for updates (at start and every day) Kira Desktop sends anonymous version statistics (a random identifier, the version, the system and the installation type): turn them off in Settings → Local data → Updates → "Anonymous version statistics".'
     interrupted = 'Interrupted: I deleted the downloaded file.'
+    interrupted_running = 'Interrupted: the installer had already started and finishes on its own. In a new PowerShell window "kira --version" says which version is installed.'
+    unexpected = 'Unexpected error: {0}'
+    unexpected_changed = 'The installer had already started: in a new PowerShell window "kira --version" says which version is installed.'
   }
   if ((Get-UICulture).TwoLetterISOLanguageName -eq 'it') { return $it }
   return $en
 }
 # ------------------------------------------------------------------------------- end of texts
 
+# What the script keeps while it runs: in this script block's scope, gone when it ends.
+$Kira = @{
+  Texts = $null; Color = $false; Modern = $false; Live = $false; Ok = ''; Err = ''; Box = @(); Bar = ''
+  Dot = ''; Spin = @(); Changed = $false; Done = $false
+}
+
 function Get-KiraText([string]$Key, [object[]]$Values = @()) {
-  $text = [regex]::Unescape($script:KiraTexts[$Key])
+  $text = [regex]::Unescape($Kira.Texts[$Key])
   if ($Values.Count -gt 0) { return ($text -f $Values) }
   return $text
 }
 
 function Initialize-KiraLook {
-  $script:KiraColor = -not $env:NO_COLOR -and -not [Console]::IsOutputRedirected
+  $Kira.Color = -not $env:NO_COLOR -and -not [Console]::IsOutputRedirected
   # Windows Terminal draws every sign; the classic console the ones of its fonts.
-  $script:KiraModern = [bool]$env:WT_SESSION
-  if ($script:KiraModern) {
-    $script:KiraOk = [string][char]0x2713; $script:KiraErr = [string][char]0x2717
-    $script:KiraBox = @([char]0x256D, [char]0x256E, [char]0x2570, [char]0x256F, [char]0x2500, [char]0x2502)
-    $script:KiraBar = [string][char]0x2501
+  $Kira.Modern = [bool]$env:WT_SESSION
+  if ($Kira.Modern) {
+    $Kira.Ok = [string][char]0x2713; $Kira.Err = [string][char]0x2717
+    $Kira.Box = @([char]0x256D, [char]0x256E, [char]0x2570, [char]0x256F, [char]0x2500, [char]0x2502)
+    $Kira.Bar = [string][char]0x2501
   } else {
-    $script:KiraOk = [string][char]0x221A; $script:KiraErr = [string][char]0x00D7
-    $script:KiraBox = @([char]0x250C, [char]0x2510, [char]0x2514, [char]0x2518, [char]0x2500, [char]0x2502)
-    $script:KiraBar = '#'
+    $Kira.Ok = [string][char]0x221A; $Kira.Err = [string][char]0x00D7
+    $Kira.Box = @([char]0x250C, [char]0x2510, [char]0x2514, [char]0x2518, [char]0x2500, [char]0x2502)
+    $Kira.Bar = '#'
   }
-  $script:KiraDot = [string][char]0x00B7
-  $script:KiraSpin = @(0x280B, 0x2819, 0x2839, 0x2838, 0x283C, 0x2834, 0x2826, 0x2827, 0x2807, 0x280F) |
+  $Kira.Dot = [string][char]0x00B7
+  $Kira.Spin = @(0x280B, 0x2819, 0x2839, 0x2838, 0x283C, 0x2834, 0x2826, 0x2827, 0x2807, 0x280F) |
     ForEach-Object { [string][char]$_ }
   # A live line (progress, spinner) only in Windows Terminal with colours.
-  $script:KiraLive = $script:KiraColor -and $script:KiraModern
+  $Kira.Live = $Kira.Color -and $Kira.Modern
 }
 
 function Write-KiraLine([string]$Text, [string]$Color = '') {
-  if ($Color -and $script:KiraColor) { Write-Host $Text -ForegroundColor $Color } else { Write-Host $Text }
+  if ($Color -and $Kira.Color) { Write-Host $Text -ForegroundColor $Color } else { Write-Host $Text }
 }
 
 function Write-KiraPart([string]$Text, [string]$Color = '') {
-  if ($Color -and $script:KiraColor) { Write-Host $Text -ForegroundColor $Color -NoNewline }
+  if ($Color -and $Kira.Color) { Write-Host $Text -ForegroundColor $Color -NoNewline }
   else { Write-Host $Text -NoNewline }
 }
 
 function Write-KiraOk([string]$Text) {
-  Write-KiraPart ($script:KiraOk + ' ') 'Green'
+  Write-KiraPart ($Kira.Ok + ' ') 'Green'
   Write-KiraLine $Text
 }
 
 # A red line, the reason, and (unless -Changed) that nothing was changed; the caller returns 1.
 function Write-KiraFail([string[]]$Lines, [switch]$Changed) {
-  Write-KiraLine ($script:KiraErr + ' ' + $Lines[0]) 'Red'
+  Write-KiraLine ($Kira.Err + ' ' + $Lines[0]) 'Red'
   foreach ($line in ($Lines | Select-Object -Skip 1)) { Write-KiraLine ('  ' + $line) }
   if (-not $Changed) { Write-KiraLine ('  ' + (Get-KiraText 'nothing_changed')) 'DarkGray' }
 }
@@ -207,10 +227,13 @@ function Get-KiraSize([long]$Bytes) {
   return ([double]$Bytes / 1000000).ToString('0.0', $culture) + ' MB'
 }
 
-# -1, 0 or 1: how version A compares to version B.
+# -1, 0 or 1: how version A compares to version B. The numbers count first; then a version with a
+# suffix (0.48.0-rc1, 0.48.0~rc1) is a pre-release, older than the same numbers without one.
 function Compare-KiraVersion([string]$A, [string]$B) {
-  $left = @($A.Split('.') | ForEach-Object { [int]($_ -replace '[^0-9].*$', '') })
-  $right = @($B.Split('.') | ForEach-Object { [int]($_ -replace '[^0-9].*$', '') })
+  $partA = [regex]::Match($A, '^([0-9.]*)(.*)$')
+  $partB = [regex]::Match($B, '^([0-9.]*)(.*)$')
+  $left = @($partA.Groups[1].Value.Split('.') | Where-Object { $_ } | ForEach-Object { [long]$_ })
+  $right = @($partB.Groups[1].Value.Split('.') | Where-Object { $_ } | ForEach-Object { [long]$_ })
   for ($i = 0; $i -lt [Math]::Max($left.Count, $right.Count); $i++) {
     $x = 0; $y = 0
     if ($i -lt $left.Count) { $x = $left[$i] }
@@ -218,11 +241,16 @@ function Compare-KiraVersion([string]$A, [string]$B) {
     if ($x -lt $y) { return -1 }
     if ($x -gt $y) { return 1 }
   }
-  return 0
+  $suffixA = $partA.Groups[2].Value
+  $suffixB = $partB.Groups[2].Value
+  if ($suffixA -eq $suffixB) { return 0 }
+  if (-not $suffixA) { return 1 }
+  if (-not $suffixB) { return -1 }
+  return [Math]::Sign([string]::CompareOrdinal($suffixA, $suffixB))
 }
 
 function Get-KiraFile([string]$Name) {
-  foreach ($line in ($script:KiraFiles -split "`r?`n")) {
+  foreach ($line in ($KiraFiles -split "`r?`n")) {
     $fields = $line.Trim() -split '\s+'
     if ($fields.Count -eq 3 -and $fields[0] -eq $Name) {
       return @{ Name = $fields[0]; Sha256 = $fields[1].ToLowerInvariant(); Size = [long]$fields[2] }
@@ -288,7 +316,7 @@ function Get-KiraSystemName {
     $caption = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).Caption
     if ($caption) { $name = ($caption -replace '^Microsoft\s+', '').Trim() }
   } catch { }
-  return "$name $($script:KiraDot) x64"
+  return "$name $($Kira.Dot) x64"
 }
 
 # ---------------------------------------------------------------------- what is installed
@@ -314,7 +342,8 @@ function Get-KiraOpen([string]$Folder) {
     $path = [string]$process.ExecutablePath
     $line = [string]$process.CommandLine
     if (-not $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
-    if ($line -match '\s(service|stop-service|service-stopped)(\s|$)') { continue }
+    # The service is the command right after the launcher (and its entry), not any word "service".
+    if ($line -match 'launch_kira\.pyw"?\s+(--kira-entry=\S+\s+)?"?(service|stop-service|service-stopped)"?(\s|$)') { continue }
     if ($line -match '--kira-entry=terminal') { if (-not $kind) { $kind = 'terminal' } }
     else { $kind = 'window' }
   }
@@ -377,7 +406,7 @@ function Read-KiraReplace {
 
 function Write-KiraHeader([string]$Edition, [string]$System) {
   Write-KiraPart "$(Get-KiraProduct $Edition) $KiraVersion" 'DarkYellow'
-  Write-KiraLine " $($script:KiraDot) $System" 'DarkGray'
+  Write-KiraLine " $($Kira.Dot) $System" 'DarkGray'
 }
 
 function Write-KiraNextSteps([string]$Edition) {
@@ -411,13 +440,13 @@ function Save-KiraFile([string]$Url, [string]$Target, $File, [bool]$TestServer) 
       while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
         $out.Write($buffer, 0, $read)
         $done += $read
-        if ($script:KiraLive -and $shown.ElapsedMilliseconds -ge 200) {
+        if ($Kira.Live -and $shown.ElapsedMilliseconds -ge 200) {
           $shown.Restart()
           $width = 24
           $filled = [int][Math]::Min($width, [Math]::Floor($width * $done / [Math]::Max(1, $File.Size)))
           Write-Host ("`r$label  ") -NoNewline
-          Write-Host ($script:KiraBar * $filled) -ForegroundColor DarkYellow -NoNewline
-          Write-Host ($script:KiraBar * ($width - $filled)) -ForegroundColor DarkGray -NoNewline
+          Write-Host ($Kira.Bar * $filled) -ForegroundColor DarkYellow -NoNewline
+          Write-Host ($Kira.Bar * ($width - $filled)) -ForegroundColor DarkGray -NoNewline
           Write-Host ("  $(Get-KiraSize $done) / $(Get-KiraSize $File.Size)") -ForegroundColor DarkGray -NoNewline
         }
       }
@@ -428,7 +457,7 @@ function Save-KiraFile([string]$Url, [string]$Target, $File, [bool]$TestServer) 
   } finally {
     $response.Close()
   }
-  if ($script:KiraLive) { Write-Host ("`r" + (' ' * ([Console]::WindowWidth - 1)) + "`r") -NoNewline }
+  if ($Kira.Live) { Write-Host ("`r" + (' ' * ([Console]::WindowWidth - 1)) + "`r") -NoNewline }
 }
 
 function Test-KiraChecksum([string]$Path, $File) {
@@ -440,13 +469,14 @@ function Test-KiraChecksum([string]$Path, $File) {
 
 function Invoke-KiraInstaller([string]$Path, [string[]]$Arguments) {
   $process = Start-Process -FilePath $Path -ArgumentList $Arguments -PassThru
+  $Kira.Changed = $true  # from here the installer may change Kira, whatever happens to this script
   $null = $process.Handle  # keeps the exit code readable once it has ended
   $label = Get-KiraText 'installing'
-  if ($script:KiraLive) {
+  if ($Kira.Live) {
     $tick = 0
     while (-not $process.HasExited) {
       $seconds = [int][Math]::Floor($tick / 10)
-      Write-Host ("`r" + $script:KiraSpin[$tick % 10] + ' ') -ForegroundColor DarkYellow -NoNewline
+      Write-Host ("`r" + $Kira.Spin[$tick % 10] + ' ') -ForegroundColor DarkYellow -NoNewline
       Write-Host $label -NoNewline
       if ($seconds -gt 0) { Write-Host "  $seconds s" -ForegroundColor DarkGray -NoNewline }
       Start-Sleep -Milliseconds 100
@@ -461,7 +491,7 @@ function Invoke-KiraInstaller([string]$Path, [string[]]$Arguments) {
 }
 
 function Write-KiraFinish([string]$Edition) {
-  $box = $script:KiraBox
+  $box = $Kira.Box
   Write-KiraOk (Get-KiraText 'installed' @((Get-KiraProduct $Edition), $KiraVersion))
   Write-Host ''
   $title = Get-KiraText 'ready' @((Get-KiraProduct $Edition), $KiraVersion)
@@ -490,8 +520,6 @@ function Write-KiraFinish([string]$Edition) {
 function Install-Kira([bool]$WantTerminal, [bool]$WantDesktop, [bool]$AnswerYes, [bool]$ShowHelp) {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
-  $script:KiraTexts = Get-KiraTexts
-  Initialize-KiraLook
   if ($ShowHelp) { Write-KiraLine (Get-KiraText 'usage' @($KiraVersion)); return 0 }
   if ($WantTerminal -and $WantDesktop) { Write-KiraFail @((Get-KiraText 'two_editions')); return 2 }
   if (($KiraVersion + $KiraRepository + $KiraFiles).Contains('@')) {
@@ -501,8 +529,12 @@ function Install-Kira([bool]$WantTerminal, [bool]$WantDesktop, [bool]$AnswerYes,
   if ($null -eq $source) { Write-KiraFail @((Get-KiraText 'bad_test_server')); return 1 }
   $why = Test-KiraSystem $source.Test
   if ($why) { Write-KiraFail @($why); return 1 }
-  # GitHub accepts TLS 1.2 or newer; Windows PowerShell 5.1 may not offer it by default.
-  [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+  # GitHub accepts TLS 1.2 or newer; Windows PowerShell 5.1 may not offer it by default. With
+  # SystemDefault Windows chooses (and offers 1.2); otherwise 1.2 is added. Put back at the end.
+  $protocol = [Net.ServicePointManager]::SecurityProtocol
+  if ($protocol -ne [Net.SecurityProtocolType]::SystemDefault) {
+    [Net.ServicePointManager]::SecurityProtocol = $protocol -bor [Net.SecurityProtocolType]::Tls12
+  }
   $interactive = Test-KiraInteractive
   $installed = Get-KiraInstalled
   $option = ''
@@ -531,9 +563,15 @@ function Install-Kira([bool]$WantTerminal, [bool]$WantDesktop, [bool]$AnswerYes,
       Write-KiraLine ('  ' + (Get-KiraText 'nothing_changed')) 'DarkGray'
       return 0
     }
-    if ((Compare-KiraVersion $installed.Version $KiraHasUpdate) -ge 0) {
+    # `kira update` asks before it installs and, without a console, only says what to run: so
+    # only in a console and without -Yes; otherwise the script updates Kira itself.
+    if ((Compare-KiraVersion $installed.Version $KiraHasUpdate) -ge 0 -and $interactive -and -not $AnswerYes -and
+        -not [Console]::IsOutputRedirected) {
+      $why = Test-KiraClosed $installed 'update'
+      if ($why) { Write-KiraFail @($why); return 1 }
       Write-KiraLine (Get-KiraText 'with_kira_update' @($product, $installed.Version))
-      # In this console, so that `kira update` can ask and show apt or the installer.
+      # In this console, so that `kira update` can ask and show the installer.
+      $Kira.Changed = $true
       $update = Start-Process -FilePath (Join-Path $installed.Folder 'bin\kira.cmd') -ArgumentList 'update' `
         -NoNewWindow -Wait -PassThru
       return $update.ExitCode
@@ -596,6 +634,8 @@ function Install-Kira([bool]$WantTerminal, [bool]$WantDesktop, [bool]$AnswerYes,
     if ($code -ne 0) {
       if ($code -eq 1) { Write-KiraFail @((Get-KiraText 'installer_cancelled')) }
       elseif ($code -eq 2) { Write-KiraFail -Changed @((Get-KiraText 'installer_failed')) }
+      # 3: Kira Desktop is there and the installer of Kira Terminal was not told to replace it.
+      elseif ($code -eq 3) { Write-KiraFail @((Get-KiraText 'installer_refused')) }
       else { Write-KiraFail -Changed @((Get-KiraText 'installer_code' @($code))) }
       return 1
     }
@@ -614,9 +654,37 @@ function Install-Kira([bool]$WantTerminal, [bool]$WantDesktop, [bool]$AnswerYes,
   }
 }
 
-$KiraStatus = Install-Kira $Terminal.IsPresent $Desktop.IsPresent $Yes.IsPresent $Help.IsPresent
+$KiraStatus = 1
+$KiraProtocol = [Net.ServicePointManager]::SecurityProtocol
+try {
+  $Kira.Texts = Get-KiraTexts
+  Initialize-KiraLook
+  $KiraStatus = Install-Kira $Terminal.IsPresent $Desktop.IsPresent $Yes.IsPresent $Help.IsPresent
+  $Kira.Done = $true
+} catch {
+  # Something no check foresaw: one line in the person's language, and what changed.
+  $Kira.Done = $true
+  $KiraStatus = 1
+  if ($Kira.Texts) {
+    $lines = @((Get-KiraText 'unexpected' @($_.Exception.Message)))
+    if ($Kira.Changed) { Write-KiraFail -Changed ($lines + @((Get-KiraText 'unexpected_changed'))) }
+    else { Write-KiraFail $lines }
+  } else {
+    Write-Host ('x ' + $_.Exception.Message)
+  }
+} finally {
+  [Net.ServicePointManager]::SecurityProtocol = $KiraProtocol
+  if (-not $Kira.Done -and $Kira.Texts) {
+    # Ctrl+C: the pipeline stops, so straight to the console.
+    $key = if ($Kira.Changed) { 'interrupted_running' } else { 'interrupted' }
+    [Console]::Error.WriteLine('')
+    [Console]::Error.WriteLine((Get-KiraText $key))
+  }
+}
 # Run as this file (powershell -File install.ps1), the status is the exit code. With irm | iex, a
 # script block or a dot-source the PowerShell window (or the script that runs this) stays.
-$KiraAsFile = $MyInvocation.MyCommand.CommandType -eq 'ExternalScript' -and $MyInvocation.InvocationName -ne '.' -and
-  ([string]$MyInvocation.MyCommand.ScriptContents).Contains('function Install-Kira(')
+$KiraCaller = Get-Variable -Name MyInvocation -Scope 1 -ValueOnly
+$KiraAsFile = $KiraCaller.MyCommand.CommandType -eq 'ExternalScript' -and $KiraCaller.InvocationName -ne '.' -and
+  ([string]$KiraCaller.MyCommand.ScriptContents).Contains('function Install-Kira(')
 if ($KiraAsFile -and $KiraStatus -ne 0) { exit $KiraStatus }
+} @args

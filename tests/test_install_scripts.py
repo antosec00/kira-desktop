@@ -15,6 +15,7 @@ import fcntl
 import functools
 import hashlib
 import http.server
+import json
 import os
 import pty
 import re
@@ -339,12 +340,127 @@ def test_install_ps1_keeps_its_rules():
     assert "$env:USERNAME" not in text and "C:\\Users" not in text
 
 
-@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh is not installed")
+needs_pwsh = pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh is not installed")
+
+
+def pwsh(command: str, *, env: dict[str, str] | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess:
+    environment = {**os.environ, "LANG": "en_US.UTF-8", "NO_COLOR": "1", **(env or {})}
+    environment.pop("KIRA_INSTALL_TEST_SERVER", None)
+    environment.update({key: value for key, value in (env or {}).items()})
+    return subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", command], capture_output=True,
+                          text=True, timeout=180, env=environment, cwd=cwd)
+
+
+@needs_pwsh
 def test_install_ps1_parses_in_pwsh(release):
-    path = release_folder(release) / "install.ps1"
-    command = ("$errors = $null; [System.Management.Automation.Language.Parser]::ParseFile("
-               f"'{path}', [ref]$null, [ref]$errors) | Out-Null; if ($errors) {{ $errors; exit 1 }}")
-    subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", command], check=True, timeout=120)
+    for path in (release_folder(release) / "install.ps1", ROOT / "packaging/install/install.ps1"):
+        command = ("$errors = $null; [System.Management.Automation.Language.Parser]::ParseFile("
+                   f"'{path}', [ref]$null, [ref]$errors) | Out-Null; if ($errors) {{ $errors; exit 1 }}")
+        subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", command], check=True, timeout=120)
+
+
+# The person's session before and after the script: their variables, the functions, the TLS setting.
+SESSION = r"""
+$Yes = 42; $Help = 'mine'; $Terminal = 't'; $Desktop = 'd'
+Set-StrictMode -Version Latest
+[Net.ServicePointManager]::SecurityProtocol = '@PROTOCOL@'
+$variables = @(Get-Variable | ForEach-Object Name)
+$functions = @(Get-ChildItem function: | ForEach-Object Name)
+@RUN@
+$after = [ordered]@{
+  alive = $true
+  variables = @(Get-Variable | ForEach-Object Name | Where-Object { $variables -notcontains $_ -and $_ -ne 'variables' -and $_ -ne 'functions' })
+  functions = @(Get-ChildItem function: | ForEach-Object Name | Where-Object { $functions -notcontains $_ })
+  mine = @("$Yes", "$Help", "$Terminal", "$Desktop")
+  protocol = [string][Net.ServicePointManager]::SecurityProtocol
+}
+'@@@' + ($after | ConvertTo-Json -Compress)
+"""
+
+
+def session(run: str, protocol: str = "SystemDefault", **env: str) -> dict:
+    result = pwsh(SESSION.replace("@RUN@", run).replace("@PROTOCOL@", protocol), env=env)
+    found = [line for line in result.stdout.splitlines() if line.startswith("@@@")]
+    assert found, result.stdout + result.stderr
+    after = json.loads(found[-1][3:])
+    after["output"] = result.stdout + result.stderr
+    return after
+
+
+def without_windows_checks(release: Path, tmp_path: Path, *, checksum: str = "") -> Path:
+    """A copy for tests only: the check of Windows skipped (this is Linux), the installer never
+    started (Start-Process fails, as an unforeseen error), optionally a wrong checksum."""
+    text = (release_folder(release) / "install.ps1").read_text()
+    for old, new in (("  if ([Environment]::OSVersion.Version.Major -lt 10) {", "  if ($false) {"),
+                     ("function Invoke-KiraInstaller([string]$Path, [string[]]$Arguments) {",
+                      "function Invoke-KiraInstaller([string]$Path, [string[]]$Arguments) {\r\n"
+                      "  throw 'Start-Process failed (test)'")):
+        assert text.count(old) == 1
+        text = text.replace(old, new)
+    if checksum:
+        name = "kira-terminal_windows_amd64_setup.exe"
+        line = next(line for line in text.splitlines() if line.startswith(name + " "))
+        text = text.replace(line, f"{name} {checksum} {line.split()[2]}")
+    path = tmp_path / "install.ps1"
+    path.write_text(text, newline="")
+    return path
+
+
+@needs_pwsh
+@pytest.mark.parametrize("protocol", ["SystemDefault", "Tls13"])
+def test_irm_iex_leaves_the_session_as_it_was(server, tmp_path, protocol):
+    # The real script stops at the system check here (this is not Windows): nothing may stay.
+    after = session(f"Get-Content -Raw '{release_folder(server) / 'install.ps1'}' | iex", protocol)
+    assert after["alive"] and after["variables"] == [] and after["functions"] == [], after
+    assert after["mine"] == ["42", "mine", "t", "d"] and after["protocol"] == protocol
+    # The same through the download, the checksum and an unforeseen error of Start-Process.
+    path = without_windows_checks(server, tmp_path)
+    after = session(f"Get-Content -Raw '{path}' | iex", protocol,
+                    KIRA_INSTALL_TEST_SERVER=SERVER, KIRA_INSTALL_TEST_ARCH="AMD64")
+    assert "Checksum verified" in after["output"], after["output"]
+    assert "Unexpected error: Start-Process failed (test)" in after["output"]
+    assert "Nothing was changed." in after["output"]
+    assert after["alive"] and after["variables"] == [] and after["functions"] == [], after
+    assert after["mine"] == ["42", "mine", "t", "d"] and after["protocol"] == protocol
+
+
+@needs_pwsh
+def test_options_reach_the_script_block_as_file_and_as_script_block(server, tmp_path):
+    path = release_folder(server) / "install.ps1"
+    for arguments, code in ((["-Help"], 0), (["-Terminal", "-Desktop"], 2), (["-Bad"], 1)):
+        result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(path), *arguments],
+                                capture_output=True, text=True, timeout=120, env={**os.environ, "LANG": "en_US.UTF-8"})
+        assert result.returncode == code, (arguments, result.stdout, result.stderr)
+    help_text = pwsh(f"& ([scriptblock]::Create((Get-Content -Raw '{path}'))) -Help; 'alive'").stdout
+    assert "Installs Kira 0.48.0" in help_text and "-Desktop" in help_text and help_text.rstrip().endswith("alive")
+    both = pwsh(f"& ([scriptblock]::Create((Get-Content -Raw '{path}'))) -Terminal -Desktop; 'alive'")
+    assert "Choose -Terminal or -Desktop" in both.stdout + both.stderr and both.stdout.rstrip().endswith("alive")
+
+
+@needs_pwsh
+def test_a_wrong_checksum_on_windows_installs_nothing_and_deletes_the_file(server, tmp_path):
+    path = without_windows_checks(server, tmp_path, checksum="0" * 64)
+    before = leftovers()
+    result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(path), "-Terminal"],
+                            capture_output=True, text=True, timeout=120,
+                            env={**os.environ, "LANG": "en_US.UTF-8", "NO_COLOR": "1",
+                                 "KIRA_INSTALL_TEST_SERVER": SERVER, "KIRA_INSTALL_TEST_ARCH": "AMD64"})
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "checksum does not match" in result.stdout and "Start-Process failed" not in result.stdout
+    assert leftovers() == before
+
+
+@needs_pwsh
+@pytest.mark.parametrize(("left", "right", "expected"), [
+    ("0.48.0", "0.48.0", 0), ("0.48.0~rc1", "0.48.0", -1), ("0.48.0-rc1", "0.48.0", -1), ("0.48.0", "0.48.0~rc1", 1),
+    ("0.47.0", "0.48.0~rc1", -1), ("0.9.0", "0.10.0", -1), ("0.100.0", "0.48.0", 1), ("0.48", "0.48.0", 0),
+    ("0.48.0~rc1", "0.48.0~rc2", -1), ("0.48.0.0", "0.48.0", 0)])
+def test_windows_versions_with_a_suffix_are_pre_releases(left, right, expected):
+    text = (ROOT / "packaging/install/install.ps1").read_text(encoding="utf-8")
+    function = re.search(r"(?ms)^function Compare-KiraVersion\(.*?^}$", text)
+    assert function
+    result = pwsh(function.group(0) + f"\nCompare-KiraVersion '{left}' '{right}'")
+    assert result.stdout.strip() == str(expected), (left, right, result.stdout, result.stderr)
 
 
 # ----------------------------------------------------------------------------- the runs
