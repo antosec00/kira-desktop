@@ -15,15 +15,19 @@ KIRA_INSTALL_TEST_SERVER accepts) and the command of the guide runs as a person 
 mirrors; nothing else goes to the network. The cases:
 
 * Ctrl+C typed while dpkg configures the package (a stand-in kira-terminal of this version whose
-  postinst lasts 25 seconds, served and signed like the others), with the live line and with
-  NO_COLOR: apt and dpkg finish, the package is installed and the script says so;
+  postinst lasts 25 seconds, served and signed like the others): with the live line again and
+  again (every 10 ms until the script ends), with NO_COLOR once. apt and dpkg finish, the package
+  is installed and the script says so;
 * a new installation of Kira Terminal by a user with sudo, in a terminal, answering the
   question (variant C); then the same command again («already up to date»); the switch to Kira
   Desktop (--desktop); back to Kira Terminal (refused without --yes and without a terminal, then
   in a terminal with the yes of the script and of apt);
-* a new installation of Kira Desktop by root without sudo, with wget; with --previous (a folder
-  with the Ubuntu packages of the release before, which has `kira update`), that release put back
-  and updated by the script without a terminal, then in a terminal with --yes;
+* with --previous (a folder with the Ubuntu packages of the release before, which has `kira
+  update`): that release's Kira Desktop with its service on for the user (as `kira` leaves it),
+  updated with `curl … | sudo sh` (the service stops as the user's, before apt), and refused when
+  root runs the command without sudo (the service is another user's);
+* a new installation of Kira Desktop by root without sudo, with wget; with --previous, that
+  release put back and updated by the script without a terminal, then in a terminal with --yes;
 * openssl missing, a user without sudo, a user that sudo does not let in: each stops before
   downloading the package.
 
@@ -67,22 +71,28 @@ tool=$1
 shift
 if [ "$tool" = wget ]; then
   wget -qO- "$url" | sh -s -- "$@"
+elif [ "$tool" = curl-sudo ]; then
+  # curl … | sudo sh, with the test's variables (sudo drops the others).
+  curl -fsSL "$url" | sudo --preserve-env=KIRA_INSTALL_TEST_SERVER,KIRA_NETWORK,LANG sh -s -- "$@"
 else
   curl -fsSL "$url" | sh -s -- "$@"
 fi
 """
 
 
-# ctrl-c COMMAND...: COMMAND in a new terminal, of which it is the session leader; once dpkg runs
-# the stand-in package's postinst, Ctrl+C is typed; then the whole output and COMMAND's status.
+# ctrl-c [--burst] COMMAND...: COMMAND in a new terminal, of which it is the session leader; once
+# dpkg runs the stand-in package's postinst, Ctrl+C is typed (with --burst, then every 10 ms until
+# COMMAND ends); then the whole output and COMMAND's status.
 CTRL_C = """#!/usr/bin/python3
 import os, pty, select, sys, time
+burst = sys.argv[1] == "--burst"
+command = sys.argv[2:] if burst else sys.argv[1:]
 pid, terminal = pty.fork()
 if pid == 0:
-    os.execvp(sys.argv[1], sys.argv[1:])
-output, sent, deadline = b"", False, time.monotonic() + 600
+    os.execvp(command[0], command)
+output, typed, last, deadline = b"", 0, 0.0, time.monotonic() + 600
 while time.monotonic() < deadline:
-    ready, _, _ = select.select([terminal], [], [], 0.2)
+    ready, _, _ = select.select([terminal], [], [], 0.002 if burst and typed else 0.2)
     if ready:
         try:
             chunk = os.read(terminal, 65536)
@@ -91,12 +101,18 @@ while time.monotonic() < deadline:
         if not chunk:
             break
         output += chunk
-    if not sent and os.path.exists("/var/tmp/kira-postinst.log"):
+    if not typed and os.path.exists("/var/tmp/kira-postinst.log"):
         time.sleep(2)
         os.write(terminal, b"\\x03")
-        sent = True
+        typed, last = 1, time.monotonic()
+    elif burst and typed and time.monotonic() - last >= 0.01:
+        try:
+            os.write(terminal, b"\\x03")
+        except OSError:
+            break
+        typed, last = typed + 1, time.monotonic()
 _, status = os.waitpid(pid, 0)
-sys.stdout.write(output.decode("utf-8", "replace") + f"\\n[Ctrl+C typed: {sent}]\\n")
+sys.stdout.write(output.decode("utf-8", "replace") + f"\\n[Ctrl+C typed: {bool(typed)}, {typed} times]\\n")
 sys.exit(os.waitstatus_to_exitcode(status))
 """
 # The stand-in package's postinst: it says when it starts and lasts long enough for Ctrl+C.
@@ -362,12 +378,15 @@ class InstallCheck:
         self.inside("chmod", "-R", "a+rX", "/srv-ctrl-c")
         self.serve("/srv-ctrl-c", PORT + 1, "/tmp/server-ctrl-c.log")
         stand_in = {"KIRA_INSTALL_TEST_SERVER": f"http://127.0.0.1:{PORT + 1}"}
-        for label, look in (("the live line", {"TERM": "xterm-256color"}), ("NO_COLOR", {"NO_COLOR": "1"})):
+        # The live line with Ctrl+C typed again and again (it must run nothing that Ctrl+C ends),
+        # NO_COLOR with one.
+        for label, look, burst in (("the live line, Ctrl+C again and again", {"TERM": "xterm-256color"}, ["--burst"]),
+                                   ("NO_COLOR", {"NO_COLOR": "1"}, [])):
             variables = self.env(HOME=f"/home/{USER}", **stand_in, **look)
-            result = self.inside("/usr/local/bin/ctrl-c", "/usr/local/bin/run-install", "curl", "--terminal",
+            result = self.inside("/usr/local/bin/ctrl-c", *burst, "/usr/local/bin/run-install", "curl", "--terminal",
                                  user=USER, env=variables, check=False)
             out = result.stdout + result.stderr
-            expect("[Ctrl+C typed: True]" in out, "Ctrl+C was never typed:", out[-3000:])
+            expect("[Ctrl+C typed: True," in out, "Ctrl+C was never typed:", out[-3000:])
             expect(result.returncode == 0, label, out[-3000:])
             for text in ("Waiting for apt to finish", f"Kira Terminal {self.version} is installed.",
                          f"Kira Terminal {self.version} is ready."):
@@ -436,6 +455,58 @@ class InstallCheck:
         expect(self.installed() == {"kira-terminal": self.version})
         self.record("back to Kira Terminal in a terminal: the yes of the script, then apt's", result,
                     installed=self.installed())
+        if self.previous is not None:
+            self.sudo_sh_and_the_user_s_service()
+
+    def services(self) -> list[str]:
+        """The command lines of the Kira services running in the container."""
+        listing = self.inside("sh", "-c", "for p in /proc/[0-9]*; do tr '\\0' ' ' < $p/cmdline 2>/dev/null; echo; done",
+                              check=False).stdout
+        return [line for line in listing.splitlines() if "/launcher.py service" in line]
+
+    def start_user_service(self) -> None:
+        """The release before's service for the test user, on with nothing open (as `kira` leaves it)."""
+        self.command(["docker", "exec", "--detach", "--user", USER, "--workdir", f"/home/{USER}",
+                      "--env", f"HOME=/home/{USER}", "--env", "KIRA_NETWORK=local", self.container,
+                      "sh", "-c", "exec kira-desktop service >/tmp/kira-test-service.log 2>&1"])
+        socket = f"/home/{USER}/.local/state/kira/runtime/service.sock"
+        for _ in range(150):
+            if self.services() and self.inside("test", "-S", socket, check=False).returncode == 0:
+                return
+            time.sleep(0.2)
+        raise InstallCheckFailed("the service of the release before did not start: "
+                                 + self.inside("cat", "/tmp/kira-test-service.log", check=False).stdout[-2000:])
+
+    def sudo_sh_and_the_user_s_service(self) -> None:
+        """curl … | sudo sh stops the service of the person who ran sudo as theirs; root without
+        sudo leaves another user's service alone and refuses."""
+        assert self.previous is not None
+        name = f"kira-desktop_ubuntu{self.ubuntu}_amd64.deb"
+        self.command(["docker", "cp", str(self.previous / name), f"{self.container}:/tmp/previous.deb"])
+        self.inside("chmod", "0644", "/tmp/previous.deb")
+        self.apt_get("install", "--yes", "--allow-downgrades", "/tmp/previous.deb")
+        before = self.installed().get("kira-desktop", "")
+        expect(before and before != self.version, "the release before is not installed:", before)
+        self.start_user_service()
+        result = self.run("curl-sudo")
+        out = result.stdout + result.stderr
+        expect(result.returncode == 0, out[-3000:])
+        expect(f"Kira Desktop {before} is installed: updating it to {self.version}." in out, out[-3000:])
+        expect(self.installed() == {"kira-desktop": self.version}, self.installed())
+        expect(not self.services(), "the user's service is still on:", self.services())
+        self.record(f"curl | sudo sh with Kira Desktop {before} and the user's service on: stopped as theirs, "
+                    "updated", result, installed=self.installed())
+
+        self.apt_get("install", "--yes", "--allow-downgrades", "/tmp/previous.deb")
+        self.start_user_service()
+        result = self.run("curl", user="root")
+        out = result.stdout + result.stderr
+        expect(result.returncode == 1 and "Kira is on for another user of this computer" in out, out[-3000:])
+        expect("Downloading" not in out and self.installed() == {"kira-desktop": before}, out[-3000:])
+        expect(len(self.services()) == 1, "the user's service did not stay on:", self.services())
+        self.record("root without sudo and another user's service on: refused before downloading", result)
+        self.inside("kira-desktop", "stop-service", user=USER, env={"HOME": f"/home/{USER}", "KIRA_NETWORK": "local"},
+                    check=False)
 
     def root_without_sudo(self) -> None:
         self.start("root-without-sudo", ["wget", "openssl"])

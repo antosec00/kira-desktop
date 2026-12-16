@@ -278,13 +278,15 @@ jobs:
         # served on the container's 127.0.0.1: new installations of both editions (in a terminal
         # and without, with sudo and as root without it), the same command again, the switches,
         # openssl or sudo missing, and Ctrl+C while dpkg configures a stand-in package (apt must
-        # finish and the package be installed). SHA256SUMS is signed there with a key made for that run
+        # finish and the package be installed). With --previous the published Kira Desktop (verified
+        # above) is updated by the script: without a terminal, with --yes, and with `curl | sudo sh`
+        # while the user's service is on. SHA256SUMS is signed there with a key made for that run
         # (the release key signs in the publish job); the script must differ only in that key.
         run: |
           set -euo pipefail
           for target in noble resolute; do
             python3 scripts/check_install_script.py build/release-assets --target "$target" \
-              --evidence "build/releases/install-script/$target"
+              --previous build/published --evidence "build/releases/install-script/$target"
           done
       - name: Show the installation command's logs
         if: failure()
