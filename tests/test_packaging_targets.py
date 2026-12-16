@@ -12,7 +12,8 @@ RESOLUTE = runpy.run_path(str(ROOT / "packaging/resolute/build.py"))
 NOBLE = runpy.run_path(str(ROOT / "scripts/build_deb.py"))
 
 
-def test_resolute_builder_cannot_write_noble_artifacts_or_checkout(tmp_path):
+def test_resolute_builder_cannot_write_noble_artifacts_or_checkout(tmp_path, monkeypatch):
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "1800000000")  # as the release sets it; also without git
     command = RESOLUTE["container_command"](tmp_path, "sha256:fixture")
     mounts = [command[index + 1] for index, part in enumerate(command) if part == "--mount"]
     assert mounts == [f"type=bind,src={tmp_path},dst=/workspace,readonly",

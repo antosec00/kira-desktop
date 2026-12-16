@@ -3,6 +3,7 @@
 import importlib.util
 import re
 import runpy
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -160,19 +161,33 @@ def test_kira_terminal_declares_the_libraries_of_pillow():
 
 # -- bytecode: never an earlier version's ---------------------------------------------------------
 def test_each_version_has_its_own_file_times(monkeypatch):
+    # With SOURCE_DATE_EPOCH, as the release sets it: this works outside a git checkout too
+    # (the «Source code» archive of a release). Without it, see the test below.
     monkeypatch.setenv("SOURCE_DATE_EPOCH", "1800000000")
     assert NOBLE["source_date_epoch"]() == 1800000000
     monkeypatch.setenv("SOURCE_DATE_EPOCH", "ieri")
     with pytest.raises(SystemExit):
         NOBLE["source_date_epoch"]()
-    # Without it, the built commit's time: never one fixed time for every version.
-    monkeypatch.delenv("SOURCE_DATE_EPOCH")
-    assert NOBLE["source_date_epoch"]() > 1_700_000_000
     builder = (ROOT / "scripts/build_deb.py").read_text() + (ROOT / "packaging/resolute/build.py").read_text()
     assert "1791417600" not in builder
     monkeypatch.setenv("SOURCE_DATE_EPOCH", "1800000001")
     assert "SOURCE_DATE_EPOCH=1800000001" in RESOLUTE["container_command"](ROOT, "sha256:fixture")
     assert "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" in (ROOT / ".github/workflows/release.yml").read_text()
+
+
+def _git_checkout() -> bool:
+    try:
+        return subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--format=%ct", "HEAD"], capture_output=True,
+                              text=True, check=False).stdout.strip().isdigit()
+    except OSError:
+        return False
+
+
+@pytest.mark.skipif(not _git_checkout(), reason="not a git checkout: the build asks for SOURCE_DATE_EPOCH")
+def test_without_source_date_epoch_the_built_commits_time(monkeypatch):
+    """Never one fixed time for every version: the time of the commit being built."""
+    monkeypatch.delenv("SOURCE_DATE_EPOCH", raising=False)
+    assert NOBLE["source_date_epoch"]() > 1_700_000_000
 
 
 def test_the_package_ships_bytecode_checked_against_the_source(tmp_path):
