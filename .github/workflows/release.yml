@@ -38,6 +38,9 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/build-env"
           "$RUNNER_TEMP/build-env/bin/pip" install uv==0.13.13
           echo "$RUNNER_TEMP/build-env/bin" >> "$GITHUB_PATH"
+      - name: Date every file of the packages with the built commit
+        # Each version has its own file times (scripts/build_deb.py reads the same value).
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" >> "$GITHUB_ENV"
       - name: Read and check the version
         id: version
         run: |
@@ -69,17 +72,16 @@ jobs:
         run: python3 scripts/check_deb.py --target noble --edition terminal
       - name: Validate the Kira Terminal Ubuntu 26.04 package
         run: python3 scripts/check_deb.py --target resolute --edition terminal
-      - name: Upgrade from the latest published release
-        # The published kira-desktop packages, checked with their signed SHA256SUMS, each with a
-        # profile, then the new Kira Desktop and the new Kira Terminal over them.
+      - name: Download and verify the latest published release
+        # The only step with the (read-only) token: the published Ubuntu packages of both
+        # editions, checked with their signed SHA256SUMS.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p build/published
           gh release download --repo "$GITHUB_REPOSITORY" --dir build/published \
-            --pattern 'kira-desktop_ubuntu24.04_amd64.deb' --pattern 'kira-desktop_ubuntu26.04_amd64.deb' \
-            --pattern SHA256SUMS --pattern SHA256SUMS.sig
+            --pattern 'kira-*_ubuntu*_amd64.deb' --pattern SHA256SUMS --pattern SHA256SUMS.sig
           verified=no
           for public in packaging/release-signing-key.pub.pem packaging/release-signing-key.previous.pub.pem; do
             if [ -f "$public" ] && openssl pkeyutl -verify -pubin -inkey "$public" -rawin \
@@ -88,7 +90,17 @@ jobs:
             fi
           done
           [ "$verified" = yes ] || { echo "::error::The published SHA256SUMS is not signed with a key in packaging/"; exit 1; }
+          for deb in build/published/*.deb; do
+            awk -v name="${deb##*/}" '$2 == name { found = 1 } END { exit !found }' build/published/SHA256SUMS \
+              || { echo "::error::${deb##*/} is not in the published SHA256SUMS"; exit 1; }
+          done
           (cd build/published && sha256sum --check --ignore-missing SHA256SUMS)
+      - name: Upgrade from the latest published release
+        # Each published package with a profile, run once as root, then the new Kira Desktop and the
+        # new Kira Terminal over the published Kira Desktop, and the new Kira Terminal over the
+        # published Kira Terminal when the release has one (from the one after 0.47.0).
+        run: |
+          set -euo pipefail
           for target in noble resolute; do
             ubuntu=$([ "$target" = noble ] && echo 24.04 || echo 26.04)
             for edition in desktop terminal; do
@@ -96,6 +108,13 @@ jobs:
                 --upgrade-from "build/published/kira-desktop_ubuntu${ubuntu}_amd64.deb" \
                 --evidence "build/releases/upgrade/$target-$edition"
             done
+            published="build/published/kira-terminal_ubuntu${ubuntu}_amd64.deb"
+            if [ -f "$published" ]; then
+              python3 scripts/check_deb.py --target "$target" --edition terminal --only-upgrade \
+                --upgrade-from "$published" --evidence "build/releases/upgrade/$target-terminal-from-terminal"
+            else
+              echo "::notice::The latest published release has no kira-terminal package for Ubuntu ${ubuntu}: the upgrade from Kira Terminal to Kira Terminal is skipped"
+            fi
           done
       - name: Build the Windows 10/11 x64 installer
         # NSIS (zlib licence) from Ubuntu; the payload holds only pinned, verified files.
