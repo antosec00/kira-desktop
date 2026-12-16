@@ -40,6 +40,8 @@ BACKGROUND=''
 PHASE=''
 INTERRUPTED=no
 APT_WAIT=''
+# With a sudo that asks again for apt: the file that root's shell writes once sudo lets apt start.
+ASKS=''
 
 # ------------------------------------------------------------------------- language and look
 
@@ -118,6 +120,7 @@ lo script, con la stessa verifica.' ;;
       sudo_no_tty) fmt="sudo chiede una password, ma qui non c'è un terminale per scriverla." ;;
       sudo_no_tty_hint) fmt='Lancia il comando da un terminale, oppure da root.' ;;
       sudo_refused) fmt='sudo non ha dato i permessi per installare.' ;;
+      sudo_again) fmt="sudo non ricorda la password tra un comando e l'altro: la chiede di nuovo per apt." ;;
       question) fmt='Quale edizione installo?' ;;
       q_terminal) fmt='solo il terminale' ;;
       q_desktop) fmt='la finestra e il terminale' ;;
@@ -197,6 +200,7 @@ script updates it, with the same verification.' ;;
       sudo_no_tty) fmt='sudo asks for a password, but there is no terminal here to type it.' ;;
       sudo_no_tty_hint) fmt='Run the command from a terminal, or as root.' ;;
       sudo_refused) fmt='sudo did not allow the installation.' ;;
+      sudo_again) fmt='sudo does not remember the password from one command to the next: it asks again for apt.' ;;
       question) fmt='Which edition should I install?' ;;
       q_terminal) fmt='the terminal only' ;;
       q_desktop) fmt='the window and the terminal' ;;
@@ -703,7 +707,11 @@ cleanup() {
 interrupted() {
   case $PHASE in
     apt)
-      if [ "$INTERRUPTED" = no ]; then printf '\n%s\n' "$APT_WAIT" >&2 || true; fi
+      # While sudo asks for the password (ASKS without its mark) Ctrl+C stops sudo, and apt
+      # does not start: nothing to wait for.
+      if [ "$INTERRUPTED" = no ] && { [ -z "$ASKS" ] || [ -e "$ASKS" ]; }; then
+        printf '\n%s\n' "$APT_WAIT" >&2 || true
+      fi
       INTERRUPTED=yes
       return 0 ;;
     after)
@@ -850,10 +858,15 @@ still_verified() {
 
 # --------------------------------------------------------------------------------- with apt
 
-# spinner PID LABEL: until that process ends. Only the shell's own commands and sleep: a $(…)
-# that Ctrl+C ends would end the script with it (set -e), and nobody would say how apt went.
+# spinner PID LABEL [MARK]: until that process ends; with MARK, only once that file is there
+# (sudo asks for the password first, and the live line would erase its question). Only the
+# shell's own commands and sleep: a $(…) that Ctrl+C ends would end the script with it (set -e),
+# and nobody would say how apt went.
 spinner() {
   spinning=$1 label=$2
+  if [ -n "${3:-}" ]; then
+    while kill -0 "$spinning" 2>/dev/null && [ ! -e "$3" ]; do sleep 0.1 || true; done
+  fi
   # shellcheck disable=SC2086 # the frames are the words of $SPIN
   set -- $SPIN
   tick=0
@@ -898,6 +911,15 @@ apt_install() {
   still_verified "$name"
   log="$TMP_DIR/apt.log"
   status=0
+  # sudo in the background never asks (-n): a question there would hide under the live line, or
+  # wait for a password nobody sees. When sudo does not remember the password given above
+  # (timestamp_timeout=0, …), it asks again before apt, and the live line waits for the answer.
+  ASKS=''
+  if [ -n "$SUDO" ] && [ "$interactive" = no ] && ! sudo -n true </dev/null >/dev/null 2>&1; then
+    if [ "$HAS_TTY" = no ]; then fail "$(m sudo_no_tty)" "$(m sudo_no_tty_hint)"; fi
+    ASKS="$TMP_DIR/apt.started"
+    say "$(m sudo_again)"
+  fi
   # The texts of the wait, written before: while apt works the script runs no $(…) (see spinner).
   APT_WAIT=$(m apt_wait)
   installing=$(m installing)
@@ -912,14 +934,23 @@ apt_install() {
     # In the background with Ctrl+C and the closed terminal ignored, inherited by sudo, apt and dpkg;
     # and, with setsid -w (util-linux, in every Ubuntu), apt in a session of its own: sudo relays a
     # Ctrl+C to what it runs, and apt gives its own scripts (DPkg::Post-Invoke) the default Ctrl+C.
-    # sudo stays on the terminal, where its password is remembered.
+    # sudo stays on the terminal, where its password is remembered (and asked, with ASKS: then a
+    # shell of root marks that sudo let apt start).
     detach=''
     if command -v setsid >/dev/null 2>&1; then detach='setsid -w'; fi
-    (trap '' INT HUP
-     if [ -n "$SUDO" ]; then shift; set -- sudo $detach "$@"; else set -- $detach "$@"; fi
-     exec "$@" </dev/null >"$log" 2>&1) &
+    if [ -z "$SUDO" ]; then
+      set -- $detach "$@"
+    elif [ -z "$ASKS" ]; then
+      shift
+      set -- sudo -n $detach "$@"
+    else
+      shift
+      # shellcheck disable=SC2016 # $0 and $@ belong to root's shell
+      set -- sudo $detach sh -c ': >"$0" && exec "$@"' "$ASKS" "$@"
+    fi
+    (trap '' INT HUP; exec "$@" </dev/null >"$log" 2>&1) &
     BACKGROUND=$!
-    if [ "$LIVE" = yes ]; then spinner "$BACKGROUND" "$installing"; else say "$installing"; fi
+    if [ "$LIVE" = yes ]; then spinner "$BACKGROUND" "$installing" "$ASKS"; else say "$installing"; fi
     wait_for "$BACKGROUND" || status=$?
     BACKGROUND=''
   fi
@@ -928,6 +959,18 @@ apt_install() {
   PHASE=after
   if [ "$status" != 0 ]; then
     if [ "$interactive" = yes ]; then fail --changed "$(m install_failed_above)"; fi
+    if [ -n "$ASKS" ] && [ ! -e "$ASKS" ]; then
+      # sudo did not let apt start: Ctrl+C at its question, or the password wrong three times.
+      if [ "$INTERRUPTED" = yes ]; then
+        cleanup
+        printf '\n%s\n' "$(m interrupted)" >&2 || true
+        exit 130
+      fi
+      printf '%s%s %s%s\n' "$E_ERR" "$MARK_ERR" "$(m sudo_refused)" "$E_OFF" >&2
+      tail -n 3 "$log" | sed 's/^/    /' >&2 || true
+      printf '  %s\n' "$(m nothing_changed)" >&2
+      exit 1
+    fi
     printf '%s%s %s%s\n' "$E_ERR" "$MARK_ERR" "$(m install_failed)" "$E_OFF" >&2
     tail -n 20 "$log" | sed 's/^/    /' >&2 || true
     exit 1

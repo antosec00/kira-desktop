@@ -1363,6 +1363,167 @@ def test_ctrl_c_while_apt_asks_says_that_apt_did_not_install(server, machine):
     assert "Interrotto" not in out and "L'installazione con apt non è riuscita" in out
 
 
+# ---------------------------------------------------------------- sudo that asks for the password
+
+
+# sudo that does not remember the password (timestamp_timeout=0): -n always refuses; -v and a
+# command ask on /dev/tty each time, three tries. Like the real one, Ctrl+C at the question stops
+# it also when the script ignores Ctrl+C, and the command gets the signals as they were.
+FAKE_SUDO_ASKS = f"""#!{sys.executable}
+import os, signal, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write("sudo " + " ".join(args) + "\\n")
+if args[:1] == ["-n"]:
+    sys.stderr.write("sudo: a password is required\\n")
+    sys.exit(1)
+before = signal.getsignal(signal.SIGINT)
+signal.signal(signal.SIGINT, lambda *_: os._exit(1))
+for attempt in range(3):
+    with open("/dev/tty", "r+b", buffering=0) as tty:
+        tty.write(b"[sudo] password for persona: ")
+        typed = tty.readline().strip()
+    if typed == b"segreta":
+        break
+    with open("/dev/tty", "wb", buffering=0) as tty:
+        tty.write(b"Sorry, try again.\\n")
+else:
+    sys.stderr.write("sudo: 3 incorrect password attempts\\n")
+    sys.exit(1)
+with open(os.environ["FAKE_LOG"], "a") as log:
+    log.write("sudo: password given\\n")
+if args[:1] == ["-v"]:
+    sys.exit(0)
+signal.signal(signal.SIGINT, before)
+os.execvp(args[0], args)
+"""
+PASSWORD_PROMPT = b"[sudo] password for persona: "
+
+
+def with_password(release: Path, machine: Machine, *args: str, typed: list[str | None],
+                  ctrl_c_on_the_live_line: bool = False, **env: str) -> tuple[str, int, list[bool]]:
+    """`curl … | sh` in a terminal with a sudo that asks: at each question of sudo, after a
+    second, the next of ``typed`` (a password, or None for Ctrl+C). Returns the output without
+    colours, the status, and for each question whether something erased it during that second."""
+    (machine.bin / "sudo").write_text(FAKE_SUDO_ASKS)
+    master, slave = pty.openpty()
+
+    def controlling_terminal() -> None:
+        os.setsid()
+        fcntl.ioctl(1, termios.TIOCSCTTY, 0)
+
+    with script(release).open("rb") as stream:
+        process = subprocess.Popen(["dash", "-s", "--", *args], stdin=stream, stdout=slave, stderr=slave,
+                                   env=machine.env(**env), preexec_fn=controlling_terminal, cwd=machine.root)
+    os.close(slave)
+    output = b""
+    pending = list(typed)
+    erased: list[bool] = []
+    asked = 0
+    live_ctrl_c = False
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([master], [], [], 0.1)
+        if ready:
+            try:
+                chunk = os.read(master, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            output += chunk
+        elif process.poll() is not None:
+            break
+        if output.count(PASSWORD_PROMPT) > asked and pending:
+            asked += 1
+            shown = len(output)
+            waited = time.monotonic() + 1
+            while time.monotonic() < waited:
+                if select.select([master], [], [], 0.05)[0]:
+                    output += os.read(master, 65536)
+            erased.append(b"\x1b[2K" in output[shown:] or b"\r" in output[shown:].replace(b"\r\n", b""))
+            answer = pending.pop(0)
+            os.write(master, b"\x03" if answer is None else answer.encode() + b"\n")
+        if (ctrl_c_on_the_live_line and not live_ctrl_c and machine.calls().count("sudo: password given") == 2
+                and any(call.startswith("apt ") for call in machine.calls())):
+            time.sleep(0.5)
+            os.write(master, b"\x03")
+            live_ctrl_c = True
+    process.wait(timeout=30)
+    os.close(master)
+    return ANSI.sub("", output.decode("utf-8", "replace")), process.returncode, erased
+
+
+def test_sudo_that_remembers_the_password_never_asks_in_the_background(server, machine):
+    # sudo -v asks before the live line; apt then runs with sudo -n, which never asks.
+    m = machine()
+    out = run_in_terminal(server, m, "--terminal", answers=[], NO_COLOR=None, TERM="xterm-256color")
+    assert "[exit 0]" in out, out
+    calls = m.calls()
+    assert calls.index("sudo -v") < calls.index("sudo -n true")
+    assert "sudo -n env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove" in " | ".join(calls), calls
+    assert not [c for c in calls if c.startswith("sudo env ")], calls
+    assert "Installo con: sudo env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove /tmp/kira." in out
+    assert "non ricorda la password" not in out
+
+
+def test_sudo_that_does_not_remember_the_password_asks_again_in_view(server, machine):
+    # timestamp_timeout=0: the background sudo would ask under the live line, unseen. The script
+    # says so, sudo asks in view, and the live line starts only once apt has started.
+    m = machine()
+    before = leftovers()
+    out, code, erased = with_password(server, m, "--terminal", typed=["segreta", "segreta"],
+                                      NO_COLOR=None, TERM="xterm-256color")
+    assert code == 0, out
+    assert out.count("[sudo] password for persona:") == 2 and erased == [False, False], (erased, out)
+    assert "sudo non ricorda la password tra un comando e l'altro: la chiede di nuovo per apt." in out
+    assert m.installed() == {"kira-terminal": VERSION}
+    assert "Kira Terminal 0.48.0 è installata." in out and "Kira Terminal 0.48.0 è pronta." in out
+    calls = m.calls()
+    assert "sudo -n true" in calls
+    apt = [c for c in calls if c.startswith("sudo sh -c ")]
+    assert len(apt) == 1 and "env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove /tmp/kira." in apt[0]
+    assert leftovers() == before
+
+
+def test_ctrl_c_at_the_second_question_of_sudo_stops_before_apt(server, machine):
+    m = machine()
+    before = leftovers()
+    out, code, _ = with_password(server, m, "--terminal", typed=["segreta", None], NO_COLOR=None,
+                                 TERM="xterm-256color")
+    assert code == 130, out
+    assert "Interrotto: ho cancellato i file scaricati." in out and "Aspetto che apt finisca" not in out, out
+    assert not [c for c in m.calls() if c.startswith("apt ")] and m.installed() == {}
+    assert leftovers() == before
+
+
+def test_a_wrong_password_at_the_second_question_says_sudo_refused(server, machine):
+    m = machine()
+    out, code, _ = with_password(server, m, "--terminal", typed=["segreta", "no", "no", "no"])
+    assert code == 1, out
+    assert out.index("sudo non ha dato i permessi per installare.") < out.index("sudo: 3 incorrect password attempts")
+    assert "Non ho cambiato nulla." in out
+    assert "apt non è riuscita" not in out and m.installed() == {}
+
+
+def test_ctrl_c_on_the_live_line_after_the_second_question_waits_for_apt(server, machine):
+    m = machine()
+    (m.bin / "apt").write_text(SLOW_APT)
+    out, code, _ = with_password(server, m, "--terminal", typed=["segreta", "segreta"], ctrl_c_on_the_live_line=True,
+                                 NO_COLOR=None, TERM="xterm-256color")
+    assert code == 0, out
+    assert "Aspetto che apt finisca" in out and "Interrotto" not in out
+    assert "apt finished" in m.calls() and "apt INT" not in m.calls() and m.installed() == {"kira-terminal": VERSION}
+
+
+def test_the_password_without_a_terminal_still_stops_first(server, machine):
+    m = machine()
+    (m.bin / "sudo").write_text(FAKE_SUDO_ASKS)
+    result = run(server, m)
+    assert result.returncode == 1 and "sudo chiede una password" in result.stderr
+    assert m.calls() == ["sudo -n true"] and m.installed() == {}
+
+
 def test_ctrl_c_removes_the_temporary_folder(server, machine):
     m = machine()
     folder = release_folder(server)
