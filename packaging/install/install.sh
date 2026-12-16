@@ -399,6 +399,7 @@ open_kira() {
   open_kind=''
   me=$(id -u)
   for process in /proc/[0-9]*; do
+    grep -qsF -e "$1/launcher.py" "$process/cmdline" || continue
     if [ "$me" != 0 ]; then
       owner=$(stat -c %u "$process" 2>/dev/null) || continue
       [ "$owner" = "$me" ] || continue
