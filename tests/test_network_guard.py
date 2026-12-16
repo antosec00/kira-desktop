@@ -47,6 +47,32 @@ def test_the_tests_and_their_children_run_with_kira_network_local():
     assert os.environ["KIRA_CLOUD_PORTAL_URL"] == os.environ["KIRA_CLOUD_GATEWAY_URL"] == "http://127.0.0.1:9"
 
 
+def test_kira_cloud_stays_on_this_computer_whatever_the_shell_says(tmp_path):
+    """A KIRA_CLOUD_*_URL (or KIRA_NETWORK) left in the caller's shell never reaches the tests."""
+    shutil.copy(CONFTEST, tmp_path / "conftest.py")
+    (tmp_path / "test_addresses.py").write_text(
+        "import os\n\n"
+        "import conftest\n\n"
+        "def test_addresses():\n"
+        "    assert os.environ['KIRA_NETWORK'] == 'local'\n"
+        "    assert os.environ['KIRA_CLOUD_PORTAL_URL'] == 'http://127.0.0.1:9'\n"
+        "    assert os.environ['KIRA_CLOUD_GATEWAY_URL'] == 'http://127.0.0.1:8123/v1'\n"
+        "    for value, local in (('http://127.0.0.1:9', True), ('http://[::1]:8080/', True),\n"
+        "                         ('http://localhost/', True), ('https://cloud.example.com', False),\n"
+        "                         ('http://0.0.0.0:9', False), ('', False), ('http://203.0.113.7/', False),\n"
+        "                         ('http://127.0.0.1.example.com/', False)):\n"
+        "        assert conftest._loopback_url(value) is local, value\n",
+        encoding="utf-8")
+    environment = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "KIRA_NETWORK": "",
+                   "KIRA_CLOUD_PORTAL_URL": "https://cloud.example.com",  # another host: replaced
+                   "KIRA_CLOUD_GATEWAY_URL": "http://127.0.0.1:8123/v1"}  # a local server: kept
+    completed = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(tmp_path)],
+                               cwd=tmp_path, env=environment, capture_output=True, text=True, timeout=180,
+                               check=False)
+    output = completed.stdout + completed.stderr
+    assert completed.returncode == 0 and "1 passed" in output, output
+
+
 class _Hello(BaseHTTPRequestHandler):
     def log_message(self, *args) -> None:
         pass

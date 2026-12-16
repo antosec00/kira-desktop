@@ -7,6 +7,7 @@ import re
 import socket
 import subprocess
 import time
+import urllib.parse
 
 # ------------------------------------------------------------------------ the network guard
 # Before any Kira module is imported: the tests reach 127.0.0.1, ::1 and localhost only.
@@ -17,11 +18,11 @@ import time
 #   a visible failure, not a report sent to the real service.
 # - Child processes (the service, ``kira`` in a terminal) inherit KIRA_NETWORK=local: Kira's
 #   own release and report client refuses every other host there, and the update notice and
-#   the telemetry ping stay off. Kira Cloud's portal and gateway point at a closed local port.
-#   Tests that check the built-in addresses remove these variables themselves.
-os.environ.setdefault("KIRA_NETWORK", "local")
-os.environ.setdefault("KIRA_CLOUD_PORTAL_URL", "http://127.0.0.1:9")
-os.environ.setdefault("KIRA_CLOUD_GATEWAY_URL", "http://127.0.0.1:9")
+#   the telemetry ping stay off. Kira Cloud's portal and gateway point at a closed local port,
+#   always on this computer: a value from the caller's shell that names another host is
+#   replaced (see _KIRA_CLOUD_ADDRESSES below). Tests that check the built-in addresses remove
+#   these variables themselves.
+os.environ["KIRA_NETWORK"] = "local"
 
 #: Every blocked attempt of this session: (what was tried, the test that tried it).
 BLOCKED_NETWORK: list[tuple[str, str]] = []
@@ -43,6 +44,30 @@ def _local_host(host) -> bool:
         return False
     mapped = getattr(address, "ipv4_mapped", None)
     return address.is_loopback or address.is_unspecified or bool(mapped and mapped.is_loopback)
+
+
+def _loopback_url(value: str) -> bool:
+    """A URL whose host is this computer's loopback (an empty or unspecified host is not)."""
+    try:
+        host = urllib.parse.urlsplit(value).hostname
+    except ValueError:
+        return False
+    if not host:
+        return False
+    if host in _LOCAL_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(host.split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
+#: Kira Cloud's portal and gateway in the tests and their children: a closed local port, or a
+#: local server the caller chose (a loopback URL is kept); never another host.
+_KIRA_CLOUD_ADDRESSES = ("KIRA_CLOUD_PORTAL_URL", "KIRA_CLOUD_GATEWAY_URL")
+for _name in _KIRA_CLOUD_ADDRESSES:
+    if not _loopback_url(os.environ.get(_name, "")):
+        os.environ[_name] = "http://127.0.0.1:9"
 
 
 def _numeric(host) -> bool:
