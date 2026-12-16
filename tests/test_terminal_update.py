@@ -410,6 +410,7 @@ def test_kira_desktop_with_its_window_open_is_updated_from_the_window(signer, te
                            windows=lambda paths: 1) == 1
     error = capsys.readouterr().err
     assert "Kira Desktop è aperta" in error and "Impostazioni → Dati locali → Aggiornamenti" in error
+    assert "icona vicino all'orologio" in error  # Kira started with the computer shows only its icon
     assert server.requests == []  # nothing downloaded
     # A window that connects after the check: the service refuses the stop, nothing is installed.
     with ReleaseServer(files, version=newer()) as server:

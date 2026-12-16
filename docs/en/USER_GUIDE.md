@@ -295,9 +295,9 @@ without an interactive terminal or without `sudo` it only prints the commands
 to run. On Windows, after you confirm, it starts the verified installer. While
 `apt` or the installer is working, no window and no `kira` starts the service
 again: they answer «Kira is updating: try again shortly.». `kira update` works
-for Kira Desktop too; if the window is open it installs nothing and asks you to
-update from the window (**Settings → Local data → Updates**) or to close it and
-try again.
+for Kira Desktop too; if Kira Desktop is open (the window, or only the icon by
+the clock) it installs nothing and asks you to update from the window
+(**Settings → Local data → Updates**) or to close it and try again.
 
 ### Choosing providers at the first start
 

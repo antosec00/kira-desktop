@@ -21,7 +21,7 @@
   "Impostazione non salvata.": "Setting not saved.",
   "Installo con questo comando (ti chiede la password del tuo utente):": "Installing with this command (it asks for your user’s password):",
   "Installo con questo comando:": "Installing with this command:",
-  "Kira Desktop è aperta: aggiornala dalla finestra (Impostazioni → Dati locali → Aggiornamenti), oppure chiudila e riprova.": "Kira Desktop is open: update it from the window (Settings → Local data → Updates), or close it and try again.",
+  "Kira Desktop è aperta (finestra o icona vicino all'orologio): aggiornala dalla finestra (Impostazioni → Dati locali → Aggiornamenti), oppure chiudila e riprova.": "Kira Desktop is open (window or icon by the clock): update it from the window (Settings → Local data → Updates), or close it and try again.",
   "Kira Terminal non riesce a raggiungere il servizio di Kira. Riprova tra qualche secondo; se continua, «kira doctor» mostra cosa non va.": "Kira Terminal cannot reach Kira's service. Try again in a few seconds; if it keeps happening, “kira doctor” shows what is wrong.",
   "Kira Terminal non è disponibile in questa installazione: mancano le librerie {names}.": "Kira Terminal is not available in this installation: the {names} libraries are missing.",
   "Kira continua a lavorare: la ritrovi con kira -c.": "Kira keeps working: find it again with kira -c.",

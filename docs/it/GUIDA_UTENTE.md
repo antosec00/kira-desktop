@@ -304,9 +304,10 @@ interattivo o senza `sudo` stampa solo i comandi da eseguire. Su Windows, dopo
 la conferma, avvia il programma di installazione verificato. Mentre `apt` o il
 programma di installazione lavorano, nessuna finestra e nessun `kira` riaccende
 il servizio: rispondono «Kira si sta aggiornando: riprova tra poco.».
-`kira update` vale anche per Kira Desktop; se la finestra è aperta non installa
-e ti chiede di aggiornare dalla finestra (**Impostazioni → Dati locali →
-Aggiornamenti**) oppure di chiuderla e riprovare.
+`kira update` vale anche per Kira Desktop; se Kira Desktop è aperta (la
+finestra, o solo l'icona vicino all'orologio) non installa e ti chiede di
+aggiornare dalla finestra (**Impostazioni → Dati locali → Aggiornamenti**)
+oppure di chiuderla e riprovare.
 
 ### Scegliere i provider al primo avvio
 

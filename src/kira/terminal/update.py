@@ -266,8 +266,9 @@ def apt_command(package: Path, *, root: bool = False) -> list[str]:
 
 
 def window_open_text() -> str:
-    return tr("Kira Desktop è aperta: aggiornala dalla finestra (Impostazioni → Dati locali → Aggiornamenti), "
-              "oppure chiudila e riprova.")
+    # Kira started with the computer shows only its icon by the clock: that process counts as a window.
+    return tr("Kira Desktop è aperta (finestra o icona vicino all'orologio): aggiornala dalla finestra "
+              "(Impostazioni → Dati locali → Aggiornamenti), oppure chiudila e riprova.")
 
 
 async def _windows_connected(paths: Paths) -> int:
