@@ -24,6 +24,10 @@ from kira.ui.service_errors import service_error_text
 @pytest.fixture
 def view(qapp, tmp_path, monkeypatch):
     workspace = Workspace(Paths(*(tmp_path / name for name in ("config", "data", "state", "runtime"))))
+    # The only request that starts by itself is the resource poll, every 15 s from the Workspace's
+    # creation, and it sends as soon as the Workspace counts as connected (set below). On a busy
+    # computer a test can outlast those 15 s and the poll lands inside it: stopped here, it never can.
+    workspace._resource_timer.stop()
     workspace._project = {"id": "project", "name": "Synthetic project", "root": str(tmp_path),
                           "permission": "project_write", "memory": {}}
     workspace._session = {"id": "chat", "project_id": "project", "backend": "codex",

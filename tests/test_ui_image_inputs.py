@@ -54,6 +54,10 @@ class Receiver(QObject):
 @pytest.fixture
 def view(qapp, tmp_path, monkeypatch):
     workspace = Workspace(Paths(*(tmp_path / part for part in ("config", "data", "state", "runtime"))))
+    # The only request that starts by itself is the resource poll, every 15 s from the Workspace's
+    # creation, and it sends as soon as the Workspace counts as connected (set below). On a busy
+    # computer a test can outlast those 15 s and the poll lands inside it: stopped here, it never can.
+    workspace._resource_timer.stop()
     workspace._connected_value = True
     workspace._project = {"id": "project"}
     workspace._session = {"id": "chat", "project_id": "project", "backend": "openai_chatgpt",

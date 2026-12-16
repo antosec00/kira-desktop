@@ -24,6 +24,10 @@ from kira.ui.presentation import UiText, tr
 def translated_workspace(qapp, tmp_path, monkeypatch):
     paths = Paths(*(tmp_path / name for name in ("config", "data", "state", "runtime")))
     view = Workspace(paths)
+    # The only request that starts by itself is the resource poll, every 15 s from the Workspace's
+    # creation, and it sends as soon as the Workspace counts as connected (a test below sets it). On a busy
+    # computer a test can outlast those 15 s and the poll lands inside it: stopped here, it never can.
+    view._resource_timer.stop()
     calls = []
     monkeypatch.setattr(view.client, "request", lambda *args, **kwargs: calls.append((args, kwargs)))
     engine = QQmlEngine()

@@ -44,6 +44,10 @@ def bounds(control):
 def clean_ui(qapp, qtbot, qtlog, tmp_path, monkeypatch):
     paths = Paths(*(tmp_path / part for part in ("config", "data", "state", "runtime")))
     workspace = Workspace(paths)
+    # The only request that starts by itself is the resource poll, every 15 s from the Workspace's
+    # creation, and it sends as soon as the Workspace counts as connected (set below). On a busy
+    # computer a test can outlast those 15 s and the poll lands inside it: stopped here, it never can.
+    workspace._resource_timer.stop()
     workspace._project = {"id": "project-a", "name": "Layout fixture", "root": str(tmp_path),
                           "permission": "project_write"}
     workspace._session = {"id": "chat-a", "project_id": "project-a", "backend": "openai_chatgpt",

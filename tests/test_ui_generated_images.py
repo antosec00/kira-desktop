@@ -27,6 +27,10 @@ def workspace(qapp, tmp_path, monkeypatch):
     project = tmp_path / "project"
     project.mkdir()
     view = Workspace(paths)
+    # The only request that starts by itself is the resource poll, every 15 s from the Workspace's
+    # creation, and it sends as soon as the Workspace counts as connected (set below). On a busy
+    # computer a test can outlast those 15 s and the poll lands inside it: stopped here, it never can.
+    view._resource_timer.stop()
     view._project = {"id": "project", "root": str(project), "permission": "project_write"}
     view._session = {"id": "session", "project_id": "project"}
     view._connected_value = True
