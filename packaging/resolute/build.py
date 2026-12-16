@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.metadata
 import json
 import os
 import platform
@@ -35,13 +34,15 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def dependencies() -> str:
-    noble = runpy.run_path(str(ROOT / "scripts/build_deb.py"))["DEPENDS"]
+def dependencies(edition: str = "desktop") -> str:
+    noble_build = runpy.run_path(str(ROOT / "scripts/build_deb.py"))
+    noble = noble_build["DEPENDS"] if edition == "desktop" else noble_build["TERMINAL_DEPENDS"]
     old = "python3 (>= 3.12), python3 (<< 3.13), libc6 (>= 2.39)"
-    if old not in noble:
+    if not noble.startswith(old):
         raise RuntimeError("The shared runtime dependency contract changed; review Resolute")
-    return noble.replace(old, "python3 (>= 3.14), python3 (<< 3.15), libc6 (>= 2.43)") + (
-        ", fonts-noto-core")
+    resolute = noble.replace(old, "python3 (>= 3.14), python3 (<< 3.15), libc6 (>= 2.43)")
+    # The window's text needs fonts; Kira Terminal draws none.
+    return resolute + ", fonts-noto-core" if edition == "desktop" else resolute
 
 
 def require_platform() -> None:
@@ -52,21 +53,25 @@ def require_platform() -> None:
                            "inside its disposable builder")
 
 
-def build_inside() -> None:
+def build_inside(edition_name: str = "desktop") -> None:
     require_platform()
+    noble = runpy.run_path(str(ROOT / "scripts/build_deb.py"))
+    edition = noble["EDITIONS"][edition_name]
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "1791417600"))
     os.environ["SOURCE_DATE_EPOCH"] = str(epoch)
     build = Path("/build")
     output = Path("/dist")
-    stage = build / "deb"
+    stage = build / ("deb" if edition.name == "desktop" else f"deb-{edition.name}")
     if stage.exists():
         shutil.rmtree(stage)
-    destination = stage / "opt/kira-desktop"
+    destination = stage / edition.root.lstrip("/")
     library = destination / "lib"
     library.mkdir(parents=True)
-    requirements = build / "requirements.lock.txt"
+    exported = build / "requirements.lock.txt"
     run("uv", "export", "--frozen", "--no-dev", "--no-emit-project", "--format",
-        "requirements-txt", "--output-file", str(requirements), "--quiet")
+        "requirements-txt", "--output-file", str(exported), "--quiet")
+    requirements = noble["edition_requirements"](edition, exported,
+                                                 build / f"requirements.{edition.name}.lock.txt")
     run("uv", "pip", "install", "--python", "/usr/bin/python3", "--target", str(library),
         "--require-hashes", "--only-binary", ":all:", "--link-mode", "copy",
         "--requirement", str(requirements))
@@ -81,65 +86,41 @@ def build_inside() -> None:
     wheel = build / f"wheels/kira_desktop-{VERSION}-py3-none-any.whl"
     run("uv", "pip", "install", "--python", "/usr/bin/python3", "--target", str(library),
         "--no-deps", "--link-mode", "copy", str(wheel))
-    runpy.run_path(str(ROOT / "scripts/build_deb.py"))["remove_local_install_provenance"](library)
+    noble["remove_local_install_provenance"](library)
+    noble["check_library"](edition, library)
     shutil.rmtree(library / "bin", ignore_errors=True)
     for cache in library.rglob("__pycache__"):
         shutil.rmtree(cache)
-    shutil.copy2(ROOT / "packaging/launcher.py", destination / "launcher.py")
-    (stage / "usr/bin").mkdir(parents=True)
-    # `kira-desktop` opens the window, `kira` Kira Terminal: the same launcher and subcommands.
-    for name, entry in (("kira-desktop", ""), ("kira", " --kira-entry=terminal")):
-        executable = stage / "usr/bin" / name
-        executable.write_text(f'#!/bin/sh\nexec /usr/bin/python3 -I /opt/kira-desktop/launcher.py{entry} "$@"\n')
-        executable.chmod(0o755)
-    placements = {
-        "packaging/kira-desktop.desktop": "usr/share/applications/kira-desktop.desktop",
-        # «Kira Terminal» in the desktop's menu: `kira` in a terminal the desktop opens.
-        "packaging/kira-terminal.desktop": "usr/share/applications/kira-terminal.desktop",
-        "packaging/kira-desktop.service": "usr/lib/systemd/user/kira-desktop.service",
-        "LICENSE": "usr/share/doc/kira-desktop/copyright",
-    }
-    noble = runpy.run_path(str(ROOT / "scripts/build_deb.py"))
-    placements.update(noble["documentation_placements"]())
-    noble["copy_placements"](stage, [*placements.items(), *noble["icon_placements"]()])
-    documentation = stage / "usr/share/doc/kira-desktop"
-    shutil.copy2(requirements, documentation / "requirements.lock.txt")
-    shutil.copytree(ROOT / "packaging/licenses", documentation / "licenses")
-    installed = sorted(
-        ({"name": item.metadata["Name"], "version": item.version,
-          "license": item.metadata.get("License-Expression") or item.metadata.get("License"),
-          "homepage": item.metadata.get("Home-page")}
-         for item in importlib.metadata.distributions(path=[str(library)])),
-        key=lambda item: (item["name"] or "").lower(),
-    )
-    (documentation / "dependencies.json").write_text(json.dumps(installed, indent=2) + "\n")
+    noble["place_application"](stage, edition, library, requirements)
+    documentation = stage / edition.documentation
+    installed = json.loads((documentation / "dependencies.json").read_text())
     target = {"target": "resolute", "ubuntu": "26.04", "python": "3.14",
-              "app_version": VERSION, "ipc_version": 1,
+              "app_version": VERSION, "ipc_version": 1, "edition": edition.name,
               "source_lock_sha256": digest(ROOT / "uv.lock")}
     (documentation / "target.json").write_text(json.dumps(target, indent=2) + "\n")
     control = stage / "DEBIAN"
     control.mkdir()
     size = sum(path.stat().st_size for path in stage.rglob("*") if path.is_file()) // 1024
-    (control / "control").write_text(
-        f"Package: kira-desktop\nVersion: {VERSION}\nArchitecture: amd64\n"
-        "Maintainer: antosec00 <antosec00@gmail.com>\n"
-        f"Installed-Size: {size}\nDepends: {dependencies()}\n"
-        f"Section: devel\nPriority: optional\nHomepage: {noble['HOMEPAGE']}\n"
-        "X-Kira-Target: resolute\n"
-        "Description: Native desktop harness for AI projects, chats, tools and agents\n"
-        " Python 3.14 and bundled Qt 6.11.3, Ubuntu 26.04 LTS target.\n")
+    description = ("Python 3.14 and bundled Qt 6.11.3, Ubuntu 26.04 LTS target."
+                   if edition.name == "desktop" else
+                   "Python 3.14, no window and no graphics libraries, Ubuntu 26.04 LTS target.")
+    (control / "control").write_text(noble["control_text"](
+        edition, size, dependencies(edition.name), "X-Kira-Target: resolute\n", description))
     noble["normalize_stage"](stage, epoch)
-    artifact = output / f"kira-desktop_{VERSION}_amd64.deb"
+    artifact = output / f"{edition.package}_{VERSION}_amd64.deb"
     temporary = artifact.with_suffix(".deb.building")
     run("dpkg-deb", "--root-owner-group", "-Zxz", "-z3", "--build", str(stage), str(temporary))
     temporary.replace(artifact)
     artifact_hash = digest(artifact)
-    (output / "SHA256SUMS").write_text(f"{artifact_hash}  {artifact.name}\n")
-    sys.path.insert(0, str(library))
-    from PySide6.QtCore import qVersion
+    noble["record_checksum"](output / "SHA256SUMS", artifact, artifact_hash)
+    qt_version = None
+    if edition.name == "desktop":
+        sys.path.insert(0, str(library))
+        from PySide6.QtCore import qVersion
+        qt_version = qVersion()
     report = {
         **target, "built_at": datetime.now(UTC).isoformat(), "python_version": sys.version,
-        "qt_version": qVersion(), "platform": platform.freedesktop_os_release(),
+        "qt_version": qt_version, "platform": platform.freedesktop_os_release(),
         "recipe": json.loads((RECIPE / "source.json").read_text()),
         "builder_image_id": os.environ["KIRA_BUILDER_IMAGE_ID"],
         "source_date_epoch": epoch, "artifact": artifact.name,
@@ -150,11 +131,11 @@ def build_inside() -> None:
         "builder_packages": run("dpkg-query", "-W", "--showformat=${Package}\t${Version}\n",
                                 capture=True).splitlines(),
     }
-    (output / f"kira-desktop-{VERSION}-build.json").write_text(json.dumps(report, indent=2) + "\n")
+    (output / f"{edition.package}-{VERSION}-build.json").write_text(json.dumps(report, indent=2) + "\n")
     print(f"Built {artifact}: {artifact_hash}", flush=True)
 
 
-def container_command(root: Path, image_id: str) -> list[str]:
+def container_command(root: Path, image_id: str, edition: str = "desktop") -> list[str]:
     """Keep the checkout read-only and restrict writable binds to this target."""
     return ["docker", "run", "--rm", "--cap-drop=ALL", "--security-opt=no-new-privileges",
             "--read-only", "--user", f"{os.getuid()}:{os.getgid()}",
@@ -164,10 +145,11 @@ def container_command(root: Path, image_id: str) -> list[str]:
             "--mount", f"type=bind,src={root / 'dist/resolute'},dst=/dist",
             "--env", "UV_CACHE_DIR=/build/uv-cache",
             "--env", f"KIRA_BUILDER_IMAGE_ID={image_id}",
-            image_id, "/usr/bin/python3", "/workspace/packaging/resolute/build.py", "--inside"]
+            image_id, "/usr/bin/python3", "/workspace/packaging/resolute/build.py", "--inside",
+            "--edition", edition]
 
 
-def build() -> None:
+def build(edition: str = "desktop") -> None:
     if shutil.which("docker") is None:
         raise RuntimeError("Docker is required; no host installation will be attempted")
     recipe = json.loads((RECIPE / "source.json").read_text())
@@ -184,11 +166,12 @@ def build() -> None:
         if (not image_id.startswith("sha256:") or len(image_id) != 71
                 or any(character not in "0123456789abcdef" for character in image_id[7:])):
             raise RuntimeError("Docker did not return a valid immutable builder image ID")
-    run(*container_command(ROOT, image_id))
+    run(*container_command(ROOT, image_id, edition))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inside", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--edition", choices=("desktop", "terminal"), default="desktop")
     args = parser.parse_args()
-    build_inside() if args.inside else build()
+    build_inside(args.edition) if args.inside else build(args.edition)

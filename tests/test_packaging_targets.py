@@ -22,7 +22,8 @@ def test_resolute_builder_cannot_write_noble_artifacts_or_checkout(tmp_path):
     assert "--privileged" not in command
     assert "--cap-drop=ALL" in command
     assert "--security-opt=no-new-privileges" in command
-    assert command[-4] == "sha256:fixture"
+    assert command[-6] == "sha256:fixture" and command[-2:] == ["--edition", "desktop"]
+    assert RESOLUTE["container_command"](tmp_path, "sha256:fixture", "terminal")[-2:] == ["--edition", "terminal"]
     assert "KIRA_BUILDER_IMAGE_ID=sha256:fixture" in command
     assert RESOLUTE["BUILDER"] not in command
 

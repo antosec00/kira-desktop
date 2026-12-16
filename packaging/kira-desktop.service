@@ -1,6 +1,6 @@
 [Unit]
-Description=Kira Desktop user runtime
-Documentation=file:/usr/share/doc/kira-desktop/README.md
+Description=@NAME@ user runtime
+Documentation=file:@DOC@/README.md
 After=default.target
 # A service that keeps refusing to start (for example a newer database) stops retrying.
 StartLimitIntervalSec=60
@@ -8,10 +8,10 @@ StartLimitBurst=3
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/kira-desktop service
+ExecStart=/usr/bin/python3 -I @ROOT@/launcher.py service
 # Records why the service stopped (systemd's $SERVICE_RESULT), so that the next
 # start can tell the chat that Kira restarted on its own, and why.
-ExecStopPost=-/usr/bin/kira-desktop service-stopped
+ExecStopPost=-/usr/bin/python3 -I @ROOT@/launcher.py service-stopped
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=25

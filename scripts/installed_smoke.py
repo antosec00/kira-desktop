@@ -193,7 +193,11 @@ def verify_commands():
     assert (entries["kira-terminal"]["Exec"], entries["kira-terminal"]["Terminal"]) == ("kira", "true")
     assert entries["kira-terminal"]["Name"] == "Kira Terminal"
     assert entries["kira-terminal"]["Icon"] == entries["kira-desktop"]["Icon"] == "kira-desktop"
-    return {"versions": versions, "without_terminal_exit": plain.returncode,
+    # The complete edition: its root says so, and Kira Terminal alone is not there next to it.
+    edition = Path("/opt/kira-desktop/edition").read_text()
+    assert edition == "desktop", edition
+    assert not Path("/opt/kira-terminal").exists()
+    return {"versions": versions, "without_terminal_exit": plain.returncode, "edition": edition,
             "menu_entries": {name: {key: fields[key] for key in ("Name", "Exec", "Terminal", "Icon")}
                              for name, fields in entries.items()}}
 

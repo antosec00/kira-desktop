@@ -100,7 +100,9 @@ def test_the_linux_packages_install_the_icon_in_the_hicolor_theme():
         assert image.width() == image.height() == size, source
     # Both targets use the same placements, and the installed-package check looks for them.
     resolute = (ROOT / "packaging/resolute/build.py").read_text()
-    assert 'noble["icon_placements"]()' in resolute and "kira-mascot" not in resolute
+    assert 'noble["place_application"](stage, edition, library, requirements)' in resolute
+    assert "kira-mascot" not in resolute
+    assert "*icon_placements()" in (ROOT / "scripts/build_deb.py").read_text()
     check = (ROOT / "scripts/check_deb.py").read_text()
     assert "/usr/share/icons/hicolor/{size}x{size}/apps/kira-desktop.png" in check
     assert "Icon=kira-desktop\n" in (ROOT / "packaging/kira-desktop.desktop").read_text()
