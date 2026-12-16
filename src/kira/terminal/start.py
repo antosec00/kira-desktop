@@ -132,6 +132,7 @@ async def run_interactive(*, continue_last: bool) -> int:
     ui = holder["ui"] = TerminalUI(workspace, renderer, history_path(workspace))
     closing = close_on_signals(ui)
     watcher: asyncio.Task | None = None
+    announcer: asyncio.Task | None = None
     ui.screen_used = False
     try:
         if workspace.first_start:
@@ -177,6 +178,7 @@ async def run_interactive(*, continue_last: bool) -> int:
         elif workspace.account_notice():
             workspace.say(workspace.account_notice(), "warning")
         watcher = asyncio.create_task(keep_connected(ui))
+        announcer = asyncio.create_task(announce_update(ui))
         await ui.run()
         return 0
     except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
@@ -191,12 +193,22 @@ async def run_interactive(*, continue_last: bool) -> int:
         ui.give_mouse_back()
         ui.signals.restore()
         closing()
-        if watcher is not None:
-            watcher.cancel()
-            with contextlib.suppress(BaseException):
-                await watcher
+        for task in (watcher, announcer):
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(BaseException):
+                    await task
         await workspace.close()
         await connection.close()
+
+
+async def announce_update(ui: TerminalUI) -> None:
+    """A new version, said once in the conversation; the start never waits for it (kira.terminal.update)."""
+    from kira.terminal import update
+
+    text = await update.startup_notice(ui.workspace.connection.paths)
+    if text:
+        ui.workspace.say(text, "info")
 
 
 def close_on_signals(ui: TerminalUI) -> Callable[[], None]:

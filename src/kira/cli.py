@@ -71,7 +71,19 @@ def terminal_main(argv: list[str] | None = None) -> int:
     return main(argv, entry="terminal")
 
 
+def desktop_only(feature: str) -> int:
+    """A feature of the window asked for in Kira Terminal alone: one sentence, no trace."""
+    from kira.terminal.desktop_only import desktop_only_text
+    from kira.terminal.text_language import apply_language
+
+    apply_language()
+    print(desktop_only_text(feature), file=sys.stderr)
+    return 2
+
+
 def main(argv: list[str] | None = None, entry: str = "desktop") -> int:
+    from kira.domain.edition import is_terminal, window_available
+
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments[:1] == [TERMINAL_WINDOW_ENTRY]:
         if sys.platform == "win32":
@@ -81,10 +93,13 @@ def main(argv: list[str] | None = None, entry: str = "desktop") -> int:
         arguments = [TERMINAL_ENTRY, *arguments[1:]]  # elsewhere the menu opens the terminal itself
     if arguments[:1] == [TERMINAL_ENTRY]:
         arguments, entry = arguments[1:], "terminal"
-    terminal = entry == "terminal"
+    # Kira Terminal alone has no window: whatever the entry, the terminal is what opens.
+    window = window_available()
+    terminal = entry == "terminal" or not window
     parser = argparse.ArgumentParser(
         prog="kira" if terminal else "kira-desktop",
-        description=("Kira Terminal: Kira in this terminal. The window is kira-desktop." if terminal else
+        description=("Kira Terminal: Kira in this terminal." if not window else
+                     "Kira Terminal: Kira in this terminal. The window is kira-desktop." if terminal else
                      "Kira Desktop: the window. Kira in the terminal is kira."))
     parser.add_argument("--version", action="version",
                         version=f"Kira Terminal {__version__}" if terminal else f"Kira Desktop {__version__}")
@@ -131,11 +146,27 @@ def main(argv: list[str] | None = None, entry: str = "desktop") -> int:
     sub.add_parser("stop-service", help="Stop an idle service safely before an upgrade, "
                    "including a service of another version")
     sub.add_parser("browser-install", help="Download Kira's isolated Chromium engine for the selected profile")
+    sub.add_parser("update", aliases=["aggiorna"],
+                   help="Download and verify the new version of this Kira, then install it after a confirmation")
     sub.add_parser("service-stopped", help="Record why the service stopped (run by the systemd unit after a stop)")
     args = parser.parse_args(arguments)
     if (args.as_json or args.allow or args.model) and args.prompt is None:
         # Script options never open a window or a terminal by themselves, with either name.
         parser.error("--json, --consenti and --modello work with -p")
+    if not window:
+        # The window's own ways in: a clear sentence instead of a failure to load Qt.
+        for asked, feature in ((args.window, "window"), (args.spotlight or args.command == "spotlight", "spotlight"),
+                               (args.background, "background")):
+            if asked:
+                return desktop_only(feature)
+    if args.command == "browser-install" and is_terminal():
+        return desktop_only("browser_install")
+    if args.command in {"update", "aggiorna"}:
+        from kira.terminal.text_language import apply_language
+        from kira.terminal.update import main as update_main
+
+        apply_language()
+        return update_main()
     if args.command is None and not args.spotlight and not args.background and not args.window and (
             terminal or args.terminal or args.continue_last or args.prompt is not None):
         from kira.terminal import libraries_missing, main as terminal_run

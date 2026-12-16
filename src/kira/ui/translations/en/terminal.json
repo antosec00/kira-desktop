@@ -93,7 +93,7 @@
   "Il codice vale solo per questo accesso, per pochi minuti.": "The code is valid only for this sign-in, for a few minutes.",
   "Il provider cambia: la conversazione continua in una chat nuova con {model}.": "The provider changes: the conversation continues in a new chat with {model}.",
   "Il provider {provider} è spento: accendilo con /provider.": "The {provider} provider is off: turn it on with /providers.",
-  "Il servizio di Kira acceso è la versione {service}, Kira Terminal è la {terminal}. Quando Kira ha finito il lavoro in corso, fermalo con «kira-desktop stop-service» e riprova.": "The running Kira service is version {service}, Kira Terminal is {terminal}. When Kira has finished its current work, stop it with “kira-desktop stop-service” and try again.",
+  "Il servizio di Kira acceso è la versione {service}, Kira Terminal è la {terminal}. Quando Kira ha finito il lavoro in corso, fermalo con «kira stop-service» e riprova.": "The running Kira service is version {service}, Kira Terminal is {terminal}. When Kira has finished its current work, stop it with “kira stop-service” and try again.",
   "Il servizio di Kira non ha risposto in tempo. Riprova.": "The Kira service did not answer in time. Try again.",
   "Il servizio di Kira {old} era acceso ma non lavorava: Kira lo ha fermato e ha avviato la {new}. Se la finestra di Kira {old} è aperta, chiudila e riaprila.": "The Kira {old} service was running but idle: Kira stopped it and started {new}. If the Kira {old} window is open, close it and open it again.",
   "Il testo nel campo diventa la risposta: premi di nuovo Invio per mandarlo.": "The text in the field becomes the answer: press Enter again to send it.",

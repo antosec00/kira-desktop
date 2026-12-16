@@ -18,10 +18,15 @@ def libraries_missing() -> str:
     from kira.terminal.text_language import apply_language
     from kira.ui.text import tr
 
+    from kira.domain.edition import window_available
+
     names = [name for name in ("prompt_toolkit", "rich") if importlib.util.find_spec(name) is None]
     if not names:
         return ""
     apply_language()
+    if not window_available():
+        return tr("Kira Terminal non è disponibile in questa installazione: mancano le librerie {names}.",
+                  names=", ".join(names))
     return tr("Kira Terminal non è disponibile in questa installazione: mancano le librerie {names}. "
               "La finestra (kira-desktop) funziona lo stesso.", names=", ".join(names))
 

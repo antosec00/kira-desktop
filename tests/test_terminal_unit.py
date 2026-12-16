@@ -374,9 +374,15 @@ def test_the_installed_service_starts_in_its_own_folder(monkeypatch, tmp_path):
     paths = Paths.from_env()
     seen = {}
     monkeypatch.setattr(connection.subprocess, "Popen", lambda command, **kwargs: seen.update(command=command, **kwargs))
+    # The launcher is the one the installed unit names, in whatever folder the package put it.
+    launcher = tmp_path / "opt" / "kira-terminal" / "launcher.py"
+    monkeypatch.setattr(connection, "installed_launcher", lambda: launcher)
     connection._start_installed_detached(paths)
-    assert seen["command"][:2] == ["/usr/bin/python3", "-I"]
+    assert seen["command"] == ["/usr/bin/python3", "-I", str(launcher), "service"]
     assert seen["cwd"] == str(paths.state)
+    monkeypatch.setattr(connection, "installed_launcher", lambda: None)
+    with pytest.raises(FileNotFoundError):
+        connection._start_installed_detached(paths)
 
 
 async def test_an_idle_service_of_another_version_is_replaced_and_said(monkeypatch, tmp_path):
@@ -636,3 +642,37 @@ async def test_codex_without_an_account_is_said_before_the_first_message():
         assert Workspace.account_notice(workspace) == ""  # type: ignore[arg-type]
     workspace.backend, workspace.accounts["ollama"] = "ollama", {"connected": False}
     assert Workspace.account_notice(workspace) == ""  # type: ignore[arg-type]
+
+
+async def test_kira_terminal_alone_says_what_belongs_to_kira_desktop(monkeypatch, tmp_path):
+    """The window's commands and texts: one sentence naming Kira Desktop, never «kira-desktop»."""
+    from types import SimpleNamespace
+
+    from kira.domain import edition as editions
+    from kira.terminal import update as update_module
+
+    said: list[tuple[str, str]] = []
+    workspace = SimpleNamespace(say=lambda message, level="info": said.append((message, level)),
+                                connection=SimpleNamespace(paths=None))
+    ui = SimpleNamespace(workspace=workspace)
+    assert commands.parse("/aggiorna") == ("update", "") and commands.parse("/update spento") == ("update", "spento")
+    monkeypatch.setattr(editions, "edition", lambda: editions.TERMINAL)
+    for command in ("/spotlight", "/editor", "/diff"):
+        await commands.run(ui, "later", command, command)
+        assert "solo in Kira Desktop" in said[-1][0] and command in said[-1][0]
+    await commands.run(ui, "later", "/goal", "/goal")
+    assert said[-1][0] == "/goal non c’è ancora in Kira Terminal."
+    assert all("kira-desktop" not in message for message, _ in said)
+    monkeypatch.setattr(update_module, "command_text", lambda paths, argument: ("aggiornata", "info"))
+    await commands.run(ui, "update", "", "/aggiorna")
+    assert said[-1] == ("aggiornata", "info")
+    from kira.terminal import connection
+    from kira.domain.contracts import KiraError
+    from kira.terminal.desktop_only import service_refusal_text
+
+    assert connection.error_text(KiraError("DESKTOP_ONLY", "x"), "") == service_refusal_text()
+    assert "kira-desktop" not in connection.unreachable_text(None)
+    monkeypatch.setattr(editions, "edition", lambda: editions.DESKTOP)
+    monkeypatch.setattr(editions, "_importable", lambda name: True)
+    await commands.run(ui, "later", "/spotlight", "/spotlight")
+    assert "kira-desktop" in said[-1][0]  # Kira Desktop still points to its window

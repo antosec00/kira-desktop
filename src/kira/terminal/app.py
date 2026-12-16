@@ -42,6 +42,7 @@ from rich.text import Text
 
 from kira.backends.kira_cloud import ECO_MODEL
 from kira.domain.contracts import KiraError
+from kira.domain.edition import window_available
 from kira.domain.mentions import detect_composer_token, search_universal_mentions
 from kira.terminal import commands, editing, look
 from kira.terminal import render as rd
@@ -1114,8 +1115,9 @@ class TerminalUI:
                 self.inline_running = False
             if result in {None, "exit"}:
                 if self.leaving_busy:
-                    self.workspace.say(tr("Kira continua a lavorare: la ritrovi con kira -c o nella finestra."),
-                                       "warning")
+                    self.workspace.say(tr("Kira continua a lavorare: la ritrovi con kira -c o nella finestra.")
+                                       if window_available() else
+                                       tr("Kira continua a lavorare: la ritrovi con kira -c."), "warning")
                 break
             if isinstance(result, tuple):
                 self.panel_open = True

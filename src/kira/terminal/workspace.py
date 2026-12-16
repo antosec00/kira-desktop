@@ -20,6 +20,7 @@ from rich.console import RenderableType
 
 from kira.backends.kira_cloud import ECO_MODEL, QUOTA_ERRORS
 from kira.domain.contracts import TERMINAL_STATES, KiraError
+from kira.domain.edition import window_available
 from kira.domain.mentions import extract_inline_mentions, format_prompt_with_mentions
 from kira.domain.provider_choice import SETUP_KEY, SETUP_NEW, setup_state
 from kira.domain.providers import LOCAL_MODEL_BACKENDS, PROVIDERS
@@ -257,6 +258,8 @@ class Workspace:
         runs = [run for run in result.get("runs", []) if not run.get("team_id")]
         if len(runs) > REPLAY_TURNS:
             self.commit(rd.Renderer.dim(tr("… {count} turni precedenti: li trovi nella finestra di Kira.",
+                                           count=len(runs) - REPLAY_TURNS) if window_available() else
+                                        tr("… {count} turni precedenti non sono mostrati qui.",
                                            count=len(runs) - REPLAY_TURNS)))
             runs = runs[-REPLAY_TURNS:]
         for run in runs:

@@ -32,6 +32,7 @@ from kira.terminal.texts import backend_label
 from kira.ui.local_runs import is_progress as local_progress_event, progress_text as local_progress_text
 from kira.ui.notices import is_retry, retry_text, routine_notice
 from kira.ui.text import tr
+from kira.domain.edition import window_available
 from kira.ui.receipts import Receipts
 
 Json = dict[str, Any]
@@ -504,8 +505,11 @@ class Turn:
             if path:
                 self.commit(rd.Renderer.dim(tr("Immagine salvata in {path} · aprila con: {command}",
                                                path=path, command=open_command(path))))
-            else:
+            elif window_available():
                 self.commit(rd.Renderer.dim(tr("Kira ha prodotto un’immagine: la vedi nella finestra (kira-desktop).")))
+            else:
+                self.commit(rd.Renderer.dim(tr("Kira ha prodotto un’immagine senza salvarla in un file: "
+                                               "Kira Terminal non può mostrarla.")))
 
     # -- presentation -------------------------------------------------------------------
     def box(self, *, closed: bool, live_steps: int | None = None) -> RenderableType:

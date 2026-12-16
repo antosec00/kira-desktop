@@ -19,11 +19,13 @@ from rich.text import Text
 
 from kira.backends.kira_cloud import ECO_MODEL
 from kira.domain.contracts import KiraError
+from kira.domain.edition import window_available
 from kira.domain.mentions import parse_inline_slash_command
 from kira.domain.providers import PROVIDER_SWITCHES, PROVIDERS
 from kira.terminal import look, panels
 from kira.terminal import render as rd
 from kira.terminal.connection import error_text
+from kira.terminal.desktop_only import desktop_only_text
 from kira.terminal.texts import (HOST_PERMISSIONS, PERMISSIONS, backend_label, effort_label, permission_description,
                                  permission_label, provider_need, qt_args)
 from kira.ui import model_catalog
@@ -48,6 +50,7 @@ COMMANDS: tuple[tuple[str, tuple[str, ...], tuple[str, ...], Callable[[], str]],
     ("sound", ("/suono",), ("/sound",), lambda: tr("Suono a fine lavoro: acceso o spento")),
     ("animations", ("/animazioni",), ("/animations",), lambda: tr("Animazioni: accese o spente")),
     ("mouse", ("/mouse",), ("/mouse",), lambda: tr("Mouse nel campo di testo: acceso o spento")),
+    ("update", ("/aggiorna",), ("/update",), lambda: tr("Aggiornamenti: controlla ora, oppure acceso o spento")),
     ("help", ("/aiuto",), ("/help", "/?"), lambda: tr("Comandi e tasti")),
     ("exit", ("/esci",), ("/exit", "/quit"), lambda: tr("Esci da Kira Terminal")),
 )
@@ -55,6 +58,8 @@ COMMANDS: tuple[tuple[str, tuple[str, ...], tuple[str, ...], Callable[[], str]],
 WINDOW_COMMANDS = {"/plan", "/review", "/execute", "/recap", "/research", "/clear"}
 #: The window's commands that belong to later rounds of Kira Terminal.
 LATER = {"/compact", "/goal", "/editor", "/diff", "/checkpoint", "/spotlight"}
+#: Of those, the ones that open a part of the window: only Kira Desktop has them.
+WINDOW_ONLY = {"/editor", "/diff", "/spotlight"}
 
 
 def _names(entry: tuple[str, tuple[str, ...], tuple[str, ...], Callable[[], str]]) -> tuple[str, ...]:
@@ -126,6 +131,11 @@ async def run(ui: TerminalUI, name: str, argument: str, raw: str) -> None:
         await attach(ui, argument)
     elif name in {"sound", "animations", "mouse"}:
         switch_setting(ui, name, argument)
+    elif name == "update":
+        await check_updates(ui, argument)
+    elif name == "later" and not window_available():
+        workspace.say(desktop_only_text(label=argument) if argument in WINDOW_ONLY else
+                      tr("{command} non c’è ancora in Kira Terminal.", command=argument), "warning")
     elif name == "later":
         workspace.say(tr("{command} non c’è ancora in Kira Terminal: usalo nella finestra (kira-desktop).",
                          command=argument), "warning")
@@ -133,6 +143,17 @@ async def run(ui: TerminalUI, name: str, argument: str, raw: str) -> None:
         workspace.say(tr("Comando sconosciuto: {command}. Scrivi /aiuto per l’elenco.", command=argument), "warning")
     else:
         ui.open_panel(name, argument)
+
+
+async def check_updates(ui: TerminalUI, argument: str) -> None:
+    """/aggiorna: whether a new version is out (now, not once a day); «acceso»/«spento» for the automatic check."""
+    from kira.terminal import update
+
+    workspace = ui.workspace
+    if not argument.strip():
+        workspace.say(tr("Controllo gli aggiornamenti…"))
+    text, level = await asyncio.to_thread(update.command_text, workspace.connection.paths, argument)
+    workspace.say(text, level)
 
 
 def switch_setting(ui: TerminalUI, name: str, argument: str) -> None:
@@ -628,6 +649,9 @@ async def account(ui: TerminalUI, backend: str) -> None:
             workspace.say(error_text(exc, tr("Chiave non salvata")), "error")
             return
         workspace.say(tr("Chiave salvata per {provider}.", provider=backend_label(backend)))
+    elif not window_available():
+        workspace.say(tr("In Kira Terminal da sola l’accesso a {provider} si fa dal suo programma, oppure in "
+                         "Kira Desktop.", provider=backend_label(backend)), "warning")
     else:
         workspace.say(tr("L’accesso a {provider} si fa dalla finestra di Kira (kira-desktop) o dal suo programma.",
                          provider=backend_label(backend)), "warning")
