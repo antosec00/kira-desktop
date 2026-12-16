@@ -14,8 +14,9 @@ import sys
 from typing import Any
 
 from kira import __version__
-from kira.client import INSTALLED_LAUNCHER, SYSTEMD_UNIT, Client, ensure_service, running_installed_package
+from kira.client import Client, ensure_service, other_installation, running_installed_package
 from kira.domain.contracts import KiraError
+from kira.domain.edition import DESKTOP_ONLY_CODE, SYSTEMD_UNIT, installed_launcher, is_terminal
 from kira.domain.paths import Paths
 from kira.domain.providers import PROVIDER_SWITCHES, provider_request_allowed
 from kira.ui.text import tr
@@ -33,14 +34,23 @@ def unreachable_text(paths: Paths) -> str:
     # No path: messages may end up in a script's log (--json). The log is service.log in Kira's
     # state folder, and the window's Diagnostics shows it.
     del paths
+    if is_terminal():
+        return tr("Kira Terminal non riesce a raggiungere il servizio di Kira. Riprova tra qualche secondo; se "
+                  "continua, «kira doctor» mostra cosa non va.")
     return tr("Kira Terminal non riesce a raggiungere il servizio di Kira. Riprova tra qualche secondo; se "
               "continua, apri la finestra (kira-desktop): la sua diagnostica mostra cosa non va.")
 
 
 def version_text(service_version: Any) -> str:
     return tr("Il servizio di Kira acceso è la versione {service}, Kira Terminal è la {terminal}. Quando Kira ha "
-              "finito il lavoro in corso, fermalo con «kira-desktop stop-service» e riprova.",
+              "finito il lavoro in corso, fermalo con «kira stop-service» e riprova.",
               service=str(service_version or "?"), terminal=__version__)
+
+
+def installation_text() -> str:
+    """A service of another edition or folder is busy: it was left alone."""
+    return tr("Il servizio di Kira acceso è di un’altra installazione di Kira (un’altra edizione o un’altra "
+              "cartella). Quando ha finito il lavoro in corso, fermalo con «kira stop-service» e riprova.")
 
 
 def installed_unit_applies() -> bool:
@@ -50,7 +60,7 @@ def installed_unit_applies() -> bool:
     service of its own on the same profile.
     """
     return (sys.platform.startswith("linux") and not running_installed_package() and SYSTEMD_UNIT.exists()
-            and INSTALLED_LAUNCHER.exists() and not os.environ.get("KIRA_HOME"))
+            and installed_launcher() is not None and not os.environ.get("KIRA_HOME"))
 
 
 async def _reachable(paths: Paths) -> Json | None:
@@ -69,6 +79,11 @@ def replaced_text(old_version: Any) -> str:
               new=__version__)
 
 
+def replaced_installation_text() -> str:
+    return tr("Il servizio di un’altra installazione di Kira era acceso ma non lavorava: Kira lo ha fermato e "
+              "ha avviato il suo.")
+
+
 async def start_service(paths: Paths) -> str:
     """Make sure a service answers on ``paths``; start it the way this Kira is installed.
 
@@ -81,6 +96,8 @@ async def start_service(paths: Paths) -> str:
         version = (before or {}).get("app_version")
         if before is not None and version and version != __version__:
             return replaced_text(version)
+        if before is not None and other_installation(before):
+            return replaced_installation_text()
         return ""
     if await _reachable(paths) is not None:
         return ""
@@ -106,10 +123,13 @@ def _start_installed_detached(paths: Paths) -> None:
     log_path = paths.state / "service.log"
     if log_path.is_symlink():
         raise PermissionError("Refusing symlinked service log")
+    launcher = installed_launcher()
+    if launcher is None:
+        raise FileNotFoundError("The installed Kira service is missing")
     descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
     try:
         environment = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
-        subprocess.Popen(["/usr/bin/python3", "-I", str(INSTALLED_LAUNCHER), "service"], stdin=subprocess.DEVNULL,
+        subprocess.Popen(["/usr/bin/python3", "-I", str(launcher), "service"], stdin=subprocess.DEVNULL,
                          stdout=descriptor, stderr=descriptor, start_new_session=True, close_fds=True,
                          env=environment, cwd=str(paths.state))
     finally:
@@ -139,11 +159,15 @@ class Connection:
                 if notice:
                     self.notices.append(notice)
             client = Client(self.paths)
-            self.hello = await asyncio.wait_for(client.connect(), 15)
+            # A copy of the sources on a computer where Kira is installed uses the installed service.
+            self.hello = await asyncio.wait_for(
+                client.connect(same_installation=not installed_unit_applies()), 15)
         except KiraError as exc:
             if exc.code == "VERSION_MISMATCH":
-                found = await _reachable(self.paths)
-                raise ServiceProblem(version_text((found or {}).get("app_version"))) from exc
+                found = await _reachable(self.paths) or {}
+                if found.get("app_version") == __version__ and other_installation(found):
+                    raise ServiceProblem(installation_text()) from exc
+                raise ServiceProblem(version_text(found.get("app_version"))) from exc
             raise ServiceProblem(service_error_text({"code": exc.code, "message": str(exc)},
                                                     unreachable_text(self.paths))) from exc
         except (OSError, ConnectionError, TimeoutError, ValueError) as exc:
@@ -190,6 +214,10 @@ def error_text(error: BaseException, fallback: str) -> str:
     if isinstance(error, KiraError):
         if error.code == "PROVIDER_DISABLED":
             return tr("Questo provider è spento: accendilo con /provider.")
+        if error.code == DESKTOP_ONLY_CODE:
+            from kira.terminal.desktop_only import service_refusal_text
+
+            return service_refusal_text()
         return service_error_text({"code": error.code, "message": str(error)}, fallback)
     if isinstance(error, (ConnectionError, OSError)):
         return tr("Connessione al servizio persa: Kira Terminal si ricollega…")

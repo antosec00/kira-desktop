@@ -15,18 +15,35 @@ from typing import Any
 from kira import __version__
 from kira.domain import ipc
 from kira.domain.contracts import IPC_VERSION, MAX_FRAME_BYTES, KiraError
+from kira.domain.edition import SYSTEMD_UNIT, installation
 from kira.domain.paths import Paths
 
-SYSTEMD_UNIT = Path("/usr/lib/systemd/user/kira-desktop.service")
-INSTALLED_ROOT = "/opt/kira-desktop/"
-INSTALLED_LAUNCHER = Path(INSTALLED_ROOT) / "launcher.py"
 START_POLLS = 100
 START_POLL_SECONDS = 0.1
+#: The code of a service that answers for another Kira (VERSION_MISMATCH, like another version).
+INSTALLATION_MISMATCH = "VERSION_MISMATCH"
 
 
 def running_installed_package() -> bool:
-    """True for the code installed by the package, not for a source checkout."""
-    return str(__file__).startswith(INSTALLED_ROOT)
+    """True for the code of the Linux package (its launcher.py), not for a source checkout."""
+    return installation().launcher is not None
+
+
+def other_installation(hello: dict) -> str:
+    """Why a service that answered ``hello`` belongs to another Kira, or "" when it is this one's.
+
+    Another edition (Kira Desktop or Kira Terminal alone) or another folder: after switching
+    edition the old folder may be gone, and its service must not keep answering.
+    """
+    current = installation()
+    if "edition" not in hello and "root" not in hello:
+        return ""  # a service from before editions: its version already differs from this one
+    if hello.get("edition") != current.edition:
+        return (f"The running Kira service belongs to {hello.get('edition') or 'another edition'} and this is "
+                f"{current.edition}")
+    if hello.get("root") != str(current.root):
+        return "The running Kira service runs from another installation folder"
+    return ""
 
 
 class Client:
@@ -39,11 +56,13 @@ class Client:
         self.team_events: asyncio.Queue[dict] = asyncio.Queue(maxsize=4096)
         self._reader_task: asyncio.Task | None = None
 
-    async def connect(self, *, same_version: bool = True) -> dict:
+    async def connect(self, *, same_version: bool = True, same_installation: bool = True) -> dict:
         """Connect and handshake; the protocol must match, and the version unless relaxed.
 
         ``same_version=False`` is only for stopping a service of another
-        version, which still enforces its own idle checks.
+        version, which still enforces its own idle checks. With ``same_version`` the
+        service must also be this Kira's (edition and folder) unless ``same_installation``
+        is False: a copy of the sources that uses the installed service.
         """
         token = ""
         if ipc.tcp_transport():
@@ -74,8 +93,12 @@ class Client:
             if same_version and hello.get("app_version") != __version__:
                 raise KiraError("VERSION_MISMATCH", (
                     f"The running Kira service is version {hello.get('app_version')} and this is "
-                    f"{__version__}: stop the old service with `kira-desktop stop-service` "
+                    f"{__version__}: stop the old service with `kira stop-service` "
                     "after active work finishes"))
+            mismatch = other_installation(hello) if same_version and same_installation else ""
+            if mismatch:
+                raise KiraError(INSTALLATION_MISMATCH, f"{mismatch}: stop it with `kira stop-service` "
+                                                       "after active work finishes")
         except BaseException:
             await self.close()
             raise
@@ -164,6 +187,10 @@ async def _stop_idle_mismatched_service(paths: Paths, mismatch: KiraError) -> bo
         if exc.code == "BUSY":
             raise KiraError("VERSION_MISMATCH", f"{mismatch} ({exc})") from exc
         raise mismatch from exc
+    except (OSError, ConnectionError, asyncio.TimeoutError):
+        # A service whose files were removed (another edition installed over it) may end
+        # without answering: whether it is gone is checked below.
+        pass
     finally:
         await client.close()
     for _ in range(30):
@@ -282,8 +309,10 @@ async def ensure_service(paths: Paths | None = None) -> None:
             log_path.replace(paths.state / "service.previous.log")
         log_fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         try:
-            command = (["/usr/bin/python3", "-I", str(INSTALLED_LAUNCHER), "service"]
-                       if INSTALLED_LAUNCHER.exists() and running_installed_package()
+            # The package's launcher runs with the package's interpreter: the one running now.
+            launcher = installation().launcher
+            command = ([sys.executable, "-I", str(launcher), "service"]
+                       if launcher is not None and launcher.exists()
                        else [sys.executable, "-P", "-m", "kira.service.server"])
             child_env = dict(os.environ)
             src_root = str(Path(__file__).resolve().parents[1])
