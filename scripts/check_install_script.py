@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -109,7 +110,13 @@ class InstallCheck:
         return self.command(prefix + [self.container, *argv], timeout=timeout, check=check, stdin=stdin)
 
     def apt_get(self, *argv: str) -> None:
-        self.inside("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", *argv)
+        """apt-get in the container; a mirror caught mid-sync (404) gets two more tries."""
+        for attempt in range(3):
+            result = self.inside("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", *argv, check=attempt == 2)
+            if result.returncode == 0:
+                return
+            time.sleep(20)
+            self.inside("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "update", check=False)
 
     def installed(self) -> dict[str, str]:
         listing = self.inside("dpkg-query", "--show", "--showformat=${Package}\t${Version}\t${db:Status-Status}\n",
@@ -146,11 +153,11 @@ class InstallCheck:
                                     [keys / "public.pem"], linux_only=True)
         released = self.assets / "install.sh"
         if released.is_file():
-            ours = (self.served / "install.sh").read_text().splitlines()
-            theirs = released.read_text().splitlines()
-            changed = [line for line in ours if line not in theirs] + [line for line in theirs if line not in ours]
-            assert changed and all(set(line) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")
-                                   for line in changed), "install.sh differs from the release's beyond the key"
+            def without_keys(text: str) -> str:
+                return re.sub(r"^KIRA_KEYS='[^']*'$", "KIRA_KEYS=''", text, count=1, flags=re.MULTILINE)
+            ours = (self.served / "install.sh").read_text()
+            assert ours != released.read_text() and without_keys(ours) == without_keys(released.read_text()), \
+                "install.sh differs from the release's beyond the keys"
             self.report["same_as_release_but_key"] = True
         names = [*build_install_scripts.LINUX_FILES, "install.sh"]
         sums = subprocess.run(["sha256sum", "--", *names], cwd=self.served, check=True, capture_output=True,
