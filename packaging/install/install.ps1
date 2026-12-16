@@ -47,6 +47,7 @@ function Get-KiraTexts {
   $it = @{
     usage = "Installa Kira {0} su Windows 10 o 11 (64 bit), solo per il tuo utente.`n`nUso:  & ([scriptblock]::Create((irm https://kiradesktop.com/install.ps1))) [opzioni]`n`n  -Terminal   Kira Terminal: solo il terminale (è la scelta di serie)`n  -Desktop    Kira Desktop: la finestra e il terminale`n  -Yes        risponde sì alle domande (non salta mai la verifica)`n  -Help       questo aiuto`n`nCon Kira già installata tiene la tua edizione e la aggiorna: in una console passa a «kira update» (dalla 0.47.0); senza console o con -Yes la aggiorna lo script, con la stessa verifica."
     two_editions = 'Scegli -Terminal oppure -Desktop, non tutte e due.'
+    bad_option = 'Opzione non valida: {0}. Le opzioni sono -Terminal, -Desktop, -Yes e -Help, senza valori (vedi -Help).'
     template = "Questo è lo stampo dello script, senza versione né impronte: usa quello della release."
     bad_test_server = 'KIRA_INSTALL_TEST_SERVER accetta solo http://127.0.0.1:PORTA (prove sul proprio computer).'
     unsupported_arch = "Kira per Windows c'è solo per processori x64; questo computer è {0}."
@@ -57,9 +58,14 @@ function Get-KiraTexts {
     choice_terminal = 'Solo il terminale'
     choice_desktop = 'La finestra e il terminale'
     downloading = 'Scarico {0}'
+    download_start = 'Scarico {0}…'
     downloaded = 'Scaricato {0} ({1})'
     download_failed = 'Scaricamento non riuscito: {0} non è arrivato.'
     download_hint = 'Ho cancellato il file a metà. Riprova quando la rete funziona.'
+    download_retry = 'Riprova quando la rete funziona.'
+    disk_failed = 'Non riesco a scrivere {0} in {1}: probabilmente lo spazio sul disco è finito.'
+    disk_hint = 'Ho cancellato il file a metà. Libera spazio e riprova.'
+    disk_retry = 'Libera spazio e riprova.'
     verified = 'Impronta verificata'
     bad_checksum = "L'impronta del file scaricato non corrisponde: non installo nulla e ho cancellato il file."
     bad_hint = 'Il file può essere danneggiato o modificato. Se succede di nuovo, scrivi a info@kiradesktop.com.'
@@ -87,6 +93,7 @@ function Get-KiraTexts {
     window_open = "Kira Desktop è aperta (finestra o icona vicino all'orologio): chiudila e riprova."
     terminal_open = 'Kira è aperta in un terminale: chiudila (scrivi /esci) e riprova.'
     busy = 'Kira sta lavorando: riprova quando ha finito.'
+    updating = 'Kira si sta aggiornando: riprova tra poco.'
     not_stopped = 'Il servizio di Kira non si è fermato: chiudi Kira e riprova.'
     start_terminal = 'Scrivi {0} per iniziare.'
     start_desktop = 'Apri Kira Desktop dal menu Start, oppure scrivi {0}.'
@@ -96,6 +103,7 @@ function Get-KiraTexts {
     c_update = 'per aggiornarla'
     c_help = 'tutti i comandi'
     count_line = "Quando cerca gli aggiornamenti (all'avvio e ogni giorno) Kira Desktop invia statistiche anonime di versione (un identificativo casuale, la versione, il sistema e il tipo di installazione): le spegni in Impostazioni → Dati locali → Aggiornamenti → «Statistiche anonime di versione»."
+    new_window = "Hai lanciato lo script come file: in questa finestra kira non c'è ancora. Apri una nuova finestra di PowerShell."
     interrupted = 'Interrotto: ho cancellato il file scaricato.'
     interrupted_running = 'Interrotto: il programma di installazione era già partito e finisce da solo. In una nuova finestra di PowerShell «kira --version» dice quale versione è installata.'
     unexpected = 'Errore imprevisto: {0}'
@@ -104,6 +112,7 @@ function Get-KiraTexts {
   $en = @{
     usage = "Installs Kira {0} on 64-bit Windows 10 or 11, for your user only.`n`nUsage:  & ([scriptblock]::Create((irm https://kiradesktop.com/install.ps1))) [options]`n`n  -Terminal   Kira Terminal: the terminal only (the default)`n  -Desktop    Kira Desktop: the window and the terminal`n  -Yes        answers yes to the questions (never skips the verification)`n  -Help       this help`n`nWith Kira already installed it keeps your edition and updates it: in a console it passes to ""kira update"" (from 0.47.0); without a console or with -Yes the script updates it, with the same verification."
     two_editions = 'Choose -Terminal or -Desktop, not both.'
+    bad_option = 'Not a valid option: {0}. The options are -Terminal, -Desktop, -Yes and -Help, without values (see -Help).'
     template = 'This is the template of the script, without version or checksums: use the one of the release.'
     bad_test_server = 'KIRA_INSTALL_TEST_SERVER only accepts http://127.0.0.1:PORT (tests on your own computer).'
     unsupported_arch = 'Kira for Windows is only for x64 processors; this computer is {0}.'
@@ -114,9 +123,14 @@ function Get-KiraTexts {
     choice_terminal = 'The terminal only'
     choice_desktop = 'The window and the terminal'
     downloading = 'Downloading {0}'
+    download_start = 'Downloading {0}…'
     downloaded = 'Downloaded {0} ({1})'
     download_failed = 'Download failed: {0} did not arrive.'
     download_hint = 'I deleted the partial file. Try again when the network works.'
+    download_retry = 'Try again when the network works.'
+    disk_failed = 'I cannot write {0} in {1}: the disk is probably full.'
+    disk_hint = 'I deleted the partial file. Free some space and try again.'
+    disk_retry = 'Free some space and try again.'
     verified = 'Checksum verified'
     bad_checksum = "The downloaded file's checksum does not match: I install nothing and deleted the file."
     bad_hint = 'The file may be damaged or altered. If it happens again, write to info@kiradesktop.com.'
@@ -144,6 +158,7 @@ function Get-KiraTexts {
     window_open = 'Kira Desktop is open (window or icon by the clock): close it and try again.'
     terminal_open = 'Kira is open in a terminal: close it (type /exit) and try again.'
     busy = 'Kira is working: try again when it has finished.'
+    updating = 'Kira is updating: try again shortly.'
     not_stopped = "Kira's service did not stop: close Kira and try again."
     start_terminal = 'Type {0} to start.'
     start_desktop = 'Open Kira Desktop from the Start menu, or type {0}.'
@@ -153,6 +168,7 @@ function Get-KiraTexts {
     c_update = 'to update it'
     c_help = 'every command'
     count_line = 'When it checks for updates (at start and every day) Kira Desktop sends anonymous version statistics (a random identifier, the version, the system and the installation type): turn them off in Settings → Local data → Updates → "Anonymous version statistics".'
+    new_window = 'The script ran as a file: kira is not in this window yet. Open a new PowerShell window.'
     interrupted = 'Interrupted: I deleted the downloaded file.'
     interrupted_running = 'Interrupted: the installer had already started and finishes on its own. In a new PowerShell window "kira --version" says which version is installed.'
     unexpected = 'Unexpected error: {0}'
@@ -166,7 +182,7 @@ function Get-KiraTexts {
 # What the script keeps while it runs: in this script block's scope, gone when it ends.
 $Kira = @{
   Texts = $null; Color = $false; Modern = $false; Live = $false; Ok = ''; Err = ''; Box = @(); Bar = ''
-  Dot = ''; Spin = @(); Changed = $false; Done = $false
+  Dot = ''; Spin = @(); Changed = $false; Done = $false; AsFile = $false; WriteFailed = $false
 }
 
 function Get-KiraText([string]$Key, [object[]]$Values = @()) {
@@ -259,11 +275,17 @@ function Get-KiraFile([string]$Name) {
   return $null
 }
 
-# A path as the person may show it to others: $env:LOCALAPPDATA and %TEMP% instead of the user's folder.
+# A text as the person may show it to others (a path, an error's message): $env:TEMP,
+# $env:LOCALAPPDATA and $env:USERPROFILE instead of the folders with the user's name.
 function Get-KiraShownPath([string]$Path) {
-  $local = [Environment]::GetFolderPath('LocalApplicationData')
-  if ($local -and $Path.StartsWith($local, [StringComparison]::OrdinalIgnoreCase)) {
-    return '$env:LOCALAPPDATA' + $Path.Substring($local.Length)
+  $folders = @(
+    @('$env:TEMP', ([IO.Path]::GetTempPath().TrimEnd('\', '/'))),
+    @('$env:LOCALAPPDATA', [Environment]::GetFolderPath('LocalApplicationData')),
+    @('$env:USERPROFILE', [Environment]::GetFolderPath('UserProfile')))
+  foreach ($pair in $folders) {
+    if ($pair[1].Length -lt 4) { continue }  # never a whole drive or a root
+    # The whole folder only, not the start of a longer name (Temp, not Templates).
+    $Path = [regex]::Replace($Path, [regex]::Escape($pair[1]) + '(?![^\\/\s"''])', $pair[0].Replace('$', '$$'), 'IgnoreCase')
   }
   return $Path
 }
@@ -333,17 +355,81 @@ function Get-KiraInstalled {
   return $null
 }
 
-# Kira's processes other than its service, from the installed folder: 'window', 'terminal' or ''.
+# The folder of the profile's state, where Kira finds it (kira.domain.paths on Windows).
+function Get-KiraStateFolder {
+  if ($env:KIRA_HOME) { return (Join-Path $env:KIRA_HOME 'state') }
+  if ($env:XDG_CONFIG_HOME -or $env:XDG_DATA_HOME -or $env:XDG_STATE_HOME -or $env:XDG_RUNTIME_DIR) {
+    $base = $env:XDG_STATE_HOME
+    if (-not $base) { $base = Join-Path $HOME '.local\state' }
+    return (Join-Path $base 'kira')
+  }
+  $local = $env:LOCALAPPDATA
+  if (-not $local) { $local = Join-Path $HOME 'AppData\Local' }
+  return (Join-Path $local 'Kira\state')
+}
+
+# Whether an update holds the profile, as kira.domain.updating says: its mark (updating.json),
+# written by `kira update` or by the window, names a process that still runs (the same identifier
+# and start time) and is younger than 30 minutes. Meanwhile Kira is closed: no process shows it.
+function Test-KiraMarkHeld {
+  $mark = Join-Path (Get-KiraStateFolder) 'updating.json'
+  try {
+    $item = Get-Item -LiteralPath $mark -Force -ErrorAction Stop
+    if ($item.PSIsContainer -or $item.Length -gt 1024) { return $false }
+    $record = [IO.File]::ReadAllText($mark) | ConvertFrom-Json -ErrorAction Stop
+    $holder = [int]$record.pid
+    $started = [string]$record.started
+    $age = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0 - [double]$record.at
+  } catch { return $false }
+  if (-not $started -or $holder -le 0 -or $age -lt 0 -or $age -ge 1800) { return $false }
+  $process = Get-Process -Id $holder -ErrorAction SilentlyContinue
+  if (-not $process) { return $false }
+  try { $ticks = [string]$process.StartTime.ToFileTime() } catch { return $true }  # unreadable: it may hold it
+  return ($ticks -eq $started)
+}
+
+# The installed Kira from its processes and its profile: 'updating' (an installer of Kira runs,
+# or an update holds the profile), 'window', 'terminal' or ''. Every program of Kira's folder
+# counts (python.exe, pythonw.exe, KiraDesktop.exe...) but the service and what the service started:
+# `launch_kira.pyw ... service` and `-m kira.service.server` (with -P from 0.46), which the window,
+# `kira` and Kira Terminal start and which stays on with nothing open.
 function Get-KiraOpen([string]$Folder) {
-  $kind = ''
   $prefix = $Folder.TrimEnd('\') + '\'
-  $processes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name LIKE 'python%'" -ErrorAction SilentlyContinue)
+  $processes = @(Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue)
   foreach ($process in $processes) {
-    $path = [string]$process.ExecutablePath
+    # kira update and the window start Kira's installer from the profile (kira-desktop_0.48.0_...),
+    # this script from its folder (kira-desktop_windows_amd64_setup.exe).
+    if ([string]$process.Name -match '^kira-(desktop|terminal)_.*setup.*\.exe$') { return 'updating' }
+  }
+  if (Test-KiraMarkHeld) { return 'updating' }
+  $ours = @($processes | Where-Object { ([string]$_.ExecutablePath).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) })
+  $service = @{}
+  foreach ($process in $ours) {
     $line = [string]$process.CommandLine
-    if (-not $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
-    # The service is the command right after the launcher (and its entry), not any word "service".
-    if ($line -match 'launch_kira\.pyw"?\s+(--kira-entry=\S+\s+)?"?(service|stop-service|service-stopped)"?(\s|$)') { continue }
+    if ($line -match 'launch_kira\.pyw"?\s+(--kira-entry=\S+\s+)?"?service"?(\s|$)' -or
+        $line -match '^\s*("[^"]*"|\S+)(\s+-[A-Za-z]+)*\s+-m\s+"?kira\.service\.server"?(\s|$)') {
+      $service[[string]$process.ProcessId] = $true
+    }
+  }
+  # What the service started (a helper of its browser, the interpreter a venv's python.exe starts)
+  # goes with it.
+  do {
+    $more = $false
+    foreach ($process in $processes) {
+      $id = [string]$process.ProcessId
+      if (-not $service.ContainsKey($id) -and $service.ContainsKey([string]$process.ParentProcessId)) {
+        $service[$id] = $true
+        $more = $true
+      }
+    }
+  } while ($more)
+  $kind = ''
+  foreach ($process in $ours) {
+    $line = [string]$process.CommandLine
+    if ($service.ContainsKey([string]$process.ProcessId)) { continue }
+    # The commands this script runs itself, right after the launcher (and its entry).
+    if ($line -match 'launch_kira\.pyw"?\s+(--kira-entry=\S+\s+)?"?(stop-service|service-stopped)"?(\s|$)') { continue }
+    if ($line -match 'kira_setup\.py') { return 'updating' }  # Kira's installer at work
     if ($line -match '--kira-entry=terminal') { if (-not $kind) { $kind = 'terminal' } }
     else { $kind = 'window' }
   }
@@ -353,6 +439,7 @@ function Get-KiraOpen([string]$Folder) {
 # '' when nothing of the installed Kira is open but its service, else why not.
 function Test-KiraClosed($Installed, [string]$Reason) {
   $open = Get-KiraOpen $Installed.Folder
+  if ($open -eq 'updating') { return (Get-KiraText 'updating') }
   if ($open -eq 'window') {
     if ($Reason -eq 'update') { return (Get-KiraText 'window_open_update') }
     return (Get-KiraText 'window_open')
@@ -421,8 +508,11 @@ function Write-KiraNextSteps([string]$Edition) {
 
 # --------------------------------------------------------------- download and verification
 
+# Downloads $Url into $Target. An error while writing the file (a full disk) sets
+# $Kira.WriteFailed: the caller then does not blame the network.
 function Save-KiraFile([string]$Url, [string]$Target, $File, [bool]$TestServer) {
   $label = Get-KiraText 'downloading' @($File.Name)
+  if (-not $Kira.Live) { Write-KiraLine (Get-KiraText 'download_start' @($File.Name)) }
   $request = [System.Net.HttpWebRequest]::Create($Url)
   $request.UserAgent = 'kira-install'
   $request.Timeout = 60000
@@ -432,13 +522,13 @@ function Save-KiraFile([string]$Url, [string]$Target, $File, [bool]$TestServer) 
     $scheme = $response.ResponseUri.Scheme
     if (-not $TestServer -and $scheme -ne 'https') { throw "Not https: $scheme" }
     $stream = $response.GetResponseStream()
-    $out = [System.IO.File]::Create($Target)
+    try { $out = [System.IO.File]::Create($Target) } catch { $Kira.WriteFailed = $true; throw }
     try {
       $buffer = New-Object byte[] 262144
       $done = [long]0
       $shown = [Diagnostics.Stopwatch]::StartNew()
       while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
-        $out.Write($buffer, 0, $read)
+        try { $out.Write($buffer, 0, $read) } catch { $Kira.WriteFailed = $true; throw }
         $done += $read
         if ($Kira.Live -and $shown.ElapsedMilliseconds -ge 200) {
           $shown.Restart()
@@ -451,7 +541,7 @@ function Save-KiraFile([string]$Url, [string]$Target, $File, [bool]$TestServer) 
         }
       }
     } finally {
-      $out.Dispose()
+      try { $out.Dispose() } catch { $Kira.WriteFailed = $true; throw }  # it writes what is left
       $stream.Dispose()
     }
   } finally {
@@ -512,14 +602,22 @@ function Write-KiraFinish([string]$Edition) {
     Write-KiraLine ([string]$box[5]) 'DarkYellow'
   }
   Write-KiraLine ('  ' + $box[2] + ([string]$box[4] * $inner) + $box[3]) 'DarkYellow'
+  # Run as a file, the PATH with Kira's bin is the one of that powershell process only.
+  if ($Kira.AsFile) { Write-KiraLine ('  ' + (Get-KiraText 'new_window')) 'DarkYellow' }
   if ($Edition -eq 'desktop') { Write-KiraLine ('  ' + (Get-KiraText 'count_line')) 'DarkGray' }
 }
 
 # ------------------------------------------------------------------------------------ main
 
-function Install-Kira([bool]$WantTerminal, [bool]$WantDesktop, [bool]$AnswerYes, [bool]$ShowHelp) {
+function Install-Kira([bool]$WantTerminal, [bool]$WantDesktop, [bool]$AnswerYes, [bool]$ShowHelp, [object[]]$Unknown) {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
+  # A word that is not an option (-Destkop), or a value given to one (-Desktop:$false): never a
+  # guess, as install.sh. Each option is a switch, present or not.
+  if ($Unknown.Count -gt 0) {
+    Write-KiraFail @((Get-KiraText 'bad_option' @(($Unknown | ForEach-Object { [string]$_ }) -join ' ')))
+    return 2
+  }
   if ($ShowHelp) { Write-KiraLine (Get-KiraText 'usage' @($KiraVersion)); return 0 }
   if ($WantTerminal -and $WantDesktop) { Write-KiraFail @((Get-KiraText 'two_editions')); return 2 }
   if (($KiraVersion + $KiraRepository + $KiraFiles).Contains('@')) {
@@ -608,7 +706,16 @@ function Install-Kira([bool]$WantTerminal, [bool]$WantDesktop, [bool]$AnswerYes,
     try {
       Save-KiraFile "$($source.Base)/$name" $target $file $source.Test
     } catch {
-      Write-KiraFail @((Get-KiraText 'download_failed' @($name)), (Get-KiraText 'download_hint'))
+      if ($Kira.Live) { Write-Host '' }
+      # "I deleted the partial file" only when some of it had arrived (the folder goes in finally).
+      $partial = (Test-Path -LiteralPath $target) -and (Get-Item -LiteralPath $target).Length -gt 0
+      if ($Kira.WriteFailed) {
+        $hint = if ($partial) { 'disk_hint' } else { 'disk_retry' }
+        Write-KiraFail @((Get-KiraText 'disk_failed' @($name, '$env:TEMP')), (Get-KiraText $hint))
+      } else {
+        $hint = if ($partial) { 'download_hint' } else { 'download_retry' }
+        Write-KiraFail @((Get-KiraText 'download_failed' @($name)), (Get-KiraText $hint))
+      }
       return 1
     }
     Write-KiraOk (Get-KiraText 'downloaded' @($name, (Get-KiraSize (Get-Item -LiteralPath $target).Length)))
@@ -654,23 +761,28 @@ function Install-Kira([bool]$WantTerminal, [bool]$WantDesktop, [bool]$AnswerYes,
   }
 }
 
+# Run as this file (powershell -File install.ps1), the status is the exit code. With irm | iex, a
+# script block or a dot-source the PowerShell window (or the script that runs this) stays.
+$KiraCaller = Get-Variable -Name MyInvocation -Scope 1 -ValueOnly
+$Kira.AsFile = $KiraCaller.MyCommand.CommandType -eq 'ExternalScript' -and $KiraCaller.InvocationName -ne '.' -and
+  ([string]$KiraCaller.MyCommand.ScriptContents).Contains('function Install-Kira(')
 $KiraStatus = 1
 $KiraProtocol = [Net.ServicePointManager]::SecurityProtocol
 try {
   $Kira.Texts = Get-KiraTexts
   Initialize-KiraLook
-  $KiraStatus = Install-Kira $Terminal.IsPresent $Desktop.IsPresent $Yes.IsPresent $Help.IsPresent
+  $KiraStatus = Install-Kira $Terminal.IsPresent $Desktop.IsPresent $Yes.IsPresent $Help.IsPresent $args
   $Kira.Done = $true
 } catch {
   # Something no check foresaw: one line in the person's language, and what changed.
   $Kira.Done = $true
   $KiraStatus = 1
   if ($Kira.Texts) {
-    $lines = @((Get-KiraText 'unexpected' @($_.Exception.Message)))
+    $lines = @((Get-KiraText 'unexpected' @((Get-KiraShownPath $_.Exception.Message))))
     if ($Kira.Changed) { Write-KiraFail -Changed ($lines + @((Get-KiraText 'unexpected_changed'))) }
     else { Write-KiraFail $lines }
   } else {
-    Write-Host ('x ' + $_.Exception.Message)
+    Write-Host ('x ' + (Get-KiraShownPath $_.Exception.Message))
   }
 } finally {
   [Net.ServicePointManager]::SecurityProtocol = $KiraProtocol
@@ -681,10 +793,5 @@ try {
     [Console]::Error.WriteLine((Get-KiraText $key))
   }
 }
-# Run as this file (powershell -File install.ps1), the status is the exit code. With irm | iex, a
-# script block or a dot-source the PowerShell window (or the script that runs this) stays.
-$KiraCaller = Get-Variable -Name MyInvocation -Scope 1 -ValueOnly
-$KiraAsFile = $KiraCaller.MyCommand.CommandType -eq 'ExternalScript' -and $KiraCaller.InvocationName -ne '.' -and
-  ([string]$KiraCaller.MyCommand.ScriptContents).Contains('function Install-Kira(')
-if ($KiraAsFile -and $KiraStatus -ne 0) { exit $KiraStatus }
+if ($Kira.AsFile -and $KiraStatus -ne 0) { exit $KiraStatus }
 } @args

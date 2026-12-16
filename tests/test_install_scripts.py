@@ -335,7 +335,7 @@ def test_install_ps1_keeps_its_rules():
     # Never closes the window of `irm | iex`: exit only when run as a file.
     code = [line.split("#")[0] for line in body.splitlines()]
     assert [line for line in code if re.search(r"(^|[;{]\s*)exit\b", line.strip())] \
-        == ['if ($KiraAsFile -and $KiraStatus -ne 0) { exit $KiraStatus }']
+        == ['if ($Kira.AsFile -and $KiraStatus -ne 0) { exit $KiraStatus }']
     assert "Get-FileHash" in text and "/REPLACEDESKTOP" in text and "'/S'" in text
     assert "$env:USERNAME" not in text and "C:\\Users" not in text
 
@@ -387,15 +387,18 @@ def session(run: str, protocol: str = "SystemDefault", **env: str) -> dict:
     return after
 
 
-def without_windows_checks(release: Path, tmp_path: Path, *, checksum: str = "") -> Path:
+def without_windows_checks(release: Path, tmp_path: Path, *, checksum: str = "",
+                           installer: str = "  throw 'Start-Process failed (test)'",
+                           more: tuple[tuple[str, str], ...] = ()) -> Path:
     """A copy for tests only: the check of Windows skipped (this is Linux), the installer never
-    started (Start-Process fails, as an unforeseen error), optionally a wrong checksum."""
+    started (by default Start-Process fails, as an unforeseen error), optionally a wrong checksum
+    and ``more`` replacements."""
     text = (release_folder(release) / "install.ps1").read_text()
     for old, new in (("  if ([Environment]::OSVersion.Version.Major -lt 10) {", "  if ($false) {"),
                      ("function Invoke-KiraInstaller([string]$Path, [string[]]$Arguments) {",
-                      "function Invoke-KiraInstaller([string]$Path, [string[]]$Arguments) {\r\n"
-                      "  throw 'Start-Process failed (test)'")):
-        assert text.count(old) == 1
+                      "function Invoke-KiraInstaller([string]$Path, [string[]]$Arguments) {\r\n" + installer),
+                     *more):
+        assert text.count(old) == 1, old
         text = text.replace(old, new)
     if checksum:
         name = "kira-terminal_windows_amd64_setup.exe"
@@ -427,10 +430,16 @@ def test_irm_iex_leaves_the_session_as_it_was(server, tmp_path, protocol):
 @needs_pwsh
 def test_options_reach_the_script_block_as_file_and_as_script_block(server, tmp_path):
     path = release_folder(server) / "install.ps1"
-    for arguments, code in ((["-Help"], 0), (["-Terminal", "-Desktop"], 2), (["-Bad"], 1)):
+    for arguments, code in ((["-Help"], 0), (["-Terminal", "-Desktop"], 2), (["-Bad"], 2), (["-Destkop"], 2),
+                            (["-Desktop:$false"], 2), (["-Desktop", "False"], 2), (["-Yes", "x"], 2)):
         result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(path), *arguments],
                                 capture_output=True, text=True, timeout=120, env={**os.environ, "LANG": "en_US.UTF-8"})
         assert result.returncode == code, (arguments, result.stdout, result.stderr)
+        if code == 2 and arguments != ["-Terminal", "-Desktop"]:
+            assert "Not a valid option" in result.stdout and "Nothing was changed." in result.stdout, result.stdout
+    for arguments in ("-Bogus", "-Desktop:$false", "-Terminal:$true"):
+        refused = pwsh(f"& ([scriptblock]::Create((Get-Content -Raw '{path}'))) {arguments}; 'alive'")
+        assert "Not a valid option" in refused.stdout and refused.stdout.rstrip().endswith("alive"), refused.stdout
     help_text = pwsh(f"& ([scriptblock]::Create((Get-Content -Raw '{path}'))) -Help; 'alive'").stdout
     assert "Installs Kira 0.48.0" in help_text and "-Desktop" in help_text and help_text.rstrip().endswith("alive")
     both = pwsh(f"& ([scriptblock]::Create((Get-Content -Raw '{path}'))) -Terminal -Desktop; 'alive'")
@@ -461,6 +470,237 @@ def test_windows_versions_with_a_suffix_are_pre_releases(left, right, expected):
     assert function
     result = pwsh(function.group(0) + f"\nCompare-KiraVersion '{left}' '{right}'")
     assert result.stdout.strip() == str(expected), (left, right, result.stdout, result.stderr)
+
+
+# Kira's processes on Windows, as Win32_Process gives them (Get-CimInstance stands in), and the
+# mark of an update in the profile.
+KIRA_WINDOWS = r"C:\Users\u\AppData\Local\Programs\Kira Desktop"
+WIN_PY = KIRA_WINDOWS + r"\runtime\Scripts\python.exe"
+WIN_PYW = KIRA_WINDOWS + r"\runtime\Scripts\pythonw.exe"
+WIN_KIRA_DESKTOP = KIRA_WINDOWS + r"\runtime\Scripts\KiraDesktop.exe"
+WIN_LAUNCHER = f'"{KIRA_WINDOWS}\\launch_kira.pyw"'
+FAKE_PROCESSES = r"""
+$script:KiraFake = @()
+function Get-CimInstance { param($ClassName, $Filter, $ErrorAction)
+  # Name LIKE 'python%' as WMI reads it (the filter of the versions before).
+  if ($Filter -match "^Name LIKE '([^%']*)%'$") { $start = $Matches[1]; return @($script:KiraFake | Where-Object { $_.Name -like "$start*" }) }
+  $script:KiraFake
+}
+function Set-KiraFake([object[]]$Rows) { $script:KiraFake = @($Rows) }
+"""
+
+
+def ps_rows(rows: list[tuple[int, int, str, str]]) -> str:
+    """Win32_Process's rows (identifier, parent, program, command line) in PowerShell."""
+    def quoted(text: str) -> str:
+        return "'" + text.replace("'", "''") + "'"
+    return "@(" + ", ".join(
+        f"[pscustomobject]@{{ ProcessId = {pid}; ParentProcessId = {parent}; ExecutablePath = {quoted(exe)}; "
+        f"CommandLine = {quoted(line)}; Name = {quoted(exe.rsplit(chr(92), 1)[-1])} }}"
+        for pid, parent, exe, line in rows) + ")"
+
+
+def ps_functions(*names: str) -> str:
+    text = (ROOT / "packaging/install/install.ps1").read_text(encoding="utf-8")
+    found = [re.search(rf"(?ms)^function {name}\b.*?^}}$", text) for name in names]
+    assert all(found), names
+    return "\n".join(match.group(0) for match in found if match)
+
+
+WINDOW_CASES = {
+    "the window from the Start menu (KiraDesktop.exe)": ([(10, 1, WIN_KIRA_DESKTOP, f'"{WIN_KIRA_DESKTOP}" -I {WIN_LAUNCHER}')],
+                                                         "window"),
+    "the icon by the clock (autostart)": ([(10, 1, WIN_KIRA_DESKTOP,
+                                            f'"{WIN_KIRA_DESKTOP}" -I {WIN_LAUNCHER} --background')], "window"),
+    "the window from pythonw.exe": ([(10, 1, WIN_PYW, f'"{WIN_PYW}" -I {WIN_LAUNCHER}')], "window"),
+    "any other program of Kira's folder": ([(10, 1, KIRA_WINDOWS + r"\runtime\Scripts\other.exe", "other.exe")],
+                                           "window"),
+    "the service the window started": ([(20, 1, WIN_KIRA_DESKTOP, f'"{WIN_KIRA_DESKTOP}" -P -m kira.service.server')], ""),
+    "the service kira started": ([(20, 1, WIN_PY, f'"{WIN_PY}" -P -m kira.service.server')], ""),
+    "the service before 0.46 (without -P)": ([(20, 1, WIN_PY, f'"{WIN_PY}" -m kira.service.server')], ""),
+    "kira service in the foreground": ([(20, 1, WIN_PY, f'"{WIN_PY}" -I {WIN_LAUNCHER} --kira-entry=terminal service')],
+                                       ""),
+    "what the service started, and what that started": ([
+        (20, 1, WIN_PY, f'"{WIN_PY}" -P -m kira.service.server'),
+        (21, 20, WIN_PY, f'"{WIN_PY}" -I -c "import runpy,sys"'), (22, 21, WIN_PY, f'"{WIN_PY}" -I -c x')], ""),
+    "kira stop-service": ([(30, 1, WIN_PY, f'"{WIN_PY}" -I {WIN_LAUNCHER} --kira-entry=terminal stop-service')], ""),
+    "Kira Terminal": ([(40, 1, WIN_PY, f'"{WIN_PY}" -I {WIN_LAUNCHER} --kira-entry=terminal')], "terminal"),
+    "the service and the window": ([(20, 1, WIN_KIRA_DESKTOP, f'"{WIN_KIRA_DESKTOP}" -P -m kira.service.server'),
+                                    (10, 1, WIN_KIRA_DESKTOP, f'"{WIN_KIRA_DESKTOP}" -I {WIN_LAUNCHER}')], "window"),
+    "Kira Terminal and the window": ([(40, 1, WIN_PY, f'"{WIN_PY}" -I {WIN_LAUNCHER} --kira-entry=terminal'),
+                                      (10, 1, WIN_PYW, f'"{WIN_PYW}" -I {WIN_LAUNCHER}')], "window"),
+    "a Python elsewhere that names the launcher": ([(50, 1, r"C:\Python312\python.exe",
+                                                     f'"C:\\Python312\\python.exe" -I {WIN_LAUNCHER}')], ""),
+    "the installer that kira update started": ([(60, 1, r"C:\Users\u\AppData\Local\Kira\data\updates"
+                                                 r"\kira-terminal_0.48.0_windows_amd64_setup.exe",
+                                                 "kira-terminal_0.48.0_windows_amd64_setup.exe /UPDATE /WAITPID=5")],
+                                               "updating"),
+    "the installer of this script": ([(60, 1, r"C:\Users\u\AppData\Local\Temp\kira.0a1b2c"
+                                       r"\kira-desktop_windows_amd64_setup.exe", "setup /S")], "updating"),
+    "the installer at work in Kira's folder": ([(61, 60, WIN_PYW,
+                                                 f'"{WIN_PYW}" -I "{KIRA_WINDOWS}\\app\\kira_setup.py" configure')],
+                                               "updating"),
+    "nothing": ([], ""),
+}
+
+
+@needs_pwsh
+def test_on_windows_the_service_is_never_a_window_and_the_window_always_is(tmp_path):
+    # The service stays on after `kira` (Kira Terminal) with nothing open; the window from the
+    # Start menu runs as KiraDesktop.exe.
+    lines = [ps_functions("Get-KiraStateFolder", "Test-KiraMarkHeld", "Get-KiraOpen"), FAKE_PROCESSES]
+    for index, (rows, _) in enumerate(WINDOW_CASES.values()):
+        lines.append(f"Set-KiraFake {ps_rows(rows)}; 'case {index}=[' + (Get-KiraOpen '{KIRA_WINDOWS}') + ']'")
+    result = pwsh("\n".join(lines), env={"KIRA_HOME": str(tmp_path)})
+    for index, (label, (_, expected)) in enumerate(WINDOW_CASES.items()):
+        assert f"case {index}=[{expected}]" in result.stdout, (label, result.stdout, result.stderr)
+
+
+MARK = r"""
+$mark = Join-Path $env:KIRA_HOME 'state\updating.json'
+$null = New-Item -ItemType Directory -Force -Path (Split-Path $mark)
+function Write-Mark($Holder, $Started, $Age) {
+  $at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0 - $Age
+  [IO.File]::WriteAllText($mark, (@{ pid = $Holder; started = [string]$Started; at = $at } | ConvertTo-Json))
+}
+$mine = [string](Get-Process -Id $PID).StartTime.ToFileTime()
+Write-Mark $PID $mine 5; 'held=[' + (Get-KiraOpen 'C:\Kira') + ']'
+Write-Mark $PID '123' 5; 'other start=[' + (Get-KiraOpen 'C:\Kira') + ']'
+Write-Mark $PID $mine 3600; 'too old=[' + (Get-KiraOpen 'C:\Kira') + ']'
+Write-Mark 2147480000 $mine 5; 'ended=[' + (Get-KiraOpen 'C:\Kira') + ']'
+[IO.File]::WriteAllText($mark, 'not json'); 'unreadable=[' + (Get-KiraOpen 'C:\Kira') + ']'
+"""
+
+
+@needs_pwsh
+def test_on_windows_an_update_that_holds_the_profile_counts_as_updating(tmp_path):
+    # kira update and the window mark the profile (kira.domain.updating) and hand over to a
+    # detached installer: Kira is closed meanwhile, and only the mark says so.
+    script_text = "\n".join([ps_functions("Get-KiraStateFolder", "Test-KiraMarkHeld", "Get-KiraOpen"),
+                             FAKE_PROCESSES, MARK.replace("state\\updating.json", "state/updating.json")])
+    out = pwsh(script_text, env={"KIRA_HOME": str(tmp_path)}).stdout
+    for expected in ("held=[updating]", "other start=[]", "too old=[]", "ended=[]", "unreadable=[]"):
+        assert expected in out, (expected, out)
+
+
+FAKE_INSTALLED = r"""
+function Get-ItemProperty { param($Path, $ErrorAction)
+  $key = $Path.Substring($Path.LastIndexOf('\') + 1)
+  $version = $global:KiraFakeInstalled[$key]
+  if ($version) {
+    $folder = if ($key -eq 'KiraDesktop') { 'Kira Desktop' } else { 'Kira Terminal' }
+    # Without a drive: pwsh on Linux has no C: for Join-Path.
+    return [pscustomobject]@{ DisplayVersion = $version; InstallLocation = "\Users\u\AppData\Local\Programs\$folder" }
+  }
+  return $null
+}
+"""
+
+
+def installed_windows(edition: str, version: str) -> str:
+    key = "KiraDesktop" if edition == "desktop" else "KiraTerminal"
+    return f"$global:KiraFakeInstalled = @{{ '{key}' = '{version}' }}\n" + FAKE_INSTALLED
+
+
+@needs_pwsh
+@pytest.mark.parametrize(("edition", "rows", "expected"), [
+    # Kira Terminal used with `kira`: its service stays on, nothing is open.
+    ("terminal", [(20, 1, r"\Users\u\AppData\Local\Programs\Kira Terminal\runtime\Scripts\python.exe",
+                   r'"\Users\u\AppData\Local\Programs\Kira Terminal\runtime\Scripts\python.exe" -P -m kira.service.server')],
+     "updates"),
+    ("desktop", [(10, 1, WIN_KIRA_DESKTOP[2:], f'"{WIN_KIRA_DESKTOP[2:]}" -I "{KIRA_WINDOWS[2:]}\\launch_kira.pyw"')],
+     "Kira Desktop is open"),
+    ("terminal", [(60, 1, r"C:\Users\u\AppData\Local\Kira\data\updates\kira-terminal_0.48.0_windows_amd64_setup.exe",
+                   "setup /UPDATE /WAITPID=5")], "Kira is updating: try again shortly."),
+], ids=["service of kira", "window from the Start menu", "installer of kira update"])
+def test_on_windows_the_update_without_a_console_looks_at_what_is_open(server, tmp_path, edition, rows, expected):
+    path = without_windows_checks(server, tmp_path)
+    command = (installed_windows(edition, "0.47.0") + FAKE_PROCESSES + f"Set-KiraFake {ps_rows(rows)}\n"
+               f"& ([scriptblock]::Create((Get-Content -Raw '{path}'))) -Yes")
+    out = pwsh(command, env={"KIRA_INSTALL_TEST_SERVER": SERVER, "KIRA_INSTALL_TEST_ARCH": "AMD64",
+                             "KIRA_HOME": str(tmp_path)})
+    text = out.stdout + out.stderr
+    product = "Kira Desktop" if edition == "desktop" else "Kira Terminal"
+    if expected == "updates":
+        assert f"{product} 0.47.0 is installed: updating it to 0.48.0." in text, text
+        assert "Checksum verified" in text and "Unexpected error: Start-Process failed (test)" in text, text
+        assert "is open" not in text
+    else:
+        assert expected in text and "Nothing was changed." in text and "Downloading" not in text, text
+
+
+@needs_pwsh
+def test_on_windows_the_mark_of_an_update_stops_the_script(server, tmp_path):
+    path = without_windows_checks(server, tmp_path)
+    mark = tmp_path / "state" / "updating.json"
+    mark.parent.mkdir()
+    command = (installed_windows("terminal", "0.47.0") + FAKE_PROCESSES +
+               f"$at = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000.0\n"
+               f"[IO.File]::WriteAllText('{mark}', (@{{ pid = $PID; at = $at; started = "
+               f"[string](Get-Process -Id $PID).StartTime.ToFileTime() }} | ConvertTo-Json))\n"
+               f"& ([scriptblock]::Create((Get-Content -Raw '{path}'))) -Yes")
+    out = pwsh(command, env={"KIRA_INSTALL_TEST_SERVER": SERVER, "KIRA_INSTALL_TEST_ARCH": "AMD64",
+                             "KIRA_HOME": str(tmp_path)})
+    assert "Kira is updating: try again shortly." in out.stdout and "Downloading" not in out.stdout, out.stdout
+
+
+def run_ps_file(path: Path, *arguments: str, **env: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(path), *arguments],
+                          capture_output=True, text=True, timeout=120,
+                          env={**os.environ, "LANG": "en_US.UTF-8", "NO_COLOR": "1", "KIRA_INSTALL_TEST_SERVER": SERVER,
+                               "KIRA_INSTALL_TEST_ARCH": "AMD64", **env})
+
+
+@needs_pwsh
+def test_on_windows_without_the_live_line_the_download_is_announced(server, tmp_path):
+    out = run_ps_file(without_windows_checks(server, tmp_path), "-Terminal").stdout
+    name = "kira-terminal_windows_amd64_setup.exe"
+    assert f"Downloading {name}…" in out and out.index(f"Downloading {name}…") < out.index(f"Downloaded {name}"), out
+
+
+@needs_pwsh
+def test_on_windows_a_failed_write_is_not_the_network(server, tmp_path):
+    write = "        try { $out.Write($buffer, 0, $read) } catch { $Kira.WriteFailed = $true; throw }"
+    path = without_windows_checks(server, tmp_path, more=((
+        write, write.replace("$out.Write($buffer, 0, $read)", "$out.Write($buffer, 0, $read); throw 'disk full (test)'")),))
+    before = leftovers()
+    result = run_ps_file(path, "-Terminal")
+    assert result.returncode == 1, result.stdout
+    assert ("I cannot write kira-terminal_windows_amd64_setup.exe in $env:TEMP: the disk is probably full."
+            in result.stdout), result.stdout
+    assert "I deleted the partial file. Free some space and try again." in result.stdout
+    assert "network" not in result.stdout and leftovers() == before
+
+
+@needs_pwsh
+def test_on_windows_nothing_deleted_when_nothing_arrived(server, tmp_path):
+    result = run_ps_file(without_windows_checks(server, tmp_path), "-Terminal",
+                         KIRA_INSTALL_TEST_SERVER=f"http://127.0.0.1:{PORT + 1}")
+    assert result.returncode == 1 and "did not arrive." in result.stdout, result.stdout
+    assert "Try again when the network works." in result.stdout and "deleted" not in result.stdout
+
+
+@needs_pwsh
+def test_on_windows_an_unexpected_error_does_not_show_the_user_s_folders(server, tmp_path):
+    path = without_windows_checks(server, tmp_path, installer='  throw "Start-Process failed: $Path"')
+    out = run_ps_file(path, "-Terminal").stdout
+    assert "Unexpected error: Start-Process failed: $env:TEMP/kira." in out, out
+    assert "/tmp/kira." not in out
+
+
+@needs_pwsh
+def test_on_windows_run_as_a_file_it_says_to_open_a_new_window(server, tmp_path):
+    # The installer puts bin in the PATH of new windows; run as a file, the script's own PATH
+    # is the one of that powershell process, gone when it ends.
+    path = without_windows_checks(server, tmp_path, installer=(
+        "  $global:KiraFakeInstalled = @{ 'KiraTerminal' = '0.48.0' }; return 0"))
+    fakes = "$global:KiraFakeInstalled = @{}\n" + FAKE_INSTALLED
+    environment = {"KIRA_INSTALL_TEST_SERVER": SERVER, "KIRA_INSTALL_TEST_ARCH": "AMD64"}
+    line = "The script ran as a file: kira is not in this window yet. Open a new PowerShell window."
+    as_file = pwsh(fakes + f"& '{path}' -Terminal", env=environment).stdout
+    assert "Kira Terminal 0.48.0 is ready." in as_file and line in as_file, as_file
+    in_session = pwsh(fakes + f"& ([scriptblock]::Create((Get-Content -Raw '{path}'))) -Terminal", env=environment).stdout
+    assert "Kira Terminal 0.48.0 is ready." in in_session and line not in in_session, in_session
 
 
 # ----------------------------------------------------------------------------- the runs
