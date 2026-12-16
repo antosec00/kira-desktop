@@ -33,6 +33,9 @@ from kira.service.server import Service
 from kira.service.storage import Store
 from scripts import request_bench as bench
 
+# The fake Kira Cloud answers by host name: the built-in addresses, not the test ones.
+pytestmark = pytest.mark.usefixtures("builtin_kira_cloud_addresses")
+
 SHORT = {"type": "ephemeral"}
 LONG = {"type": "ephemeral", "ttl": "1h"}
 MARKER = {CACHE_TTL_SHORT: SHORT, CACHE_TTL_LONG: LONG}

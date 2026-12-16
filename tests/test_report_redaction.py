@@ -6,8 +6,7 @@ import httpx
 import pytest
 
 from kira.ui import releases as releases_module
-from kira.ui import updates as updates_module
-from kira.ui.updates import UpdateError, redact_report_text, redact_user_text
+from kira.ui.releases import UpdateError, redact_report_text, redact_user_text
 
 # The same cases give the same result in the telemetry service (USER_PATH_RULES and
 # EMAIL_IN_TEXT_RULE in kira-telemetry-worker/src/worker.js), checked once by hand
@@ -48,7 +47,7 @@ def test_technical_blocks_lose_emails_but_user_text_keeps_them():
 
 def report(handler, tmp_path):
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        return updates_module.submit_diagnostic_report(
+        return releases_module.submit_diagnostic_report(
             payload_text="Errore C:\\Users\\Mario Rossi\\x scrivi a a@b.example", kind="package",
             data_dir=tmp_path, client=client)
 
@@ -109,6 +108,8 @@ def test_error_report_from_the_chat_never_pings_with_statistics_off(qapp, tmp_pa
         seen.append(request.url.path)
         return httpx.Response(200, json={"ok": True, "report_id": "KIRA-ABC123"})
 
+    # Never the real service, even if the replacement below stopped taking.
+    monkeypatch.setenv("KIRA_TELEMETRY_URL", "https://telemetry.invalid")
     monkeypatch.setattr(releases_module, "http_client",
                         lambda: httpx.Client(transport=httpx.MockTransport(handler)))
     monkeypatch.setattr(controller_module.threading, "Thread", InlineThread)

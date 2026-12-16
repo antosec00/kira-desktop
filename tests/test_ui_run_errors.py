@@ -223,6 +223,7 @@ def test_run_state_details_preserve_raw_outcome_and_both_request_identifiers():
 
 def test_run_error_report_requires_preview_confirmation_and_locks_per_error(workspace, qtbot, monkeypatch):
     import kira.ui.controller as controller_module
+    import kira.ui.releases as releases_module
 
     view, _ = workspace
     submitted = []
@@ -238,7 +239,7 @@ def test_run_error_report_requires_preview_confirmation_and_locks_per_error(work
         def start(self):
             self.target()
 
-    monkeypatch.setattr(controller_module, "submit_diagnostic_report", fake_submit)
+    monkeypatch.setattr(releases_module, "submit_diagnostic_report", fake_submit)
     monkeypatch.setattr(controller_module.threading, "Thread", InlineThread)
 
     engine = create_engine(view)

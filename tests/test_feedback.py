@@ -31,7 +31,7 @@ from kira.ui.feedback import (
     message_problem,
     normalize_email,
 )
-from kira.ui.updates import FEEDBACK_MAX_BODY_BYTES, FeedbackError, feedback_body_bytes, submit_feedback
+from kira.ui.releases import FEEDBACK_MAX_BODY_BYTES, FeedbackError, feedback_body_bytes, submit_feedback
 
 INSTALL_ID = "3f6c2a9e-41b7-4c1d-9a55-0e7d2b8c91f4"
 MESSAGE = "Quando incollo un'immagine nella chat l'anteprima resta grigia."

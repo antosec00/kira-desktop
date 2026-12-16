@@ -13,7 +13,6 @@ service must stop cleanly before anything is replaced.
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import sys
@@ -30,53 +29,10 @@ from kira import __version__
 from kira.domain.edition import edition
 from kira.ui.presentation import tr
 from kira.ui.qt_properties import qt_property
-# The window's updater uses the Qt-free release functions; their names stay importable here.
-from kira.ui.releases import (  # noqa: F401
-    EDITION_PREFIX,
-    FEEDBACK_ID,
-    FEEDBACK_MAX_BODY_BYTES,
-    FeedbackError,
-    MAX_NOTES_CHARS,
-    MAX_PACKAGE_BYTES,
-    MAX_SMALL_BYTES,
-    PACKAGE_ASSETS,
-    PYTHON_PACKAGES,
-    RECEIPT_CODE,
-    RELEASES_API,
-    RELEASE_PUBLIC_KEY,
-    REPOSITORY,
-    TELEMETRY_BASE_URL,
-    TERMINAL_ASSETS,
-    UpdateError,
-    apply_source,
-    asset_names,
-    detect_os_platform,
-    download,
-    feedback_body_bytes,
-    file_sha256,
-    http_client,
-    install_kind,
-    installation_id,
-    latest_release,
-    parse_version,
-    ping_telemetry,
-    plain_notes,
-    prepare_package,
-    redact_report_text,
-    redact_user_text,
-    release_asset,
-    releases_url,
-    run,
-    source_extras,
-    source_status,
-    start_windows_installer,
-    submit_diagnostic_report,
-    submit_feedback,
-    telemetry_base_url,
-    ubuntu_version,
-    verified_checksums,
-    windows_installer_command,
-)
+# The release functions, without Qt, are always called through their module: a test that
+# replaces one replaces the only name the window uses (no copy of it lives here).
+from kira.ui import releases
+from kira.ui.releases import REPOSITORY, UpdateError, parse_version
 
 if TYPE_CHECKING:
     from kira.ui.controller import Workspace
@@ -97,7 +53,7 @@ class Updates(QObject):
                  kind: tuple[str, Path | None] | None = None) -> None:
         super().__init__(parent)
         self._workspace = workspace
-        self._kind, self._root = kind or install_kind()
+        self._kind, self._root = kind or releases.install_kind()
         self._state = "idle"
         self._latest: Json = {}
         self._message = ""
@@ -229,9 +185,8 @@ class Updates(QObject):
     def _check(self, *, automatic: bool) -> None:
         self._generation += 1
         self._set(state="checking", message="")
-        ping_enabled = self.telemetryEnabled and (
-            bool(os.environ.get("KIRA_TELEMETRY_URL")) or not os.environ.get("PYTEST_CURRENT_TEST")
-        )
+        # KIRA_NETWORK=local (the tests): no ping and no request beyond this computer.
+        ping_enabled = self.telemetryEnabled and not releases.local_network_only()
         data_dir = self._workspace.paths.data
         kind = self._kind
         if self._kind == "source" and self._root is not None:
@@ -239,16 +194,16 @@ class Updates(QObject):
 
             def source_work() -> Json:
                 if ping_enabled:
-                    ping_telemetry(data_dir, kind)
-                return source_status(root)
+                    releases.ping_telemetry(data_dir, kind)
+                return releases.source_status(root)
 
             self._run("auto" if automatic else "check", source_work)
         else:
             def work() -> Json:
                 if ping_enabled:
-                    ping_telemetry(data_dir, kind)
-                with http_client() as client:
-                    return latest_release(client)
+                    releases.ping_telemetry(data_dir, kind)
+                with releases.http_client() as client:
+                    return releases.latest_release(client)
             self._run("auto" if automatic else "check", work)
 
     def _checked(self, ok: bool, value: Any, *, automatic: bool) -> None:
@@ -320,19 +275,19 @@ class Updates(QObject):
         self._set(message=tr("Backup coerente creato: {path}", path=str(result.get("path", ""))))
         if self._kind == "package":
             release = dict(self._latest)
-            version_id = ubuntu_version()
+            version_id = releases.ubuntu_version()
             cache = self._workspace.paths.data / "updates"
 
             def work() -> Path:
-                with http_client() as client:
-                    return prepare_package(client, release, version_id, cache, edition())
+                with releases.http_client() as client:
+                    return releases.prepare_package(client, release, version_id, cache, edition())
             self._run("prepare", work)
         else:
             root = self._root
             assert root is not None
 
             def check() -> Json:
-                status = source_status(root)
+                status = releases.source_status(root)
                 if status["dirty"]:
                     raise UpdateError(tr("Ci sono modifiche non salvate nella cartella dei sorgenti: non aggiorno."))
                 if not status["fast_forward"]:
@@ -370,7 +325,7 @@ class Updates(QObject):
                     # The running Kira holds its own files open: the installer replaces them
                     # after this Kira has closed, and starts the new version itself.
                     try:
-                        start_windows_installer(package)
+                        releases.start_windows_installer(package)
                     except OSError as error:
                         raise UpdateError(tr("L'installazione non è riuscita: {error}",
                                              error=type(error).__name__)) from error
@@ -390,10 +345,10 @@ class Updates(QObject):
         else:
             root = self._root
             assert root is not None
-            extras = source_extras()
+            extras = releases.source_extras()
 
             def apply() -> str:
-                apply_source(root, extras)
+                releases.apply_source(root, extras)
                 return "installed"
             self._run("install", apply)
 

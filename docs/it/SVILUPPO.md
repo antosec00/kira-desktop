@@ -137,6 +137,25 @@ arriva con un test che fallirebbe senza di essa.
   un provider finto (`backend_factory=`) e chiamano i metodi IPC direttamente.
 - **Test dei backend.** Usano SDK o trasporti HTTP finti; niente raggiunge un
   provider.
+- **Nessuna rete fuori dal computer.** `tests/conftest.py`, prima di caricare
+  Kira, rifiuta nel processo dei test ogni connessione e ogni risoluzione di
+  nomi che non sia `127.0.0.1`, `::1` o `localhost` (i nomi `.invalid` non
+  risolvono mai). Ogni tentativo rifiutato viene annotato con il test che l'ha
+  fatto e a fine sessione la suite fallisce con l'elenco: una sostituzione che
+  non prende diventa un errore visibile. Una sostituzione va fatta sul nome che
+  il codice usa davvero: le funzioni di rete dei rilasci, del ping e delle
+  segnalazioni si chiamano sempre `kira.ui.releases.<nome>`, senza copie in
+  altri moduli. Su Linux, per la suite intera, è utile anche una rete in cui
+  esiste solo l'interfaccia locale (`unshare -rn`).
+- **`KIRA_NETWORK=local`.** `conftest.py` la imposta, così la ricevono anche i
+  processi figli (il servizio, `kira` in un terminale). Con questo valore il
+  client di Kira per rilasci, ping e segnalazioni (`releases.http_client()`,
+  l'unico punto che la legge) rifiuta ogni host che non sia questo computer, e
+  il ping della finestra, il controllo automatico degli aggiornamenti e
+  l'avviso giornaliero del terminale non partono. Un test che li prova toglie
+  la variabile e usa un server su `127.0.0.1`. `conftest.py` imposta anche
+  `KIRA_CLOUD_PORTAL_URL` e `KIRA_CLOUD_GATEWAY_URL` su una porta locale
+  chiusa; i test che controllano gli indirizzi di serie le tolgono.
 
 ### Script di verifica dal vivo
 

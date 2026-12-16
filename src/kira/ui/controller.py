@@ -64,7 +64,8 @@ from kira.ui.provider_switch import ProviderSwitchController
 from kira.ui.team_controller import TeamController
 from kira.ui.web_controller import WebController, browser_approval_description
 from kira.ui.studio_controller import StudioController
-from kira.ui.updates import installation_id, submit_diagnostic_report
+# Reports go through kira.ui.releases by its module name: a test replaces the one name used.
+from kira.ui import releases
 from kira.ui.canvas_controller import CanvasController
 from kira.ui.mcp_controller import McpController
 from kira.ui.ambient_controller import AmbientController
@@ -1229,7 +1230,7 @@ class Workspace(QObject):
     def _installation_id(self) -> str:
         cached = getattr(self, "_cached_installation_id", "")
         if not cached:
-            cached = installation_id(self.paths.data)
+            cached = releases.installation_id(self.paths.data)
             self._cached_installation_id = cached
         return cached
 
@@ -1306,7 +1307,7 @@ class Workspace(QObject):
 
         def work() -> None:
             try:
-                report_id = submit_diagnostic_report(
+                report_id = releases.submit_diagnostic_report(
                     payload_text=payload_text,
                     summary="Rapporto diagnostica locale",
                     error_code="DIAGNOSTICS_REPORT",
@@ -1344,7 +1345,7 @@ class Workspace(QObject):
 
         def work() -> None:
             try:
-                report_id = submit_diagnostic_report(
+                report_id = releases.submit_diagnostic_report(
                     payload_text=payload_text,
                     summary=(f"{title}: {summary}" if summary != title else title)[:280],
                     error_code=error_code,

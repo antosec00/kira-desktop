@@ -54,8 +54,8 @@ def product() -> str:
 
 # ------------------------------------------------------------------------------ the check
 def automatic_checks(paths: Paths) -> bool:
-    """The window's setting; the tests never reach the network unless they name a release server."""
-    if os.environ.get("PYTEST_CURRENT_TEST") and not os.environ.get("KIRA_UPDATE_RELEASE_URL"):
+    """The window's setting; never with KIRA_NETWORK=local (the tests)."""
+    if _releases().local_network_only():
         return False
     try:
         return read_preferences(paths.config).get("check_updates", True) is not False

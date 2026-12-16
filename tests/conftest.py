@@ -1,9 +1,140 @@
 """Shared test configuration: keep the suite independent of the developer's environment."""
 
+import errno
+import ipaddress
 import os
 import re
+import socket
 import subprocess
 import time
+
+# ------------------------------------------------------------------------ the network guard
+# Before any Kira module is imported: the tests reach 127.0.0.1, ::1 and localhost only.
+#
+# - In this process every other connection and name lookup is refused and written down with
+#   the test that tried it; the session fails at the end if anything was written down. A
+#   replacement that «does not take» (a test patching a name the code no longer uses) is then
+#   a visible failure, not a report sent to the real service.
+# - Child processes (the service, ``kira`` in a terminal) inherit KIRA_NETWORK=local: Kira's
+#   own release and report client refuses every other host there, and the update notice and
+#   the telemetry ping stay off. Kira Cloud's portal and gateway point at a closed local port.
+#   Tests that check the built-in addresses remove these variables themselves.
+os.environ.setdefault("KIRA_NETWORK", "local")
+os.environ.setdefault("KIRA_CLOUD_PORTAL_URL", "http://127.0.0.1:9")
+os.environ.setdefault("KIRA_CLOUD_GATEWAY_URL", "http://127.0.0.1:9")
+
+#: Every blocked attempt of this session: (what was tried, the test that tried it).
+BLOCKED_NETWORK: list[tuple[str, str]] = []
+_LOCAL_NAMES = {"localhost", "localhost.", "ip6-localhost", "ip6-loopback"}
+
+
+def _local_host(host) -> bool:
+    """A loopback address or name; also the unspecified address, which only binds or means this computer."""
+    if host is None:
+        return True
+    if isinstance(host, (bytes, bytearray)):
+        host = bytes(host).decode("ascii", "replace")
+    host = str(host).strip().lower()
+    if host in _LOCAL_NAMES or host == "":
+        return True
+    try:
+        address = ipaddress.ip_address(host.split("%")[0].strip("[]"))
+    except ValueError:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    return address.is_loopback or address.is_unspecified or bool(mapped and mapped.is_loopback)
+
+
+def _numeric(host) -> bool:
+    """An address written out: no lookup leaves, the connection itself is checked."""
+    try:
+        ipaddress.ip_address(str(host.decode() if isinstance(host, (bytes, bytearray)) else host).split("%")[0])
+    except (ValueError, UnicodeError):
+        return False
+    return True
+
+
+def _never_resolves(host) -> bool:
+    """A name under .invalid (RFC 6761) never resolves: answered here, no query leaves."""
+    if isinstance(host, (bytes, bytearray)):
+        host = bytes(host).decode("ascii", "replace")
+    return isinstance(host, str) and host.strip().lower().rstrip(".").endswith(".invalid")
+
+
+def _blocked(what: str, *, lookup: bool = False) -> OSError:
+    test = os.environ.get("PYTEST_CURRENT_TEST", "(outside a test)")
+    BLOCKED_NETWORK.append((what, test))
+    message = f"Test blocked: no connection to {what} (only 127.0.0.1, ::1, localhost)"
+    return socket.gaierror(socket.EAI_NONAME, message) if lookup else OSError(errno.ENETUNREACH, message)
+
+
+_real_connect = socket.socket.connect
+_real_connect_ex = socket.socket.connect_ex
+_real_sendto = socket.socket.sendto
+_real_getaddrinfo = socket.getaddrinfo
+
+
+def _check_address(sock, address) -> None:
+    if sock.family not in (socket.AF_INET, socket.AF_INET6) or not isinstance(address, tuple):
+        return
+    if _never_resolves(address[0]):
+        raise socket.gaierror(socket.EAI_NONAME, f"{address[0]} does not resolve")
+    if not _local_host(address[0]):
+        raise _blocked(f"{address[0]}:{address[1] if len(address) > 1 else '?'}")
+
+
+def _guarded_connect(self, address):
+    _check_address(self, address)
+    return _real_connect(self, address)
+
+
+def _guarded_connect_ex(self, address):
+    _check_address(self, address)
+    return _real_connect_ex(self, address)
+
+
+def _guarded_sendto(self, data, *rest):
+    if rest:
+        _check_address(self, rest[-1])
+    return _real_sendto(self, data, *rest)
+
+
+def _guarded_getaddrinfo(host, *args, **kwargs):
+    if _never_resolves(host):
+        raise socket.gaierror(socket.EAI_NONAME, f"{host} does not resolve")
+    if not _local_host(host) and not _numeric(host):
+        raise _blocked(f"name lookup {host}", lookup=True) from None
+    return _real_getaddrinfo(host, *args, **kwargs)
+
+
+socket.socket.connect = _guarded_connect  # type: ignore[method-assign]
+socket.socket.connect_ex = _guarded_connect_ex  # type: ignore[method-assign]
+socket.socket.sendto = _guarded_sendto  # type: ignore[method-assign]
+socket.getaddrinfo = _guarded_getaddrinfo
+
+
+def _blocked_network_fixture(request):
+    """The session's register of refused attempts. A test that is refused on purpose (the guard's
+    own tests) reads its entries here; they are taken out when it ends, nobody else's are."""
+    yield BLOCKED_NETWORK
+    BLOCKED_NETWORK[:] = [entry for entry in BLOCKED_NETWORK if not entry[1].startswith(request.node.nodeid + " ")]
+
+
+def pytest_sessionfinish(session, exitstatus):
+    if BLOCKED_NETWORK:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter):
+    if not BLOCKED_NETWORK:
+        return
+    terminalreporter.section("network guard: connections the tests tried and were refused", red=True)
+    terminalreporter.write_line("A test reached for an address outside this computer. Point it at a local "
+                                "server or a .invalid name; a patch on the wrong name does not stop the call.",
+                                red=True)
+    for what, test in BLOCKED_NETWORK:
+        terminalreporter.write_line(f"  {what}  <-  {test}", red=True)
+
 
 # Qt reads the platform when the first application object is created. Without
 # this, a test run from a desktop session opens real windows and uses the
@@ -162,3 +293,16 @@ def _workspaces_know_the_providers_of_041(request, monkeypatch):
         self._settings = {**PROVIDERS_OF_041, **self._settings}
 
     monkeypatch.setattr(controller.Workspace, "__init__", init)
+
+
+blocked_network = pytest.fixture(_blocked_network_fixture)
+
+
+@pytest.fixture
+def builtin_kira_cloud_addresses(monkeypatch):
+    """Kira Cloud at its built-in addresses, for tests whose fake transport answers by host name.
+
+    Their requests never leave: the fake transport answers them in this process.
+    """
+    monkeypatch.delenv("KIRA_CLOUD_PORTAL_URL", raising=False)
+    monkeypatch.delenv("KIRA_CLOUD_GATEWAY_URL", raising=False)

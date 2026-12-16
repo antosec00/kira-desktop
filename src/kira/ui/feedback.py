@@ -25,15 +25,9 @@ from kira import __version__
 from kira.ui.i18n import locale
 from kira.ui.presentation import tr
 from kira.ui.qt_properties import qt_property
-from kira.ui.updates import (
-    FEEDBACK_MAX_BODY_BYTES,
-    detect_os_platform,
-    feedback_body_bytes,
-    install_kind,
-    redact_report_text,
-    redact_user_text,
-    submit_feedback,
-)
+# Sent through kira.ui.releases by its module name: a test replaces the one name used.
+from kira.ui import releases
+from kira.ui.releases import FEEDBACK_MAX_BODY_BYTES, detect_os_platform, feedback_body_bytes, redact_report_text, redact_user_text
 
 if TYPE_CHECKING:
     from kira.ui.controller import Workspace
@@ -399,7 +393,7 @@ class Feedback(QObject):
         ok, email = normalize_email(self._email)
         self._body = build_feedback_body(
             kind=self._kind, message=self._cleaned(), email=email if ok else "", details=details,
-            installation_id=workspace._installation_id(), os_name=self._os, install=install_kind()[0],
+            installation_id=workspace._installation_id(), os_name=self._os, install=releases.install_kind()[0],
             language=self._language())
         self._preview = build_feedback_preview(self._body)
         self._step = 2
@@ -418,7 +412,7 @@ class Feedback(QObject):
 
         def work() -> None:
             try:
-                outcome: tuple[bool, str] = (True, submit_feedback(body))
+                outcome: tuple[bool, str] = (True, releases.submit_feedback(body))
             except Exception as error:  # noqa: BLE001 - every failure keeps the text for another try
                 outcome = (False, str(error) or str(tr("Invio non riuscito.")))
             with contextlib.suppress(RuntimeError):

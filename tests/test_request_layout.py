@@ -394,7 +394,11 @@ def _turn_start(blocks: list[bytes]) -> int:
 def bench_runs() -> dict[str, Any]:
     async def collect() -> dict[str, Any]:
         return {backend: await bench.run_backend(backend, 5) for backend in bench.BACKENDS}
-    return asyncio.run(collect())
+    with pytest.MonkeyPatch.context() as patch:
+        # The bench's fake Kira Cloud answers by host name: the built-in addresses.
+        patch.delenv(kira_cloud.PORTAL_ENV, raising=False)
+        patch.delenv(kira_cloud.GATEWAY_ENV, raising=False)
+        return asyncio.run(collect())
 
 
 @pytest.mark.parametrize("backend", bench.BACKENDS)

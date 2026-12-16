@@ -254,6 +254,9 @@ def test_the_start_notice_follows_the_window_setting_and_checks_once_a_day(signe
     import asyncio
 
     files = signed_files(signer, {"kira-terminal_ubuntu24.04_amd64.deb": b"package"})
+    # With KIRA_NETWORK=local (every test) the notice never starts.
+    assert asyncio.run(update.startup_notice(terminal)) == "" and not update.automatic_checks(terminal)
+    monkeypatch.delenv("KIRA_NETWORK")
     with ReleaseServer(files, version=newer()) as server:
         monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
         notice = asyncio.run(update.startup_notice(terminal))

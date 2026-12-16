@@ -23,6 +23,9 @@ from PySide6.QtCore import QCoreApplication, QEvent
 from kira.domain.paths import Paths
 from kira.ui.controller import Workspace
 
+# The fake Kira Cloud answers by host name: the built-in addresses, not the test ones.
+pytestmark = pytest.mark.usefixtures("builtin_kira_cloud_addresses")
+
 Json = dict[str, Any]
 
 TOKEN_COMMAND = "echo curl -s -H 'Authorization: Bearer s3cr3tT0ken0123456789' https://example.org/api/dati"

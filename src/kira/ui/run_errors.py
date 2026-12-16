@@ -19,10 +19,10 @@ DEEPSEEK_WEB_TOKEN_EXPIRED = "Token web DeepSeek scaduto: ricollegalo"
 
 
 def _updates() -> Any:
-    """The report helpers live with the window's updater (Qt): loaded only for a report."""
-    from kira.ui import updates
+    """The report helpers (without Qt): loaded only for a report."""
+    from kira.ui import releases
 
-    return updates
+    return releases
 
 
 def _known_failure(literal_error: str) -> tuple[str, str] | None:

@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import importlib.util
+import ipaddress
 import json
 import math
 import os
@@ -162,8 +163,47 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def http_client() -> httpx.Client:
-    return httpx.Client(timeout=httpx.Timeout(30.0, connect=10.0), follow_redirects=True,
+#: ``KIRA_NETWORK=local`` keeps Kira's releases, ping and reports on this computer (the tests set it).
+NETWORK_ENV = "KIRA_NETWORK"
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def local_network_only() -> bool:
+    """True with ``KIRA_NETWORK=local``: the one place that reads it.
+
+    Then :func:`http_client` refuses every host that is not this computer, and the automatic
+    checks (the window's ping and update check, the terminal's daily notice) do not start.
+    """
+    return os.environ.get(NETWORK_ENV, "").strip().casefold() == "local"
+
+
+def _loopback(host: str) -> bool:
+    host = host.strip("[]").casefold()
+    if host in _LOCAL_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+class _LocalOnlyTransport(httpx.HTTPTransport):
+    """Refuses, before any lookup or connection, a request for a host that is not this computer."""
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if not _loopback(request.url.host):
+            raise httpx.ConnectError(f"KIRA_NETWORK=local: no connection to {request.url.host}", request=request)
+        return super().handle_request(request)
+
+
+def http_client(*, timeout: float | None = None) -> httpx.Client:
+    """Kira's client for releases, downloads, the ping and the reports: the only way they reach the network.
+
+    ``timeout`` bounds every phase of a request (connection, each read) for a quick check.
+    """
+    limits = httpx.Timeout(timeout) if timeout is not None else httpx.Timeout(30.0, connect=10.0)
+    transport = _LocalOnlyTransport() if local_network_only() else None
+    return httpx.Client(timeout=limits, follow_redirects=True, transport=transport,
                         headers={"User-Agent": f"Kira-Desktop/{__version__}",
                                  "Accept": "application/vnd.github+json"})
 

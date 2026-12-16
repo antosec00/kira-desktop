@@ -26,10 +26,11 @@ from kira.ui import updates as updates_module
 from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
 from kira.ui.preferences import valid_preference
-from kira.ui.updates import (
-    RELEASE_PUBLIC_KEY, UpdateError, Updates, apply_source, install_kind, latest_release, parse_version,
+from kira.ui.releases import (
+    RELEASE_PUBLIC_KEY, UpdateError, apply_source, install_kind, latest_release, parse_version,
     plain_notes, prepare_package, source_status, ubuntu_version, verified_checksums,
 )
+from kira.ui.updates import Updates
 
 ROOT = Path(__file__).resolve().parents[1]
 DEB = "kira-desktop_ubuntu24.04_amd64.deb"
@@ -258,8 +259,8 @@ def test_update_preferences_are_validated():
 
 
 def test_anonymous_ping_and_redacted_diagnostic_report(tmp_path):
-    first_id = updates_module.installation_id(tmp_path)
-    assert updates_module.installation_id(tmp_path) == first_id
+    first_id = releases_module.installation_id(tmp_path)
+    assert releases_module.installation_id(tmp_path) == first_id
     assert (tmp_path / "installation_id").stat().st_mode & 0o777 == 0o600
 
     seen_pings = []
@@ -276,8 +277,8 @@ def test_anonymous_ping_and_redacted_diagnostic_report(tmp_path):
         return httpx.Response(404)
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        assert updates_module.ping_telemetry(tmp_path, "package", client=client)
-        code = updates_module.submit_diagnostic_report(
+        assert releases_module.ping_telemetry(tmp_path, "package", client=client)
+        code = releases_module.submit_diagnostic_report(
             payload_text="Errore con token Bearer secret1234567890abcdef",
             summary="Fallimento test Bearer secret1234567890abcdef",
             error_code="PROVIDER_ERROR",
@@ -321,11 +322,11 @@ def flow(qapp, tmp_path, monkeypatch):
     workspace._connected_value = True
     monkeypatch.setattr(updates_module.threading, "Thread", Inline)
     release = {"version": newer(), "notes": "Novità", "url": "https://example.invalid/r", "assets": {}}
-    monkeypatch.setattr(updates_module, "latest_release", lambda client: dict(release))
-    monkeypatch.setattr(updates_module, "ubuntu_version", lambda: "24.04")
+    monkeypatch.setattr(releases_module, "latest_release", lambda client: dict(release))
+    monkeypatch.setattr(releases_module, "ubuntu_version", lambda: "24.04")
     package = tmp_path / "kira.deb"
     package.write_bytes(b"deb")
-    monkeypatch.setattr(updates_module, "prepare_package",
+    monkeypatch.setattr(releases_module, "prepare_package",
                         lambda client, release, version, cache, edition: (chosen.append(edition), package)[1])
     launched, exits = [], []
     monkeypatch.setattr(updates_module.QProcess, "startDetached",
@@ -369,7 +370,7 @@ def test_a_newer_release_is_offered_and_can_be_skipped(flow):
 
 
 def test_the_installed_version_is_current(flow, monkeypatch):
-    monkeypatch.setattr(updates_module, "latest_release",
+    monkeypatch.setattr(releases_module, "latest_release",
                         lambda client: {"version": __version__, "notes": "", "url": "", "assets": {}})
     flow["updates"].check()
     assert flow["updates"].state == "current"
@@ -434,7 +435,7 @@ def test_a_failed_install_brings_the_installed_service_back(flow, monkeypatch):
 
 def test_windows_hands_the_update_to_the_installer_and_closes(flow, monkeypatch):
     started = []
-    monkeypatch.setattr(updates_module, "start_windows_installer", lambda package: started.append(package))
+    monkeypatch.setattr(releases_module, "start_windows_installer", lambda package: started.append(package))
     updates, requests = flow["updates"], flow["requests"]
     updates.check()
     updates.install()
@@ -452,7 +453,7 @@ def test_windows_hands_the_update_to_the_installer_and_closes(flow, monkeypatch)
 
 def test_the_windows_installer_waits_for_this_kira(tmp_path):
     package = tmp_path / "kira-desktop_9.9.9_windows_amd64_setup.exe"
-    assert updates_module.windows_installer_command(package, 4321) == [str(package), "/UPDATE", "/WAITPID=4321"]
+    assert releases_module.windows_installer_command(package, 4321) == [str(package), "/UPDATE", "/WAITPID=4321"]
 
 
 def test_an_installation_in_a_chosen_folder_is_a_package(tmp_path, monkeypatch):
@@ -471,10 +472,10 @@ def test_an_installation_in_a_chosen_folder_is_a_package(tmp_path, monkeypatch):
 
 def test_a_source_checkout_restarts_from_its_folder(flow, monkeypatch, tmp_path):
     applied = []
-    monkeypatch.setattr(updates_module, "source_status", lambda root: {
+    monkeypatch.setattr(releases_module, "source_status", lambda root: {
         "upstream": "origin/main", "behind": 2, "version": newer(), "notes": "Synthetic", "dirty": False,
         "fast_forward": True})
-    monkeypatch.setattr(updates_module, "apply_source", lambda root, extras: applied.append(root))
+    monkeypatch.setattr(releases_module, "apply_source", lambda root, extras: applied.append(root))
     updates = Updates(flow["workspace"], kind=("source", tmp_path))
     updates.check()
     assert updates.state == "available" and updates.notes == "Synthetic"

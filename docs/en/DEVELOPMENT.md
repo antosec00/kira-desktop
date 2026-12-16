@@ -139,6 +139,25 @@ comes with a test that would fail without it.
   mock provider (`backend_factory=`) and call the IPC methods directly.
 - **Backend tests.** They use mock SDKs or HTTP transports; nothing reaches a
   provider.
+- **No network beyond this computer.** `tests/conftest.py`, before loading
+  Kira, refuses in the test process every connection and name lookup that is
+  not `127.0.0.1`, `::1` or `localhost` (`.invalid` names never resolve). Each
+  refused attempt is written down with the test that made it and at the end
+  of the session the suite fails with the list: a replacement that does not
+  take becomes a visible error. Replace the name the code really uses: the
+  network functions of releases, the ping and the reports are always called
+  as `kira.ui.releases.<name>`, with no copies in other modules. On Linux, for
+  the whole suite, a network where only the loopback interface exists
+  (`unshare -rn`) helps too.
+- **`KIRA_NETWORK=local`.** `conftest.py` sets it, so child processes (the
+  service, `kira` in a terminal) get it too. With this value Kira's client for
+  releases, the ping and the reports (`releases.http_client()`, the only place
+  that reads it) refuses every host that is not this computer, and the
+  window's ping, the automatic update check and the terminal's daily notice do
+  not start. A test of those removes the variable and uses a server on
+  `127.0.0.1`. `conftest.py` also sets `KIRA_CLOUD_PORTAL_URL` and
+  `KIRA_CLOUD_GATEWAY_URL` to a closed local port; tests that check the
+  built-in addresses remove them.
 
 ### Live verification scripts
 
