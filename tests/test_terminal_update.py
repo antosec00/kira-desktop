@@ -350,9 +350,15 @@ def test_while_apt_runs_no_client_starts_the_service_again(signer, terminal, mon
                 seen["unit"] = error.code
         return 0
 
-    with ReleaseServer(files, version=newer()) as server:
-        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
-        assert update.main(ask=lambda question: "s", paths=terminal, run=apt, stop=lambda paths: "") == 0
+    try:
+        with ReleaseServer(files, version=newer()) as server:
+            monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+            assert update.main(ask=lambda question: "s", paths=terminal, run=apt, stop=lambda paths: "") == 0
+    finally:
+        # If this ever fails, the second «kira» may have started a service: it must not outlive the test.
+        if terminal.socket.exists():
+            subprocess.run([sys.executable, "-m", "kira", "rpc", "service.shutdown", '{"stop_work": true}'],
+                           env=dict(os.environ), capture_output=True, timeout=60, cwd=terminal.state)
     assert seen["active"] is True and seen["window"] == seen["terminal"] == seen["unit"] == updating.CODE
     code, output = seen["second"]
     assert code != 0 and updating.CODE in output and "si sta aggiornando" in output
