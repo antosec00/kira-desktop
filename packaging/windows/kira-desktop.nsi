@@ -149,12 +149,16 @@ Var TelemetryArg    ; on, off or empty (leave the setting as it is)
 Var PrivacyCheck
 Var WantDesktop
 Var WantStart
-Var DesktopCheck
+!if "${EDITION}" == "desktop"
+Var DesktopCheck    ; the Desktop shortcut's checkbox (Kira Terminal has no Desktop shortcut)
+!endif
 Var StartCheck
 Var PurgeData
 Var KeepRadio
 Var OtherDir        ; the folder of the other edition when it is installed, otherwise empty
 Var ReplaceOther    ; 1 when this installation removes the other edition first
+Var OtherRemoved    ; 1 once this installation has removed the other edition
+Var FailShown       ; 1 once Fail has shown why the installation stopped
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
@@ -272,6 +276,9 @@ LangString ErrorInUse ${LANG_ITALIAN} "Alcuni file di ${PRODUCT} sono in uso: la
 LangString ErrorInUse ${LANG_ENGLISH} "Some ${PRODUCT} files are in use: the installed version was left as it was. Close Kira and try again."
 LangString ErrorReplace ${LANG_ITALIAN} "Non sono riuscito a togliere ${OTHER_PRODUCT} (codice $1): non ho installato nulla. Chiudi Kira e riprova."
 LangString ErrorReplace ${LANG_ENGLISH} "${OTHER_PRODUCT} could not be removed (code $1): nothing was installed. Close Kira and try again."
+; After the other edition was removed, «nothing was changed» would not be true.
+LangString ErrorAfterReplace ${LANG_ITALIAN} "${OTHER_PRODUCT} è stata tolta, ma ${PRODUCT} non si è installata. Progetti, chat, impostazioni e accessi restano dove sono: chiudi Kira, se è aperta, e riavvia l'installazione."
+LangString ErrorAfterReplace ${LANG_ENGLISH} "${OTHER_PRODUCT} was removed, but ${PRODUCT} was not installed. Projects, chats, settings and sign-ins stay where they are: close Kira if it is open, and run the installation again."
 !if "${EDITION}" == "terminal"
 LangString ReplaceDesktop ${LANG_ITALIAN} "Kira Desktop è già installata e comprende già Kira Terminal: scrivi kira in un terminale.$\r$\n$\r$\nVuoi sostituire Kira Desktop con la sola Kira Terminal? La finestra di Kira non ci sarà più; progetti, chat, impostazioni e accessi restano dove sono.$\r$\n$\r$\nSe scegli No, non cambia nulla."
 LangString ReplaceDesktop ${LANG_ENGLISH} "Kira Desktop is already installed and already comprises Kira Terminal: type kira in a terminal.$\r$\n$\r$\nDo you want to replace Kira Desktop with Kira Terminal alone? Kira's window will be gone; projects, chats, settings and sign-ins stay where they are.$\r$\n$\r$\nIf you choose No, nothing changes."
@@ -405,6 +412,12 @@ FunctionEnd
 
 !macro Fail UN
 Function ${UN}Fail
+!if "${UN}" == ""
+  ${If} $OtherRemoved == 1
+    StrCpy $0 "$(ErrorAfterReplace)"
+  ${EndIf}
+!endif
+  StrCpy $FailShown 1
   DetailPrint "$0"
   MessageBox MB_OK|MB_ICONSTOP "$0" /SD IDOK
   SetErrorLevel 2
@@ -421,6 +434,8 @@ FunctionEnd
 Function .onInit
   StrCpy $Legacy 0
   StrCpy $Update 0
+  StrCpy $OtherRemoved 0
+  StrCpy $FailShown 0
   StrCpy $TelemetryArg ""
   ${GetParameters} $R0
   ClearErrors
@@ -623,6 +638,8 @@ Function RemoveOtherEdition
     StrCpy $0 "$(ErrorReplace)"
     Call Fail
   ${EndIf}
+  ; From here on a failure says that the other edition is gone (Fail, .onInstFailed).
+  StrCpy $OtherRemoved 1
   Delete "$OtherDir\${OTHER_UNINSTALLER}"
   RMDir "$OtherDir"
   ${If} $OtherDir == $INSTDIR
@@ -1092,8 +1109,14 @@ Function .onInstSuccess
   ${EndIf}
 FunctionEnd
 
-; A failed update leaves the earlier version in place: start it again.
+; A failed update leaves the earlier version in place: start it again. A failure after the other
+; edition was removed says so, also when NSIS stopped by itself (for example a full disk).
 Function .onInstFailed
+  ${If} $OtherRemoved == 1
+  ${AndIf} $FailShown != 1
+    MessageBox MB_OK|MB_ICONSTOP "$(ErrorAfterReplace)" /SD IDOK
+    SetErrorLevel 2
+  ${EndIf}
   ${If} $Update == 1
     ${If} ${FileExists} "$INSTDIR\runtime\Scripts\KiraDesktop.exe"
       Call LaunchKira
