@@ -479,7 +479,7 @@ def test_windows_versions_with_a_suffix_are_pre_releases(left, right, expected):
 
 # Kira's processes on Windows, as Win32_Process gives them (Get-CimInstance stands in), and the
 # mark of an update in the profile.
-KIRA_WINDOWS = r"C:\Users\u\AppData\Local\Programs\Kira Desktop"
+KIRA_WINDOWS = r"C:\Utenti\u\AppData\Local\Programs\Kira Desktop"
 WIN_PY = KIRA_WINDOWS + r"\runtime\Scripts\python.exe"
 WIN_PYW = KIRA_WINDOWS + r"\runtime\Scripts\pythonw.exe"
 WIN_KIRA_DESKTOP = KIRA_WINDOWS + r"\runtime\Scripts\KiraDesktop.exe"
@@ -536,11 +536,11 @@ WINDOW_CASES = {
                                       (10, 1, WIN_PYW, f'"{WIN_PYW}" -I {WIN_LAUNCHER}')], "window"),
     "a Python elsewhere that names the launcher": ([(50, 1, r"C:\Python312\python.exe",
                                                      f'"C:\\Python312\\python.exe" -I {WIN_LAUNCHER}')], ""),
-    "the installer that kira update started": ([(60, 1, r"C:\Users\u\AppData\Local\Kira\data\updates"
+    "the installer that kira update started": ([(60, 1, r"C:\Utenti\u\AppData\Local\Kira\data\updates"
                                                  r"\kira-terminal_0.48.0_windows_amd64_setup.exe",
                                                  "kira-terminal_0.48.0_windows_amd64_setup.exe /UPDATE /WAITPID=5")],
                                                "updating"),
-    "the installer of this script": ([(60, 1, r"C:\Users\u\AppData\Local\Temp\kira.0a1b2c"
+    "the installer of this script": ([(60, 1, r"C:\Utenti\u\AppData\Local\Temp\kira.0a1b2c"
                                        r"\kira-desktop_windows_amd64_setup.exe", "setup /S")], "updating"),
     "the installer at work in Kira's folder": ([(61, 60, WIN_PYW,
                                                  f'"{WIN_PYW}" -I "{KIRA_WINDOWS}\\app\\kira_setup.py" configure')],
@@ -595,7 +595,7 @@ function Get-ItemProperty { param($Path, $ErrorAction)
   if ($version) {
     $folder = if ($key -eq 'KiraDesktop') { 'Kira Desktop' } else { 'Kira Terminal' }
     # Without a drive: pwsh on Linux has no C: for Join-Path.
-    return [pscustomobject]@{ DisplayVersion = $version; InstallLocation = "\Users\u\AppData\Local\Programs\$folder" }
+    return [pscustomobject]@{ DisplayVersion = $version; InstallLocation = "\Utenti\u\AppData\Local\Programs\$folder" }
   }
   return $null
 }
@@ -610,12 +610,12 @@ def installed_windows(edition: str, version: str) -> str:
 @needs_pwsh
 @pytest.mark.parametrize(("edition", "rows", "expected"), [
     # Kira Terminal used with `kira`: its service stays on, nothing is open.
-    ("terminal", [(20, 1, r"\Users\u\AppData\Local\Programs\Kira Terminal\runtime\Scripts\python.exe",
-                   r'"\Users\u\AppData\Local\Programs\Kira Terminal\runtime\Scripts\python.exe" -P -m kira.service.server')],
+    ("terminal", [(20, 1, r"\Utenti\u\AppData\Local\Programs\Kira Terminal\runtime\Scripts\python.exe",
+                   r'"\Utenti\u\AppData\Local\Programs\Kira Terminal\runtime\Scripts\python.exe" -P -m kira.service.server')],
      "updates"),
     ("desktop", [(10, 1, WIN_KIRA_DESKTOP[2:], f'"{WIN_KIRA_DESKTOP[2:]}" -I "{KIRA_WINDOWS[2:]}\\launch_kira.pyw"')],
      "Kira Desktop is open"),
-    ("terminal", [(60, 1, r"C:\Users\u\AppData\Local\Kira\data\updates\kira-terminal_0.48.0_windows_amd64_setup.exe",
+    ("terminal", [(60, 1, r"C:\Utenti\u\AppData\Local\Kira\data\updates\kira-terminal_0.48.0_windows_amd64_setup.exe",
                    "setup /UPDATE /WAITPID=5")], "Kira is updating: try again shortly."),
 ], ids=["service of kira", "window from the Start menu", "installer of kira update"])
 def test_on_windows_the_update_without_a_console_looks_at_what_is_open(server, tmp_path, edition, rows, expected):
