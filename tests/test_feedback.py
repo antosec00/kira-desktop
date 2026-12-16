@@ -17,7 +17,7 @@ from PySide6.QtQml import QQmlEngine, QQmlExpression
 from kira import __version__
 from kira.domain.paths import Paths
 from kira.ui import feedback as feedback_module
-from kira.ui import updates as updates_module
+from kira.ui import releases as releases_module
 from kira.ui.actions import quick_actions
 from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
@@ -233,7 +233,7 @@ def app(qapp, tmp_path, monkeypatch):
             raise reply
         return reply
 
-    monkeypatch.setattr(updates_module, "http_client",
+    monkeypatch.setattr(releases_module, "http_client",
                         lambda: httpx.Client(transport=httpx.MockTransport(handler)))
     yield view, requests, wire
     view.close()

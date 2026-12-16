@@ -5,6 +5,7 @@ import json
 import httpx
 import pytest
 
+from kira.ui import releases as releases_module
 from kira.ui import updates as updates_module
 from kira.ui.updates import UpdateError, redact_report_text, redact_user_text
 
@@ -108,7 +109,7 @@ def test_error_report_from_the_chat_never_pings_with_statistics_off(qapp, tmp_pa
         seen.append(request.url.path)
         return httpx.Response(200, json={"ok": True, "report_id": "KIRA-ABC123"})
 
-    monkeypatch.setattr(updates_module, "http_client",
+    monkeypatch.setattr(releases_module, "http_client",
                         lambda: httpx.Client(transport=httpx.MockTransport(handler)))
     monkeypatch.setattr(controller_module.threading, "Thread", InlineThread)
     monkeypatch.setattr(view.client, "request", lambda *args, **kwargs: None)

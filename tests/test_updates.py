@@ -21,6 +21,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject
 
 from kira import __version__
 from kira.domain.paths import Paths
+from kira.ui import releases as releases_module
 from kira.ui import updates as updates_module
 from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
@@ -43,7 +44,7 @@ def newer() -> str:
 def signer(monkeypatch):
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
-    monkeypatch.setattr(updates_module, "RELEASE_PUBLIC_KEY", public)
+    monkeypatch.setattr(releases_module, "RELEASE_PUBLIC_KEY", public)
     return key
 
 
@@ -151,7 +152,18 @@ def test_drafts_and_missing_releases_are_not_offered():
 
 
 def test_installation_kind_and_ubuntu_version(tmp_path):
-    assert install_kind(Path("/opt/kira-desktop/lib/kira/__init__.py"))[0] == "package"
+    # An installation is wherever its launcher is: Linux (launcher.py, lib/) and Windows
+    # (launch_kira.pyw, app/src/), in any folder.
+    linux = tmp_path / "anywhere" / "kira-terminal"
+    (linux / "lib/kira").mkdir(parents=True)
+    (linux / "launcher.py").write_text("")
+    assert install_kind(linux / "lib/kira/__init__.py") == ("package", linux)
+    windows = tmp_path / "Programs" / "Kira Terminal"
+    (windows / "app/src/kira").mkdir(parents=True)
+    (windows / "launch_kira.pyw").write_text("")
+    assert install_kind(windows / "app/src/kira/__init__.py") == ("package", windows)
+    (linux / "launcher.py").unlink()
+    assert install_kind(linux / "lib/kira/__init__.py") == ("other", None)
     checkout = tmp_path / "checkout"
     (checkout / "src/kira").mkdir(parents=True)
     (checkout / ".git").mkdir()
@@ -296,7 +308,7 @@ class Inline:
 @pytest.fixture
 def flow(qapp, tmp_path, monkeypatch):
     workspace = Workspace(Paths(*(tmp_path / part for part in ("config", "data", "state", "ipc"))))
-    requests, held, recovered = [], [], []
+    requests, held, recovered, chosen = [], [], [], []
 
     def request(method, params, done, failed=None, **kwargs):
         requests.append((method, done, failed))
@@ -313,13 +325,14 @@ def flow(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(updates_module, "ubuntu_version", lambda: "24.04")
     package = tmp_path / "kira.deb"
     package.write_bytes(b"deb")
-    monkeypatch.setattr(updates_module, "prepare_package", lambda client, release, version, cache: package)
+    monkeypatch.setattr(updates_module, "prepare_package",
+                        lambda client, release, version, cache, edition: (chosen.append(edition), package)[1])
     launched, exits = [], []
     monkeypatch.setattr(updates_module.QProcess, "startDetached",
                         lambda program, arguments, directory: (launched.append(program), (True, 1))[1])
     monkeypatch.setattr(updates_module.QCoreApplication, "exit", lambda code=0: exits.append(code))
-    controller = Updates(workspace, kind=("package", Path("/opt/kira-desktop")))
-    state = {"workspace": workspace, "updates": controller, "requests": requests, "held": held,
+    controller = Updates(workspace, kind=("package", tmp_path / "kira-desktop"))
+    state = {"workspace": workspace, "updates": controller, "requests": requests, "held": held, "edition": chosen,
              "recovered": recovered, "launched": launched, "exits": exits, "package": package, "tmp": tmp_path}
     yield state
     workspace.close()

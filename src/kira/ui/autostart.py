@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol
 
-from kira.ui.updates import install_kind
+from kira.ui.releases import install_kind
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 #: The value's name; the installer's uninstaller deletes the same name.
@@ -138,7 +138,7 @@ def launch_command(*, platform: str = sys.platform, environ: Mapping[str, str] |
                 return [str(program), "-I", str(launcher), BACKGROUND]
         return None
     if platform.startswith("linux"):
-        # The .deb packages install Kira under /opt/kira-desktop with this command.
+        # The Kira Desktop .deb packages start the window with this command.
         return [deb_command, BACKGROUND] if Path(deb_command).is_file() else None
     return None
 
