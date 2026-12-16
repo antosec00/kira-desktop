@@ -373,6 +373,23 @@ async def test_service_openrouter_account_discover_session_and_usage(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    # OpenRouter answered here: the service's account and catalog never reach openrouter.ai.
+    reached: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        reached.append(request.url.path)
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": []})
+        if request.url.path.endswith("/key"):
+            return httpx.Response(200, json={"data": {"label": "prova", "usage": 0.25, "limit": None}})
+        return httpx.Response(404, json={"error": {"message": "not here"}})
+
+    class OfflineClient(httpx.AsyncClient):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            kwargs["transport"] = httpx.MockTransport(handler)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", OfflineClient)
     paths = _paths(tmp_path)
     service = Service(paths)
     await service.start()
@@ -419,6 +436,7 @@ async def test_service_openrouter_account_discover_session_and_usage(
         usage = await service.dispatch("backend.usage", {"backend": "openrouter"})
         assert usage["source"] == "openrouter"
         assert usage["account"]["connected"] is True
+        assert reached and all(path.startswith("/api/v1/") for path in reached)
     finally:
         await service.close()
 
