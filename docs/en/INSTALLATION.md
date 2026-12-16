@@ -25,6 +25,14 @@ On **Windows 10 and 11** (64-bit), in PowerShell:
 irm https://kiradesktop.com/install.ps1 | iex
 ```
 
+If on a Windows 10 without updates the command gives a connection error,
+PowerShell is not offering TLS 1.2: this line turns it on for the open
+PowerShell window, and only for it, before the command:
+
+```powershell
+[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; irm https://kiradesktop.com/install.ps1 | iex
+```
+
 When there is a terminal and Kira is not installed, the command asks which
 edition to install: **Kira Terminal** (the terminal only, the default) or **Kira
 Desktop** (the window and the terminal). Then it downloads the release's
@@ -64,17 +72,23 @@ What it does, in short:
   key written in the script, and the package's SHA-256 checksum; on Windows the
   installer's SHA-256 checksum, written in the script when the release is built.
   If anything does not match it installs nothing and deletes the downloaded files.
-- **It installs**: on Ubuntu with `sudo apt install -y --no-remove`, showing you
-  the exact command before the password; on Windows with the installer for your
-  user, without windows (`/S`) and without administrator rights, in
-  `$env:LOCALAPPDATA\Programs\Kira Terminal` or `…\Kira Desktop`.
+- **It installs**: on Ubuntu with `sudo env DEBIAN_FRONTEND=noninteractive apt
+  install -y --no-remove`, showing you the exact command before the password; on
+  Windows with the installer for your user, without windows (`/S`) and without
+  administrator rights, in `$env:LOCALAPPDATA\Programs\Kira Terminal` or
+  `…\Kira Desktop`. A Ctrl+C while `apt` works does not stop it halfway: the
+  command waits for `apt` to finish and then says how it went.
 - **With Kira already installed** it keeps your edition: if it is up to date it
-  says so and changes nothing, otherwise it passes to `kira update`. It switches
-  edition only with `--terminal`/`--desktop`, and asks before removing Kira
-  Desktop.
+  says so and changes nothing, otherwise it updates it. In a terminal, and without
+  `--yes`/`-Yes`, it passes to `kira update` (there from 0.47.0), which asks you to
+  confirm; without a terminal (for example `ssh server 'curl … | sh'`), with
+  `--yes`/`-Yes` or with an older version the command updates it itself, with the
+  same verification and only with Kira closed. It switches edition only with
+  `--terminal`/`--desktop`, and asks before removing Kira Desktop.
 - **It sends no data**: it only downloads from GitHub. Kira Desktop, once
-  installed, can send the anonymous installation count as when you install it by
-  hand; turn it off in **Settings → Local data → Updates**.
+  installed, sends anonymous version statistics when it checks for updates (at
+  start and every day), as when you install it by hand; turn them off in
+  **Settings → Local data → Updates → Anonymous version statistics**.
 - It writes in Italian when the system's language is Italian, otherwise in
   English; with `NO_COLOR` it uses no colours.
 
@@ -83,13 +97,43 @@ What it does, in short:
 before running them:
 [`install.sh`](https://github.com/antosec00/kira-desktop/releases/latest/download/install.sh) and
 [`install.ps1`](https://github.com/antosec00/kira-desktop/releases/latest/download/install.ps1).
-For example on Ubuntu:
+On Ubuntu, in an empty folder:
 
 ```sh
-curl -fsSLO https://kiradesktop.com/install.sh
+cd "$(mktemp -d)"
+curl -fsSLO https://github.com/antosec00/kira-desktop/releases/latest/download/install.sh
 less install.sh
 sh install.sh
 ```
+
+To check the signature too, before `sh install.sh` download into the same folder
+`SHA256SUMS`, its signature and Kira's public key, and verify:
+
+```sh
+curl -fsSL --remote-name-all https://github.com/antosec00/kira-desktop/releases/latest/download/{SHA256SUMS,SHA256SUMS.sig} https://raw.githubusercontent.com/antosec00/kira-desktop/main/packaging/release-signing-key.pub.pem
+openssl pkeyutl -verify -pubin -inkey release-signing-key.pub.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+`openssl` must answer `Signature Verified Successfully` and `sha256sum`
+`install.sh: OK`; otherwise do not run it.
+
+On Windows, in PowerShell: download the script, read it, check its checksum (it
+must equal the `install.ps1` line in `SHA256SUMS`) and run it as a file.
+Windows' default execution policy does not let a downloaded script start:
+`-ExecutionPolicy Bypass` holds only for that command.
+
+```powershell
+cd $env:TEMP
+irm https://github.com/antosec00/kira-desktop/releases/latest/download/install.ps1 -OutFile install.ps1
+notepad install.ps1
+(Get-FileHash install.ps1).Hash.ToLower()
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+The options go after the file's name (`.\install.ps1 -Desktop`). Once you have
+read it you can also use the usual command, `irm … | iex`, which downloads the
+same file.
 
 If you prefer to do everything by hand, the steps are in the sections below.
 
