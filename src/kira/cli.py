@@ -8,6 +8,7 @@ import uuid
 from typing import Any
 
 from kira import __version__
+from kira.console import json_ascii, prepare_output
 from kira.domain.contracts import KiraError
 
 # Every provider the service routes (service/provider_routing.py BACKENDS); a test
@@ -35,7 +36,7 @@ def error_report(exc: BaseException) -> dict[str, Any]:
 
 
 def print_error(exc: BaseException) -> int:
-    print(json.dumps({"error": error_report(exc)}, ensure_ascii=False), file=sys.stderr)
+    print(json.dumps({"error": error_report(exc)}, ensure_ascii=json_ascii(sys.stderr)), file=sys.stderr)
     return 1
 
 
@@ -83,6 +84,8 @@ def desktop_only(feature: str) -> int:
 
 def main(argv: list[str] | None = None, entry: str = "desktop") -> int:
     from kira.domain.edition import is_terminal, window_available
+
+    prepare_output()  # never a crash for a character; the Windows console's colors (kira.console)
 
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments[:1] == [TERMINAL_WINDOW_ENTRY]:
@@ -275,7 +278,7 @@ def main(argv: list[str] | None = None, entry: str = "desktop") -> int:
                 return await client.request(args.method, params)
 
         try:
-            print(json.dumps(asyncio.run(invoke()), indent=2, ensure_ascii=False))
+            print(json.dumps(asyncio.run(invoke()), indent=2, ensure_ascii=json_ascii()))
         except Exception as exc:
             return print_error(exc)
         return 0

@@ -30,6 +30,7 @@ import threading
 from pathlib import Path
 from typing import Any, TextIO, cast
 
+from kira.console import json_ascii
 from kira.domain.contracts import KiraError
 from kira.domain.paths import Paths
 from kira.domain.providers import PROVIDER_SWITCHES
@@ -200,9 +201,9 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
     def fail(code: str, message: str, status: int = EXIT_FAILED) -> int:
         message = hide_profile(message, connection.paths)
         if as_json:
-            out.write(rd.json_text(hide_profile(summary(workspace, turn, ok=False,
-                                                        error={"code": code, "message": message}),
-                                                connection.paths)) + "\n")
+            result = hide_profile(summary(workspace, turn, ok=False, error={"code": code, "message": message}),
+                                  connection.paths)
+            out.write(rd.json_text(result, ensure_ascii=json_ascii(out)) + "\n")
         else:
             err.write(message.rstrip() + "\n")
         return status
@@ -291,7 +292,8 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
         error_code = outcome.get("error_code") if isinstance(outcome, dict) else None
         error = {"code": str(error_code or turn.state.upper()), "message": message}
     if as_json:
-        out.write(rd.json_text(hide_profile(summary(workspace, turn, ok=ok, error=error), connection.paths)) + "\n")
+        out.write(rd.json_text(hide_profile(summary(workspace, turn, ok=ok, error=error), connection.paths),
+                               ensure_ascii=json_ascii(out)) + "\n")
     else:
         if turn.final_text:
             out.write(turn.final_text.rstrip() + "\n")

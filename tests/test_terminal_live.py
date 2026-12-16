@@ -1353,14 +1353,16 @@ def test_direction_marks_never_reach_the_terminal_and_a_decision_shows_them(serv
         assert "‍" in raw
     finally:
         screen.close()
-    # kira -p: on a terminal without them, in a pipe byte for byte, --json as before.
+    # kira -p: on a terminal without them, in a pipe byte for byte; --json in a pipe is plain ASCII
+    # (kira.console), and whoever reads it gets the same characters.
     shown, _piped, code = _on_terminal(service, "-p", "inietta direzione", *MODEL)
     text = shown.decode()
     assert code == 0 and "Risposta  rm ~ /homex " in text and "‮" not in text and "‍" in text, text
     result = kira(service, "-c", "-p", "inietta direzione")
     assert result.returncode == 0 and "Risposta " + DIRECTION + " fine." in result.stdout
     result = kira(service, "-c", "-p", "inietta direzione", "--json")
-    assert json.loads(result.stdout)["reply"] == "Risposta " + DIRECTION + " fine." and "‮" in result.stdout
+    assert json.loads(result.stdout)["reply"] == "Risposta " + DIRECTION + " fine."
+    assert result.stdout.isascii() and "\\u202e" in result.stdout
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX")

@@ -262,6 +262,9 @@ def main() -> int:
             pass
     for var in ("WAYLAND_DISPLAY", "DISPLAY", "WSL_DISTRO_NAME", "WSL_INTEROP"):
         os.environ.pop(var, None)
+    # The installer ships Kira's bytecode already compiled: nothing is written next to it, so a
+    # file left by an earlier start can never stand in for the code of an update.
+    sys.dont_write_bytecode = True
     synced_changes = _auto_sync_from_dev_repo()
     src_path = str(APP_DIR / "src")
     if src_path not in sys.path:

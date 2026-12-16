@@ -226,7 +226,7 @@ context_messages).
             raise CatalogCompilationError("Native application translation output has an invalid header")
         output_file.chmod(0o600)
         digest_file = scratch / "catalog.sha256"
-        digest_file.write_text(hashlib.sha256(data).hexdigest() + "\n")
+        digest_file.write_text(hashlib.sha256(data).hexdigest() + "\n", encoding="ascii")
         digest_file.chmod(0o600)
         os.replace(output_file, target)
         os.replace(digest_file, checksum)

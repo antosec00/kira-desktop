@@ -593,6 +593,26 @@ Check the control's real implicit sizes and the contrast of popups in the
 light, dark and custom themes. The content-keyed QML cache guarantees that the
 change is loaded even in a package with fixed timestamps.
 
+## Output to a console, a pipe and a file
+
+The rule lives in `kira.console`, called at the start of every command
+(`kira.cli.main`): no character makes Kira fail.
+
+- In a pipe or a file Kira writes and reads UTF-8, whatever the system's
+  encoding (cp1252 on many Windows machines). The launchers use `python -I`,
+  which ignores `PYTHONUTF8` and `PYTHONIOENCODING`: that is why the code does
+  it.
+- On a console the console's encoding stays; a character it has not got becomes
+  «?».
+- JSON in a pipe or a file (`-p --json`, `rpc`, `doctor`, errors) is plain
+  ASCII (`ensure_ascii`); on the console it keeps its letters.
+- On Windows colors need `ENABLE_VIRTUAL_TERMINAL_PROCESSING`: Kira turns it on
+  with `SetConsoleMode`; if the console refuses, Kira Terminal writes no colors.
+- Text files are always opened with an explicit `encoding=`.
+- The installed launchers (`packaging/launcher.py`, `launch_kira.pyw`) set
+  `sys.dont_write_bytecode = True` before importing Kira: no `__pycache__` in
+  the program's folder.
+
 ## Source/profile discipline
 
 Source code and user data have separate lifecycles. Persistent profiles live

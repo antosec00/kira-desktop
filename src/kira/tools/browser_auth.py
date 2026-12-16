@@ -458,7 +458,7 @@ class _WindowsHelper:
         self._nonce = ""
 
     async def start(self) -> Json:
-        script = (_SOURCE / "windows_webauthn.ps1").read_text()
+        script = (_SOURCE / "windows_webauthn.ps1").read_text(encoding="utf-8")
         encoded = base64.b64encode(script.encode("utf-16-le")).decode()
         self.process = await asyncio.create_subprocess_exec(
             self.executable, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded,
@@ -557,7 +557,7 @@ class BrowserAuthBridge:
                 await helper.close()
                 return False
             extension = _SOURCE / "auth_extension"
-            manifest = json.loads((extension / "manifest.json").read_text())
+            manifest = json.loads((extension / "manifest.json").read_text(encoding="utf-8"))
             digest = hashlib.sha256(base64.b64decode(manifest["key"])).hexdigest()[:32]
             self._extension_origin = "chrome-extension://" + "".join(
                 chr(ord("a") + int(c, 16)) for c in digest)

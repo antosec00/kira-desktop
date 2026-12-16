@@ -197,11 +197,16 @@ def sequences_allowed(stream: object = None) -> bool:
 def color_depth() -> str:
     """'none', '16', '256' or 'truecolor': what Rich and prompt_toolkit should write.
 
-    ``NO_COLOR`` and ``TERM=dumb`` give none. Windows and a terminal that says so in
+    ``NO_COLOR``, ``TERM=dumb`` and a Windows console that refused the color codes
+    (:mod:`kira.console`) give none. Windows and a terminal that says so in
     ``COLORTERM`` (or Windows Terminal) get 24-bit colors; a ``…-256color`` terminal 256;
     any other terminal (``xterm``, the Linux console) the 16 basic colors.
     """
     if no_color() or os.environ.get("TERM", "") == "dumb":
+        return "none"
+    from kira.console import virtual_terminal_refused
+
+    if virtual_terminal_refused():  # a Windows console that would show the codes as text
         return "none"
     if os.environ.get("COLORTERM", "").casefold() in {"truecolor", "24bit"} or os.environ.get("WT_SESSION"):
         return "truecolor"

@@ -123,7 +123,7 @@ def engine_available(browser_path: Path | None = None) -> bool:
     if spec is None or not spec.origin:
         return False
     try:
-        manifest = json.loads((Path(spec.origin).parent / "driver/package/browsers.json").read_text())
+        manifest = json.loads((Path(spec.origin).parent / "driver/package/browsers.json").read_text(encoding="utf-8"))
         revision = next(item["revision"] for item in manifest["browsers"]
                         if item["name"] == "chromium")
         root = browser_path or Path(os.environ.get(

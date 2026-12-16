@@ -595,6 +595,26 @@ in tema chiaro, scuro e personalizzato. La cache QML con chiave di contenuto
 garantisce che la modifica venga caricata anche in un pacchetto con timestamp
 fissi.
 
+## Uscita su console, pipe e file
+
+La regola sta in `kira.console`, chiamata all'inizio di ogni comando
+(`kira.cli.main`): nessun carattere manda Kira in errore.
+
+- In una pipe o in un file Kira scrive e legge UTF-8, qualunque sia la codifica
+  di sistema (cp1252 su molti Windows). I launcher usano `python -I`, che ignora
+  `PYTHONUTF8` e `PYTHONIOENCODING`: per questo lo fa il codice.
+- Su una console resta la codifica della console; un carattere che non c'è
+  diventa «?».
+- Il JSON in una pipe o in un file (`-p --json`, `rpc`, `doctor`, errori) è
+  solo ASCII (`ensure_ascii`); sulla console mantiene le lettere.
+- Su Windows i colori richiedono `ENABLE_VIRTUAL_TERMINAL_PROCESSING`: Kira lo
+  accende con `SetConsoleMode`; se la console lo rifiuta, Kira Terminal non
+  scrive colori.
+- I file di testo si aprono sempre con `encoding=` esplicito.
+- I launcher installati (`packaging/launcher.py`, `launch_kira.pyw`) mettono
+  `sys.dont_write_bytecode = True` prima di importare Kira: nessun
+  `__pycache__` nella cartella del programma.
+
 ## Disciplina sorgente/profilo
 
 Codice sorgente e dati utente hanno cicli di vita separati. I profili

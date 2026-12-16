@@ -124,7 +124,8 @@ def json_text(value: object, *, invisible: bool = False, **options: Any) -> str:
     ``invisible`` every invisible format character (direction, zero width…) is written as
     ``\\u`` too: a decision's details show them, they do not act on the text around them.
     """
-    text = json.dumps(value, ensure_ascii=False, **options)
+    options.setdefault("ensure_ascii", False)
+    text = json.dumps(value, **options)
     # Outside its strings JSON is plain ASCII: these characters can only be inside a string.
     text = re.sub("[\x7f-\x9f]", lambda found: f"\\u{ord(found.group()):04x}", text)
     if invisible and not text.isascii():
