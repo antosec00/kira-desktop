@@ -909,8 +909,15 @@ apt_install() {
     # once dpkg works, apt runs it in a terminal of its own, where Ctrl+C does not arrive.
     "$@" </dev/tty || status=$?
   else
-    # In the background with Ctrl+C and the closed terminal ignored, inherited by sudo, apt and dpkg.
-    (trap '' INT HUP; exec "$@" </dev/null >"$log" 2>&1) &
+    # In the background with Ctrl+C and the closed terminal ignored, inherited by sudo, apt and dpkg;
+    # and, with setsid -w (util-linux, in every Ubuntu), apt in a session of its own: sudo relays a
+    # Ctrl+C to what it runs, and apt gives its own scripts (DPkg::Post-Invoke) the default Ctrl+C.
+    # sudo stays on the terminal, where its password is remembered.
+    detach=''
+    if command -v setsid >/dev/null 2>&1; then detach='setsid -w'; fi
+    (trap '' INT HUP
+     if [ -n "$SUDO" ]; then shift; set -- sudo $detach "$@"; else set -- $detach "$@"; fi
+     exec "$@" </dev/null >"$log" 2>&1) &
     BACKGROUND=$!
     if [ "$LIVE" = yes ]; then spinner "$BACKGROUND" "$installing"; else say "$installing"; fi
     wait_for "$BACKGROUND" || status=$?
