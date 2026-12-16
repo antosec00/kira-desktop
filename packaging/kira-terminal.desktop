@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Kira Terminal
-Comment=Kira in the terminal: the same projects, chats and models as the window
-Comment[it]=Kira nel terminale: gli stessi progetti, chat e modelli della finestra
+Comment=Kira in the terminal: AI projects, chats, tools and agents
+Comment[it]=Kira nel terminale: progetti, chat, strumenti e agenti di IA
 Exec=kira
 Icon=kira-desktop
 Terminal=true

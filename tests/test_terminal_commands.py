@@ -42,6 +42,8 @@ def test_the_linux_menu_has_the_window_and_kira_terminal_with_the_same_icon():
     assert (terminal["Name"], terminal["Exec"], terminal["Terminal"]) == ("Kira Terminal", "kira", "true")
     assert terminal["Icon"] == application["Icon"] == "kira-desktop"
     assert terminal["Type"] == "Application" and "Comment[it]" in terminal
+    # The same entry is in Kira Terminal alone, which has no window.
+    assert "window" not in terminal["Comment"] and "finestra" not in terminal["Comment[it]"]
 
 
 def test_both_linux_packages_install_the_two_commands_and_the_two_menu_entries():
