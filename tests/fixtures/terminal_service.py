@@ -205,6 +205,14 @@ class TerminalFixtureBackend:
                 pass
             await self._stream(ctx, "Pausa finita.")
             return {"state": "completed"}
+        if "dove sei" in prompt or "where are you" in prompt:
+            # What the turn offers the model: Kira Terminal has no Canvas and says so.
+            names = {f"{namespace.get('name')}.{tool.get('name')}"
+                     for namespace in ctx.client_tools for tool in namespace.get("tools", [])}
+            canvas = "sì" if "kira.canvas" in names else "no"
+            terminal = "sì" if "Kira Terminal:" in ctx.assistant_instructions else "no"
+            await self._stream(ctx, f"canvas: {canvas} · terminale: {terminal}")
+            return {"state": "completed"}
         if "errore" in prompt or "fail" in prompt:
             await ctx.emit("message.delta", {"item_id": "fail", "content": "Provo…"})
             return {"state": "failed", "error": "Il provider ha rifiutato la richiesta di prova",

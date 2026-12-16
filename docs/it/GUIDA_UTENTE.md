@@ -185,6 +185,11 @@ modifiche ai file mostrano le prime righe cambiate, con i numeri di riga.
 altri casi gli strumenti dell'ultimo turno, con i comandi interi, la loro uscita
 e tutte le modifiche.
 
+Kira sa di essere nel terminale. Il Canvas e le anteprime ci sono solo nella
+finestra: nel terminale Kira non li usa, e mette i contenuti nella risposta o,
+se il permesso lo consente, nei file del progetto. Le immagini non si vedono
+nel terminale: Kira Terminal dice come aprirle.
+
 La scheda del terminale segue Kira: «Kira · lavora», «Kira · aspetta te»,
 «Kira · finito»; in Windows Terminal gira anche il cerchio di avanzamento.
 Quando chiudi Kira Terminal, anche dall'esterno, la scheda riprende il titolo di

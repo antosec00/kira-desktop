@@ -298,6 +298,9 @@ class Assistant:
         lane = self.service.run_lane(run_id) if run_id and hasattr(self.service, "run_lane") else {}
         can_schedule = not (run_id and self.followups.is_followup(run_id)) and (lane or {}).get("lane") != "team_conversation"
         execution_state = next((row["state"] for row in active if row["id"] == run_id), "idle")
+        # Where the person reads this turn: Kira Terminal has no Canvas (kira.domain.surfaces).
+        interface = (self.service.run_surface(run_id) if run_id and hasattr(self.service, "run_surface")
+                     else "window")
         teams = self.store.all("SELECT id,CASE WHEN state IN ('completed','failed','cancelled','interrupted','paused') "
             "THEN 'finishing' ELSE state END AS state,phase FROM team_runs WHERE project_id=? AND (state NOT IN "
             "('completed','failed','cancelled','interrupted','paused') OR EXISTS "
@@ -307,7 +310,7 @@ class Assistant:
             "project": {k: project[k] for k in ("id", "name", "root", "permission")},
             "chat": {"id": session["id"], "backend": session["backend"], "model": session["model"],
                 "reasoning_effort": session["settings"].get("reasoning_effort")},
-            "run_id": run_id, "mode": mode, "execution_state": execution_state, "role": "team_member" if managed_member else "ordinary_chat", "effective_permission": project["permission"] if mode == "execute" else "read_only",
+            "run_id": run_id, "mode": mode, "execution_state": execution_state, "role": "team_member" if managed_member else "ordinary_chat", "interface": interface, "effective_permission": project["permission"] if mode == "execute" else "read_only",
             "filesystem_scope": ("user_accessible_paths" if project["permission"] == "full_access"
                                  and mode == "execute" else "project_directory"),
             "capabilities": {"managed_team": bool(delegation and mode == "execute" and can_schedule),

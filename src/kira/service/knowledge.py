@@ -16,6 +16,7 @@ from kira import __version__
 from kira.domain.contracts import HOST_PERMISSIONS, Json, KiraError
 from kira.domain.providers import WEB_BACKENDS
 from kira.domain.souls import SOUL_TOOL_NAMES, soul_tool_specs
+from kira.domain.surfaces import SURFACE_TERMINAL, SURFACE_WINDOW
 from kira.domain.knowledge import (
     KNOWLEDGE_SCOPES, KNOWLEDGE_TOOL_NAMES, MAX_BOOTSTRAP_BYTES, MAX_QUERY_CHARS,
     MAX_READ_CHARS, MAX_RESULT_BYTES, MAX_SEARCH_ITEMS, knowledge_tool_specs,
@@ -144,7 +145,8 @@ class Knowledge:
         self._registrations[run_id] = {
             "session_id": session["id"], "project_id": session["project_id"],
             "names": names, "observed": previous.get("observed", set()),
-            "transport": transport, "mode": previous.get("mode", "execute")}
+            "transport": transport, "mode": previous.get("mode", "execute"),
+            "surface": previous.get("surface", SURFACE_WINDOW)}
 
     def forget(self, run_id: str) -> None:
         self._registrations.pop(run_id, None)
@@ -184,6 +186,7 @@ class Knowledge:
         names = registration["names"] if registration else set()
         observed = registration["observed"] if registration else set()
         mode = registration["mode"] if registration else "execute"
+        surface = registration.get("surface", SURFACE_WINDOW) if registration else SURFACE_WINDOW
         enabled = kira_tools_enabled(session)
         result = []
         for identity, label, candidates in _CAPABILITIES:
@@ -201,6 +204,9 @@ class Knowledge:
                 reason = "Read/describe are metadata; register needs writable Execute, test/run trusted-host."
             elif identity in {"browser", "computer"}:
                 reason = "Availability also depends on the owned browser engine, mode and chat consent."
+            elif identity == "canvas" and surface == SURFACE_TERMINAL:
+                allowed = False
+                reason = "Kira Terminal shows no Canvas: artifacts are visible only in the Kira Desktop window."
             status = ("disabled" if not enabled else "blocked" if not allowed else
                       "registered" if registered else "unknown")
             if not registered and identity in {"browser", "computer"}:
@@ -769,4 +775,6 @@ class Knowledge:
         result.update(client_tools=namespaces, client_tool_call=call)
         self.register(run_id, namespaces)
         self._registrations[run_id]["mode"] = mode
+        self._registrations[run_id]["surface"] = (self.service.run_surface(run_id)
+            if hasattr(self.service, "run_surface") else SURFACE_WINDOW)
         return result

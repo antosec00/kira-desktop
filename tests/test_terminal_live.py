@@ -101,6 +101,26 @@ def test_script_mode_prints_the_answer_and_runs_the_tools(service):
     assert "run_id" not in result.stdout and "session_id" not in result.stdout
 
 
+def test_the_model_knows_it_is_in_kira_terminal_and_gets_no_canvas(service):
+    result = kira(service, "-p", "dove sei?", *MODEL)
+    assert result.returncode == 0, result.stderr
+    assert "canvas: no · terminale: sì" in result.stdout
+    # The same chat from the window: the Canvas is there and nothing speaks of the terminal.
+    chat = call(service["paths"], "session.list", {"project_id": service["id"], "limit": 1})["sessions"][0]
+    run = call(service["paths"], "run.start", {"session_id": chat["id"], "prompt": "dove sei?",
+                                              "request_id": "dalla-finestra", "mode": "execute"})["run"]
+    deadline = time.monotonic() + 30
+    while True:
+        events = call(service["paths"], "run.events", {"run_id": run["id"], "limit": 500})["events"]
+        if any(event["type"] == "run.state" and event["payload"].get("state") in {"completed", "failed"}
+               for event in events):
+            break
+        assert time.monotonic() < deadline, "the window's turn did not finish"
+        time.sleep(0.05)
+    answer = [event["payload"]["content"] for event in events if event["type"] == "message.completed"]
+    assert answer == ["canvas: sì · terminale: no"]
+
+
 def test_script_mode_lists_the_tools_in_json(service):
     data = json.loads(kira(service, "-p", "usa gli strumenti", "--json", *MODEL).stdout)
     assert [tool["tool"] for tool in data["tools"]] == ["Lettura del file", "Cerca i link nella pagina",

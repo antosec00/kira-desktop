@@ -322,7 +322,7 @@ Convenzione: `metodo {parametri} → {risultato}`; `?` indica un campo opzionale
 
 | Metodo | Parametri → risultato | Regole |
 | --- | --- | --- |
-| `run.start` | `{session_id, prompt, request_id, mode?, attachments?:[id], image_edit?}` → `{run}` | `mode` ∈ `execute\|plan\|review\|recap` (predefinito `execute`) e fa parte dell'identità durevole. Il prompt può essere vuoto solo con allegati. Rifiutato per chat archiviate, sessioni di Team, progetto già attivo o handoff di Team in preparazione. `image_edit` (vedi «Modifica delle immagini») vale solo in una chat di Kira Cloud. |
+| `run.start` | `{session_id, prompt, request_id, mode?, attachments?:[id], image_edit?, surface?}` → `{run}` | `mode` ∈ `execute\|plan\|review\|recap` (predefinito `execute`) e fa parte dell'identità durevole. `surface` ∈ `window\|terminal` (predefinito `window`) dice dove si legge il turno: Kira Terminal manda `terminal`, e in quel turno il modello non riceve il Canvas, riceve una riga che gli dice che è in un terminale e `kira.environment` riporta `interface: "terminal"`. Il prompt può essere vuoto solo con allegati. Rifiutato per chat archiviate, sessioni di Team, progetto già attivo o handoff di Team in preparazione. `image_edit` (vedi «Modifica delle immagini») vale solo in una chat di Kira Cloud. |
 | `run.cancel` | `{run_id}` → `{run}` | Richiede l'annullamento; mette in pausa l'obiettivo autonomo della chat e sopprime le risposte automatiche sui risultati del Team in sospeso. Per i membri di un Team usa `team.cancel`. |
 | `run.subscribe` | `{run_id, after_seq?}` → `{events:[], last_seq, has_more}` | Replay limitato (250 eventi) **e** registrazione della consegna dal vivo, atomica rispetto all'emissione. Se `has_more` è vero occorre un altro `subscribe`. |
 | `run.events` | `{run_id, after_seq?, limit?}` → `{events:[], last_seq, has_more}` | Solo replay; `limit` 1–500 (250). |
@@ -334,7 +334,7 @@ Convenzione: `metodo {parametri} → {risultato}`; `?` indica un campo opzionale
 | Metodo | Parametri → risultato |
 | --- | --- |
 | `queue.list` | `{project_id}` → `{items, paused, limit}` |
-| `queue.add` | `{session_id, request_id, prompt, mode?, attachments?}` → `{item, items, paused, limit}` |
+| `queue.add` | `{session_id, request_id, prompt, mode?, attachments?, surface?}` → `{item, items, paused, limit}` (`surface` come in `run.start`; il servizio lo ricorda finché resta acceso: dopo un riavvio la richiesta parte come quelle della finestra) |
 | `queue.edit` | `{project_id, item_id, prompt}` → `{item, items, paused, limit}` (solo elementi `pending`) |
 | `queue.reorder` | `{project_id, item_ids}` → elenco aggiornato (ordine esatto degli elementi in attesa) |
 | `queue.remove` | `{project_id, item_id}` → elenco aggiornato (solo elementi in attesa o finiti) |

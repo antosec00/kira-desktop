@@ -8,6 +8,7 @@
   - **Ctrl+O** mostra i dettagli: della decisione in corso, oppure degli strumenti dell'ultimo turno, con i comandi interi e la loro uscita.
   - **In Windows Terminal** la scheda dice cosa fa Kira («lavora», «aspetta te», «finito») e il cerchio di avanzamento gira mentre lavora.
   - Con `kira -p` e `--json`, se una richiesta non riesce, il messaggio riporta anche la spiegazione del provider, come nella finestra.
+  - **Kira sa di essere nel terminale:** il Canvas c'è solo nella finestra, quindi nel terminale Kira non lo usa e mette i contenuti nella risposta o, se il permesso lo consente, nei file del progetto.
 - **Il comando della finestra cambia:** prima `kira` apriva la finestra, ora apre Kira Terminal. La finestra si apre con `kira-desktop` oppure, come sempre, dall'icona e dal menu. Se avevi uno script o un collegamento che usava `kira` per aprire la finestra, cambialo in `kira-desktop`. Comandi come `kira doctor` o `kira stop-service` funzionano con tutti e due i nomi.
 - **Su Windows `kira` e `kira-desktop` funzionano in ogni terminale**, come su Linux: l'installazione aggiunge i due comandi al `PATH` del tuo utente. Valgono nei terminali aperti dopo l'installazione o l'aggiornamento; chi aggiorna dalla 0.45 non deve fare niente.
 - **Su Windows** un comando di Kira in una pipe, per esempio `kira rpc … | findstr …`, ora finisce subito anche quando accende il servizio di Kira; prima poteva restare in attesa.
@@ -26,6 +27,7 @@
   - **Ctrl+O** shows the details: of the decision on screen, or of the last turn's tools, with whole commands and their output.
   - **In Windows Terminal** the tab says what Kira is doing ("working", "waiting for you", "done") and the progress circle turns while it works.
   - With `kira -p` and `--json`, when a request fails, the message also gives the provider's explanation, as in the window.
+  - **Kira knows it is in the terminal:** the Canvas exists only in the window, so in the terminal Kira does not use it and puts the content in its reply or, if the permission allows it, in the project's files.
 - **The window's command changes:** `kira` used to open the window, now it opens Kira Terminal. The window opens with `kira-desktop` or, as always, from the icon and the menu. If you had a script or a shortcut that used `kira` to open the window, change it to `kira-desktop`. Commands such as `kira doctor` or `kira stop-service` work with both names.
 - **On Windows `kira` and `kira-desktop` work in every terminal**, as on Linux: the installation adds the two commands to your user's `PATH`. They work in terminals opened after installing or updating; updating from 0.45 needs nothing from you.
 - **On Windows** a Kira command in a pipe, for example `kira rpc … | findstr …`, now ends at once even when it starts Kira's service; before, it could keep waiting.

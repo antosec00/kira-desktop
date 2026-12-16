@@ -8,6 +8,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from kira.domain.contracts import Json, KiraError, RunControl, TERMINAL_STATES
+from kira.domain.surfaces import SURFACE_WINDOW, surface
 from kira.service.project_context import ProjectChats
 from kira.service.storage import encode, new_id, now
 
@@ -60,6 +61,8 @@ class PromptQueue:
         self.store = service.store
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self.poller: asyncio.Task[None] | None = None
+        # Requests queued from Kira Terminal start as its turns; after a restart, as the window's.
+        self.surfaces: dict[str, str] = {}
 
     def start(self) -> None:
         self.poller = asyncio.create_task(self._watch())
@@ -119,7 +122,7 @@ class PromptQueue:
     async def dispatch(self, method: str, params: Json) -> Json:
         allowed = {"project_id"}
         if method == "queue.add":
-            allowed = {"session_id", "request_id", "prompt", "mode", "attachments"}
+            allowed = {"session_id", "request_id", "prompt", "mode", "attachments", "surface"}
         elif method == "queue.edit":
             allowed |= {"item_id", "prompt"}
         elif method == "queue.remove":
@@ -136,6 +139,7 @@ class PromptQueue:
             attachments = self.service.image_inputs.identifiers(params.get("attachments", []))
             prompt = self.service.redactor.text(text(params, "prompt", MAX_PROMPT, empty=bool(attachments)))
             request_id, selected_mode = text(params, "request_id"), mode(params)
+            selected_surface = surface(params)
             item = self._previous(request_id, session["id"], prompt, selected_mode, attachments)
             if item is not None:
                 return {"item": item, **self.listing(project_id)}
@@ -174,6 +178,8 @@ class PromptQueue:
             except BaseException:
                 self.store.db.execute("ROLLBACK")
                 raise
+            if selected_surface != SURFACE_WINDOW:
+                self.surfaces[identifier] = selected_surface
             self.kick(project_id)
             item = self.store.all("SELECT * FROM prompt_queue WHERE id=?", (identifier,))[0]
             return {"item": self._item(item), **self.listing(project_id)}
@@ -201,6 +207,7 @@ class PromptQueue:
                 # Retain identity as a tombstone: a delayed add retry cannot
                 # resurrect a request the user deliberately removed.
                 self.store.db.execute("UPDATE prompt_queue SET status='removed',updated_at=? WHERE id=?", (now(), identifier))
+                self.surfaces.pop(identifier, None)
         elif method == "queue.reorder":
             identifiers = params.get("item_ids")
             pending = [row["id"] for row in self.store.all("SELECT id FROM prompt_queue WHERE project_id=? AND status='pending'", (project_id,))]
@@ -244,14 +251,18 @@ class PromptQueue:
             try:
                 result = await self.service.dispatch("run.start", {"session_id": item["session_id"],
                     "prompt": item["prompt"], "request_id": item["request_id"], "mode": item["mode"],
-                    "attachments": self.service.image_inputs.linked("queue", item["id"])})
+                    "attachments": self.service.image_inputs.linked("queue", item["id"]),
+                    "surface": self.surfaces.get(item["id"], SURFACE_WINDOW)})
             except Exception as exc:
                 status = ("pending" if isinstance(exc, KiraError) and exc.code in TRANSIENT_REFUSALS
                           else "failed")
                 self.store.db.execute("UPDATE prompt_queue SET status=?,error=?,updated_at=? WHERE id=?",
                                       (status, self.service.redactor.text(str(exc))[:2000], now(), item["id"]))
+                if status == "failed":
+                    self.surfaces.pop(item["id"], None)
                 self.set_paused(project_id, True)
                 return
+            self.surfaces.pop(item["id"], None)
             self.store.db.execute("UPDATE prompt_queue SET status='running',run_id=?,updated_at=? WHERE id=?",
                                   (result["run"]["id"], now(), item["id"]))
         except Exception:

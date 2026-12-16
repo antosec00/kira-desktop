@@ -180,6 +180,11 @@ changed lines, with their line numbers. **Ctrl+O** opens the details: during a
 decision, the decision's; otherwise the tools of the last turn, with the whole
 commands, their output and every change.
 
+Kira knows it is in the terminal. The Canvas and the previews exist only in the
+window: in the terminal Kira does not use them, and puts the content in its
+reply or, if the permission allows it, in the project's files. Pictures are not
+shown in the terminal: Kira Terminal says how to open them.
+
 The terminal tab follows Kira: «Kira · working», «Kira · waiting for you»,
 «Kira · done»; in Windows Terminal the progress ring turns too. When Kira
 Terminal closes, also from outside, the tab gets back its previous title where

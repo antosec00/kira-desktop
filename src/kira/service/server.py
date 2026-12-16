@@ -50,6 +50,7 @@ from kira.service.provider_switches import (LOCAL_WHILE_OFF, OFF_MESSAGE as PROV
 from kira.backends.local_progress import (MAX_MAX_OUTPUT_TOKENS, MAX_SILENCE_MINUTES, MIN_MAX_OUTPUT_TOKENS,
                                           local_answer_settings)
 from kira.domain.request_layout import SuppliedContext
+from kira.domain.surfaces import SURFACE_TERMINAL, SURFACE_WINDOW, TERMINAL_INSTRUCTIONS, surface as run_surface
 from kira.domain.web import WEB_SETTINGS, validate_web_settings
 from kira.service.account_usage import AccountUsage
 from kira.service.direct_context_service import DirectContexts, METHODS as CONTEXT_METHODS
@@ -310,6 +311,8 @@ class Service:
         self.stopping = asyncio.Event()
         self.tasks: dict[str, asyncio.Task[None]] = {}
         self.cancellations: dict[str, asyncio.Event] = {}
+        # The turns started from Kira Terminal; the others are the window's (kira.domain.surfaces).
+        self.run_surfaces: dict[str, str] = {}
         self.approvals: dict[tuple[str, str], asyncio.Future[Json]] = {}
         self.browser_action_approvals: dict[tuple[str, str], Json] = {}
         self.subscribers: dict[str, set[Client]] = defaultdict(set)
@@ -1207,8 +1210,9 @@ class Service:
             fields(params, {"project_id"})
             return self._snapshot(string(params, "project_id", maximum=128))
         if method == "run.start":
-            fields(params, {"session_id", "prompt", "request_id", "mode", "attachments", "image_edit"})
+            fields(params, {"session_id", "prompt", "request_id", "mode", "attachments", "image_edit", "surface"})
             selected_mode = run_mode(params)
+            selected_surface = run_surface(params)
             session = self.store.one("sessions", string(params, "session_id", maximum=128))
             if self.store.db.execute("SELECT 1 FROM team_members WHERE session_id=?", (session["id"],)).fetchone():
                 raise KiraError("MANAGED_RUN", "Team member sessions are scheduled by their team")
@@ -1278,6 +1282,8 @@ class Service:
                 alongside_team=conversation_team, on_create=record_mode, attachments=attachment_metadata,
                 image_edit=image_edit)
             identifier = run["id"]
+            if selected_surface != SURFACE_WINDOW:
+                self.run_surfaces[identifier] = selected_surface
             for event in initial_events:
                 self._publish(identifier, event)
             cancel = asyncio.Event()
@@ -1887,6 +1893,10 @@ class Service:
 
     def run_lane(self, run_id: str) -> Json:
         return self.store.run_lane(run_id)
+
+    def run_surface(self, run_id: str) -> str:
+        """Where the person reads this turn: Kira Terminal or the window."""
+        return self.run_surfaces.get(run_id, SURFACE_WINDOW)
 
     def effective_project(self, run_id: str, project: Json) -> Json:
         lane = self.run_lane(run_id)
@@ -2624,12 +2634,16 @@ class Service:
                 context_options = self.research.attach(project, session, run_id, context_options)
                 context_options = self.project_tools.attach(session, project, run_id, cancel, tool_mode, context_options)
                 context_options = self.code_index.attach(session, project, run_id, cancel, tool_mode, context_options)
-                context_options = self.canvas.attach(session, project, run_id, cancel, tool_mode, context_options)
+                if self.run_surface(run_id) != SURFACE_TERMINAL:  # Kira Terminal shows no Canvas
+                    context_options = self.canvas.attach(session, project, run_id, cancel, tool_mode, context_options)
                 context_options = self.mcp_servers.attach(session, project, run_id, cancel, tool_mode, context_options)
                 context_options = self.knowledge.attach(session, project, run_id, cancel, tool_mode, context_options)
                 context_options = self.goals.attach(session, project, run_id, cancel, tool_mode, context_options)
                 context_options = self.studio.attach(session, project, run_id, cancel,
                                                      tool_mode, context_options)
+            if self.run_surface(run_id) == SURFACE_TERMINAL:
+                context_options = {**(context_options or {}), "assistant_instructions":
+                    str((context_options or {}).get("assistant_instructions", "")) + TERMINAL_INSTRUCTIONS}
             instructions = (context_options or {}).get("assistant_instructions", "")
             if instructions:
                 inspected_context = "Kira application instructions:\n" + instructions + "\n" + inspected_context
@@ -2723,6 +2737,7 @@ class Service:
             self.knowledge.forget(run_id)
             self.tasks.pop(run_id, None)
             self.cancellations.pop(run_id, None)
+            self.run_surfaces.pop(run_id, None)
             self._stream_bytes.pop(run_id, None)
             self._stream_limited.discard(run_id)
             self._stream_redactors.pop(run_id, None)

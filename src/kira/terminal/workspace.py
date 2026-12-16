@@ -23,6 +23,7 @@ from kira.domain.contracts import TERMINAL_STATES, KiraError
 from kira.domain.mentions import extract_inline_mentions, format_prompt_with_mentions
 from kira.domain.provider_choice import SETUP_KEY, SETUP_NEW, setup_state
 from kira.domain.providers import LOCAL_MODEL_BACKENDS, PROVIDERS
+from kira.domain.surfaces import SURFACE_TERMINAL
 from kira.terminal import render as rd
 from kira.terminal.chat import Turn
 from kira.terminal.connection import Connection, error_text
@@ -363,7 +364,7 @@ class Workspace:
                 await self._create_session()
             effective = self.expand_mentions(prompt)
             params: Json = {"session_id": self.session["id"], "prompt": effective, "mode": mode,
-                            "request_id": str(uuid.uuid4())}
+                            "request_id": str(uuid.uuid4()), "surface": SURFACE_TERMINAL}
             if attachments:
                 params["attachments"] = attachments
             result = await self.request("run.start", params)
@@ -403,7 +404,7 @@ class Workspace:
             self.say(tr("Un’altra chat sta lavorando. Puoi accodare una richiesta separata per questa chat."), "warning")
             return False
         params: Json = {"session_id": self.session["id"], "prompt": self.expand_mentions(prompt), "mode": mode,
-                        "request_id": str(uuid.uuid4())}
+                        "request_id": str(uuid.uuid4()), "surface": SURFACE_TERMINAL}
         if attachments:
             params["attachments"] = attachments
         try:
