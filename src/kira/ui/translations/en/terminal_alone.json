@@ -26,6 +26,7 @@
   "Kira Terminal non è disponibile in questa installazione: mancano le librerie {names}.": "Kira Terminal is not available in this installation: the {names} libraries are missing.",
   "Kira continua a lavorare: la ritrovi con kira -c.": "Kira keeps working: find it again with kira -c.",
   "Kira ha prodotto un’immagine senza salvarla in un file: Kira Terminal non può mostrarla.": "Kira produced a picture without saving it to a file: Kira Terminal cannot show it.",
+  "Kira si sta aggiornando: aspetto che finisca (al massimo {seconds} secondi)…": "Kira is updating: waiting for it to finish (at most {seconds} seconds)…",
   "Kira si sta aggiornando: riprova tra poco.": "Kira is updating: try again shortly.",
   "Kira sta lavorando: aggiorna quando ha finito. Non ho cambiato nulla.": "Kira is working: update when it has finished. Nothing changed.",
   "Kira vicino all’orologio": "Kira next to the clock",

@@ -124,7 +124,8 @@ async def run_interactive(*, continue_last: bool) -> int:
     connecting = tidy(renderer.ansi(rd.Renderer.dim(tr("Mi collego a Kira…"))))
     print(connecting, flush=True)
     try:
-        await connection.open()
+        await connection.open(wait_update=lambda text: print(
+            tidy(renderer.ansi(renderer.notice(text, "warning"))), flush=True))
     except ServiceProblem as exc:
         print(tidy(renderer.ansi(renderer.notice(str(exc), "error"))), file=sys.stderr)
         return 1

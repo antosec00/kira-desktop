@@ -248,7 +248,12 @@ def main(argv: list[str] | None = None, entry: str = "desktop") -> int:
         async def invoke() -> dict:
             if args.command == "stop-service":
                 return await stop_service()
-            await ensure_service()
+            # An update that is ending is waited for, a few seconds; said on stderr (stdout is JSON).
+            from kira.domain.paths import Paths
+            from kira.domain.updating import after_update
+
+            await after_update(Paths.from_env(), ensure_service,
+                               say=lambda text: print(text, file=sys.stderr, flush=True))
             async with Client() as client:
                 if args.command == "doctor":
                     report = {"service": await client.request("hello"),

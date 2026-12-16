@@ -209,7 +209,8 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
         return status
 
     try:
-        await connection.open()
+        # An update that is ending (the installer reopens Kira) is waited for, a few seconds.
+        await connection.open(wait_update=lambda text: (err.write(text + "\n"), err.flush()))
     except ServiceProblem as exc:
         return fail("SERVICE_UNAVAILABLE", str(exc))
     for notice in connection.take_notices():

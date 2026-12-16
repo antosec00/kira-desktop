@@ -11,11 +11,12 @@ import contextlib
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from typing import Any
 
 from kira import __version__
 from kira.client import Client, ensure_service, other_installation, running_installed_package
-from kira.domain.updating import CODE as UPDATING, refuse_while_updating
+from kira.domain.updating import CODE as UPDATING, after_update, refuse_while_updating
 from kira.domain.contracts import KiraError
 from kira.domain.edition import DESKTOP_ONLY_CODE, SYSTEMD_UNIT, installed_launcher, is_terminal
 from kira.domain.paths import Paths
@@ -155,10 +156,17 @@ class Connection:
         notices, self.notices = self.notices, []
         return notices
 
-    async def open(self, *, start: bool = True) -> Json:
+    async def open(self, *, start: bool = True, wait_update: Callable[[str], object] | None = None) -> Json:
+        """Connect, starting the service if needed. With ``wait_update`` (at the start of Kira
+        Terminal, ``kira -p``), an update that is ending is waited for: said with it, at most
+        :data:`kira.domain.updating.WAIT_SECONDS`; then the usual «Kira si sta aggiornando»."""
+        async def starting() -> str:
+            return await asyncio.wait_for(start_service(self.paths), START_SECONDS)
+
         try:
             if start:
-                notice = await asyncio.wait_for(start_service(self.paths), START_SECONDS)
+                notice = await (after_update(self.paths, starting, say=wait_update) if wait_update is not None
+                                else starting())
                 if notice:
                     self.notices.append(notice)
             client = Client(self.paths)

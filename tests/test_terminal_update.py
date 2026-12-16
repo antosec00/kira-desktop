@@ -652,3 +652,91 @@ def test_apt_gets_the_file_only_if_it_still_matches_the_signed_checksum(terminal
                            run=lambda command: pytest.fail("ran"), stop=lambda paths: "") == 1
     assert "è cambiato" in capsys.readouterr().err and not updating.active(terminal)
 
+
+# ----------------------------------------------------- the start waits for an update that ends
+class _FakeClient:
+    """The service's answers once it is reachable: only what Connection.open asks."""
+
+    def __init__(self, paths):
+        self._reader_task = asyncio.get_running_loop().create_future()  # never done: connected
+
+    async def connect(self, **kwargs):
+        return {"app_version": __version__}
+
+    async def request(self, method, params=None, timeout=45):
+        return {"settings": {}}
+
+    async def close(self):
+        self._reader_task.cancel()
+
+
+def test_kira_terminal_waits_for_an_update_that_is_ending(terminal, monkeypatch, other_updater):
+    """On Windows the installer reopens Kira while it still holds the mark: the start waits for it."""
+    import time
+
+    from kira.domain import updating
+    from kira.terminal import connection as connection_module
+
+    tries = []
+
+    async def start_service(paths):
+        tries.append(time.monotonic())
+        updating.refuse_while_updating(paths)
+        return ""
+
+    monkeypatch.setattr(connection_module, "start_service", start_service)
+    monkeypatch.setattr(connection_module, "Client", _FakeClient)
+    updating.begin(terminal, other_updater.pid)
+    threading.Timer(1.0, other_updater.kill).start()  # the installer ends a moment later
+    said: list[str] = []
+
+    async def open_it():
+        connection = connection_module.Connection(terminal)
+        try:
+            return await connection.open(wait_update=said.append)
+        finally:
+            await connection.close()
+
+    started = time.monotonic()
+    assert asyncio.run(open_it())["app_version"] == __version__
+    assert said == [updating.waiting_message()] and "15" in said[0]
+    assert len(tries) >= 2 and time.monotonic() - started < updating.WAIT_SECONDS
+
+
+def test_the_start_gives_up_after_its_time_with_todays_message(terminal, monkeypatch, capsys, other_updater):
+    """Kira Terminal, «kira -p» and «kira rpc»: they wait, then say «riprova tra poco»; nothing starts."""
+    import io
+    import time
+
+    from kira import cli
+    from kira.domain import updating
+    from kira.terminal import connection as connection_module
+    from kira.terminal.script import run_script
+
+    monkeypatch.setattr(updating, "WAIT_SECONDS", 1.0)
+    updating.begin(terminal, other_updater.pid)
+
+    async def open_it():
+        connection = connection_module.Connection(terminal)
+        try:
+            await connection.open(wait_update=said.append)
+        finally:
+            await connection.close()
+
+    said: list[str] = []
+    started = time.monotonic()
+    with pytest.raises(connection_module.ServiceProblem, match="riprova tra poco"):
+        asyncio.run(open_it())
+    assert said == [updating.waiting_message()] and time.monotonic() - started >= 1.0
+    # kira -p
+    out, err = io.StringIO(), io.StringIO()
+    code = asyncio.run(run_script("ciao", as_json=True, allow=False, continue_last=False, model="", out=out, err=err))
+    result = json.loads(out.getvalue())
+    assert code != 0 and result["error"]["code"] == "SERVICE_UNAVAILABLE"
+    assert "riprova tra poco" in result["error"]["message"] and "aspetto che finisca" in err.getvalue()
+    # kira rpc
+    capsys.readouterr()
+    assert cli.main(["rpc", "hello"], entry="terminal") == 1
+    error = capsys.readouterr().err
+    assert "aspetto che finisca" in error and updating.CODE in error
+    assert not terminal.socket.exists()  # nobody started a service

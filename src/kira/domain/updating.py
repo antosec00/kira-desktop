@@ -16,12 +16,14 @@ only ever clears its own mark (another one's stays until that one ends).
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
 import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 from kira.domain.contracts import KiraError
 from kira.domain.paths import Paths
@@ -31,6 +33,11 @@ FILE = "updating.json"
 #: Long enough for apt or the installer, with the password prompt; never longer.
 MAX_SECONDS = 30 * 60
 CODE = "UPDATING"
+#: At the start, Kira Terminal (also ``kira -p`` and ``kira rpc``) waits this long for an
+#: update that is ending (on Windows the installer starts Kira while it still holds the mark).
+WAIT_SECONDS = 15.0
+
+T = TypeVar("T")
 
 
 def _path(paths: Paths) -> Path:
@@ -99,6 +106,37 @@ def message() -> str:
     from kira.ui.text import tr
 
     return str(tr("Kira si sta aggiornando: riprova tra poco."))
+
+
+def waiting_message() -> str:
+    from kira.ui.text import tr
+
+    return str(tr("Kira si sta aggiornando: aspetto che finisca (al massimo {seconds} secondi)…",
+                  seconds=int(WAIT_SECONDS)))
+
+
+async def after_update(paths: Paths, start: Callable[[], Awaitable[T]], *, say: Callable[[str], object],
+                       seconds: float | None = None) -> T:
+    """``start()``; while it is refused with UPDATING, say so once, wait and try again.
+
+    After ``seconds`` (:data:`WAIT_SECONDS`) the refusal of the last try is raised, with its
+    usual message («Kira si sta aggiornando: riprova tra poco.»).
+    """
+    deadline = time.monotonic() + (WAIT_SECONDS if seconds is None else seconds)
+    told = False
+    while True:
+        try:
+            return await start()
+        except KiraError as error:
+            if error.code != CODE or time.monotonic() >= deadline:
+                raise
+        if not told:
+            say(waiting_message())
+            told = True
+        while True:  # then try again as soon as the update has ended, or at the time limit
+            await asyncio.sleep(0.2)
+            if not active(paths) or time.monotonic() >= deadline:
+                break
 
 
 def refuse_while_updating(paths: Paths) -> None:
