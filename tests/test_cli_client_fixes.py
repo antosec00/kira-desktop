@@ -38,8 +38,9 @@ class FakeService:
     """A line-oriented stand-in for the service socket, served from a thread."""
 
     def __init__(self, path: Path, *, app_version: str = __version__, protocol: int = 1,
-                 answers: dict | None = None):
+                 answers: dict | None = None, hello: dict | None = None):
         self.app_version, self.protocol, self.answers = app_version, protocol, answers or {}
+        self.hello = hello or {}
         self.requests: list[dict] = []
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.listener.bind(str(path))
@@ -61,11 +62,13 @@ class FakeService:
                     self.requests.append(request)
                     if request["method"] == "hello":
                         answer = {"result": {"version": self.protocol, "app_version": self.app_version,
-                                             "capabilities": {}}}
+                                             "capabilities": {}, **self.hello}}
                     else:
                         answer = self.answers.get(request["method"], {"result": {}})
                         if callable(answer):
                             answer = answer(request["params"])
+                    if answer is None:  # ends without answering
+                        break
                     stream.write(json.dumps({"version": 1, "id": request["id"], **answer}).encode() + b"\n")
                     stream.flush()
 
@@ -425,6 +428,81 @@ async def test_ensure_service_preserves_busy_older_version_service(tmp_path, mon
         assert old_service.methods() == ["hello", "hello", "service.shutdown"]
     finally:
         old_service.close()
+
+
+async def test_a_service_that_ends_without_answering_the_stop_is_replaced(tmp_path, monkeypatch):
+    """The other edition installed over it: its files are gone, it may end before answering."""
+    paths = Paths(*(tmp_path / name for name in ("config", "data", "state", "run")))
+    paths.ensure()
+    old_service: FakeService | None = None
+
+    def vanish(_params):
+        assert old_service is not None
+        old_service.stopped.set()
+        old_service.listener.close()
+        paths.socket.unlink(missing_ok=True)
+        return None
+
+    old_service = FakeService(paths.socket, app_version="0.0.1", answers={"service.shutdown": vanish})
+    new_services: list[FakeService] = []
+    monkeypatch.setattr(client_module.subprocess, "Popen",
+                        lambda command, **kwargs: new_services.append(FakeService(paths.socket)))
+    try:
+        await ensure_service(paths)
+        assert old_service.methods() == ["hello", "hello", "service.shutdown"] and len(new_services) == 1
+    finally:
+        old_service.close()
+        for svc in new_services:
+            svc.close()
+
+
+@pytest.mark.parametrize("still_installed", [True, False])
+async def test_the_window_stops_the_other_editions_service_only_when_it_is_a_leftover(
+        tmp_path, monkeypatch, still_installed):
+    """A Kira Desktop window left open after switching to Kira Terminal: no ping-pong."""
+    from kira.domain import edition as editions
+
+    paths = Paths(*(tmp_path / name for name in ("config", "data", "state", "run")))
+    paths.ensure()
+    terminal_root = tmp_path / "kira-terminal"
+    if still_installed:
+        terminal_root.mkdir()
+        (terminal_root / "edition").write_text("terminal\n", encoding="utf-8")
+    monkeypatch.setattr(client_module, "installation",
+                        lambda: editions.Installation(editions.DESKTOP, tmp_path / "kira-desktop", False, None, "file"))
+    old_service: FakeService | None = None
+
+    def on_shutdown(_params):
+        assert old_service is not None
+        threading.Thread(target=old_service.close, daemon=True).start()
+        return {"result": {"stopping": True}}
+
+    old_service = FakeService(paths.socket, hello={"edition": "terminal", "root": str(terminal_root)},
+                              answers={"service.shutdown": on_shutdown})
+    new_services: list[FakeService] = []
+
+    def spawn_new(command, **kwargs):
+        paths.socket.unlink(missing_ok=True)
+        new_services.append(FakeService(paths.socket, hello={"edition": "desktop",
+                                                             "root": str(tmp_path / "kira-desktop")}))
+
+    monkeypatch.setattr(client_module.subprocess, "Popen", spawn_new)
+    try:
+        if still_installed:
+            with pytest.raises(KiraError) as refused:
+                await ensure_service(paths, spare_other_editions=True)
+            assert refused.value.code == "VERSION_MISMATCH" and "service.shutdown" not in old_service.methods()
+            assert not new_services
+            # Kira Terminal itself (or `kira`) still replaces it: only the window spares it.
+            await ensure_service(paths)
+            assert old_service.methods()[-1] == "service.shutdown"
+        else:
+            await ensure_service(paths, spare_other_editions=True)
+            assert old_service.methods()[-1] == "service.shutdown" and len(new_services) == 1
+    finally:
+        old_service.close()
+        for svc in new_services:
+            svc.close()
 
 
 @pytest.mark.parametrize("installed", [True, False])

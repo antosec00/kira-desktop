@@ -72,6 +72,34 @@ def test_the_edition_file_says_one_word_or_nothing(tmp_path):
     assert read_edition_file(tmp_path) == ""
 
 
+def test_the_edition_file_is_read_only_when_it_is_a_regular_file(tmp_path):
+    # Windows PowerShell 5 writes a byte order mark.
+    (tmp_path / "edition").write_bytes(b"\xef\xbb\xbfterminal\r\n")
+    assert read_edition_file(tmp_path) == TERMINAL
+    (tmp_path / "edition").unlink()
+    # A FIFO would block the start: it counts as missing, at once.
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(tmp_path / "edition")
+        started = time.monotonic()
+        assert read_edition_file(tmp_path) == "" and time.monotonic() - started < 2
+        # Not even when something writes «terminal» into it.
+        holder = os.open(tmp_path / "edition", os.O_RDWR | os.O_NONBLOCK)
+        try:
+            os.write(holder, b"terminal")
+            assert read_edition_file(tmp_path) == ""
+        finally:
+            os.close(holder)
+        (tmp_path / "edition").unlink()
+    # A symbolic link, even to a file that says «terminal», is not followed where it can be refused.
+    if hasattr(os, "O_NOFOLLOW"):
+        (tmp_path / "elsewhere").write_text("terminal", encoding="utf-8")
+        (tmp_path / "edition").symlink_to(tmp_path / "elsewhere")
+        assert read_edition_file(tmp_path) == ""
+        (tmp_path / "edition").unlink()
+    (tmp_path / "edition").mkdir()
+    assert read_edition_file(tmp_path) == ""
+
+
 def test_window_features_need_the_edition_and_the_library(monkeypatch):
     monkeypatch.setattr(editions, "edition", lambda: DESKTOP)
     monkeypatch.setattr(editions, "_importable", lambda name: name != "playwright")

@@ -135,9 +135,9 @@ async def run(ui: TerminalUI, name: str, argument: str, raw: str) -> None:
         await check_updates(ui, argument)
     elif name == "later" and not window_available():
         workspace.say(desktop_only_text(label=argument) if argument in WINDOW_ONLY else
-                      tr("{command} non c’è ancora in Kira Terminal.", command=argument), "warning")
+                      tr("{command} c’è solo in Kira Desktop.", command=argument), "warning")
     elif name == "later":
-        workspace.say(tr("{command} non c’è ancora in Kira Terminal: usalo nella finestra (kira-desktop).",
+        workspace.say(tr("{command} non c’è in Kira Terminal: c’è nella finestra di Kira Desktop.",
                          command=argument), "warning")
     elif name == "unknown":
         workspace.say(tr("Comando sconosciuto: {command}. Scrivi /aiuto per l’elenco.", command=argument), "warning")
@@ -649,11 +649,17 @@ async def account(ui: TerminalUI, backend: str) -> None:
             workspace.say(error_text(exc, tr("Chiave non salvata")), "error")
             return
         workspace.say(tr("Chiave salvata per {provider}.", provider=backend_label(backend)))
+    elif backend == "claude_code":
+        # The one provider here with a program of its own to sign in with.
+        workspace.say(tr("L’accesso a Claude Code si fa con il suo programma: scrivi «claude» nel terminale e "
+                         "accedi. Poi torna qui.") if not window_available() else
+                      tr("L’accesso a Claude Code si fa con il suo programma (scrivi «claude» nel terminale) "
+                         "oppure dalla finestra di Kira (kira-desktop)."), "warning")
     elif not window_available():
-        workspace.say(tr("In Kira Terminal da sola l’accesso a {provider} si fa dal suo programma, oppure in "
-                         "Kira Desktop.", provider=backend_label(backend)), "warning")
+        workspace.say(tr("L’accesso a {provider} si fa in Kira Desktop: questa è Kira Terminal da sola, senza "
+                         "finestra.", provider=backend_label(backend)), "warning")
     else:
-        workspace.say(tr("L’accesso a {provider} si fa dalla finestra di Kira (kira-desktop) o dal suo programma.",
+        workspace.say(tr("L’accesso a {provider} si fa dalla finestra di Kira (kira-desktop).",
                          provider=backend_label(backend)), "warning")
 
 

@@ -144,6 +144,8 @@ class LocalClient(QObject):
             # The service's process (pid and start time) for the last resort on quitting.
             self.hello = dict(result)
             self._retry.stop()
+            # A window is connected: «kira update» leaves the update to it.
+            self.request("client.identify", {"kind": "window"}, lambda _result: None, lambda _error: None)
             self.ready.emit()
 
         self.request("hello", {}, checked, self._hello_error, handshake=True)

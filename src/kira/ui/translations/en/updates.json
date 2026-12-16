@@ -77,5 +77,7 @@
   "Report inviato · %1": "Report sent · %1",
   "Segnalazione già inviata per questo errore": "Report already sent for this error",
   "Verifica l’esatto testo che stai per inviare. Il testo della tua richiesta, i file del progetto e le credenziali personali sono esclusi.": "Review the exact text you are about to send. Your request text, project files, and personal credentials are excluded.",
-  "Kira si chiude: il programma di installazione aggiorna i file e la riapre.": "Kira is closing: the installer updates its files and opens it again."
+  "Kira si chiude: il programma di installazione aggiorna i file e la riapre.": "Kira is closing: the installer updates its files and opens it again.",
+  "Il file verificato è cambiato prima dell'installazione: non installo nulla.": "The verified file changed before the installation: nothing is installed.",
+  "La cartella degli aggiornamenti non è una cartella privata: non installo nulla.": "The updates folder is not a private folder: nothing is installed."
 }

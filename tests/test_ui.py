@@ -214,7 +214,7 @@ def test_memory_edit_during_run_does_not_resubmit_unchanged_permission(workspace
 
 
 def test_closing_during_startup_cancels_bootstrap_wait(workspace, monkeypatch, qtbot):
-    async def pending_bootstrap(_paths):
+    async def pending_bootstrap(_paths, *, spare_other_editions=False):
         await asyncio.Event().wait()
 
     monkeypatch.setattr("kira.ui.controller.ensure_service", pending_bootstrap)
@@ -562,7 +562,9 @@ def test_workspace_start_recovers_after_bootstrap_replaces_incompatible_service(
     server.newConnection.connect(accepted)
     release_bootstrap = threading.Event()
 
-    async def fake_ensure(_paths):
+    async def fake_ensure(_paths, *, spare_other_editions=False):
+        # The window never stops a service of the other edition that is still installed (M12).
+        assert spare_other_editions is True
         await asyncio.to_thread(release_bootstrap.wait, 2.0)
         state["version"] = __version__
 

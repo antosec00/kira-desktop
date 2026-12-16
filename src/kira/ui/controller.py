@@ -22,6 +22,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from kira import __version__
 from kira.client import ensure_service
+from kira.domain import updating
 from kira.domain.contracts import RUN_STATES, TERMINAL_STATES
 from kira.domain.paths import Paths
 from kira.domain.pricing import register_catalog_pricing
@@ -2778,7 +2779,7 @@ class Workspace(QObject):
         self.client.connect_service()
 
         async def bootstrap() -> None:
-            task = asyncio.create_task(ensure_service(self.paths))
+            task = asyncio.create_task(ensure_service(self.paths, spare_other_editions=True))
             while not task.done():
                 if QThread.currentThread().isInterruptionRequested():
                     task.cancel()
@@ -2798,6 +2799,8 @@ class Workspace(QObject):
         def _bootstrap_failed(message: str) -> None:
             self._bootstrap_pending = False
             self._problem(message)
+            if updating.active(self.paths):
+                self._service_recovery_timer.start()  # another Kira is updating: try again soon
 
         job = BackgroundJob(lambda: asyncio.run(bootstrap()), self)
         self._jobs.append(job)
@@ -2877,7 +2880,7 @@ class Workspace(QObject):
                 or self._service_hold):
             return
         self._service_recovery_pending = True
-        job = BackgroundJob(lambda: asyncio.run(ensure_service(self.paths)), self)
+        job = BackgroundJob(lambda: asyncio.run(ensure_service(self.paths, spare_other_editions=True)), self)
         self._jobs.append(job)
         job.result.connect(self._service_recovered)
         job.failed.connect(self._service_recovery_failed)

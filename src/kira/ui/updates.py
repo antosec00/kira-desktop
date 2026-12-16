@@ -26,6 +26,7 @@ from PySide6.QtCore import QCoreApplication, QObject, QProcess, QTimer, Signal, 
 from PySide6.QtGui import QGuiApplication
 
 from kira import __version__
+from kira.domain import updating
 from kira.domain.edition import edition
 from kira.ui.presentation import tr
 from kira.ui.qt_properties import qt_property
@@ -61,6 +62,7 @@ class Updates(QObject):
         self._steps: dict[str, str] = {}
         self._last_checked = ""
         self._package: Path | None = None
+        self._package_digest = ""
         self._generation = 0
         self._timer = QTimer(self)
         self._timer.setInterval(CHECK_INTERVAL_MS)
@@ -278,9 +280,11 @@ class Updates(QObject):
             version_id = releases.ubuntu_version()
             cache = self._workspace.paths.data / "updates"
 
-            def work() -> Path:
+            def work() -> tuple[Path, str]:
                 with releases.http_client() as client:
-                    return releases.prepare_package(client, release, version_id, cache, edition())
+                    package = releases.prepare_package(client, release, version_id, cache, edition())
+                # What was verified: checked again right before it is installed.
+                return package, releases.file_sha256(package)
             self._run("prepare", work)
         else:
             root = self._root
@@ -299,15 +303,27 @@ class Updates(QObject):
         if not ok:
             self._fail("prepare", str(value) if isinstance(value, UpdateError) else tr("Preparazione non riuscita."))
             return
-        if isinstance(value, Path):
-            self._package = value
+        if isinstance(value, tuple):
+            self._package, self._package_digest = value
         self._steps.update(prepare="done", stop="running")
         self.changed.emit()
-        # From here the service is meant to stop: it must not be restarted meanwhile.
+        # From here the service is meant to stop: it must not be restarted meanwhile, by this
+        # window or by any other client of the profile (another window, a «kira»).
         self._workspace.holdService(True)
+        self._mark_updating(True)
         self._workspace.client.request("service.shutdown", {}, self._stopped, self._stop_refused)
 
+    def _mark_updating(self, on: bool, pid: int | None = None) -> None:
+        try:
+            if on:
+                updating.begin(self._workspace.paths, pid)
+            else:
+                updating.end(self._workspace.paths)
+        except OSError:
+            pass  # the window still holds its own service; another client could restart it
+
     def _stop_refused(self, error: Json) -> None:
+        self._mark_updating(False)
         self._workspace.holdService(False)
         reason = str(error.get("message", ""))
         self._fail("stop", tr("Il servizio ha lavoro in corso e non si è fermato, quindi non ho cambiato nulla. "
@@ -317,15 +333,17 @@ class Updates(QObject):
         self._steps.update(stop="done", install="running")
         self.changed.emit()
         if self._kind == "package":
-            package = self._package
+            package, digest = self._package, self._package_digest
             assert package is not None
 
             def work() -> str:
+                releases.still_verified(package, digest)
                 if sys.platform == "win32":
                     # The running Kira holds its own files open: the installer replaces them
                     # after this Kira has closed, and starts the new version itself.
                     try:
-                        releases.start_windows_installer(package)
+                        # The installer holds «updating» until it has finished.
+                        self._mark_updating(True, releases.start_windows_installer(package))
                     except OSError as error:
                         raise UpdateError(tr("L'installazione non è riuscita: {error}",
                                              error=type(error).__name__)) from error
@@ -376,6 +394,7 @@ class Updates(QObject):
     def _fail(self, step: str, message: str, *, resume_service: bool = False) -> None:
         self._steps[step] = "failed"
         if resume_service:
+            self._mark_updating(False)
             self._workspace.holdService(False)
         self._set(state="failed", message=message)
 
@@ -386,12 +405,14 @@ class Updates(QObject):
             return
         self._manual_command = ""
         self._steps = {}
+        self._mark_updating(False)
         self._workspace.holdService(False)
         self._set(state="available", message="")
 
     @Slot()
     def restart(self) -> None:
         """Start the installed Kira again and leave; the new interface starts the service."""
+        self._mark_updating(False)
         if self._kind == "source" and self._root is not None:
             program, arguments, directory = sys.executable, ["-I", "-m", "kira"], str(self._root)
         elif sys.platform == "win32":

@@ -23,6 +23,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -30,6 +31,7 @@ from typing import Any
 
 from kira import __version__
 from kira.domain.edition import DESKTOP, edition
+from kira.domain import updating
 from kira.domain.paths import Paths
 from kira.ui.preferences import read_preferences, write_preferences
 from kira.ui.text import tr
@@ -117,6 +119,12 @@ def latest(fetch: Callable[[], Json] | None = None) -> Json:
         return dict(releases.latest_release(client))
 
 
+def has_own_file(release: Json) -> bool:
+    """Whether ``release`` has this edition's file for this system."""
+    releases = _releases()
+    return bool(releases.release_asset(release, releases.ubuntu_version(), edition()))
+
+
 def check(paths: Paths, *, force: bool = False, now: float | None = None,
           fetch: Callable[[], Json] | None = None) -> Json:
     """``{"version", "url"}`` of a newer release, or {}; without ``force`` at most once a day.
@@ -131,6 +139,10 @@ def check(paths: Paths, *, force: bool = False, now: float | None = None,
     else:
         release = latest(fetch)
         found = {"version": str(release.get("version") or ""), "url": str(release.get("url") or "")}
+        if not has_own_file(release):
+            # A release without this edition's file for this system (its build failed, say):
+            # nothing to install, so nothing to announce.
+            found = {"version": "", "url": ""}
         _write_state(paths, {"checked_at": now, **found})
     if not newer(found["version"]):
         return {}
@@ -146,12 +158,49 @@ def notice_text(found: Json) -> str:
               product=product(), version=str(found.get("version") or "?"))
 
 
+def _quick_release() -> Json:
+    """The latest release for the start's notice: every phase of the request is short."""
+    releases = _releases()
+    with releases.http_client(timeout=NOTICE_SECONDS) as client:
+        return dict(releases.latest_release(client))
+
+
+def _in_daemon_thread(work: Callable[[], Any]) -> asyncio.Future[Any]:
+    """``work`` in a thread of its own that never delays the exit (unlike asyncio.to_thread,
+    whose executor ``asyncio.run`` waits for when it closes)."""
+    loop = asyncio.get_running_loop()
+    future: asyncio.Future[Any] = loop.create_future()
+
+    def deliver(outcome: tuple[bool, Any]) -> None:
+        if not future.done():
+            if outcome[0]:
+                future.set_result(outcome[1])
+            else:
+                future.set_exception(outcome[1])
+
+    def body() -> None:
+        try:
+            outcome: tuple[bool, Any] = (True, work())
+        except Exception as error:  # noqa: BLE001 - handed to the waiting coroutine
+            outcome = (False, error)
+        with contextlib.suppress(RuntimeError):  # the loop has closed: nobody waits any more
+            loop.call_soon_threadsafe(deliver, outcome)
+
+    threading.Thread(target=body, name="kira-update-notice", daemon=True).start()
+    return future
+
+
 async def startup_notice(paths: Paths) -> str:
-    """The notice for the start of Kira Terminal, or "" (checks off, nothing new, no network)."""
+    """The notice for the start of Kira Terminal, or "" (checks off, nothing new, no network).
+
+    The check never delays the start nor the exit: a network that does not answer leaves
+    it behind after NOTICE_SECONDS.
+    """
     if not automatic_checks(paths):
         return ""
     try:
-        found = await asyncio.wait_for(asyncio.to_thread(check, paths), NOTICE_SECONDS)
+        found = await asyncio.wait_for(_in_daemon_thread(lambda: check(paths, fetch=_quick_release)),
+                                       NOTICE_SECONDS)
     except Exception:
         return ""  # a check that fails says nothing at the start; /aggiorna says why
     return notice_text(found) if found else ""
@@ -206,9 +255,36 @@ def interactive() -> bool:
     return sys.stdin.isatty() and sys.stdout.isatty()
 
 
-def apt_command(package: Path) -> list[str]:
+def as_root() -> bool:
+    """Running as root (often in a container, where sudo may not exist)."""
+    return hasattr(os, "geteuid") and os.geteuid() == 0
+
+
+def apt_command(package: Path, *, root: bool = False) -> list[str]:
     """The exact command that installs the verified package (no other package is removed)."""
-    return ["sudo", "apt", "install", "--no-remove", str(package)]
+    return [*(() if root else ("sudo",)), "apt", "install", "--no-remove", str(package)]
+
+
+def window_open_text() -> str:
+    return tr("Kira Desktop è aperta: aggiornala dalla finestra (Impostazioni → Dati locali → Aggiornamenti), "
+              "oppure chiudila e riprova.")
+
+
+async def _windows_connected(paths: Paths) -> int:
+    """How many windows of Kira Desktop use the running service (0 if none answers)."""
+    from kira.client import Client
+    from kira.domain.contracts import KiraError
+
+    client = Client(paths)
+    try:
+        await asyncio.wait_for(client.connect(same_version=False), 10)
+        counts = (await client.request("service.clients", {}, timeout=10)).get("clients", {})
+    except (OSError, ConnectionError, TimeoutError, KiraError, AttributeError):
+        return 0  # nothing running, or a service from before the count: the stop decides
+    finally:
+        await client.close()
+    windows = counts.get("window") if isinstance(counts, dict) else 0
+    return windows if type(windows) is int and windows > 0 else 0
 
 
 async def _stop_service(paths: Paths) -> str:
@@ -226,11 +302,14 @@ async def _stop_service(paths: Paths) -> str:
         same = hello.get("app_version") == __version__
         if same:
             await client.request("database.backup", {}, timeout=300)
-        # A service of another version may not know the field that names who asked.
+        # A service of another version may not know the field that names who asked. With it,
+        # the service refuses while a window of Kira Desktop is connected (WINDOW_OPEN).
         await client.request("service.shutdown", {"origin": "update"} if same else {}, timeout=30)
     except KiraError as error:
         if error.code == "BUSY":
             return tr("Kira sta lavorando: aggiorna quando ha finito. Non ho cambiato nulla.")
+        if error.code == "WINDOW_OPEN":
+            return window_open_text()
         return tr("Il servizio di Kira non si è fermato ({reason}): non ho cambiato nulla.", reason=str(error))
     except (OSError, ConnectionError, TimeoutError):
         pass
@@ -243,9 +322,16 @@ def main(*, ask: Callable[[str], str] | None = None, paths: Paths | None = None,
          fetch: Callable[[], Json] | None = None,
          prepare: Callable[[Json, str, Path, str], Path] | None = None,
          run: Callable[[list[str]], int] | None = None,
-         start_installer: Callable[[Path], None] | None = None,
-         stop: Callable[[Paths], str] | None = None) -> int:
-    """``kira update``: check, download and verify, then install after a confirmation."""
+         start_installer: Callable[[Path], int | None] | None = None,
+         stop: Callable[[Paths], str] | None = None,
+         windows: Callable[[Paths], int] | None = None) -> int:
+    """``kira update``: check, download and verify, then install after a confirmation.
+
+    In Kira Desktop with a window connected nothing is installed: the window updates itself.
+    From the stop of the service to the end of apt or of the installer the profile is marked
+    as updating (:mod:`kira.domain.updating`): no window and no other ``kira`` starts the
+    service again meanwhile.
+    """
     releases = _releases()
     paths = paths or Paths.from_env()
     kind, root = releases.install_kind()
@@ -259,6 +345,10 @@ def main(*, ask: Callable[[str], str] | None = None, paths: Paths | None = None,
     version_id = releases.ubuntu_version()
     if not releases.asset_names(version_id, edition(), "0.0.0"):
         _say(tr("Non c'è un pacchetto di Kira per questo sistema."), error=True)
+        return 1
+    if edition() == DESKTOP and (windows or _windows_open)(paths):
+        # The window updates Kira Desktop itself, and would start the service again meanwhile.
+        _say(window_open_text(), error=True)
         return 1
     _say(tr("Controllo gli aggiornamenti di {product}…", product=product()))
     try:
@@ -287,24 +377,51 @@ def main(*, ask: Callable[[str], str] | None = None, paths: Paths | None = None,
              else tr("Download non riuscito: non installo nulla."), error=True)
         return 1
     _say(tr("Firma e impronta verificate: {path}", path=str(package)))
+    # What was verified: checked again right before apt or the installer runs.
+    digest = releases.file_sha256(package)
     if sys.platform == "win32":
-        return _windows(package, ask, paths, start_installer, stop)
-    return _linux(package, ask, paths, run, stop)
+        return _windows(package, digest, ask, paths, start_installer, stop)
+    return _linux(package, digest, ask, paths, run, stop)
+
+
+def _windows_open(paths: Paths) -> int:
+    return asyncio.run(_windows_connected(paths))
 
 
 def _stop(paths: Paths, stop: Callable[[Paths], str] | None) -> str:
-    return stop(paths) if stop is not None else asyncio.run(_stop_service(paths))
+    """Mark the profile as updating, then stop the service; the mark goes if the stop is refused."""
+    updating.begin(paths)
+    try:
+        refused = stop(paths) if stop is not None else asyncio.run(_stop_service(paths))
+    except BaseException:
+        updating.end(paths)
+        raise
+    if refused:
+        updating.end(paths)
+    return refused
 
 
-def _linux(package: Path, ask: Callable[[str], str] | None, paths: Paths,
+def _unchanged(package: Path, digest: str) -> str:
+    """"" when the verified file is still the one verified, else why nothing is installed."""
+    releases = _releases()
+    try:
+        releases.still_verified(package, digest)
+    except releases.UpdateError as error:
+        return str(error)
+    return ""
+
+
+def _linux(package: Path, digest: str, ask: Callable[[str], str] | None, paths: Paths,
            run: Callable[[list[str]], int] | None, stop: Callable[[Paths], str] | None) -> int:
-    command = apt_command(package)
+    root = as_root()
+    command = apt_command(package, root=root)
     shown = shlex.join(command)
-    if (ask is None and not interactive()) or shutil.which("sudo") is None:
+    if (ask is None and not interactive()) or (not root and shutil.which("sudo") is None):
         _say(tr("Per installarlo esegui:"))
         _say(f"  kira stop-service\n  {shown}")
         return 0
-    _say(tr("Installo con questo comando (chiede la password di amministratore):"))
+    _say(tr("Installo con questo comando:") if root
+         else tr("Installo con questo comando (ti chiede la password del tuo utente):"))
     _say(f"  {shown}")
     if not _confirm(tr("Procedo?"), ask):
         _say(tr("Aggiornamento annullato: non ho cambiato nulla. Il file verificato resta in {path}.",
@@ -314,7 +431,15 @@ def _linux(package: Path, ask: Callable[[str], str] | None, paths: Paths,
     if refused:
         _say(refused, error=True)
         return 1
-    code = run(command) if run is not None else subprocess.run(command, check=False).returncode
+    changed = _unchanged(package, digest)
+    if changed:
+        updating.end(paths)
+        _say(changed, error=True)
+        return 1
+    try:
+        code = run(command) if run is not None else subprocess.run(command, check=False).returncode
+    finally:
+        updating.end(paths)  # apt has finished, well or not: the service may start again
     if code != 0:
         _say(tr("L'installazione non è riuscita (codice {code}). Kira è rimasta com'era.", code=code), error=True)
         return 1
@@ -322,7 +447,7 @@ def _linux(package: Path, ask: Callable[[str], str] | None, paths: Paths,
     return 0
 
 
-def _windows(package: Path, ask: Callable[[str], str] | None, paths: Paths,
+def _windows(package: Path, digest: str, ask: Callable[[str], str] | None, paths: Paths,
              start_installer: Callable[[Path], None] | None, stop: Callable[[Paths], str] | None) -> int:
     if ask is None and not interactive():
         _say(tr("Per installarlo avvia il programma di installazione verificato:"))
@@ -337,11 +462,22 @@ def _windows(package: Path, ask: Callable[[str], str] | None, paths: Paths,
     if refused:
         _say(refused, error=True)
         return 1
+    changed = _unchanged(package, digest)
+    if changed:
+        updating.end(paths)
+        _say(changed, error=True)
+        return 1
     try:
-        (start_installer or _releases().start_windows_installer)(package)
+        installer = (start_installer or _releases().start_windows_installer)(package)
     except OSError as error:
+        updating.end(paths)
         _say(tr("L'installazione non è riuscita: {error}", error=type(error).__name__), error=True)
         return 1
+    # The installer holds the mark from now on: it ends when the installer has finished.
+    if isinstance(installer, int) and installer > 0:
+        updating.begin(paths, installer)
+    else:
+        updating.end(paths)
     _say(tr("Il programma di installazione aggiorna {product}: quando ha finito, riapri Kira Terminal.",
             product=product()))
     return 0

@@ -224,3 +224,24 @@ async def test_the_windows_features_answer_desktop_only_in_kira_terminal_alone(c
     assert not any(hello["capabilities"][name] for name in (
         "ambient_spotlight", "embedded_browser", "image_editor", "interactive_canvas"))
     assert "studio_m1" not in hello["capabilities"]
+
+
+@pytest.mark.parametrize("window", [True, False])
+async def test_studio_is_offered_only_where_the_window_is(chat, monkeypatch, window) -> None:
+    """Studio draws with Qt: in Kira Terminal alone it is never attached (even once it is offered)."""
+    from kira.domain import edition as editions
+
+    service, _backend, session = chat
+    attached: list[str] = []
+
+    def record(session, project, run_id, cancel, mode, options):
+        attached.append(run_id)
+        return options
+
+    monkeypatch.setattr(editions, "window_available", lambda: window)
+    monkeypatch.setattr(service.studio, "attach", record)
+    run = (await service.dispatch("run.start", {
+        "session_id": session["id"], "prompt": "Crea un file di esempio", "request_id": str(uuid4()),
+        "mode": "execute"}))["run"]
+    await _finished(service, run["id"])
+    assert attached == ([run["id"]] if window else [])

@@ -159,6 +159,12 @@ SHUTDOWN_ORIGINS = {
 }
 
 
+#: The kinds a client may say it is (client.identify).
+CLIENT_KINDS = ("window", "terminal")
+#: service.shutdown from «kira update» while a window of Kira Desktop is connected.
+WINDOW_OPEN = "WINDOW_OPEN"
+
+
 def shutdown_origin(value: object) -> str:
     """The log's name for who asked to stop; anything else is another program."""
     return SHUTDOWN_ORIGINS.get(value, "another program") if isinstance(value, str) else "another program"
@@ -258,6 +264,8 @@ class Client:
         self.browser_requests: dict[str, Json] = {}
         self.ready = asyncio.Event()
         self.closed = False
+        #: What the client said it is (client.identify): "window", "terminal" or "" (not said).
+        self.kind = ""
 
     def send(self, message: Json) -> None:
         if self.closed:
@@ -862,6 +870,18 @@ class Service:
                     })
                     delivered += 1
             return {"delivered": delivered, "payload": payload}
+        if method == "client.identify":
+            # Who is connected, by kind: «kira update» does not stop a service that a window uses.
+            fields(params, {"kind"})
+            kind = params.get("kind")
+            if kind not in CLIENT_KINDS:
+                raise KiraError("INVALID_ARGUMENT", "kind must be window or terminal")
+            if subscriber is not None:
+                subscriber.kind = kind
+            return {"kind": kind}
+        if method == "service.clients":
+            fields(params, set())
+            return {"clients": self._clients_by_kind(subscriber)}
         if method == "hello":
             fields(params, set())
             return {"version": IPC_VERSION, "app_version": __version__,
@@ -1650,6 +1670,10 @@ class Service:
             # Who asked, from a fixed list: never a title, a path or other text of the user.
             mode = "stop the work" if stop_work else "when the work is done" if when_done else "if idle"
             service_log(f"stop requested ({mode}) by {shutdown_origin(params.get('origin'))}")
+            if params.get("origin") == "update" and self._clients_by_kind(subscriber).get("window"):
+                # The window updates Kira itself and would start this service again meanwhile.
+                raise KiraError(WINDOW_OPEN, "Kira Desktop is open: update it from its window, or close it "
+                                             "and try again")
             if when_done:
                 return await self._drain()
             # Without stop_work, work in progress refuses the stop (the installer and
@@ -1678,6 +1702,14 @@ class Service:
                     "message": "Provider or browser cleanup is unconfirmed for these projects; "
                                "it is checked again when the service starts"}
         raise KiraError("METHOD_NOT_FOUND", "Unknown IPC method")
+
+    def _clients_by_kind(self, asking: Client | None = None) -> dict[str, int]:
+        """The other connected clients that said what they are, by kind."""
+        counts = {kind: 0 for kind in CLIENT_KINDS}
+        for client in list(self.clients):
+            if client is not asking and not client.closed and client.kind in counts:
+                counts[client.kind] += 1
+        return counts
 
     def _previous_stop(self) -> tuple[Json | None, str | None]:
         """The record of the previous stop, and why this start is an automatic restart (or None)."""

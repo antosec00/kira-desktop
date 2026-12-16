@@ -15,6 +15,7 @@ from typing import Any
 
 from kira import __version__
 from kira.client import Client, ensure_service, other_installation, running_installed_package
+from kira.domain.updating import CODE as UPDATING, refuse_while_updating
 from kira.domain.contracts import KiraError
 from kira.domain.edition import DESKTOP_ONLY_CODE, SYSTEMD_UNIT, installed_launcher, is_terminal
 from kira.domain.paths import Paths
@@ -89,7 +90,9 @@ async def start_service(paths: Paths) -> str:
 
     Returns what the person must know about it: an idle service of another version that
     was stopped and replaced (the window does the same, but the terminal says it).
+    While an update holds the profile nothing is started (KiraError UPDATING).
     """
+    refuse_while_updating(paths)
     if not installed_unit_applies():
         before = await _reachable(paths)
         await ensure_service(paths)
@@ -163,6 +166,8 @@ class Connection:
             self.hello = await asyncio.wait_for(
                 client.connect(same_installation=not installed_unit_applies()), 15)
         except KiraError as exc:
+            if exc.code == UPDATING:
+                raise ServiceProblem(str(exc)) from exc
             if exc.code == "VERSION_MISMATCH":
                 found = await _reachable(self.paths) or {}
                 if found.get("app_version") == __version__ and other_installation(found):
@@ -173,6 +178,8 @@ class Connection:
         except (OSError, ConnectionError, TimeoutError, ValueError) as exc:
             raise ServiceProblem(unreachable_text(self.paths)) from exc
         self.client = client
+        with contextlib.suppress(KiraError):
+            await client.request("client.identify", {"kind": "terminal"})
         await self.request("settings.get")
         return self.hello
 

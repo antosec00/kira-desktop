@@ -15,8 +15,9 @@ from typing import Any
 from kira import __version__
 from kira.domain import ipc
 from kira.domain.contracts import IPC_VERSION, MAX_FRAME_BYTES, KiraError
-from kira.domain.edition import SYSTEMD_UNIT, installation
+from kira.domain.edition import EDITION_FILE, SYSTEMD_UNIT, installation, read_edition_file
 from kira.domain.paths import Paths
+from kira.domain.updating import refuse_while_updating
 
 START_POLLS = 100
 START_POLL_SECONDS = 0.1
@@ -174,13 +175,32 @@ class Client:
         await self.close()
 
 
-async def _stop_idle_mismatched_service(paths: Paths, mismatch: KiraError) -> bool:
-    """Ask a running service of another app_version to stop if idle; preserve BUSY work."""
+def _still_installed(hello: dict) -> bool:
+    """Whether the Kira that started this service is still in its folder (not a leftover)."""
+    root = Path(str(hello.get("root") or ""))
+    if not hello.get("root") or not root.is_dir():
+        return False
+    written = read_edition_file(root)
+    return not (root / EDITION_FILE).exists() or written == hello.get("edition")
+
+
+async def _stop_idle_mismatched_service(paths: Paths, mismatch: KiraError, *,
+                                        spare_other_editions: bool = False) -> bool:
+    """Ask a running service of another app_version to stop if idle; preserve BUSY work.
+
+    With ``spare_other_editions`` (the window) a service of the other edition is stopped only
+    when its Kira is no longer installed: a window left open after switching to Kira Terminal
+    must not stop Kira Terminal's service each time it reconnects.
+    """
     client = Client(paths)
     try:
-        await client.connect(same_version=False)
+        hello = await client.connect(same_version=False)
     except (OSError, ConnectionError, asyncio.TimeoutError):
         return True
+    if spare_other_editions and hello.get("edition") not in (None, installation().edition) \
+            and _still_installed(hello):
+        await client.close()
+        raise mismatch
     try:
         await client.request("service.shutdown", timeout=5)
     except KiraError as exc:
@@ -252,10 +272,16 @@ def absolute_search_path(value: str) -> str:
                            for entry in value.split(os.pathsep) if entry)
 
 
-async def ensure_service(paths: Paths | None = None) -> None:
-    """Start the installed systemd unit or a detached background service, then verify hello."""
+async def ensure_service(paths: Paths | None = None, *, spare_other_editions: bool = False) -> None:
+    """Start the installed systemd unit or a detached background service, then verify hello.
+
+    While an update holds the profile (:mod:`kira.domain.updating`) nothing is started:
+    KiraError UPDATING says so, and the caller tries again later. ``spare_other_editions``:
+    see :func:`_stop_idle_mismatched_service`.
+    """
     paths = paths or Paths.from_env()
     paths.ensure()
+    refuse_while_updating(paths)
 
     replaced_idle = False
 
@@ -268,7 +294,8 @@ async def ensure_service(paths: Paths | None = None) -> None:
         except KiraError as exc:
             if allow_idle_replace and exc.code == "VERSION_MISMATCH":
                 await client.close()
-                replaced_idle = await _stop_idle_mismatched_service(paths, exc)
+                replaced_idle = await _stop_idle_mismatched_service(
+                    paths, exc, spare_other_editions=spare_other_editions)
                 return False
             raise
         except (OSError, ConnectionError, asyncio.TimeoutError):

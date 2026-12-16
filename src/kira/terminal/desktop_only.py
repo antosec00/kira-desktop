@@ -9,6 +9,11 @@ error trace. Nothing here imports Qt.
 
 from __future__ import annotations
 
+import os
+import sys
+from collections.abc import Mapping
+from pathlib import Path
+
 from kira.ui.text import tr
 
 
@@ -42,3 +47,38 @@ def service_refusal_text() -> str:
     """A request the service refused because it needs the window (kira.domain.edition.DESKTOP_ONLY_CODE)."""
     return tr("C’è solo in Kira Desktop: questa è Kira Terminal da sola, senza finestra né browser. {hint}",
               hint=switch_hint())
+
+
+def forget_desktop_autostart(*, environ: Mapping[str, str] | None = None, home: Path | None = None,
+                             installed_terminal: bool | None = None, platform: str = sys.platform) -> bool:
+    """Remove the «start with the computer» entry Kira Desktop left after the switch; True if removed.
+
+    Only on Linux, only Kira Terminal alone installed on the default profile, only Kira
+    Desktop's own entry (``/usr/bin/kira-desktop --background``) and only once that command
+    is gone: an entry the person wrote, or one whose program is still installed, stays.
+    """
+    from kira.domain import edition as editions
+    from kira.ui.autostart import BACKGROUND, DEB_COMMAND, LinuxAutostartFile
+
+    environ = os.environ if environ is None else environ
+    if installed_terminal is None:
+        current = editions.installation()
+        installed_terminal = current.installed and current.edition == editions.TERMINAL
+    if not platform.startswith("linux") or not installed_terminal or environ.get("KIRA_HOME") \
+            or Path(DEB_COMMAND).exists():
+        return False
+    entry = LinuxAutostartFile(environ, home)
+    try:
+        if entry.path.is_symlink() or not entry.path.is_file():
+            return False
+        lines = entry.path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return False
+    commands = [line[len("Exec="):].strip() for line in lines if line.startswith("Exec=")]
+    if commands != [f"{DEB_COMMAND} {BACKGROUND}"] or "Name=Kira Desktop" not in lines:
+        return False
+    try:
+        entry.path.unlink()
+    except OSError:
+        return False
+    return True

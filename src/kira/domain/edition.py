@@ -22,6 +22,7 @@ import functools
 import importlib.util
 import os
 import re
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -88,15 +89,28 @@ def _locate(package_dir: Path) -> tuple[Path, bool, Path | None]:
 
 
 def read_edition_file(root: Path) -> str:
-    """The word in ``root/edition``, or "" when the file is missing or says something else."""
+    """The word in ``root/edition``, or "" when the file is missing or says something else.
+
+    Only a regular file is read, never waiting: a FIFO, a device or a folder counts as
+    missing, and so does a symbolic link where the system can refuse it. A byte order mark
+    (a file written by Windows PowerShell 5) is ignored.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
-        with (root / EDITION_FILE).open("rb") as handle:
-            raw = handle.read(_MAX_FILE_BYTES + 1)
+        descriptor = os.open(root / EDITION_FILE, flags)
     except OSError:
         return ""
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            return ""
+        raw = os.read(descriptor, _MAX_FILE_BYTES + 1)
+    except OSError:
+        return ""
+    finally:
+        os.close(descriptor)
     if len(raw) > _MAX_FILE_BYTES:
         return ""
-    word = raw.decode("utf-8", "replace").strip().lower()
+    word = raw.decode("utf-8", "replace").lstrip("\ufeff").strip().lower()
     return word if word in EDITIONS else ""
 
 

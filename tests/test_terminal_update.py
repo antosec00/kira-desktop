@@ -6,6 +6,7 @@ a key made for the test; apt, sudo and the installer are never run.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import sys
@@ -36,7 +37,7 @@ def newer() -> str:
 def every_file(version: str) -> list[str]:
     return ["kira-desktop_ubuntu24.04_amd64.deb", "kira-desktop_ubuntu26.04_amd64.deb",
             "kira-desktop_windows_amd64_setup.exe", "kira-terminal_ubuntu24.04_amd64.deb",
-            "kira-terminal_ubuntu26.04_amd64.deb", f"kira-terminal_{version}_windows_amd64_setup.exe"]
+            "kira-terminal_ubuntu26.04_amd64.deb", "kira-terminal_windows_amd64_setup.exe"]
 
 
 def test_each_edition_takes_only_its_own_file():
@@ -50,7 +51,7 @@ def test_each_edition_takes_only_its_own_file():
         (DESKTOP, "windows"): "kira-desktop_windows_amd64_setup.exe",
         (TERMINAL, "24.04"): "kira-terminal_ubuntu24.04_amd64.deb",
         (TERMINAL, "26.04"): "kira-terminal_ubuntu26.04_amd64.deb",
-        (TERMINAL, "windows"): f"kira-terminal_{version}_windows_amd64_setup.exe",
+        (TERMINAL, "windows"): "kira-terminal_windows_amd64_setup.exe",
     }
     for system in SYSTEMS:
         assert all(name.startswith("kira-desktop_") for name in asset_names(system, DESKTOP, version))
@@ -62,9 +63,10 @@ def test_each_edition_takes_only_its_own_file():
                                                          if name.startswith("kira-terminal_")}}
         assert release_asset(only_desktop, system, TERMINAL) == ""
         assert release_asset(only_terminal, system, DESKTOP) == ""
-    # The Terminal installer for Windows is also accepted without its version, like the Desktop one.
-    plain = {"version": version, "assets": {"kira-terminal_windows_amd64_setup.exe": {}}}
-    assert release_asset(plain, "windows", TERMINAL) == "kira-terminal_windows_amd64_setup.exe"
+    # Only the names published: an installer named with its version is not taken, for either edition.
+    for edition, name in ((TERMINAL, f"kira-terminal_{version}_windows_amd64_setup.exe"),
+                          (DESKTOP, f"kira-desktop_{version}_windows_amd64_setup.exe")):
+        assert release_asset({"version": version, "assets": {name: {}}}, "windows", edition) == ""
     assert asset_names("22.04", TERMINAL, version) == () and asset_names("22.04", DESKTOP, version) == ()
 
 
@@ -141,6 +143,7 @@ def terminal(tmp_path, monkeypatch):
     monkeypatch.setattr(update, "edition", lambda: TERMINAL)
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(update.shutil, "which", lambda name: "/usr/bin/sudo")
+    monkeypatch.setattr(update, "as_root", lambda: False)
     paths = Paths.from_env()
     paths.ensure()
     return paths
@@ -223,8 +226,9 @@ def test_a_file_that_fails_its_checks_is_never_installed(signer, terminal, monke
 def test_windows_starts_the_verified_installer_after_a_confirmation(signer, terminal, monkeypatch, capsys):
     monkeypatch.setattr(releases, "ubuntu_version", lambda: "windows")
     monkeypatch.setattr(sys, "platform", "win32")
-    name = f"kira-terminal_{newer()}_windows_amd64_setup.exe"
-    files = signed_files(signer, {name: b"installer", "kira-desktop_windows_amd64_setup.exe": b"other"})
+    files = signed_files(signer, {"kira-terminal_windows_amd64_setup.exe": b"installer",
+                                  "kira-desktop_windows_amd64_setup.exe": b"other"})
+    name = f"kira-terminal_{newer()}_windows_amd64_setup.exe"  # kept with its version, like Kira Desktop's
     started: list[Path] = []
     with ReleaseServer(files, version=newer()) as server:
         monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
@@ -303,3 +307,262 @@ def test_kira_update_is_a_command_of_both_names(monkeypatch):
     assert cli.main(["update"], entry="terminal") == 0
     assert cli.main(["aggiorna"], entry="desktop") == 0
     assert called == [True, True]
+
+
+# ------------------------------------------------------------------- «Kira si sta aggiornando»
+def test_while_apt_runs_no_client_starts_the_service_again(signer, terminal, monkeypatch, capsys):
+    """From the stop to the end of apt: neither a second «kira» (another process) nor the window starts it."""
+    import asyncio
+    import os
+    import subprocess
+
+    from kira.client import ensure_service
+    from kira.domain import updating
+    from kira.domain.contracts import KiraError
+    from kira.terminal import connection as connection_module
+    from kira.terminal.connection import start_service
+
+    files = signed_files(signer, {"kira-terminal_ubuntu24.04_amd64.deb": b"package"})
+    seen: dict[str, object] = {}
+
+    def apt(command):
+        seen["active"] = updating.active(terminal)
+        # A second «kira», in its own process, as a person would type it in another terminal.
+        second = subprocess.run([sys.executable, "-m", "kira", "rpc", "hello"], env=dict(os.environ),
+                                capture_output=True, text=True, timeout=60, cwd=terminal.state)
+        seen["second"] = (second.returncode, second.stdout + second.stderr)
+        # The window's way (ensure_service) and the terminal's way (start_service), in this process.
+        for name, start in (("window", ensure_service), ("terminal", start_service)):
+            try:
+                asyncio.run(start(terminal))
+                seen[name] = "started"
+            except KiraError as error:
+                seen[name] = error.code
+        # Installed on Linux, `kira` starts the systemd unit: not while apt runs either.
+        with monkeypatch.context() as installed:
+            installed.setattr(connection_module, "installed_unit_applies", lambda: True)
+            installed.setattr(connection_module.asyncio, "create_subprocess_exec",
+                              lambda *argv, **kwargs: pytest.fail(f"started {argv}"))
+            try:
+                asyncio.run(start_service(terminal))
+                seen["unit"] = "started"
+            except KiraError as error:
+                seen["unit"] = error.code
+        return 0
+
+    with ReleaseServer(files, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        assert update.main(ask=lambda question: "s", paths=terminal, run=apt, stop=lambda paths: "") == 0
+    assert seen["active"] is True and seen["window"] == seen["terminal"] == seen["unit"] == updating.CODE
+    code, output = seen["second"]
+    assert code != 0 and updating.CODE in output and "si sta aggiornando" in output
+    assert not terminal.socket.exists()  # nobody started a service
+    # apt has finished: the mark is gone, also after a failed apt or a refused stop.
+    assert not updating.active(terminal) and not (terminal.state / updating.FILE).exists()
+    with ReleaseServer(files, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        assert update.main(ask=lambda question: "s", paths=terminal, run=lambda command: 100,
+                           stop=lambda paths: "") == 1
+        assert not updating.active(terminal)
+        assert update.main(ask=lambda question: "s", paths=terminal, run=lambda command: pytest.fail("ran"),
+                           stop=lambda paths: "Kira sta lavorando") == 1
+        assert not updating.active(terminal)
+
+
+def test_the_updating_mark_never_stays_behind(tmp_path, monkeypatch):
+    import subprocess
+
+    from kira.domain import updating
+
+    paths = Paths(*(tmp_path / part for part in ("config", "data", "state", "run")))
+    paths.state.mkdir(parents=True)
+    updating.begin(paths)
+    assert updating.active(paths)
+    with pytest.raises(Exception) as refused:
+        updating.refuse_while_updating(paths)
+    assert getattr(refused.value, "code", "") == updating.CODE
+    # Past its time limit.
+    assert not updating.active(paths, now=__import__("time").time() + updating.MAX_SECONDS + 1)
+    # Held by a process that has ended.
+    ended = subprocess.Popen([sys.executable, "-c", "pass"])
+    ended.wait(timeout=30)
+    updating.begin(paths, ended.pid)
+    assert not updating.active(paths) and not (paths.state / updating.FILE).exists()
+    # Unreadable or tampered marks count as none.
+    (paths.state / updating.FILE).write_text("not json", encoding="utf-8")
+    assert not updating.active(paths)
+    updating.end(paths)
+
+
+def test_kira_desktop_with_its_window_open_is_updated_from_the_window(signer, terminal, monkeypatch, capsys):
+    monkeypatch.setattr(update, "edition", lambda: DESKTOP)
+    files = signed_files(signer, {"kira-desktop_ubuntu24.04_amd64.deb": b"package"})
+    with ReleaseServer(files, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        assert update.main(ask=lambda question: pytest.fail("asked"), paths=terminal,
+                           run=lambda command: pytest.fail("ran"), stop=lambda paths: pytest.fail("stopped"),
+                           windows=lambda paths: 1) == 1
+    error = capsys.readouterr().err
+    assert "Kira Desktop è aperta" in error and "Impostazioni → Dati locali → Aggiornamenti" in error
+    assert server.requests == []  # nothing downloaded
+    # A window that connects after the check: the service refuses the stop, nothing is installed.
+    with ReleaseServer(files, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        assert update.main(ask=lambda question: "s", paths=terminal, run=lambda command: pytest.fail("ran"),
+                           stop=lambda paths: update.window_open_text(), windows=lambda paths: 0) == 1
+    assert "Kira Desktop è aperta" in capsys.readouterr().err
+
+
+async def test_the_service_refuses_kira_update_while_a_window_is_connected(tmp_path):
+    from kira.client import Client
+    from kira.domain.contracts import KiraError
+    from kira.service.server import Service
+
+    paths = Paths(*(tmp_path / part for part in ("config", "data", "state", "run")))
+    service = Service(paths)
+    await service.start()
+    window, terminal_client, updater = Client(paths), Client(paths), Client(paths)
+    try:
+        for client in (window, terminal_client, updater):
+            await client.connect()
+        await window.request("client.identify", {"kind": "window"})
+        await terminal_client.request("client.identify", {"kind": "terminal"})
+        assert (await updater.request("service.clients"))["clients"] == {"window": 1, "terminal": 1}
+        with pytest.raises(KiraError) as refused:
+            await updater.request("service.shutdown", {"origin": "update"})
+        assert refused.value.code == "WINDOW_OPEN" and not service.stopping.is_set()
+        with pytest.raises(KiraError):
+            await updater.request("client.identify", {"kind": "browser"})
+        # With only terminals connected, the update may stop it.
+        await window.close()
+        for _ in range(100):
+            if (await updater.request("service.clients"))["clients"]["window"] == 0:
+                break
+            await asyncio.sleep(0.02)
+        assert (await updater.request("service.shutdown", {"origin": "update"}))["stopping"] is True
+    finally:
+        for client in (window, terminal_client, updater):
+            await client.close()
+        await service.close()
+
+
+# ------------------------------------------------------------------------------ details
+def test_as_root_without_sudo_apt_runs_without_sudo(signer, terminal, monkeypatch, capsys):
+    monkeypatch.setattr(update, "as_root", lambda: True)
+    monkeypatch.setattr(update.shutil, "which", lambda name: None)  # a container: no sudo
+    files = signed_files(signer, {"kira-terminal_ubuntu24.04_amd64.deb": b"package"})
+    ran = []
+    with ReleaseServer(files, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        assert update.main(ask=lambda question: "s", paths=terminal, run=lambda command: ran.append(command) or 0,
+                           stop=lambda paths: "") == 0
+    package = terminal.data / "updates" / f"kira-terminal_{newer()}_ubuntu24.04_amd64.deb"
+    assert ran == [["apt", "install", "--no-remove", str(package)]]
+    out = capsys.readouterr().out
+    assert f"\n  apt install --no-remove {package}" in out and "sudo apt" not in out and "password" not in out
+
+
+def test_sudo_asks_for_the_persons_own_password(signer, terminal, monkeypatch, capsys):
+    files = signed_files(signer, {"kira-terminal_ubuntu24.04_amd64.deb": b"package"})
+    with ReleaseServer(files, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        update.main(ask=lambda question: "n", paths=terminal, run=lambda command: 0, stop=lambda paths: "")
+    out = capsys.readouterr().out
+    assert "ti chiede la password del tuo utente" in out and "amministratore" not in out
+
+
+def test_the_verified_file_is_checked_again_right_before_apt(signer, terminal, monkeypatch, capsys):
+    from kira.domain import updating
+
+    updates_folder = terminal.data / "updates"
+    updates_folder.mkdir(parents=True, mode=0o755)
+    updates_folder.chmod(0o755)
+    files = signed_files(signer, {"kira-terminal_ubuntu24.04_amd64.deb": b"package"})
+    package = updates_folder / f"kira-terminal_{newer()}_ubuntu24.04_amd64.deb"
+
+    def tamper(paths):
+        package.write_bytes(b"something else")  # while the person was reading the question
+        return ""
+
+    with ReleaseServer(files, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        assert update.main(ask=lambda question: "s", paths=terminal, run=lambda command: pytest.fail("ran"),
+                           stop=tamper) == 1
+    assert "è cambiato" in capsys.readouterr().err and not updating.active(terminal)
+    # The folder of the downloads is private even though it existed, and no partial file stays.
+    assert updates_folder.stat().st_mode & 0o777 == 0o700
+    assert not list(updates_folder.glob("*.part")) and not list(updates_folder.glob(".*.part"))
+
+
+def test_two_downloads_never_write_into_the_same_partial_file(signer, terminal, monkeypatch):
+    names = []
+    real_open = releases.os.open
+
+    def record(path, flags, *args):
+        if str(path).endswith(".part"):
+            names.append(Path(path).name)
+            assert flags & releases.os.O_EXCL and flags & getattr(releases.os, "O_NOFOLLOW", 0) == getattr(
+                releases.os, "O_NOFOLLOW", 0)
+        return real_open(path, flags, *args)
+
+    monkeypatch.setattr(releases.os, "open", record)
+    files = signed_files(signer, {"kira-terminal_ubuntu24.04_amd64.deb": b"package"})
+    with ReleaseServer(files, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        for _ in range(2):
+            assert update.main(ask=lambda question: "n", paths=terminal) == 0
+    assert len(names) == 2 and names[0] != names[1]
+
+
+def test_a_release_without_this_editions_file_is_not_announced(signer, terminal, monkeypatch):
+    monkeypatch.delenv("KIRA_NETWORK")
+    files = signed_files(signer, {"kira-desktop_ubuntu24.04_amd64.deb": b"the other edition"})
+    with ReleaseServer(files, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        assert asyncio.run(update.startup_notice(terminal)) == ""
+        text, level = update.command_text(terminal, "")
+    assert level == "info" and newer() not in text
+    # The same release, for Kira Desktop: announced.
+    monkeypatch.setattr(update, "edition", lambda: DESKTOP)
+    (terminal.state / update.STATE_FILE).unlink()
+    with ReleaseServer(files, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        assert newer() in asyncio.run(update.startup_notice(terminal))
+
+
+def test_the_edition_filter_alone_never_offers_the_other_editions_file():
+    version = newer()
+    for system in SYSTEMS:
+        for edition, other in ((DESKTOP, "kira-terminal_"), (TERMINAL, "kira-desktop_")):
+            # Even if the tables named a file of the other edition, it is left out.
+            assert not any(name.startswith(other) for name in asset_names(system, edition, version))
+    tables = dict(releases.TERMINAL_ASSETS)
+    try:
+        releases.TERMINAL_ASSETS["24.04"] = ("kira-desktop_ubuntu24.04_amd64.deb",)
+        assert asset_names("24.04", TERMINAL, version) == ()
+    finally:
+        releases.TERMINAL_ASSETS.clear()
+        releases.TERMINAL_ASSETS.update(tables)
+
+
+def test_leaving_kira_terminal_never_waits_for_a_network_that_does_not_answer(terminal, monkeypatch):
+    import time
+
+    monkeypatch.delenv("KIRA_NETWORK")
+    monkeypatch.setattr(update, "NOTICE_SECONDS", 0.3)
+    release = threading.Event()
+
+    def hanging() -> dict:
+        release.wait(30)  # a server that accepted and never answers
+        return {}
+
+    monkeypatch.setattr(update, "_quick_release", hanging)
+    started = time.monotonic()
+    try:
+        assert asyncio.run(update.startup_notice(terminal)) == ""
+        assert time.monotonic() - started < 5  # asyncio.run did not wait for the check
+        # Nor does the exit of the program: the check left behind is a daemon thread.
+        behind = [thread for thread in threading.enumerate() if thread.name == "kira-update-notice"]
+        assert behind and all(thread.daemon for thread in behind)
+    finally:
+        release.set()

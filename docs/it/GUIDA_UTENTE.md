@@ -241,7 +241,12 @@ di controllo (tranne a capo e tabulazione), e lo stesso fa con i messaggi
 d'errore (e i caratteri che cambiano la direzione del testo). Per avere i byte
 esatti a schermo passa da una pipe, per esempio
 `kira -p "richiesta" | cat`. Con `--json` i caratteri di controllo sono
-scritti come `\u…`: chi legge il JSON riceve gli stessi caratteri.
+scritti come `\u…`: chi legge il JSON riceve gli stessi caratteri. In una
+pipe o in un file Kira scrive sempre in UTF-8, anche su Windows (dove la
+codifica di sistema spesso è cp1252), e il JSON (`--json`, `kira rpc`,
+`kira doctor` e gli errori) è solo ASCII, con `\u…` per ogni altro carattere:
+arriva giusto qualunque codifica usi chi lo legge. Un carattere che la console
+non sa mostrare diventa «?», mai un errore.
 
 ### Kira Terminal da sola
 
@@ -250,7 +255,7 @@ server, in WSL senza sessione grafica o su un computer che usi via SSH. Su
 Ubuntu 24.04 e 26.04 è il pacchetto `kira-terminal`
 (`kira-terminal_ubuntu24.04_amd64.deb` o `kira-terminal_ubuntu26.04_amd64.deb`),
 su Windows il programma di installazione
-`kira-terminal_<versione>_windows_amd64_setup.exe`, per il tuo utente, con la
+`kira-terminal_windows_amd64_setup.exe`, per il tuo utente, con la
 voce **Kira Terminal** nel menu Start. Si apre con `kira`; il comando
 `kira-desktop` non c'è.
 
@@ -270,14 +275,19 @@ lo sa e non li propone; se li chiedi (per esempio `kira --finestra`,
 `kira spotlight`, `/spotlight` o `/editor`) risponde con una riga che dice che
 ci sono solo in Kira Desktop.
 
-Kira Desktop comprende anche Kira Terminal. Per passare da un'edizione
+Kira Desktop comprende anche Kira Terminal. Chiudi Kira (finestra e terminali)
+prima di cambiare edizione. Per passare da un'edizione
 all'altra installa l'altra: su Ubuntu i due pacchetti si escludono, quindi `apt`
 propone di togliere quello installato; su Windows usa il programma di
 installazione dell'altra edizione. Profilo, progetti, chat e accessi restano,
 perché stanno nella tua cartella dei dati e non in quella del programma. Se il
 servizio dell'edizione di prima è ancora acceso e non lavora, Kira lo ferma e
 avvia il suo; se sta lavorando, Kira lo dice: quando ha finito, fermalo con
-`kira stop-service`.
+`kira stop-service`. Su Ubuntu, se in Kira Desktop era acceso **Avvia Kira
+all'accensione, vicino all'orologio**, al primo avvio Kira Terminal toglie la voce rimasta
+(`~/.config/autostart/kira-desktop.desktop`), che non avvierebbe più nulla;
+una voce scritta da te resta. Per toglierla a mano:
+`rm ~/.config/autostart/kira-desktop.desktop`.
 
 **Aggiornare.** All'avvio Kira Terminal controlla, al massimo una volta al
 giorno, se c'è una versione nuova e lo dice con una riga; segue l'impostazione
@@ -286,11 +296,17 @@ saltata nella finestra non viene annunciata. `/aggiorna` controlla subito;
 `/aggiorna spento` e `/aggiorna acceso` spengono o riaccendono il controllo.
 `kira update` scarica il file della tua edizione e del tuo sistema e ne
 verifica firma e impronta: se la verifica non riesce non installa nulla. Su
-Ubuntu mostra il comando esatto (`sudo apt install --no-remove <file>`) e lo
-esegue solo dopo la tua conferma, dopo aver fermato il servizio se non lavora;
-senza un terminale interattivo o senza `sudo` stampa solo i comandi da
-eseguire. Su Windows, dopo la conferma, avvia il programma di installazione
-verificato. `kira update` vale anche per Kira Desktop.
+Ubuntu mostra il comando esatto (`sudo apt install --no-remove <file>`, che ti
+chiede la password del tuo utente; da root `apt install --no-remove <file>`) e
+lo esegue solo dopo la tua conferma, dopo aver fermato il servizio se non
+lavora e controllato di nuovo l'impronta del file; senza un terminale
+interattivo o senza `sudo` stampa solo i comandi da eseguire. Su Windows, dopo
+la conferma, avvia il programma di installazione verificato. Mentre `apt` o il
+programma di installazione lavorano, nessuna finestra e nessun `kira` riaccende
+il servizio: rispondono «Kira si sta aggiornando: riprova tra poco.».
+`kira update` vale anche per Kira Desktop; se la finestra è aperta non installa
+e ti chiede di aggiornare dalla finestra (**Impostazioni → Dati locali →
+Aggiornamenti**) oppure di chiuderla e riprovare.
 
 ### Scegliere i provider al primo avvio
 

@@ -6,6 +6,7 @@ service answers are synthetic.
 """
 
 import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from PySide6.QtCore import QCoreApplication, QEvent, QObject
 
 from kira import __version__
+from kira.domain import updating
 from kira.domain.paths import Paths
 from kira.ui import releases as releases_module
 from kira.ui import updates as updates_module
@@ -383,8 +385,11 @@ def test_a_busy_service_stops_the_update_before_anything_changes(flow):
     assert updates.state == "updating"
     answer(requests, "database.backup", {"path": "/synthetic/backup.sqlite3"})
     assert flow["held"] == [True]
+    # Every other client of the profile (another window, a «kira») waits too.
+    assert updating.active(flow["workspace"].paths)
     answer(requests, "service.shutdown", error={"code": "BUSY", "message": "Active runs must finish"})
     assert updates.state == "failed" and flow["held"] == [True, False]
+    assert not updating.active(flow["workspace"].paths)
     assert {step["key"]: step["status"] for step in updates.steps}["stop"] == "failed"
     assert not flow["launched"] and updates.canInstall
 
@@ -404,6 +409,7 @@ def test_the_password_prompt_installs_and_restarts(flow, monkeypatch):
     answer(requests, "service.shutdown", {"stopping": True})
     assert calls == [["pkexec", "apt-get", "install", "-y", "--no-remove", str(flow["package"])]]
     assert flow["launched"] == ["/usr/bin/kira-desktop"] and flow["exits"] == [0]
+    assert not updating.active(flow["workspace"].paths)
 
 
 def test_without_a_password_prompt_kira_shows_the_command(flow, monkeypatch):
@@ -415,9 +421,10 @@ def test_without_a_password_prompt_kira_shows_the_command(flow, monkeypatch):
     answer(requests, "service.shutdown", {"stopping": True})
     assert updates.state == "manual"
     assert updates.manualCommand == f"sudo apt install --no-remove {flow['package']}"
-    assert not flow["launched"]
+    assert not flow["launched"] and updating.active(flow["workspace"].paths)
     updates.resume()
     assert updates.state == "available" and flow["held"][-1] is False and flow["recovered"]
+    assert not updating.active(flow["workspace"].paths)
 
 
 def test_a_failed_install_brings_the_installed_service_back(flow, monkeypatch):
@@ -431,11 +438,14 @@ def test_a_failed_install_brings_the_installed_service_back(flow, monkeypatch):
     answer(requests, "service.shutdown", {"stopping": True})
     assert updates.state == "failed" and "E: broken" in updates.message
     assert flow["held"] == [True, False] and not flow["launched"]
+    assert not updating.active(flow["workspace"].paths)
 
 
 def test_windows_hands_the_update_to_the_installer_and_closes(flow, monkeypatch):
     started = []
-    monkeypatch.setattr(releases_module, "start_windows_installer", lambda package: started.append(package))
+    installer = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    monkeypatch.setattr(releases_module, "start_windows_installer",
+                        lambda package: started.append(package) or installer.pid)
     updates, requests = flow["updates"], flow["requests"]
     updates.check()
     updates.install()
@@ -449,6 +459,17 @@ def test_windows_hands_the_update_to_the_installer_and_closes(flow, monkeypatch)
     # and starts the new Kira itself.
     assert started == [flow["package"]] and flow["exits"] == [0] and not flow["launched"]
     assert {step["key"]: step["status"] for step in updates.steps}["install"] == "done"
+    # The installer holds «updating» while it runs; once it has ended, nothing is held. (Its
+    # start time was read as on Windows here, so the mark is written again as on this system.)
+    try:
+        mark = json.loads((flow["workspace"].paths.state / updating.FILE).read_text(encoding="utf-8"))
+        assert mark["pid"] == installer.pid
+        updating.begin(flow["workspace"].paths, installer.pid)
+        assert updating.active(flow["workspace"].paths)
+    finally:
+        installer.kill()
+        installer.wait(timeout=10)
+    assert not updating.active(flow["workspace"].paths)
 
 
 def test_the_windows_installer_waits_for_this_kira(tmp_path):

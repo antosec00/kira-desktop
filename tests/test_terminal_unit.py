@@ -644,6 +644,25 @@ async def test_codex_without_an_account_is_said_before_the_first_message():
     assert Workspace.account_notice(workspace) == ""  # type: ignore[arg-type]
 
 
+async def test_signing_in_says_where_for_each_provider(monkeypatch):
+    """Never «from its program» for a provider that has none."""
+    from types import SimpleNamespace
+
+    said: list[str] = []
+    workspace = SimpleNamespace(say=lambda message, level="info": said.append(message),
+                                enabled={"deepseek_web", "openai_chatgpt", "google_cloud", "claude_code"})
+    ui = SimpleNamespace(workspace=workspace)
+    for alone in (True, False):
+        monkeypatch.setattr(commands, "window_available", lambda: not alone)
+        said.clear()
+        for backend in ("deepseek_web", "openai_chatgpt", "google_cloud"):
+            await commands.account(ui, backend)
+        assert all("programma" not in message for message in said)
+        assert all(("in Kira Desktop" if alone else "dalla finestra di Kira") in message for message in said)
+        await commands.account(ui, "claude_code")
+        assert "«claude»" in said[-1] and "suo programma" in said[-1]
+
+
 async def test_kira_terminal_alone_says_what_belongs_to_kira_desktop(monkeypatch, tmp_path):
     """The window's commands and texts: one sentence naming Kira Desktop, never «kira-desktop»."""
     from types import SimpleNamespace
@@ -661,8 +680,15 @@ async def test_kira_terminal_alone_says_what_belongs_to_kira_desktop(monkeypatch
         await commands.run(ui, "later", command, command)
         assert "solo in Kira Desktop" in said[-1][0] and command in said[-1][0]
     await commands.run(ui, "later", "/goal", "/goal")
-    assert said[-1][0] == "/goal non c’è ancora in Kira Terminal."
-    assert all("kira-desktop" not in message for message, _ in said)
+    assert said[-1][0] == "/goal c’è solo in Kira Desktop."
+    assert all("kira-desktop" not in message and "ancora" not in message for message, _ in said)
+    # In Kira Desktop's terminal: where it is, and no promise of a later version.
+    monkeypatch.setattr(editions, "edition", lambda: editions.DESKTOP)
+    monkeypatch.setattr(commands, "window_available", lambda: True)
+    await commands.run(ui, "later", "/goal", "/goal")
+    assert said[-1][0] == "/goal non c’è in Kira Terminal: c’è nella finestra di Kira Desktop."
+    monkeypatch.setattr(editions, "edition", lambda: editions.TERMINAL)
+    monkeypatch.setattr(commands, "window_available", editions.window_available)
     monkeypatch.setattr(update_module, "command_text", lambda paths, argument: ("aggiornata", "info"))
     await commands.run(ui, "update", "", "/aggiorna")
     assert said[-1] == ("aggiornata", "info")
@@ -675,4 +701,34 @@ async def test_kira_terminal_alone_says_what_belongs_to_kira_desktop(monkeypatch
     monkeypatch.setattr(editions, "edition", lambda: editions.DESKTOP)
     monkeypatch.setattr(editions, "_importable", lambda name: True)
     await commands.run(ui, "later", "/spotlight", "/spotlight")
-    assert "kira-desktop" in said[-1][0]  # Kira Desktop still points to its window
+    assert "finestra di Kira Desktop" in said[-1][0]  # Kira Desktop still points to its window
+
+
+def test_kira_terminal_alone_forgets_the_start_with_the_computer_kira_desktop_left(tmp_path, monkeypatch):
+    from kira.terminal.desktop_only import forget_desktop_autostart
+    from kira.ui import autostart
+
+    command = tmp_path / "usr-bin" / "kira-desktop"  # where Kira Desktop's .deb put its command
+    monkeypatch.setattr(autostart, "DEB_COMMAND", str(command))
+    environ = {"XDG_CONFIG_HOME": str(tmp_path / "config")}
+    entry = autostart.LinuxAutostartFile(environ)
+
+    def left(exec_line: str = f"{command} --background") -> None:
+        autostart.LinuxAutostartFile(environ).write(exec_line.split(" "))
+
+    def forget(**overrides) -> bool:
+        return forget_desktop_autostart(**{"environ": environ, "installed_terminal": True, "platform": "linux",
+                                           **overrides})
+
+    left()
+    command.parent.mkdir()
+    command.write_text("#!/bin/sh\n")
+    assert not forget() and entry.path.exists()  # Kira Desktop is still installed
+    command.unlink()
+    assert not forget(installed_terminal=False) and not forget(platform="win32")
+    assert not forget(environ={**environ, "KIRA_HOME": str(tmp_path / "p")})
+    assert entry.path.exists()
+    assert forget() and not entry.path.exists()
+    assert not forget()  # nothing left: nothing to do
+    left("/usr/local/bin/my-kira --background")  # an entry the person wrote stays
+    assert not forget() and entry.path.exists()

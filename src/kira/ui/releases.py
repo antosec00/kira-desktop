@@ -54,12 +54,12 @@ PACKAGE_ASSETS = {
     "26.04": "kira-desktop_ubuntu26.04_amd64.deb",
     "windows": "kira-desktop_windows_amd64_setup.exe",
 }
-#: Kira Terminal alone's files: the .deb by system; on Windows the installer with its version
-#: ({version}), or without it like Kira Desktop's.
+#: Kira Terminal alone's files, by system: the names published, without the version like
+#: Kira Desktop's (a name of a file not published is never accepted).
 TERMINAL_ASSETS = {
     "24.04": ("kira-terminal_ubuntu24.04_amd64.deb",),
     "26.04": ("kira-terminal_ubuntu26.04_amd64.deb",),
-    "windows": ("kira-terminal_{version}_windows_amd64_setup.exe", "kira-terminal_windows_amd64_setup.exe"),
+    "windows": ("kira-terminal_windows_amd64_setup.exe",),
 }
 #: The first part of every file name of an edition: a file of the other edition is never taken.
 EDITION_PREFIX = {DESKTOP: "kira-desktop_", TERMINAL: "kira-terminal_"}
@@ -492,18 +492,34 @@ def latest_release(client: httpx.Client) -> Json:
             "url": str(data.get("html_url") or f"https://github.com/{REPOSITORY}/releases"), "assets": assets}
 
 
+def private_folder(folder: Path) -> Path:
+    """``folder``, created if needed and made private (0700) also when it already existed."""
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if folder.is_symlink() or not folder.is_dir():
+        raise UpdateError(tr("La cartella degli aggiornamenti non è una cartella privata: non installo nulla."))
+    folder.chmod(0o700)
+    return folder
+
+
 def download(client: httpx.Client, url: str, limit: int, destination: Path | None = None) -> bytes:
-    """Stream at most limit bytes; a file destination is written privately and atomically."""
+    """Stream at most limit bytes; a file destination is written privately and atomically.
+
+    The partial file has a name of its own (two downloads never write into one another) and
+    is created new, never through a link someone left there.
+    """
     received = bytearray()
-    temporary = destination.with_suffix(destination.suffix + ".part") if destination else None
+    temporary = None
+    if destination is not None:
+        private_folder(destination.parent)
+        temporary = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.part")
     with client.stream("GET", url) as response:
         if response.status_code >= 400:
             raise UpdateError(tr("Download non riuscito: HTTP {status}.", status=response.status_code))
         handle = None
         try:
             if temporary is not None:
-                temporary.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-                handle = os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb")
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+                handle = os.fdopen(os.open(temporary, flags, 0o600), "wb")
             size = 0
             for chunk in response.iter_bytes():
                 size += len(chunk)
@@ -513,12 +529,28 @@ def download(client: httpx.Client, url: str, limit: int, destination: Path | Non
                     handle.write(chunk)
                 else:
                     received.extend(chunk)
+        except BaseException:
+            if handle is not None:
+                handle.close()
+                handle = None
+                temporary.unlink(missing_ok=True)  # type: ignore[union-attr]
+            raise
         finally:
             if handle is not None:
                 handle.close()
     if temporary is not None and destination is not None:
         os.replace(temporary, destination)
     return bytes(received)
+
+
+def still_verified(package: Path, digest: str) -> None:
+    """Check the verified file again right before it is installed: it must not have changed."""
+    try:
+        same = package.is_file() and not package.is_symlink() and file_sha256(package) == digest
+    except OSError:
+        same = False
+    if not same:
+        raise UpdateError(tr("Il file verificato è cambiato prima dell'installazione: non installo nulla."))
 
 
 def asset_names(version_id: str, edition: str, version: str) -> tuple[str, ...]:
@@ -572,11 +604,13 @@ def windows_installer_command(package: Path, pid: int) -> list[str]:
     return [str(package), "/UPDATE", f"/WAITPID={pid}"]
 
 
-def start_windows_installer(package: Path) -> None:
+def start_windows_installer(package: Path) -> int:
+    """Start the verified installer, detached; its process identifier."""
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen(windows_installer_command(package, os.getpid()), stdin=subprocess.DEVNULL,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
-                     creationflags=flags)
+    process = subprocess.Popen(windows_installer_command(package, os.getpid()), stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+                               creationflags=flags)
+    return int(process.pid)
 
 
 def run(command: list[str], *, cwd: Path | None = None, timeout: int = 120) -> str:

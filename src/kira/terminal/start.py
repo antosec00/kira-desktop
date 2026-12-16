@@ -280,6 +280,9 @@ def main(*, continue_last: bool = False) -> int:
         sys.stderr.write(tr("Kira Terminal ha bisogno di un terminale. Da uno script usa: kira -p \"richiesta\" "
                             "(oppure: echo \"richiesta\" | kira -p).") + "\n")
         return 2
+    from kira.terminal.desktop_only import forget_desktop_autostart
+
+    forget_desktop_autostart()  # after switching from Kira Desktop: its entry would start nothing
     try:
         return asyncio.run(run_interactive(continue_last=continue_last))
     except KeyboardInterrupt:
