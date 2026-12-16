@@ -102,8 +102,8 @@ Uso:  curl -fsSL https://kiradesktop.com/install.sh | sh -s -- [opzioni]
   --help       questo aiuto
 
 Con Kira già installata tiene la tua edizione e la aggiorna: in un terminale passa
-a «kira update» (dalla 0.47.0); senza terminale o con --yes la aggiorna lo script,
-con la stessa verifica.' ;;
+a «kira update» (dalla 0.47.0); senza terminale, con --yes o da root la aggiorna
+lo script, con la stessa verifica.' ;;
       bad_option) fmt='Opzione sconosciuta: %s (vedi --help).' ;;
       two_editions) fmt='Scegli --terminal oppure --desktop, non tutte e due.' ;;
       template) fmt='Questo è lo stampo dello script, senza versione né impronte: usa quello della release.' ;;
@@ -181,8 +181,8 @@ Usage:  curl -fsSL https://kiradesktop.com/install.sh | sh -s -- [options]
   --help       this help
 
 With Kira already installed it keeps your edition and updates it: in a terminal it
-passes to "kira update" (from 0.47.0); without a terminal or with --yes the script
-updates it, with the same verification.' ;;
+passes to "kira update" (from 0.47.0); without a terminal, with --yes or as root the
+script updates it, with the same verification.' ;;
       bad_option) fmt='Unknown option: %s (see --help).' ;;
       two_editions) fmt='Choose --terminal or --desktop, not both.' ;;
       template) fmt='This is the template of the script, without version or checksums: use the one of the release.' ;;
