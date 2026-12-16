@@ -81,6 +81,11 @@ and contains:
 The `licenses` folder of the installation also holds the texts of
 `packaging/licenses/`.
 
+The Kira Terminal installer (`kira-terminal_windows_amd64_setup.exe`, in
+`%LOCALAPPDATA%\Programs\Kira Terminal`) contains the same components without
+PySide6, shiboken6, playwright and greenlet: its `licenses` folder has neither the
+texts of LGPLv3, GPLv3 and the Qt GPL exception nor the Linux texts of Pillow.
+
 ## Optional extra: Claude Code
 
 `claude-agent-sdk` (MIT) is an optional extra (`uv sync --extra claude-code`)
@@ -135,5 +140,14 @@ rejects any unreviewed modification.
 | `/usr/share/doc/kira-desktop/dependencies.json` | Name, version, license and home page of every bundled dependency |
 | `/usr/share/doc/kira-desktop/requirements.lock.txt` | Exact versions and hashes of the installed wheels |
 | `/opt/kira-desktop/lib/*.dist-info/` | Metadata of every wheel with the license files provided by the project |
+
+Kira Terminal alone (`kira-terminal`) has the same files in
+`/usr/share/doc/kira-terminal/` and `/opt/kira-terminal/lib/`, for the components
+it contains: without PySide6, shiboken6 and playwright, so its `licenses/` folder
+holds the deepseek_pow_solver license and the texts of the native libraries in
+Pillow's Linux wheels, not those of Qt. On Windows the notices of either edition
+are in the `licenses` folder of its installation
+(`%LOCALAPPDATA%\Programs\Kira Desktop\licenses` or
+`%LOCALAPPDATA%\Programs\Kira Terminal\licenses`).
 
 From source, the same metadata is in `.venv/lib/python*/site-packages/*.dist-info/`.

@@ -1083,9 +1083,11 @@ def _build_windows_installer(output_exe: Path, *, signed_uninstaller: Path | Non
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sync and build native Windows Kira Desktop.")
     parser.add_argument("--no-shortcuts", action="store_true", help="Skip creating Desktop and Start Menu shortcuts.")
-    parser.add_argument("--package", action="store_true", help="Build standalone dist/kira-desktop_<version>_windows_amd64_setup.exe installer.")
+    parser.add_argument("--package", action="store_true", help="Build standalone dist/kira-desktop_<version>_windows_amd64_setup.exe installer "
+                        "(published as kira-desktop_windows_amd64_setup.exe).")
     parser.add_argument("--edition", choices=EDITIONS, default="desktop",
-                        help="With --package: terminal builds kira-terminal_<version>_windows_amd64_setup.exe.")
+                        help="With --package: terminal builds kira-terminal_<version>_windows_amd64_setup.exe "
+                             "(published as kira-terminal_windows_amd64_setup.exe).")
     parser.add_argument("--output", type=Path, default=None, help="Custom output path for --package.")
     parser.add_argument("--signed-uninstaller", type=Path, default=None,
                         help="With --package: rebuild from the staged payload with this signed uninstaller.")

@@ -78,6 +78,12 @@ a chi distribuisce i programmi di installazione) e contiene:
 Nella cartella `licenses` dell'installazione ci sono anche i testi di
 `packaging/licenses/`.
 
+Il programma di installazione di Kira Terminal (`kira-terminal_windows_amd64_setup.exe`,
+in `%LOCALAPPDATA%\Programs\Kira Terminal`) contiene gli stessi componenti senza
+PySide6, shiboken6, playwright e greenlet: nella sua cartella `licenses` non ci
+sono i testi di LGPLv3, GPLv3 e dell'eccezione GPL di Qt, né quelli per Linux di
+Pillow.
+
 ## Extra facoltativo: Claude Code
 
 `claude-agent-sdk` (MIT) è un extra facoltativo (`uv sync --extra claude-code`)
@@ -132,5 +138,14 @@ rifiuta qualsiasi modifica non revisionata.
 | `/usr/share/doc/kira-desktop/dependencies.json` | Nome, versione, licenza e home page di ogni dipendenza inclusa |
 | `/usr/share/doc/kira-desktop/requirements.lock.txt` | Versioni e hash esatti dei wheel installati |
 | `/opt/kira-desktop/lib/*.dist-info/` | Metadati di ogni wheel con i file di licenza forniti dal progetto |
+
+Kira Terminal da sola (`kira-terminal`) ha gli stessi file in
+`/usr/share/doc/kira-terminal/` e `/opt/kira-terminal/lib/`, per i componenti che
+contiene: senza PySide6, shiboken6 e playwright, quindi nella sua cartella
+`licenses/` ci sono la licenza di deepseek_pow_solver e i testi delle librerie
+native dei wheel per Linux di Pillow, non quelli di Qt. Su Windows le note di
+ciascuna edizione sono nella cartella `licenses` della sua installazione
+(`%LOCALAPPDATA%\Programs\Kira Desktop\licenses` oppure
+`%LOCALAPPDATA%\Programs\Kira Terminal\licenses`).
 
 Da sorgente, gli stessi metadati sono in `.venv/lib/python*/site-packages/*.dist-info/`.

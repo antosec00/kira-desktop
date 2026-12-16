@@ -114,9 +114,11 @@ The package is deliberately conservative. It does not run `pip` as root and
 does not touch the system Python: all the libraries are inside
 `/opt/kira-desktop/lib`. It does not download models or browser engines, does
 not enable systemd `linger` for your user and does not modify Codex's
-configuration or credentials, which remain the provider's property. It has no
-installation or removal scripts: installing, upgrading or removing the package
-neither stops nor restarts the service and never deletes your data (see
+configuration or credentials, which remain the provider's property. Its
+installation and removal scripts only remove the Python bytecode the package did
+not install (for example the one written by a Kira 0.46 or earlier started as
+root) and the folders left empty in `/opt`: installing, upgrading or removing the
+package neither stops nor restarts the service and never deletes your data (see
 [What remains after uninstalling](#what-remains-after-uninstalling)). For this
 very reason, if Kira is already installed, upgrade or remove the package only
 after stopping the service as in the [upgrade procedure](#upgrading): a service
@@ -247,6 +249,109 @@ python3 scripts/build_windows.py
 On native Windows the background service and all subprocesses (status probes,
 Git, ripgrep, Codex and Claude Code) run without flashing console windows
 (`CREATE_NO_WINDOW`).
+
+## Kira Terminal alone
+
+Kira Terminal is the same Kira in the terminal, with the `kira` command. Kira
+Desktop already comprises it. If the terminal is all you need, for example on a
+server, over SSH, in WSL or in a container, you can install **Kira Terminal
+alone**: a smaller package, without the window and without graphical libraries.
+It uses the same profile as Kira Desktop (see [Where the data lives](#where-the-data-lives)).
+
+The two editions do not live together: installing one removes the other, and
+projects, chats, settings and sign-ins stay where they are. **Before switching
+edition, close Kira: the window and the terminals.**
+
+### On Ubuntu
+
+The packages are `kira-terminal_ubuntu24.04_amd64.deb` and
+`kira-terminal_ubuntu26.04_amd64.deb`, on the same
+[Releases](https://github.com/antosec00/kira-desktop/releases) page and in the
+same signed `SHA256SUMS` as Kira Desktop. For Ubuntu 24.04, checking the
+signature and the checksum:
+
+```sh
+cd "$(mktemp -d)"
+wget https://github.com/antosec00/kira-desktop/releases/latest/download/kira-terminal_ubuntu24.04_amd64.deb \
+     https://github.com/antosec00/kira-desktop/releases/latest/download/SHA256SUMS \
+     https://github.com/antosec00/kira-desktop/releases/latest/download/SHA256SUMS.sig \
+     https://raw.githubusercontent.com/antosec00/kira-desktop/main/packaging/release-signing-key.pub.pem
+openssl pkeyutl -verify -pubin -inkey release-signing-key.pub.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+sha256sum --check --ignore-missing SHA256SUMS
+sudo apt install ./kira-terminal_ubuntu24.04_amd64.deb
+kira
+```
+
+`openssl` must answer `Signature Verified Successfully` and `sha256sum` `OK`;
+otherwise install nothing. For Ubuntu 26.04 replace `ubuntu24.04` with
+`ubuntu26.04`.
+
+The `kira-terminal` package installs:
+
+| Path | Contents |
+| --- | --- |
+| `/usr/bin/kira` | The Kira Terminal command (there is no `kira-desktop`). |
+| `/opt/kira-terminal/` | Kira's code with its Python libraries, without PySide6, shiboken6 and playwright, and the `edition` file with the word `terminal`. |
+| `/usr/share/applications/kira-terminal.desktop` | The **Kira Terminal** entry of the applications menu, if the system has one: it opens `kira` in a terminal. |
+| `/usr/lib/systemd/user/kira-desktop.service` | The user service, with the same name in both editions: switching edition leaves one service. |
+| `/usr/share/doc/kira-terminal/` | The documentation, the licenses of the components it contains and the list of dependencies. |
+
+It depends only on Python 3, the system's base libraries (`libc6`, `libgcc-s1`,
+`libstdc++6`, `zlib1g`) and `ca-certificates`. It recommends `bubblewrap`, which
+confines the agent's commands where Landlock is not available, and suggests
+`git`. It brings nothing graphical.
+
+**Moving to the complete edition.** Install Kira Desktop without `--no-remove`,
+which would stop the replacement: `apt` asks before it removes Kira Terminal
+alone.
+
+```sh
+sudo apt install ./kira-desktop_ubuntu24.04_amd64.deb
+```
+
+**Going back to Kira Terminal alone.** Install `kira-terminal` the same way, then
+remove the graphical libraries that are no longer needed with
+`sudo apt autoremove`.
+
+**Removing Kira Terminal.** `sudo apt remove kira-terminal` removes the program
+and the `/opt/kira-terminal` folder; your profile stays, as for Kira Desktop (see
+[What remains after uninstalling](#what-remains-after-uninstalling)).
+
+### On Windows 10 and 11
+
+1. Download `kira-terminal_windows_amd64_setup.exe` and `SHA256SUMS` from the
+   [Releases](https://github.com/antosec00/kira-desktop/releases) page and check
+   the checksum in PowerShell:
+
+   ```powershell
+   (Get-FileHash .\kira-terminal_windows_amd64_setup.exe -Algorithm SHA256).Hash.ToLower()
+   Get-Content .\SHA256SUMS
+   ```
+
+   The two values must match. To check the signature of `SHA256SUMS` too, use the
+   `openssl` commands of the Ubuntu section, for example in WSL.
+2. Run `kira-terminal_windows_amd64_setup.exe`. Its pages are those of Kira
+   Desktop, without the Desktop shortcut: Kira Terminal has only its Start menu
+   entry.
+
+It installs in `%LOCALAPPDATA%\Programs\Kira Terminal`, for your user only and
+without administrator rights. The folder holds the `edition` file with the word
+`terminal`, the `bin\` folder with only `kira.cmd` (the only entry added to your
+user's `PATH`) and the uninstaller `Uninstall Kira Terminal.exe`. The Start menu
+has **Kira Terminal**, which opens Kira in Windows Terminal, if it is installed,
+otherwise in a console. Kira's Python holds no PySide6, shiboken6 or playwright.
+
+If Kira Desktop is already installed, the Kira Terminal installer says that Kira
+Desktop already comprises it and asks whether to replace it with Kira Terminal
+alone: the default answer is **No**, which changes nothing. When silent (`/S`) it
+stops with exit code 3; with `/S /REPLACEDESKTOP` it replaces Kira Desktop. The
+Kira Desktop installer, instead, removes Kira Terminal alone without asking: it
+is the move to the complete edition. Either way the other edition is removed with
+its own uninstaller, keeping your data.
+
+Remove Kira Terminal from **Settings → Apps → Installed apps → Kira Terminal →
+Uninstall**, or with `Uninstall Kira Terminal.exe`: the choices about the data
+are the same as for Kira Desktop (`/S` keeps the data, `/S /PURGE` deletes it).
 
 ## On Windows with WSL
 
@@ -508,8 +613,9 @@ only when systemd reports that it changed; work in progress does not stop.
 
 ### What remains after uninstalling
 
-`sudo apt remove kira-desktop` deletes only the files installed by the package,
-nothing of yours: the database, the attachments, the preferences, the drafts,
+`sudo apt remove kira-desktop` (or `sudo apt remove kira-terminal` for Kira
+Terminal alone) deletes only the files installed by the package and its folder in
+`/opt`, nothing of yours: the database, the attachments, the preferences, the drafts,
 the browser profiles, the provider sign-ins managed by Kira and of course the
 project folders remain. If you really want to delete everything, before
 uninstalling disconnect the connected accounts in the app, so that Kira also
