@@ -14,9 +14,13 @@
 # into a private temporary folder; verifies the Ed25519 signature of SHA256SUMS with the key
 # written here and the package's checksum against both SHA256SUMS and the checksum written here;
 # installs it with apt (sudo apt when not root), which may remove nothing but the other edition.
-# With Kira already installed it keeps that edition and passes to `kira update`. It sends no
-# data anywhere: it only downloads from GitHub. Everything is in functions and the last line
-# runs them, so a download cut halfway runs nothing.
+# With Kira already installed it keeps that edition and updates it: in a terminal and without
+# --yes it passes to `kira update` (from the version that has it), otherwise it updates it itself
+# the same way. Once apt has started, Ctrl+C never stops apt or dpkg halfway: the script waits
+# for apt and says how it went. It sends no data anywhere: it only downloads from GitHub.
+# The whole script is one block between { and }: a download cut anywhere is a syntax error,
+# and nothing runs.
+{
 set -eu
 
 KIRA_VERSION='@VERSION@'
@@ -32,6 +36,9 @@ KIRA_HAS_UPDATE='0.47.0'
 
 TMP_DIR=''
 BACKGROUND=''
+# "apt" while apt runs and "after" once it has finished: Ctrl+C then stops nothing halfway.
+PHASE=''
+INTERRUPTED=no
 
 # ------------------------------------------------------------------------- language and look
 
@@ -43,8 +50,14 @@ setup_language() {
       break
     fi
   done
+  # The signs follow the variable that sets the characters, in the same order of precedence.
   UTF8=no
-  case "${LC_ALL:-}${LC_CTYPE:-}${LANG:-}" in *UTF-8*|*utf-8*|*UTF8*|*utf8*) UTF8=yes ;; esac
+  for value in "${LC_ALL:-}" "${LC_CTYPE:-}" "${LANG:-}"; do
+    if [ -n "$value" ]; then
+      case $value in *UTF-8*|*utf-8*|*UTF8*|*utf8*) UTF8=yes ;; esac
+      break
+    fi
+  done
 }
 
 setup_look() {
@@ -87,7 +100,9 @@ Uso:  curl -fsSL https://kiradesktop.com/install.sh | sh -s -- [opzioni]
   --yes        risponde sì alle domande (non salta mai la verifica)
   --help       questo aiuto
 
-Con Kira già installata tiene la tua edizione e passa a «kira update».' ;;
+Con Kira già installata tiene la tua edizione e la aggiorna: in un terminale passa
+a «kira update» (dalla 0.47.0); senza terminale o con --yes la aggiorna lo script,
+con la stessa verifica.' ;;
       bad_option) fmt='Opzione sconosciuta: %s (vedi --help).' ;;
       two_editions) fmt='Scegli --terminal oppure --desktop, non tutte e due.' ;;
       template) fmt='Questo è lo stampo dello script, senza versione né impronte: usa quello della release.' ;;
@@ -107,6 +122,7 @@ Con Kira già installata tiene la tua edizione e passa a «kira update».' ;;
       q_desktop) fmt='la finestra e il terminale' ;;
       q_prompt) fmt='Scrivi 1 o 2 e premi Invio [1]: ' ;;
       downloading) fmt='Scarico %s' ;;
+      download_start) fmt='Scarico %s…' ;;
       downloaded) fmt='Scaricato %s (%s)' ;;
       download_failed) fmt='Scaricamento non riuscito: %s non è arrivato.' ;;
       download_hint) fmt='Ho cancellato i file a metà. Riprova quando la rete funziona.' ;;
@@ -124,7 +140,7 @@ Con Kira già installata tiene la tua edizione e passa a «kira update».' ;;
       uptodate) fmt='%s %s è già installata ed è aggiornata.' ;;
       newer) fmt='%s %s è già installata, più recente di questa (%s).' ;;
       will_update) fmt='%s %s è installata: la aggiorno alla %s.' ;;
-      with_kira_update) fmt='%s %s è installata: la aggiorno con «kira update».' ;;
+      with_kira_update) fmt='%s %s è installata: per aggiornarla passo a «kira update».' ;;
       desktop_has_terminal) fmt='Kira Desktop %s è già installata e comprende già Kira Terminal: scrivi kira in un terminale.' ;;
       replace_question) fmt='Vuoi sostituire Kira Desktop con la sola Kira Terminal? La finestra di Kira non ci sarà più; progetti, chat, impostazioni e accessi restano dove sono. [s/N] ' ;;
       replace_needs_yes) fmt='Senza un terminale non posso chiederti se sostituire Kira Desktop: se è quello che vuoi, aggiungi --yes.' ;;
@@ -142,8 +158,9 @@ Con Kira già installata tiene la tua edizione e passa a «kira update».' ;;
       c_start) fmt='per iniziare' ;;
       c_update) fmt='per aggiornarla' ;;
       c_help) fmt='tutti i comandi' ;;
-      count_line) fmt="Kira Desktop può inviare il conteggio anonimo delle installazioni (un identificativo casuale, la versione, il sistema e il tipo di installazione): lo spegni in Impostazioni → Dati locali → Aggiornamenti." ;;
+      count_line) fmt="Quando cerca gli aggiornamenti (all'avvio e ogni giorno) Kira Desktop invia statistiche anonime di versione (un identificativo casuale, la versione, il sistema e il tipo di installazione): le spegni in Impostazioni → Dati locali → Aggiornamenti → «Statistiche anonime di versione»." ;;
       interrupted) fmt='Interrotto: ho cancellato i file scaricati.' ;;
+      apt_wait) fmt='Aspetto che apt finisca: fermarlo a metà lascerebbe i pacchetti del sistema da sistemare.' ;;
       *) fmt=$key ;;
     esac
   else
@@ -157,7 +174,9 @@ Usage:  curl -fsSL https://kiradesktop.com/install.sh | sh -s -- [options]
   --yes        answers yes to the questions (never skips the verification)
   --help       this help
 
-With Kira already installed it keeps your edition and passes to "kira update".' ;;
+With Kira already installed it keeps your edition and updates it: in a terminal it
+passes to "kira update" (from 0.47.0); without a terminal or with --yes the script
+updates it, with the same verification.' ;;
       bad_option) fmt='Unknown option: %s (see --help).' ;;
       two_editions) fmt='Choose --terminal or --desktop, not both.' ;;
       template) fmt='This is the template of the script, without version or checksums: use the one of the release.' ;;
@@ -177,6 +196,7 @@ With Kira already installed it keeps your edition and passes to "kira update".' 
       q_desktop) fmt='the window and the terminal' ;;
       q_prompt) fmt='Type 1 or 2 and press Enter [1]: ' ;;
       downloading) fmt='Downloading %s' ;;
+      download_start) fmt='Downloading %s…' ;;
       downloaded) fmt='Downloaded %s (%s)' ;;
       download_failed) fmt='Download failed: %s did not arrive.' ;;
       download_hint) fmt='I deleted the partial files. Try again when the network works.' ;;
@@ -194,7 +214,7 @@ With Kira already installed it keeps your edition and passes to "kira update".' 
       uptodate) fmt='%s %s is already installed and up to date.' ;;
       newer) fmt='%s %s is already installed, newer than this one (%s).' ;;
       will_update) fmt='%s %s is installed: updating it to %s.' ;;
-      with_kira_update) fmt='%s %s is installed: updating it with "kira update".' ;;
+      with_kira_update) fmt='%s %s is installed: passing to "kira update" to update it.' ;;
       desktop_has_terminal) fmt='Kira Desktop %s is already installed and already comprises Kira Terminal: type kira in a terminal.' ;;
       replace_question) fmt="Do you want to replace Kira Desktop with Kira Terminal alone? Kira's window will be gone; projects, chats, settings and sign-ins stay where they are. [y/N] " ;;
       replace_needs_yes) fmt='Without a terminal I cannot ask whether to replace Kira Desktop: if that is what you want, add --yes.' ;;
@@ -212,8 +232,9 @@ With Kira already installed it keeps your edition and passes to "kira update".' 
       c_start) fmt='to start' ;;
       c_update) fmt='to update it' ;;
       c_help) fmt='every command' ;;
-      count_line) fmt='Kira Desktop can send the anonymous installation count (a random identifier, the version, the system and the installation type): turn it off in Settings → Local data → Updates.' ;;
+      count_line) fmt='When it checks for updates (at start and every day) Kira Desktop sends anonymous version statistics (a random identifier, the version, the system and the installation type): turn them off in Settings → Local data → Updates → "Anonymous version statistics".' ;;
       interrupted) fmt='Interrupted: I deleted the downloaded files.' ;;
+      apt_wait) fmt="Waiting for apt to finish: stopping it halfway would leave the system's packages to be fixed." ;;
       *) fmt=$key ;;
     esac
   fi
@@ -223,7 +244,8 @@ With Kira already installed it keeps your edition and passes to "kira update".' 
   else
     # Outside UTF-8 the signs become plain ones.
     # shellcheck disable=SC2059
-    printf "$fmt" "$@" | sed -e 's/…/.../g' -e 's/→/->/g' -e 's/«/"/g' -e 's/»/"/g'
+    printf "$fmt" "$@" | sed -e 's/…/.../g' -e 's/→/->/g' -e 's/«/"/g' -e 's/»/"/g' \
+      -e "s/à/a'/g" -e "s/è/e'/g" -e "s/é/e'/g" -e "s/ì/i'/g" -e "s/ò/o'/g" -e "s/ù/u'/g" -e "s/È/E'/g"
   fi
 }
 
@@ -337,7 +359,7 @@ check_tools() {
   else
     fail "$(m no_downloader)"
   fi
-  for tool in sha256sum dpkg-query awk mktemp; do
+  for tool in sha256sum dpkg dpkg-query awk mktemp; do
     command -v "$tool" >/dev/null 2>&1 || fail "$(m unsupported_distro "$SYSTEM_NAME")"
   done
 }
@@ -360,20 +382,22 @@ check_privileges() {
 
 # ------------------------------------------------------------------------- what is installed
 
+# The installed package's version as dpkg writes it (0.48.0, 0.48.0~rc1…), or nothing.
 installed_version() {
-  dpkg-query -W -f='${db:Status-Status} ${Version}\n' "$1" 2>/dev/null | awk '$1 == "installed" { print $2 }' \
-    | sed -e 's/^[0-9]*://' -e 's/[^0-9.].*$//'
+  dpkg-query -W -f='${db:Status-Status} ${Version}\n' "$1" 2>/dev/null | awk '$1 == "installed" { print $2 }'
 }
 
-# -1, 0 or 1: how version $1 compares to version $2 (numbers separated by dots).
+# -1, 0 or 1: how version $1 compares to version $2, with dpkg's rules (the ones apt follows:
+# 0.48.0~rc1 comes before 0.48.0, 0.9 before 0.10). A version dpkg cannot read counts as newer,
+# so that it is left alone.
 version_compare() {
-  awk -v a="$1" -v b="$2" 'BEGIN {
-    n = split(a, x, "."); k = split(b, y, "."); if (k > n) n = k
-    for (i = 1; i <= n; i++) {
-      if (x[i] + 0 < y[i] + 0) { print -1; exit }
-      if (x[i] + 0 > y[i] + 0) { print 1; exit }
-    }
-    print 0 }'
+  if dpkg --compare-versions "$1" lt "$2" 2>/dev/null; then
+    printf '%s' -1
+  elif dpkg --compare-versions "$1" eq "$2" 2>/dev/null; then
+    printf '%s' 0
+  else
+    printf '%s' 1
+  fi
 }
 
 detect_installed() {
@@ -394,7 +418,10 @@ file_field() {  # file_field NAME COLUMN: from KIRA_FILES (2 = checksum, 3 = siz
 package_name() { printf 'kira-%s_ubuntu%s_amd64.deb' "$1" "$UBUNTU"; }
 
 # Kira's processes other than its service (a window, the icon by the clock, a terminal session),
-# for the installed package's folder $1: "window", "terminal" or nothing.
+# for the installed package's folder $1: "window", "terminal" or nothing. A process counts only
+# when it runs Kira's launcher the way Kira's commands start it,
+#   /usr/bin/python3 -I [-B] FOLDER/launcher.py [--kira-entry=ENTRY] [COMMAND …]
+# (-B from 0.47.0), and not as the service (COMMAND service, stop-service, service-stopped).
 open_kira() {
   open_kind=''
   me=$(id -u)
@@ -404,30 +431,43 @@ open_kira() {
       owner=$(stat -c %u "$process" 2>/dev/null) || continue
       [ "$owner" = "$me" ] || continue
     fi
-    arguments=$(tr '\0' '\n' < "$process/cmdline" 2>/dev/null) || continue
-    case $arguments in *"$1/launcher.py"*) ;; *) continue ;; esac
-    if printf '%s\n' "$arguments" | grep -qx -e service -e stop-service -e service-stopped; then continue; fi
-    if printf '%s\n' "$arguments" | grep -qx -e '--kira-entry=terminal'; then
-      [ -n "$open_kind" ] || open_kind=terminal
-    else
-      open_kind=window
-    fi
+    kind=$(tr '\0' '\n' < "$process/cmdline" 2>/dev/null | awk -v launcher="$1/launcher.py" '
+      NR == 1 {
+        if ($0 != "/usr/bin/python3" && $0 != "python3" && $0 !~ /^\/usr\/bin\/python3\.[0-9]+$/) exit
+        step = 1; next }
+      step == 1 { if ($0 != "-I") exit; step = 2; next }
+      step == 2 && $0 == "-B" { step = 3; next }
+      step == 2 || step == 3 { if ($0 != launcher) exit; step = 4; next }
+      step == 4 && /^--kira-entry=/ { entry = substr($0, 14); step = 5; next }
+      step == 4 || step == 5 { command = $0; step = 6; exit }
+      END {
+        if (step < 4) exit
+        if (command == "service" || command == "stop-service" || command == "service-stopped") exit
+        print (entry == "terminal" ? "terminal" : "window") }') || continue
+    case $kind in
+      window) open_kind=window ;;
+      terminal) [ -n "$open_kind" ] || open_kind=terminal ;;
+    esac
   done
   printf '%s' "$open_kind"
 }
 
 # ------------------------------------------------------------------------------ the edition
 
+# The question and its prompt go to the terminal, where the answer comes from: with
+# `curl … | sh > log` they are still on screen.
 ask_edition() {
   terminal_size=$(size_text "$(file_field "$(package_name terminal)" 3)")
   desktop_size=$(size_text "$(file_field "$(package_name desktop)" 3)")
-  say "$C_ACC$(m question)$C_OFF"
-  printf '  %s1%s  %s%-15s%s%-28s%s%9s%s\n' "$C_ACC" "$C_OFF" "$C_BOLD" "Kira Terminal" "$C_OFF" \
-    "$(m q_terminal)" "$C_DIM" "$terminal_size" "$C_OFF"
-  printf '  %s2%s  %s%-15s%s%-28s%s%9s%s\n' "$C_ACC" "$C_OFF" "$C_BOLD" "Kira Desktop" "$C_OFF" \
-    "$(m q_desktop)" "$C_DIM" "$desktop_size" "$C_OFF"
+  {
+    say "$C_ACC$(m question)$C_OFF"
+    printf '  %s1%s  %s%-15s%s%-28s%s%9s%s\n' "$C_ACC" "$C_OFF" "$C_BOLD" "Kira Terminal" "$C_OFF" \
+      "$(m q_terminal)" "$C_DIM" "$terminal_size" "$C_OFF"
+    printf '  %s2%s  %s%-15s%s%-28s%s%9s%s\n' "$C_ACC" "$C_OFF" "$C_BOLD" "Kira Desktop" "$C_OFF" \
+      "$(m q_desktop)" "$C_DIM" "$desktop_size" "$C_OFF"
+  } >/dev/tty
   while :; do
-    printf '%s' "$(m q_prompt)"
+    printf '%s' "$(m q_prompt)" >/dev/tty
     answer=''
     IFS= read -r answer </dev/tty || answer=''
     case $answer in
@@ -435,7 +475,7 @@ ask_edition() {
       2) EDITION=desktop; break ;;
     esac
   done
-  say ''
+  say '' >/dev/tty
 }
 
 choose_edition() {
@@ -467,7 +507,7 @@ ask_replace() {
   say "$(m desktop_has_terminal "$INSTALLED_VERSION")"
   if [ "$YES" = yes ]; then return 0; fi
   if [ "$HAS_TTY" = no ]; then fail "$(m replace_needs_yes)"; fi
-  printf '%s%s%s' "$C_WARN" "$(m replace_question)" "$C_OFF"
+  printf '%s%s%s' "$C_WARN" "$(m replace_question)" "$C_OFF" >/dev/tty
   answer=''
   IFS= read -r answer </dev/tty || answer=''
   case $answer in
@@ -477,8 +517,11 @@ ask_replace() {
   exit 0
 }
 
-# The same edition already installed: the same version or a newer one change nothing, and an
-# update passes to `kira update` from the version that has it. Before any other check.
+# The same edition already installed: the same version or a newer one change nothing. An update
+# passes to `kira update` (from the version that has it) only in a terminal and without --yes:
+# there it asks and shows apt. Without a terminal (ssh host 'curl … | sh'), with --yes or with
+# the output in a file, `kira update` would only print the commands, so the script updates Kira
+# itself, as it does for the versions without `kira update`. Before any other check.
 plan_same_edition() {
   REPLACING=''
   if [ -z "$INSTALLED" ] || [ "$INSTALLED" != "$EDITION" ]; then return 0; fi
@@ -496,18 +539,18 @@ plan_same_edition() {
     say "  $C_DIM$(m nothing_changed)$C_OFF"
     exit 0
   fi
-  if [ "$(version_compare "$INSTALLED_VERSION" "$KIRA_HAS_UPDATE")" != -1 ]; then
+  if [ "$(version_compare "$INSTALLED_VERSION" "$KIRA_HAS_UPDATE")" != -1 ] && [ "$HAS_TTY" = yes ] \
+      && [ "$YES" = no ] && [ -t 1 ]; then
+    # The same check as the script's own update: as root `kira update` sees only root's Kira.
+    check_closed update
     say "$(m with_kira_update "$(product "$EDITION")" "$INSTALLED_VERSION")"
     kira_command=$(command -v kira || printf '/usr/bin/kira')
-    if [ "$HAS_TTY" = yes ]; then
-      exec "$kira_command" update </dev/tty
-    fi
-    exec "$kira_command" update </dev/null
+    exec "$kira_command" update </dev/tty
   fi
 }
 
-# What happens to the installed Kira: an update from a version without `kira update`, or the
-# other edition (Kira Desktop goes only after a yes). Nothing of it may be open.
+# What happens to the installed Kira: an update by the script, or the other edition (Kira
+# Desktop goes only after a yes). Nothing of it may be open.
 plan_installed() {
   if [ -z "$INSTALLED" ]; then
     header
@@ -563,16 +606,47 @@ stop_installed() {
 
 # ------------------------------------------------------------------- download and verification
 
+# At the end, however it ends. A download in the background stops; apt never: the script waits
+# for it before it deletes the package apt is installing.
 cleanup() {
-  if [ -n "$BACKGROUND" ]; then kill "$BACKGROUND" 2>/dev/null || true; BACKGROUND=''; fi
+  if [ -n "$BACKGROUND" ]; then
+    if [ "$PHASE" = apt ]; then
+      wait_for "$BACKGROUND" || true
+    else
+      kill "$BACKGROUND" 2>/dev/null || true
+    fi
+    BACKGROUND=''
+  fi
   if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then rm -rf -- "$TMP_DIR"; fi
   TMP_DIR=''
 }
 
+# Ctrl+C, or TERM or HUP. Before apt: the downloaded files go and the script ends. While apt
+# works: nothing stops, the script says it waits for apt and goes on; after apt: it goes on.
 interrupted() {
+  case $PHASE in
+    apt)
+      if [ "$INTERRUPTED" = no ]; then printf '\n%s\n' "$(m apt_wait)" >&2 || true; fi
+      INTERRUPTED=yes
+      return 0 ;;
+    after)
+      INTERRUPTED=yes
+      return 0 ;;
+  esac
   cleanup
-  printf '\n%s\n' "$(m interrupted)" >&2
+  printf '\n%s\n' "$(m interrupted)" >&2 || true
   exit 130
+}
+
+# wait_for PID: the process's status, also when Ctrl+C interrupts the wait (the shell's wait
+# returns early after a trap; the process is still there to wait for).
+wait_for() {
+  while :; do
+    code=0
+    wait "$1" || code=$?
+    if [ "$code" -gt 128 ] && kill -0 "$1" 2>/dev/null; then continue; fi
+    return "$code"
+  done
 }
 
 make_folder() {
@@ -581,18 +655,27 @@ make_folder() {
   chmod 0755 "$TMP_DIR"
 }
 
-# download URL FILE: one file, silently; status 0 when it arrived whole.
+# download URL FILE: one file, silently; status 0 when it arrived whole. curl and wget write to
+# standard output and the shell writes the file: a curl or wget installed as a snap has a /tmp
+# of its own and could not write into this script's folder. Each try starts the file again.
 download() {
+  tries=0
+  while :; do
+    tries=$((tries + 1))
+    if download_once "$1" >"$2"; then return 0; fi
+    if [ "$tries" -ge 3 ]; then return 1; fi
+    sleep 2 || true
+  done
+}
+
+download_once() {
   if [ "$DOWNLOADER" = curl ]; then
     if [ "$TEST_SERVER" = yes ]; then protocols='=http'; else protocols='=https'; fi
-    curl --fail --silent --location --proto "$protocols" --proto-redir "$protocols" --retry 2 \
-      --connect-timeout 30 --output "$2" "$1"
+    curl --fail --silent --location --proto "$protocols" --proto-redir "$protocols" --connect-timeout 30 "$1"
   else
-    if [ "$TEST_SERVER" = yes ]; then
-      wget --quiet --tries=3 --timeout=30 --output-document="$2" "$1"
-    else
-      wget --quiet --https-only --tries=3 --timeout=30 --output-document="$2" "$1"
-    fi
+    # wget has no option that refuses a redirect to http (--https-only binds only recursive
+    # downloads): what arrives counts only once the signature and the checksums say so.
+    wget --quiet --tries=1 --timeout=30 --output-document=- "$1"
   fi
 }
 
@@ -613,6 +696,7 @@ download_package() {
   target="$TMP_DIR/$name"
   label=$(m downloading "$name")
   if [ "$LIVE" = no ]; then
+    say "$(m download_start "$name")"
     download "$BASE/$name" "$target" || fail "$(m download_failed "$name")" "$(m download_hint)"
   else
     download "$BASE/$name" "$target" &
@@ -621,7 +705,7 @@ download_package() {
       done_bytes=0
       if [ -f "$target" ]; then done_bytes=$(wc -c < "$target"); fi
       progress_line "$label" "$done_bytes" "$size"
-      sleep 0.2
+      sleep 0.2 || true
     done
     status=0
     wait "$BACKGROUND" || status=$?
@@ -680,7 +764,7 @@ spinner() {  # spinner PID: until that process ends
     seconds=$((tick / 10))
     if [ "$seconds" -gt 0 ]; then shown="  $C_DIM$seconds s$C_OFF"; else shown=''; fi
     printf '\r\033[2K%s%s%s %s%s' "$C_ACC" "$glyph" "$C_OFF" "$label" "$shown"
-    sleep 0.1
+    sleep 0.1 || true  # Ctrl+C ends the sleep, not the wait for apt
     tick=$((tick + 1))
   done
   printf '\r\033[2K'
@@ -694,11 +778,15 @@ apt_install() {
     # Kira Desktop goes: apt shows what it removes and asks.
     set -- apt install "$package"
     interactive=yes
-  elif [ -n "$REPLACING" ]; then
-    set -- apt install -y "$package"
-    interactive=no
   else
-    set -- apt install -y --no-remove "$package"
+    if [ -n "$REPLACING" ]; then
+      set -- apt install -y "$package"
+    else
+      set -- apt install -y --no-remove "$package"
+    fi
+    # Through env, because sudo drops the variable: a question of debconf (from a dependency)
+    # takes its default answer instead of waiting for one nobody can type.
+    set -- env DEBIAN_FRONTEND=noninteractive "$@"
     interactive=no
   fi
   if [ -n "$SUDO" ]; then set -- sudo "$@"; fi
@@ -708,23 +796,26 @@ apt_install() {
   fi
   stop_installed
   still_verified "$name"
-  if [ "$interactive" = yes ]; then
-    "$@" </dev/tty || fail --changed "$(m install_failed_above)"
-    return 0
-  fi
   log="$TMP_DIR/apt.log"
   status=0
-  if [ "$LIVE" = yes ]; then
-    DEBIAN_FRONTEND=noninteractive "$@" </dev/null >"$log" 2>&1 &
-    BACKGROUND=$!
-    spinner "$BACKGROUND"
-    wait "$BACKGROUND" || status=$?
-    BACKGROUND=''
+  # From here apt and dpkg are never stopped halfway (that leaves packages half configured and
+  # every later apt refused): Ctrl+C only makes the script say that it waits for apt.
+  PHASE=apt
+  if [ "$interactive" = yes ]; then
+    # In the foreground, to ask on the terminal: a Ctrl+C at apt's question is apt's own «no»;
+    # once dpkg works, apt runs it in a terminal of its own, where Ctrl+C does not arrive.
+    "$@" </dev/tty || status=$?
   else
-    say "$(m installing)"
-    DEBIAN_FRONTEND=noninteractive "$@" </dev/null >"$log" 2>&1 || status=$?
+    # In the background with Ctrl+C and the closed terminal ignored, inherited by sudo, apt and dpkg.
+    (trap '' INT HUP; exec "$@" </dev/null >"$log" 2>&1) &
+    BACKGROUND=$!
+    if [ "$LIVE" = yes ]; then spinner "$BACKGROUND"; else say "$(m installing)"; fi
+    wait_for "$BACKGROUND" || status=$?
+    BACKGROUND=''
   fi
+  PHASE=after
   if [ "$status" != 0 ]; then
+    if [ "$interactive" = yes ]; then fail --changed "$(m install_failed_above)"; fi
     printf '%s%s %s%s\n' "$E_ERR" "$MARK_ERR" "$(m install_failed)" "$E_OFF" >&2
     tail -n 20 "$log" | sed 's/^/    /' >&2 || true
     exit 1
@@ -733,7 +824,7 @@ apt_install() {
 
 check_installed() {
   version=$(installed_version "kira-$EDITION")
-  if [ "$version" != "$KIRA_VERSION" ]; then
+  if [ -z "$version" ] || [ "$(version_compare "$version" "$KIRA_VERSION")" != 0 ]; then
     fail --changed "$(m install_check_failed "$(product "$EDITION")" "$KIRA_VERSION")"
   fi
 }
@@ -788,6 +879,8 @@ parse_options() {
 }
 
 main() {
+  # The downloaded files are nobody else's to rewrite between the check and apt.
+  umask 022
   setup_language
   setup_look
   parse_options "$@"
@@ -816,3 +909,4 @@ main() {
 }
 
 main "$@"
+}

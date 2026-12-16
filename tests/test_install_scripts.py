@@ -39,12 +39,14 @@ PORT = 18437  # fixed, on 127.0.0.1 only
 SERVER = f"http://127.0.0.1:{PORT}"
 NAMES = build_install_scripts.LINUX_FILES + build_install_scripts.WINDOWS_FILES
 TOOLS = ("sh", "dash", "awk", "sed", "head", "tail", "tr", "wc", "cut", "grep", "stat", "cat", "chmod",
-         "mktemp", "rm", "sleep", "true", "false", "mv", "basename", "sha256sum", "openssl", "curl", "wget", "env", "ls", "kill")
+         "mktemp", "rm", "sleep", "true", "false", "mv", "basename", "sha256sum", "openssl", "curl", "wget", "env", "ls",
+         "kill", "dpkg")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\r")
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32" or shutil.which("dash") is None
-                                or shutil.which("openssl") is None or shutil.which("curl") is None,
-                                reason="needs dash, openssl and curl")
+                                or shutil.which("openssl") is None or shutil.which("curl") is None
+                                or shutil.which("dpkg") is None,
+                                reason="needs dash, openssl, curl and dpkg")
 
 
 def run_openssl(*argv: str) -> None:
@@ -213,15 +215,17 @@ def run(release: Path, machine: Machine, *args: str, shell: str = "dash", **env:
                               cwd=machine.root)
 
 
-def run_in_terminal(release: Path, machine: Machine, *args: str, answers: list[str], **env: str) -> str:
-    """The same in a terminal (a pseudo-terminal that is /dev/tty); ``answers`` are typed in turn."""
+def run_in_terminal(release: Path, machine: Machine, *args: str, answers: list[str], redirect: str = "",
+                    **env: str) -> str:
+    """The same in a terminal (a pseudo-terminal that is /dev/tty); ``answers`` are typed in turn.
+    With ``redirect`` standard output goes to that file (`curl … | sh > log`)."""
     master, slave = pty.openpty()
 
     def controlling_terminal() -> None:
         os.setsid()
         fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
-    command = f"cat {script(release)} | dash -s -- {' '.join(args)}"
+    command = f"cat {script(release)} | dash -s -- {' '.join(args)}" + (f" > {redirect}" if redirect else "")
     process = subprocess.Popen(["/bin/sh", "-c", command], stdin=slave, stdout=slave, stderr=slave,
                                env=machine.env(**env), preexec_fn=controlling_terminal, cwd=machine.root)
     os.close(slave)
@@ -257,8 +261,22 @@ def test_install_sh_is_posix_sh_for_sh_and_dash(release):
     subprocess.run(["sh", "-n", str(ROOT / "packaging/install/install.sh")], check=True)
     text = script(release).read_text()
     assert "eval " not in text and "local " not in text and "[[" not in text
-    # Everything runs from the last line: a script cut halfway runs nothing.
-    assert text.rstrip().splitlines()[-1] == 'main "$@"'
+    # One block between { and }, run by its last command: a script cut anywhere runs nothing.
+    code = [line for line in text.splitlines() if line and not line.startswith("#")]
+    assert code[0] == "{" and code[-2:] == ['main "$@"', "}"]
+
+
+def test_a_script_cut_anywhere_runs_nothing(server, machine):
+    data = script(server).read_bytes()
+    assert data.endswith(b"\n}\n")
+    # Every 401st byte, and each of the last 40 but the final newline (without it the script is whole).
+    cuts = sorted(set(range(0, len(data), 401)) | {len(data) - k for k in range(2, 40)})
+    m = machine()
+    for cut in cuts:
+        result = subprocess.run(["dash", "-s", "--", "--desktop"], input=data[:cut], capture_output=True,
+                                env=m.env(), timeout=30, start_new_session=True, cwd=m.root)
+        assert m.calls() == [] and result.stdout == b"", (len(data) - cut, result.stdout[-200:])
+    assert m.installed() == {}
 
 
 def test_the_template_alone_refuses_to_run(machine, tmp_path):
@@ -358,7 +376,9 @@ def test_kira_desktop_with_the_option_says_how_to_turn_off_the_count(server, mac
     assert [c for c in m.calls() if c.startswith("apt ")][0].endswith("/kira-desktop_ubuntu26.04_amd64.deb")
     out = result.stdout
     assert "Kira Desktop 0.48.0 is ready." in out and "kira-desktop" in out
-    assert "anonymous installation count" in out and "Settings → Local data → Updates" in out
+    # The switch's name and place are the window's (SettingsPane.qml and its translation).
+    assert "anonymous version statistics" in out
+    assert 'Settings → Local data → Updates → "Anonymous version statistics"' in out
 
 
 def test_root_installs_without_sudo(server, machine):
@@ -514,12 +534,41 @@ def test_a_newer_version_changes_nothing(server, machine):
     assert result.returncode == 0 and "più recente di questa (0.48.0)" in result.stdout and m.calls() == []
 
 
-def test_an_installed_kira_with_kira_update_passes_to_it(server, machine):
-    m = machine(installed={"kira-desktop": "0.47.0"})
+def test_without_a_terminal_the_script_updates_a_kira_with_kira_update_itself(server, machine):
+    # ssh host 'curl … | sh': `kira update` would only print the commands and end with 0.
+    m = machine(installed={"kira-terminal": "0.47.0"})
     result = run(server, m)
-    assert result.returncode == 0
-    assert "la aggiorno con «kira update»" in result.stdout
-    assert m.calls() == ["kira update"]
+    assert result.returncode == 0, result.stderr
+    assert "Kira Terminal 0.47.0 è installata: la aggiorno alla 0.48.0." in result.stdout
+    calls = m.calls()
+    assert "kira update" not in calls and "kira stop-service" in calls
+    assert calls.index("kira stop-service") < [i for i, c in enumerate(calls) if c.startswith("apt ")][0]
+    assert m.installed() == {"kira-terminal": VERSION}
+    assert "Firma e impronta verificate" in result.stdout and "Kira Terminal 0.48.0 è pronta." in result.stdout
+
+
+def test_without_a_terminal_kira_desktop_0_47_and_a_0_48_candidate_are_updated(server, machine):
+    m = machine(installed={"kira-desktop": "0.47.0"})
+    assert run(server, m).returncode == 0
+    assert "kira-desktop stop-service" in m.calls() and m.installed() == {"kira-desktop": VERSION}
+    # A release candidate comes before its release (dpkg's rules): it is updated, and stopped as
+    # the versions before 0.48.0 are (plain stop-service, which every version knows).
+    m = machine(installed={"kira-desktop": "0.48.0~rc1"})
+    result = run(server, m)
+    assert result.returncode == 0, result.stderr
+    assert "Kira Desktop 0.48.0~rc1 è installata: la aggiorno alla 0.48.0." in result.stdout
+    assert "kira-desktop stop-service" in m.calls() and m.installed() == {"kira-desktop": VERSION}
+
+
+@pytest.mark.parametrize(("installed", "expected"), [
+    ("0.48.0~rc1", "la aggiorno alla 0.48.0"), ("0.48.0", "è già installata ed è aggiornata"),
+    ("0.48.0-1", "più recente di questa"), ("1:0.40.0", "più recente di questa"),
+    ("0.9.0", "la aggiorno alla 0.48.0"), ("0.100.0", "più recente di questa"),
+    ("0.48.1~rc1", "più recente di questa")])
+def test_versions_follow_dpkg(server, machine, installed, expected):
+    m = machine(installed={"kira-terminal": installed})
+    result = run(server, m, FAKE_APT="fail")
+    assert expected in result.stdout + result.stderr, (installed, result.stdout, result.stderr)
 
 
 def test_an_older_kira_without_kira_update_is_updated_by_the_script(server, machine):
@@ -533,29 +582,79 @@ def test_an_older_kira_without_kira_update_is_updated_by_the_script(server, mach
     assert m.installed() == {"kira-desktop": VERSION}
 
 
+# A process that shows ARGV in /proc/PID/cmdline (written over its own arguments) and sleeps: a
+# window, a service or a terminal of Kira as its commands start them, without Kira installed.
+AS_PROCESS = r"""
+import sys, time
+shown = b"\0".join(argument.encode() for argument in sys.argv[1:]) + b"\0"
+fields = open("/proc/self/stat").read().rsplit(")", 1)[1].split()
+start, end = int(fields[45]), int(fields[46])  # arg_start, arg_end
+with open("/proc/self/mem", "r+b", buffering=0) as memory:
+    memory.seek(start)
+    memory.write(shown.ljust(end - start, b"\0"))
+print("ready", flush=True)
+time.sleep(60)
+"""
+
+
+@contextlib.contextmanager
+def process_as(*argv: str):
+    process = subprocess.Popen([sys.executable, "-c", AS_PROCESS, *argv], stdout=subprocess.PIPE, text=True)
+    try:
+        assert process.stdout is not None and process.stdout.readline().strip() == "ready"
+        yield process
+    finally:
+        process.kill()
+        process.wait()
+
+
+WINDOW_046 = ("/usr/bin/python3", "-I", "/opt/kira-desktop/launcher.py")  # before 0.47.0, without -B
+SERVICE = ("/usr/bin/python3", "-I", "-B", "/opt/kira-desktop/launcher.py", "service")
+
+
 def test_kira_desktop_open_stops_the_update_before_downloading(server, machine):
     m = machine(installed={"kira-desktop": "0.46.0"})
-    window = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "/opt/kira-desktop/launcher.py"])
-    try:
+    with process_as(*WINDOW_046):
         result = run(server, m)
-    finally:
-        window.kill()
-        window.wait()
     assert result.returncode == 1
     assert "Kira Desktop è aperta (finestra o icona vicino all'orologio): aggiornala dalla finestra" in result.stderr
     assert m.calls() == ["sudo -n true"] and "Scarico" not in result.stdout
 
 
-def test_a_kira_service_alone_is_not_an_open_window(server, machine):
+@pytest.mark.parametrize("argv", [
+    SERVICE,
+    ("/usr/bin/python3", "-I", "/opt/kira-desktop/launcher.py", "service-stopped"),
+    # Not Kira: an editor or a pager on the launcher, Python that runs another program.
+    ("less", "/opt/kira-desktop/launcher.py"),
+    ("vim", "-I", "-B", "/opt/kira-desktop/launcher.py"),
+    ("/usr/bin/python3", "-c", "pass", "/opt/kira-desktop/launcher.py"),
+    ("/usr/bin/python3", "-I", "-B", "/opt/kira-desktop/launcher.py.bak"),
+])
+def test_only_kira_s_own_window_or_terminal_counts_as_open(server, machine, argv):
     m = machine(installed={"kira-desktop": "0.46.0"})
-    service = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
-                                "/opt/kira-desktop/launcher.py", "service"])
-    try:
+    with process_as(*argv):
         result = run(server, m)
-    finally:
-        service.kill()
-        service.wait()
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 0, (argv, result.stderr)
+    assert m.installed() == {"kira-desktop": VERSION}
+
+
+def test_a_terminal_session_whose_question_is_the_word_service_is_open(server, machine):
+    # kira -p service: a session of Kira Terminal, not the service.
+    m = machine(installed={"kira-desktop": "0.46.0"})
+    with process_as("/usr/bin/python3", "-I", "-B", "/opt/kira-desktop/launcher.py", "--kira-entry=terminal",
+                    "-p", "service"):
+        result = run(server, m)
+    assert result.returncode == 1 and "Kira è aperta in un terminale" in result.stderr
+    assert not [c for c in m.calls() if c.startswith("apt ")]
+
+
+def test_as_root_an_open_window_stops_also_the_way_to_kira_update(server, machine):
+    # curl … | sudo sh: `kira update` as root would look at root's Kira only.
+    m = machine(installed={"kira-desktop": "0.47.0"}, without=("sudo",))
+    with process_as("/usr/bin/python3", "-I", "-B", "/opt/kira-desktop/launcher.py"):
+        out = run_in_terminal(server, m, answers=[], FAKE_UID="0")
+    assert "[exit 1]" in out and "aggiornala dalla finestra" in out, out
+    assert m.calls() == []
 
 
 def test_switching_to_kira_desktop_replaces_kira_terminal(server, machine):
@@ -643,8 +742,9 @@ def test_the_question_of_variant_c_in_a_terminal(server, machine):
     assert "Scrivi 1 o 2 e premi Invio [1]:" in out
     assert m.installed() == {"kira-desktop": VERSION}
     assert "sudo -v" in m.calls()
-    assert "Installo con: sudo apt install -y --no-remove /tmp/kira." in out
-    assert "╭" in out and "kira-desktop" in out and "conteggio anonimo" in out
+    assert "Installo con: sudo env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove /tmp/kira." in out
+    assert "╭" in out and "kira-desktop" in out and "statistiche anonime di versione" in out
+    assert "Impostazioni → Dati locali → Aggiornamenti → «Statistiche anonime di versione»" in out
 
 
 def test_enter_chooses_kira_terminal(server, machine):
@@ -685,6 +785,122 @@ def test_kira_update_gets_the_terminal(server, machine):
     m = machine(installed={"kira-terminal": "0.47.0"})
     out = run_in_terminal(server, m, answers=[])
     assert "[exit 0]" in out and m.calls() == ["kira update"]
+    assert "per aggiornarla passo a «kira update»" in out
+
+
+def test_yes_in_a_terminal_updates_without_kira_update(server, machine):
+    # kira update would ask «Procedo?» anyway: --yes means the script does it.
+    m = machine(installed={"kira-terminal": "0.47.0"})
+    out = run_in_terminal(server, m, "--yes", answers=[])
+    assert "[exit 0]" in out, out
+    assert "kira update" not in m.calls() and "kira stop-service" in m.calls()
+    assert m.installed() == {"kira-terminal": VERSION}
+
+
+def test_kira_desktop_open_stops_the_way_to_kira_update(server, machine):
+    m = machine(installed={"kira-desktop": "0.47.0"})
+    with process_as("/usr/bin/python3", "-I", "-B", "/opt/kira-desktop/launcher.py"):
+        out = run_in_terminal(server, m, answers=[])
+    assert "[exit 1]" in out and "aggiornala dalla finestra" in out and m.calls() == []
+
+
+def test_the_question_stays_on_the_terminal_when_the_output_goes_to_a_file(server, machine, tmp_path):
+    m = machine()
+    log = tmp_path / "log"
+    out = run_in_terminal(server, m, answers=["2"], redirect=str(log))
+    assert "[exit 0]" in out and "Quale edizione installo?" in out and "[1]:" in out, out
+    written = log.read_text()
+    assert "Quale edizione" not in written and "Kira Desktop 0.48.0 è pronta." in written
+    assert m.installed() == {"kira-desktop": VERSION}
+
+
+# ---------------------------------------------------------------------------- Ctrl+C and apt
+
+SLOW_APT = r"""#!/bin/sh
+# apt that takes three seconds and writes down any signal it gets (an ignored one never arrives).
+echo "apt $*" >> "$FAKE_LOG"
+trap 'echo "apt TERM" >> "$FAKE_LOG"; exit 143' TERM
+trap 'echo "apt INT" >> "$FAKE_LOG"' INT
+trap 'echo "apt HUP" >> "$FAKE_LOG"' HUP
+i=0
+while [ $i -lt 30 ]; do sleep 0.1; i=$((i + 1)); done
+for argument in "$@"; do file=$argument; done
+case $file in */kira-desktop_*) package=kira-desktop other=kira-terminal ;; *) package=kira-terminal other=kira-desktop ;; esac
+grep -v -e "^$other " -e "^$package " "$FAKE_STATE" > "$FAKE_STATE.new" 2>/dev/null || true
+echo "$package $FAKE_VERSION" >> "$FAKE_STATE.new"
+mv "$FAKE_STATE.new" "$FAKE_STATE"
+echo "apt finished" >> "$FAKE_LOG"
+"""
+
+
+def ctrl_c_during_apt(release: Path, machine: Machine, *args: str, answers: tuple[str, ...] = (),
+                      **env: str) -> tuple[str, int]:
+    """The script in a terminal as `sh -s` (the terminal's foreground group): Ctrl+C is typed once
+    apt has started, as a person would during «Installo…»."""
+    master, slave = pty.openpty()
+
+    def controlling_terminal() -> None:
+        os.setsid()
+        fcntl.ioctl(1, termios.TIOCSCTTY, 0)
+
+    with script(release).open("rb") as stream:
+        process = subprocess.Popen(["dash", "-s", "--", *args], stdin=stream, stdout=slave, stderr=slave,
+                                   env=machine.env(**env), preexec_fn=controlling_terminal, cwd=machine.root)
+    os.close(slave)
+    output = b""
+    pending = list(answers)
+    sent = False
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([master], [], [], 0.1)
+        if ready:
+            try:
+                chunk = os.read(master, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            output += chunk
+            if pending and ANSI.sub("", output.decode("utf-8", "replace")).rstrip().endswith("[s/N]"):
+                os.write(master, (pending.pop(0) + "\n").encode())
+        elif process.poll() is not None:
+            break
+        if not sent and any(call.startswith("apt ") for call in machine.calls()):
+            time.sleep(0.5)
+            os.write(master, b"\x03")  # Ctrl+C: SIGINT to the terminal's foreground group
+            sent = True
+    process.wait(timeout=30)
+    os.close(master)
+    assert sent, output
+    return ANSI.sub("", output.decode("utf-8", "replace")), process.returncode
+
+
+@pytest.mark.parametrize("look", [{"NO_COLOR": None, "TERM": "xterm-256color"}, {"NO_COLOR": "1"}],
+                         ids=["live line", "NO_COLOR"])
+def test_ctrl_c_during_apt_waits_for_apt_and_says_how_it_went(server, machine, look):
+    m = machine()
+    (m.bin / "apt").write_text(SLOW_APT)
+    before = leftovers()
+    out, code = ctrl_c_during_apt(server, m, "--terminal", **look)
+    calls = m.calls()
+    assert "apt TERM" not in calls and "apt INT" not in calls and "apt HUP" not in calls, calls
+    assert "apt finished" in calls and m.installed() == {"kira-terminal": VERSION}
+    assert code == 0, out
+    assert "Aspetto che apt finisca" in out and "Interrotto" not in out
+    assert "Kira Terminal 0.48.0 è installata." in out and "Kira Terminal 0.48.0 è pronta." in out
+    assert leftovers() == before
+
+
+def test_ctrl_c_while_apt_asks_says_that_apt_did_not_install(server, machine):
+    # Kira Desktop → Kira Terminal in a terminal: apt runs in the foreground to ask, and its own
+    # answer to Ctrl+C decides; the script says how it went, never «Interrotto».
+    m = machine(installed={"kira-desktop": VERSION})
+    (m.bin / "apt").write_text(SLOW_APT.replace("""trap 'echo "apt INT" >> "$FAKE_LOG"' INT""",
+                                                """trap 'echo "apt INT" >> "$FAKE_LOG"; echo Abort.; exit 1' INT"""))
+    out, code = ctrl_c_during_apt(server, m, "--terminal", answers=("s",))
+    assert code == 1, out
+    assert "apt INT" in m.calls() and m.installed() == {"kira-desktop": VERSION}
+    assert "Interrotto" not in out and "L'installazione con apt non è riuscita" in out
 
 
 def test_ctrl_c_removes_the_temporary_folder(server, machine):
@@ -723,6 +939,63 @@ def slow_file(path: Path):
         yield
     finally:
         Quiet.copyfile = original
+
+
+# ------------------------------------------------------------------------- downloads and look
+
+
+SNAP_CURL = r"""#!/bin/sh
+# curl as a snap: its /tmp is its own, so it cannot write a file there; standard output works.
+for argument in "$@"; do
+  case $argument in -o|--output|-O|--remote-name|--output-dir)
+    echo "curl: (23) Failure writing output to destination" >&2; exit 23 ;;
+  esac
+done
+exec REAL_CURL "$@"
+"""
+
+
+def test_a_curl_that_cannot_write_under_tmp_still_downloads(server, machine):
+    m = machine()
+    (m.bin / "curl").unlink()
+    (m.bin / "curl").write_text(SNAP_CURL.replace("REAL_CURL", shutil.which("curl") or "curl"))
+    (m.bin / "curl").chmod(0o755)
+    result = run(server, m)
+    assert result.returncode == 0, result.stderr
+    assert m.installed() == {"kira-terminal": VERSION}
+
+
+def test_without_the_live_line_each_download_is_announced(server, machine):
+    m = machine()
+    result = run(server, m)
+    assert "Scarico kira-terminal_ubuntu24.04_amd64.deb…" in result.stdout
+    assert result.stdout.index("Scarico kira-terminal") < result.stdout.index("Scaricato kira-terminal")
+
+
+def test_the_signs_follow_the_same_variable_as_the_language(server, machine):
+    m = machine()
+    # LC_ALL wins over LANG for both: English, and plain signs.
+    result = run(server, m, LANG="it_IT.UTF-8", LC_ALL="C")
+    assert "OK Signature and checksum verified" in result.stdout and "✓" not in result.stdout
+    # Italian outside UTF-8: no UTF-8 sign or accented letter.
+    m = machine()
+    result = run(server, m, LANG="it_IT", LC_ALL=None)
+    assert "OK Firma e impronta verificate" in result.stdout and result.stdout.isascii(), result.stdout
+    assert "e' installata" in result.stdout
+
+
+def test_the_downloaded_files_are_not_writable_by_others(server, machine, tmp_path):
+    m = machine()
+    seen = tmp_path / "modes"
+    # apt writes down the mode of the folder and of the package it was given.
+    (m.bin / "apt").write_text(FAKE_APT.replace('echo "apt $*" >> "$FAKE_LOG"',
+                                                'echo "apt $*" >> "$FAKE_LOG"\n'
+                                                'for a in "$@"; do f=$a; done\n'
+                                                f'stat -c %a "$f" "${{f%/*}}" "${{f%/*}}/SHA256SUMS" > {seen}'))
+    result = subprocess.run(["sh", "-c", f"umask 000; exec dash -s < {script(server)}"], capture_output=True,
+                            text=True, env=m.env(), timeout=60, cwd=m.root)
+    assert result.returncode == 0, result.stderr
+    assert seen.read_text().split() == ["644", "755", "644"]
 
 
 def test_the_release_builds_the_scripts_before_signing_and_runs_them():
