@@ -147,15 +147,20 @@ arriva con un test che fallirebbe senza di essa.
   segnalazioni si chiamano sempre `kira.ui.releases.<nome>`, senza copie in
   altri moduli. Su Linux, per la suite intera, è utile anche una rete in cui
   esiste solo l'interfaccia locale (`unshare -rn`).
-- **`KIRA_NETWORK=local`.** `conftest.py` la imposta, così la ricevono anche i
-  processi figli (il servizio, `kira` in un terminale). Con questo valore il
-  client di Kira per rilasci, ping e segnalazioni (`releases.http_client()`,
-  l'unico punto che la legge) rifiuta ogni host che non sia questo computer, e
-  il ping della finestra, il controllo automatico degli aggiornamenti e
-  l'avviso giornaliero del terminale non partono. Un test che li prova toglie
-  la variabile e usa un server su `127.0.0.1`. `conftest.py` imposta anche
-  `KIRA_CLOUD_PORTAL_URL` e `KIRA_CLOUD_GATEWAY_URL` su una porta locale
-  chiusa; i test che controllano gli indirizzi di serie le tolgono.
+- **`KIRA_NETWORK=local`.** `conftest.py` la imposta sempre, qualunque valore
+  abbia nella shell, così la ricevono anche i processi figli (il servizio,
+  `kira` in un terminale). Con questo valore il client di Kira per rilasci,
+  ping e segnalazioni (`releases.http_client()`, l'unico punto che la legge)
+  rifiuta ogni host che non sia questo computer, e il ping della finestra, il
+  controllo automatico degli aggiornamenti e l'avviso giornaliero del
+  terminale non partono. Un test che li prova toglie la variabile e usa un
+  server su `127.0.0.1`. `conftest.py` imposta anche `KIRA_CLOUD_PORTAL_URL` e
+  `KIRA_CLOUD_GATEWAY_URL` su una porta locale chiusa, anche se la shell ne
+  indica un altro host: resta solo un indirizzo di loopback scelto da te (un
+  server locale). I test che controllano gli indirizzi di serie le tolgono.
+  Nei processi figli i client dei provider esterni non leggono `KIRA_NETWORK`:
+  un test che accende un provider in un servizio figlio deve puntarlo a un
+  server su `127.0.0.1`, e su Linux `unshare -rn` copre anche questi.
 
 ### Script di verifica dal vivo
 

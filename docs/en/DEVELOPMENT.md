@@ -149,15 +149,20 @@ comes with a test that would fail without it.
   as `kira.ui.releases.<name>`, with no copies in other modules. On Linux, for
   the whole suite, a network where only the loopback interface exists
   (`unshare -rn`) helps too.
-- **`KIRA_NETWORK=local`.** `conftest.py` sets it, so child processes (the
-  service, `kira` in a terminal) get it too. With this value Kira's client for
-  releases, the ping and the reports (`releases.http_client()`, the only place
-  that reads it) refuses every host that is not this computer, and the
-  window's ping, the automatic update check and the terminal's daily notice do
-  not start. A test of those removes the variable and uses a server on
-  `127.0.0.1`. `conftest.py` also sets `KIRA_CLOUD_PORTAL_URL` and
-  `KIRA_CLOUD_GATEWAY_URL` to a closed local port; tests that check the
-  built-in addresses remove them.
+- **`KIRA_NETWORK=local`.** `conftest.py` always sets it, whatever the shell
+  says, so child processes (the service, `kira` in a terminal) get it too.
+  With this value Kira's client for releases, the ping and the reports
+  (`releases.http_client()`, the only place that reads it) refuses every host
+  that is not this computer, and the window's ping, the automatic update check
+  and the terminal's daily notice do not start. A test of those removes the
+  variable and uses a server on `127.0.0.1`. `conftest.py` also sets
+  `KIRA_CLOUD_PORTAL_URL` and `KIRA_CLOUD_GATEWAY_URL` to a closed local port,
+  also when the shell names another host: only a loopback address you chose (a
+  local server) is kept. Tests that check the built-in addresses remove them.
+  In child processes the clients of external providers do not read
+  `KIRA_NETWORK`: a test that turns a provider on in a child service must
+  point it at a server on `127.0.0.1`, and on Linux `unshare -rn` covers these
+  too.
 
 ### Live verification scripts
 

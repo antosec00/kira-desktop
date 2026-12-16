@@ -1022,12 +1022,16 @@ configuration and events, peer UID verification).
   `updating.json` in the profile's state folder before stopping the service
   and removes it at the end of `apt` or of the installer, successful or not.
   Meanwhile no client starts the service again: the window and `kira` answer
-  «Kira is updating: try again shortly.» (code `UPDATING`) and the window tries
-  again by itself. The file names the process that holds it (identifier and
-  start time): it counts as removed once that process is gone, and in any case
-  after 30 minutes. On Windows the installer holds it. In Kira Desktop, with a
-  window connected, `kira update` installs nothing and says to update from the
-  window (**Settings → Local data → Updates**) or to close it.
+  «Kira is updating: try again shortly.» (code `UPDATING`) and the window
+  tries again by itself; at the start Kira Terminal, `kira -p` and `kira rpc`
+  first wait up to 15 seconds. One update at a time: whoever finds the file
+  held by another process does nothing, and each one removes only the file it
+  holds. The file names the process that holds it (identifier and start time):
+  it counts as removed once that process is gone, and in any case after 30
+  minutes. On Windows the installer holds it. In Kira Desktop, with a window
+  (or only the icon by the clock) connected, `kira update` installs nothing
+  and says to update from the window (**Settings → Local data → Updates**) or
+  to close it.
 - **The database upgrades itself.** On startup over an older database the
   service first creates a consistent private backup and then applies the
   changes in a single transaction, without rewriting or deleting the existing

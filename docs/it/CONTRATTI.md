@@ -1028,17 +1028,21 @@ prompt, configurazione ed eventi, verifica dell'UID del peer).
   riavviare il servizio; un `BUSY` lascia tutto com'era e il servizio resta
   attivo. Dopo l'installazione riavvia l'interfaccia, che avvia il servizio
   della nuova versione.
-- **Aggiornamento in corso.** Chi aggiorna (la finestra o `kira update`) scrive
-  `updating.json` nella cartella di stato del profilo prima di fermare il
-  servizio e lo toglie alla fine di `apt` o del programma di installazione,
-  riuscita o no. Nel frattempo nessun client riavvia il servizio: la finestra e
-  `kira` rispondono «Kira si sta aggiornando: riprova tra poco.» (codice
-  `UPDATING`) e la finestra riprova da sola. Il file nomina il processo che lo
+- **Aggiornamento in corso.** Chi aggiorna (la finestra o `kira update`)
+  scrive `updating.json` nella cartella di stato del profilo prima di fermare
+  il servizio e lo toglie alla fine di `apt` o del programma di installazione,
+  riuscita o no. Nel frattempo nessun client riavvia il servizio: la finestra
+  e `kira` rispondono «Kira si sta aggiornando: riprova tra poco.» (codice
+  `UPDATING`) e la finestra riprova da sola; all'avvio Kira Terminal,
+  `kira -p` e `kira rpc` aspettano prima fino a 15 secondi. Un aggiornamento
+  alla volta: chi trova il file tenuto da un altro processo non fa nulla, e
+  ognuno toglie solo il file che tiene lui. Il file nomina il processo che lo
   tiene (identificatore e momento di avvio): vale come tolto quando quel
   processo non c'è più, e comunque dopo 30 minuti. Su Windows lo tiene il
-  programma di installazione. Nella Kira Desktop, con una finestra collegata,
-  `kira update` non installa e dice di aggiornare dalla finestra
-  (**Impostazioni → Dati locali → Aggiornamenti**) oppure di chiuderla.
+  programma di installazione. Nella Kira Desktop, con una finestra (o la sola
+  icona vicino all'orologio) collegata, `kira update` non installa e dice di
+  aggiornare dalla finestra (**Impostazioni → Dati locali → Aggiornamenti**)
+  oppure di chiuderla.
 - **Il database si aggiorna da solo.** All'avvio su un database più vecchio il
   servizio crea prima un backup privato coerente e poi applica le modifiche in
   una transazione, senza riscrivere né cancellare le righe esistenti: progetti,
