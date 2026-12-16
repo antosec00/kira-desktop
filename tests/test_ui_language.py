@@ -40,6 +40,11 @@ def evaluate(obj, expression):
 @pytest.fixture
 def language_ui(qapp, qtbot, qtlog, tmp_path, monkeypatch):
     workspace = Workspace(Paths(*(tmp_path / part for part in ("config", "data", "state", "runtime"))))
+    # The tests below assert that changing language sends nothing to the service. The only request
+    # that starts by itself is the resource poll, every 15 s from the Workspace's creation, and it
+    # sends as soon as the Workspace counts as connected (set below). On a busy computer a test can
+    # outlast those 15 s and the poll lands inside it: stopped here, it never can.
+    workspace._resource_timer.stop()
     workspace._project = {"id": "synthetic-project", "name": "Impostazioni", "root": str(tmp_path / "Progetti"),
                           "permission": "read_only", "instructions": "Chiudi", "memory": {}}
     workspace._backend, workspace._model, workspace._effort = "codex", "Modelli", "ultra"
