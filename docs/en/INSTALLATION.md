@@ -83,8 +83,11 @@ What it does, in short:
   `--yes`/`-Yes`, it passes to `kira update` (there from 0.47.0), which asks you to
   confirm; without a terminal (for example `ssh server 'curl … | sh'`), with
   `--yes`/`-Yes` or with an older version the command updates it itself, with the
-  same verification and only with Kira closed. It switches edition only with
-  `--terminal`/`--desktop`, and asks before removing Kira Desktop.
+  same verification and only with Kira closed. The same as root (also with
+  `curl … | sudo sh`): then it stops the Kira service of whoever ran `sudo` as
+  that person would, and stops if Kira is on for another user. It switches
+  edition only with `--terminal`/`--desktop`, and asks before removing Kira
+  Desktop.
 - **It sends no data**: it only downloads from GitHub. Kira Desktop, once
   installed, sends anonymous version statistics when it checks for updates (at
   start and every day), as when you install it by hand; turn them off in
@@ -118,22 +121,27 @@ sha256sum --check --ignore-missing SHA256SUMS
 `openssl` must answer `Signature Verified Successfully` and `sha256sum`
 `install.sh: OK`; otherwise do not run it.
 
-On Windows, in PowerShell: download the script, read it, check its checksum (it
-must equal the `install.ps1` line in `SHA256SUMS`) and run it as a file.
-Windows' default execution policy does not let a downloaded script start:
+On Windows, in PowerShell: download the script and `SHA256SUMS`, read the
+script, check its checksum (it must equal the one on the `install.ps1` line of
+`SHA256SUMS`, which `Select-String` shows) and run it as a file. Windows'
+default execution policy does not let a downloaded script start:
 `-ExecutionPolicy Bypass` holds only for that command.
 
 ```powershell
 cd $env:TEMP
 irm https://github.com/antosec00/kira-desktop/releases/latest/download/install.ps1 -OutFile install.ps1
+irm https://github.com/antosec00/kira-desktop/releases/latest/download/SHA256SUMS -OutFile SHA256SUMS
 notepad install.ps1
 (Get-FileHash install.ps1).Hash.ToLower()
+Select-String -Path SHA256SUMS -Pattern ' install.ps1$'
 powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-The options go after the file's name (`.\install.ps1 -Desktop`). Once you have
-read it you can also use the usual command, `irm … | iex`, which downloads the
-same file.
+The options go after the file's name (`.\install.ps1 -Desktop`). Run as a file,
+the script puts `kira` in new PowerShell windows, not in the one you ran it from:
+at the end open a new PowerShell window. Once you have read it you can also use
+the usual command, `irm … | iex`, which downloads the same file and leaves
+`kira` in the open window too.
 
 If you prefer to do everything by hand, the steps are in the sections below.
 
