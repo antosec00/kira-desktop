@@ -1,0 +1,735 @@
+"""The installation commands (packaging/install/, filled by scripts/build_install_scripts.py).
+
+install.sh runs for real with dash, against a server of the test on a fixed port of 127.0.0.1
+and with a key made for this test run (never the release's): the packages are small files of
+random bytes, and apt, sudo and dpkg-query are stand-ins that write down what they were asked.
+The real packages, apt and sudo are in scripts/check_install_script.py (containers). For
+install.ps1 the template's rules are checked here and its syntax with pwsh when there is one;
+its runs are in Windows Sandbox (see the folder of the installation command's proposal).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import fcntl
+import functools
+import hashlib
+import http.server
+import os
+import pty
+import re
+import select
+import shutil
+import subprocess
+import sys
+import termios
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import build_install_scripts  # noqa: E402
+
+VERSION = "0.48.0"
+REPOSITORY = "antosec00/kira-desktop"
+PORT = 18437  # fixed, on 127.0.0.1 only
+SERVER = f"http://127.0.0.1:{PORT}"
+NAMES = build_install_scripts.LINUX_FILES + build_install_scripts.WINDOWS_FILES
+TOOLS = ("sh", "dash", "awk", "sed", "head", "tail", "tr", "wc", "cut", "grep", "stat", "cat", "chmod",
+         "mktemp", "rm", "sleep", "true", "false", "mv", "basename", "sha256sum", "openssl", "curl", "wget", "env", "ls", "kill")
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\r")
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32" or shutil.which("dash") is None
+                                or shutil.which("openssl") is None or shutil.which("curl") is None,
+                                reason="needs dash, openssl and curl")
+
+
+def run_openssl(*argv: str) -> None:
+    subprocess.run(["openssl", *argv], check=True, capture_output=True)
+
+
+@pytest.fixture(scope="module")
+def release(tmp_path_factory) -> Path:
+    """A release of the test: packages of random bytes, the scripts, SHA256SUMS signed with a key of this run."""
+    base = tmp_path_factory.mktemp("release")
+    folder = base / REPOSITORY / "releases/download" / f"v{VERSION}"
+    folder.mkdir(parents=True)
+    for index, name in enumerate(NAMES):
+        (folder / name).write_bytes(os.urandom(200_000 + index * 1000))
+    keys = base / "keys"
+    keys.mkdir()
+    run_openssl("genpkey", "-algorithm", "ed25519", "-out", str(keys / "private.pem"))
+    run_openssl("pkey", "-in", str(keys / "private.pem"), "-pubout", "-out", str(keys / "public.pem"))
+    run_openssl("genpkey", "-algorithm", "ed25519", "-out", str(keys / "other.pem"))
+    build_install_scripts.build(folder, folder, VERSION, REPOSITORY, [keys / "public.pem"])
+    sign(folder, keys / "private.pem")
+    return base
+
+
+def sign(folder: Path, key: Path) -> None:
+    lines = []
+    for name in (*NAMES, "install.sh", "install.ps1"):
+        lines.append(f"{hashlib.sha256((folder / name).read_bytes()).hexdigest()}  {name}\n")
+    (folder / "SHA256SUMS").write_text("".join(lines))
+    run_openssl("pkeyutl", "-sign", "-inkey", str(key), "-rawin", "-in", str(folder / "SHA256SUMS"),
+                "-out", str(folder / "SHA256SUMS.sig"))
+
+
+@pytest.fixture(scope="module")
+def server(release):
+    """The release's files on 127.0.0.1:PORT, with the paths of GitHub's downloads."""
+    handler = functools.partial(Quiet, directory=str(release))
+    try:
+        httpd = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler)
+    except OSError as error:
+        pytest.skip(f"port {PORT} of 127.0.0.1 is busy: {error}")
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    yield release
+    httpd.shutdown()
+    httpd.server_close()
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):  # noqa: A002 - the base class's name
+        pass
+
+
+def release_folder(release: Path) -> Path:
+    return release / REPOSITORY / "releases/download" / f"v{VERSION}"
+
+
+FAKE_DPKG_QUERY = r"""#!/bin/sh
+# dpkg-query -W -f=FORMAT PACKAGE: the stand-in's state, one line «package version».
+for package in "$@"; do :; done
+line=$(grep "^$package " "$FAKE_STATE" 2>/dev/null) || exit 1
+printf 'installed %s\n' "${line#* }"
+"""
+FAKE_SUDO = r"""#!/bin/sh
+echo "sudo $*" >> "$FAKE_LOG"
+case $1 in
+  -n|-v) [ "${FAKE_SUDO:-ok}" = ok ] || exit 1; [ "$1" = -v ] && exit 0; shift ;;
+esac
+[ "${FAKE_SUDO:-ok}" = ok ] || exit 1
+exec "$@"
+"""
+FAKE_APT = r"""#!/bin/sh
+# apt install [-y] [--no-remove] FILE: installs the stand-in package named by FILE.
+echo "apt $*" >> "$FAKE_LOG"
+for argument in "$@"; do file=$argument; done
+case $file in */kira-desktop_*) package=kira-desktop other=kira-terminal ;;
+              */kira-terminal_*) package=kira-terminal other=kira-desktop ;; *) exit 100 ;; esac
+[ -r "$file" ] || { echo "cannot read $file"; exit 100; }
+if grep -q "^$other " "$FAKE_STATE" 2>/dev/null; then
+  case " $* " in *" --no-remove "*) echo "E: would remove $other"; exit 100 ;; esac
+fi
+[ "${FAKE_APT:-ok}" = ok ] || { echo "E: dpkg failed"; exit 100; }
+grep -v -e "^$other " -e "^$package " "$FAKE_STATE" > "$FAKE_STATE.new" 2>/dev/null || true
+echo "$package $FAKE_VERSION" >> "$FAKE_STATE.new"
+mv "$FAKE_STATE.new" "$FAKE_STATE"
+"""
+FAKE_ID = r"""#!/bin/sh
+if [ "$1" = -u ] && [ -n "${FAKE_UID:-}" ]; then echo "$FAKE_UID"; exit 0; fi
+exec /usr/bin/id "$@"
+"""
+FAKE_UNAME = r"""#!/bin/sh
+case $1 in -m) echo "${FAKE_ARCH:-x86_64}" ;; -s) echo Linux ;; *) exec /usr/bin/uname "$@" ;; esac
+"""
+FAKE_KIRA = r"""#!/bin/sh
+echo "$(basename "$0") $*" >> "$FAKE_LOG"
+case "$1 ${FAKE_STOP:-}" in
+  "stop-service window") echo '{"error": {"code": "WINDOW_OPEN", "message": "open"}}' >&2; exit 1 ;;
+  "stop-service busy") echo '{"error": {"code": "BUSY", "message": "busy"}}' >&2; exit 1 ;;
+esac
+echo '{"stopping": false, "running": false}'
+"""
+UBUNTU = 'NAME="Ubuntu"\nVERSION_ID="{v}"\nID=ubuntu\nID_LIKE=debian\nPRETTY_NAME="Ubuntu {v} LTS"\n'
+
+
+class Machine:
+    """A computer of the test: what is installed, which tools exist, what apt and sudo did."""
+
+    def __init__(self, root: Path, *, without: tuple[str, ...] = (), os_release: str = UBUNTU.format(v="24.04"),
+                 installed: dict[str, str] | None = None) -> None:
+        self.root = root
+        self.bin = root / "bin"
+        self.bin.mkdir(parents=True)
+        for tool in TOOLS:
+            found = shutil.which(tool)
+            if found and tool not in without:
+                (self.bin / tool).symlink_to(found)
+        for name, text in (("dpkg-query", FAKE_DPKG_QUERY), ("sudo", FAKE_SUDO), ("apt", FAKE_APT),
+                           ("id", FAKE_ID), ("uname", FAKE_UNAME), ("kira", FAKE_KIRA),
+                           ("kira-desktop", FAKE_KIRA)):
+            if name not in without:
+                (self.bin / name).write_text(text)
+                (self.bin / name).chmod(0o755)
+        self.state = root / "state"
+        self.state.write_text("".join(f"{package} {version}\n" for package, version in (installed or {}).items()))
+        self.log = root / "log"
+        self.log.write_text("")
+        self.os_release = root / "os-release"
+        self.os_release.write_text(os_release)
+        self.tmp = root / "tmp"
+        self.tmp.mkdir()
+
+    def env(self, **extra: str) -> dict[str, str]:
+        env = {"PATH": str(self.bin), "HOME": str(self.root), "LANG": "it_IT.UTF-8", "NO_COLOR": "1",
+               "KIRA_INSTALL_TEST_SERVER": SERVER, "KIRA_INSTALL_TEST_OS_RELEASE": str(self.os_release),
+               "FAKE_STATE": str(self.state), "FAKE_LOG": str(self.log), "FAKE_VERSION": VERSION, "TERM": "xterm"}
+        env.update(extra)
+        return {key: value for key, value in env.items() if value is not None}
+
+    def installed(self) -> dict[str, str]:
+        return dict(line.split(" ", 1) for line in self.state.read_text().splitlines() if line)
+
+    def calls(self) -> list[str]:
+        return self.log.read_text().splitlines()
+
+
+@pytest.fixture
+def machine(tmp_path):
+    def make(**kwargs) -> Machine:
+        return Machine(tmp_path / f"m{len(list(tmp_path.iterdir()))}", **kwargs)
+    return make
+
+
+def script(release: Path) -> Path:
+    return release_folder(release) / "install.sh"
+
+
+def leftovers() -> set[str]:
+    return {path.name for path in Path("/tmp").glob("kira.*")}
+
+
+def run(release: Path, machine: Machine, *args: str, shell: str = "dash", **env: str) -> subprocess.CompletedProcess:
+    """`curl … | sh -s -- ARGS` without a terminal: the script on standard input, no /dev/tty."""
+    with script(release).open("rb") as stream:
+        return subprocess.run([shutil.which(shell) or shell, "-s", "--", *args], stdin=stream, capture_output=True,
+                              text=True, env=machine.env(**env), timeout=60, start_new_session=True,
+                              cwd=machine.root)
+
+
+def run_in_terminal(release: Path, machine: Machine, *args: str, answers: list[str], **env: str) -> str:
+    """The same in a terminal (a pseudo-terminal that is /dev/tty); ``answers`` are typed in turn."""
+    master, slave = pty.openpty()
+
+    def controlling_terminal() -> None:
+        os.setsid()
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+    command = f"cat {script(release)} | dash -s -- {' '.join(args)}"
+    process = subprocess.Popen(["/bin/sh", "-c", command], stdin=slave, stdout=slave, stderr=slave,
+                               env=machine.env(**env), preexec_fn=controlling_terminal, cwd=machine.root)
+    os.close(slave)
+    output = b""
+    pending = list(answers)
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([master], [], [], 0.2)
+        if ready:
+            try:
+                chunk = os.read(master, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            output += chunk
+            text = ANSI.sub("", output.decode("utf-8", "replace"))
+            if pending and (text.rstrip().endswith(("[1]:", "[s/N]", "[y/N]"))):
+                os.write(master, (pending.pop(0) + "\n").encode())
+        elif process.poll() is not None:
+            break
+    process.wait(timeout=10)
+    os.close(master)
+    return ANSI.sub("", output.decode("utf-8", "replace")) + f"\n[exit {process.returncode}]"
+
+
+# ------------------------------------------------------------------------------ the scripts
+
+
+def test_install_sh_is_posix_sh_for_sh_and_dash(release):
+    for shell in ("sh", "dash"):
+        subprocess.run([shell, "-n", str(script(release))], check=True)
+    subprocess.run(["sh", "-n", str(ROOT / "packaging/install/install.sh")], check=True)
+    text = script(release).read_text()
+    assert "eval " not in text and "local " not in text and "[[" not in text
+    # Everything runs from the last line: a script cut halfway runs nothing.
+    assert text.rstrip().splitlines()[-1] == 'main "$@"'
+
+
+def test_the_template_alone_refuses_to_run(machine, tmp_path):
+    m = machine()
+    result = subprocess.run(["dash", str(ROOT / "packaging/install/install.sh")], capture_output=True, text=True,
+                            env=m.env(), timeout=30, start_new_session=True)
+    assert result.returncode == 1 and "stampo" in result.stderr
+
+
+def test_the_scripts_carry_version_checksums_and_key(release):
+    folder = release_folder(release)
+    sh, ps1 = (folder / "install.sh").read_text(), (folder / "install.ps1").read_bytes()
+    assert f"KIRA_VERSION='{VERSION}'" in sh and f"KIRA_REPOSITORY='{REPOSITORY}'" in sh
+    for name in build_install_scripts.LINUX_FILES:
+        digest = hashlib.sha256((folder / name).read_bytes()).hexdigest()
+        assert f"{name} {digest} {(folder / name).stat().st_size}" in sh
+    public = (release / "keys/public.pem").read_text().strip()
+    assert public in sh
+    assert ps1.isascii() and b"\r\n" in ps1 and b"\n" not in ps1.replace(b"\r\n", b"")
+    for name in build_install_scripts.WINDOWS_FILES:
+        digest = hashlib.sha256((folder / name).read_bytes()).hexdigest()
+        assert f"{name} {digest}".encode() in ps1
+    assert not re.search(rb"@[A-Z]+@", ps1) and not re.search(r"@[A-Z]+@", sh)
+    # The texts come back whole: «è» travels as \u00e8.
+    assert b"\\u00e8 installata" in ps1
+
+
+def test_the_build_refuses_a_key_that_is_not_ed25519(tmp_path):
+    rsa = tmp_path / "rsa.pem"
+    run_openssl("genpkey", "-algorithm", "rsa", "-pkeyopt", "rsa_keygen_bits:1024", "-out", str(tmp_path / "r.pem"))
+    run_openssl("pkey", "-in", str(tmp_path / "r.pem"), "-pubout", "-out", str(rsa))
+    with pytest.raises(SystemExit, match="Ed25519"):
+        build_install_scripts.public_key(rsa)
+
+
+def test_the_build_needs_every_package(tmp_path, release):
+    (tmp_path / "assets").mkdir()
+    with pytest.raises(SystemExit, match="missing"):
+        build_install_scripts.build(tmp_path / "assets", tmp_path / "out", VERSION, REPOSITORY,
+                                    [release / "keys/public.pem"])
+
+
+def test_the_release_key_is_the_one_built_into_kira():
+    from kira.ui import releases
+
+    assert build_install_scripts.public_key(build_install_scripts.KEYS[0]) == releases.RELEASE_PUBLIC_KEY.strip()
+    assert build_install_scripts.default_repository() == releases.REPOSITORY
+
+
+def test_install_ps1_keeps_its_rules():
+    text = (ROOT / "packaging/install/install.ps1").read_text(encoding="utf-8")
+    body = text[:text.index(build_install_scripts.TEXTS_BEGIN)] + text[text.index(build_install_scripts.TEXTS_END):]
+    assert body.isascii()
+    assert "Invoke-Expression" not in text and "iex " not in body.replace("| iex", "")
+    # Never closes the window of `irm | iex`: exit only when run as a file.
+    code = [line.split("#")[0] for line in body.splitlines()]
+    assert [line for line in code if re.search(r"(^|[;{]\s*)exit\b", line.strip())] \
+        == ['if ($KiraAsFile -and $KiraStatus -ne 0) { exit $KiraStatus }']
+    assert "Get-FileHash" in text and "/REPLACEDESKTOP" in text and "'/S'" in text
+    assert "$env:USERNAME" not in text and "C:\\Users" not in text
+
+
+@pytest.mark.skipif(shutil.which("pwsh") is None, reason="pwsh is not installed")
+def test_install_ps1_parses_in_pwsh(release):
+    path = release_folder(release) / "install.ps1"
+    command = ("$errors = $null; [System.Management.Automation.Language.Parser]::ParseFile("
+               f"'{path}', [ref]$null, [ref]$errors) | Out-Null; if ($errors) {{ $errors; exit 1 }}")
+    subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", command], check=True, timeout=120)
+
+
+# ----------------------------------------------------------------------------- the runs
+
+
+def test_a_new_installation_without_a_terminal_installs_kira_terminal(server, machine):
+    m = machine()
+    before = leftovers()
+    result = run(server, m)
+    assert result.returncode == 0, result.stderr
+    assert m.installed() == {"kira-terminal": VERSION}
+    apt = [call for call in m.calls() if call.startswith("apt ")]
+    assert len(apt) == 1 and apt[0].startswith("apt install -y --no-remove /tmp/kira.")
+    assert apt[0].endswith("/kira-terminal_ubuntu24.04_amd64.deb")
+    assert "sudo -n true" in m.calls()
+    out = result.stdout
+    assert "Kira Terminal 0.48.0 · Ubuntu 24.04 LTS · x86_64" in out
+    assert "Firma e impronta verificate" in out and "Kira Terminal 0.48.0 è pronta." in out
+    assert "kira update" in out and "kira --help" in out and "kira-desktop" not in out
+    assert "conteggio" not in out and "\x1b[" not in out  # NO_COLOR
+    assert leftovers() == before  # the temporary folder is gone
+
+
+def test_kira_desktop_with_the_option_says_how_to_turn_off_the_count(server, machine):
+    m = machine(os_release=UBUNTU.format(v="26.04"))
+    result = run(server, m, "--desktop", LANG="en_US.UTF-8")
+    assert result.returncode == 0, result.stderr
+    assert m.installed() == {"kira-desktop": VERSION}
+    assert [c for c in m.calls() if c.startswith("apt ")][0].endswith("/kira-desktop_ubuntu26.04_amd64.deb")
+    out = result.stdout
+    assert "Kira Desktop 0.48.0 is ready." in out and "kira-desktop" in out
+    assert "anonymous installation count" in out and "Settings → Local data → Updates" in out
+
+
+def test_root_installs_without_sudo(server, machine):
+    m = machine(without=("sudo",))
+    result = run(server, m, FAKE_UID="0")
+    assert result.returncode == 0, result.stderr
+    assert [c for c in m.calls() if c.startswith(("apt ", "sudo"))][0].startswith("apt install -y --no-remove")
+
+
+def test_without_sudo_it_stops_before_downloading(server, machine):
+    m = machine(without=("sudo",))
+    before = leftovers()
+    result = run(server, m)
+    assert result.returncode == 1
+    assert "serve sudo" in result.stderr and "Non ho cambiato nulla." in result.stderr
+    assert m.calls() == [] and m.installed() == {} and leftovers() == before
+    assert "Scarico" not in result.stdout
+
+
+def test_sudo_that_needs_a_password_without_a_terminal_stops_first(server, machine):
+    m = machine()
+    result = run(server, m, FAKE_SUDO="refuse")
+    assert result.returncode == 1 and "password" in result.stderr
+    assert m.calls() == ["sudo -n true"] and m.installed() == {}
+
+
+def test_without_openssl_it_stops_before_downloading(server, machine):
+    m = machine(without=("openssl",))
+    result = run(server, m)
+    assert result.returncode == 1 and "Manca openssl" in result.stderr and "sudo apt install openssl" in result.stderr
+    assert m.calls() == []
+
+
+def test_wget_works_when_curl_is_missing(server, machine):
+    if shutil.which("wget") is None:
+        pytest.skip("wget is not installed")
+    m = machine(without=("curl",))
+    result = run(server, m)
+    assert result.returncode == 0, result.stderr
+    assert m.installed() == {"kira-terminal": VERSION}
+
+
+@pytest.mark.parametrize(("os_release", "arch", "expected"), [
+    (UBUNTU.format(v="22.04"), "x86_64", "Ubuntu 22.04 non è supportata"),
+    (UBUNTU.format(v="24.04"), "aarch64", "questo computer è aarch64 (ARM)"),
+    ('NAME="Fedora Linux"\nVERSION_ID=43\nID=fedora\nPRETTY_NAME="Fedora Linux 43 (Workstation Edition)"\n',
+     "x86_64", "Su Fedora Linux 43 (Workstation Edition) non c'è un pacchetto di Kira"),
+])
+def test_unsupported_systems_stop_before_anything(server, machine, os_release, arch, expected):
+    m = machine(os_release=os_release)
+    result = run(server, m, FAKE_ARCH=arch)
+    assert result.returncode == 1 and expected in result.stderr
+    assert m.calls() == []
+
+
+def test_a_system_built_on_ubuntu_gets_the_package_of_its_ubuntu(server, machine):
+    m = machine(os_release='NAME="Linux Mint"\nVERSION_ID="22"\nID=linuxmint\nID_LIKE="ubuntu debian"\n'
+                           'UBUNTU_CODENAME=noble\nPRETTY_NAME="Linux Mint 22"\n')
+    result = run(server, m)
+    assert result.returncode == 0, result.stderr
+    assert [c for c in m.calls() if c.startswith("apt ")][0].endswith("/kira-terminal_ubuntu24.04_amd64.deb")
+
+
+def test_a_wrong_signature_installs_nothing(server, machine):
+    folder = release_folder(server)
+    saved = (folder / "SHA256SUMS.sig").read_bytes()
+    try:
+        run_openssl("pkeyutl", "-sign", "-inkey", str(server / "keys/other.pem"), "-rawin",
+                    "-in", str(folder / "SHA256SUMS"), "-out", str(folder / "SHA256SUMS.sig"))
+        m = machine()
+        before = leftovers()
+        result = run(server, m)
+    finally:
+        (folder / "SHA256SUMS.sig").write_bytes(saved)
+    assert result.returncode == 1 and "La firma di SHA256SUMS non è valida" in result.stderr
+    assert not [c for c in m.calls() if c.startswith("apt ")] and m.installed() == {}
+    assert leftovers() == before
+
+
+def test_a_wrong_checksum_installs_nothing(server, machine):
+    folder = release_folder(server)
+    package = folder / "kira-terminal_ubuntu24.04_amd64.deb"
+    saved = package.read_bytes()
+    try:
+        package.write_bytes(saved[:-1] + bytes([saved[-1] ^ 1]))
+        m = machine()
+        result = run(server, m)
+    finally:
+        package.write_bytes(saved)
+    assert result.returncode == 1 and "L'impronta del file scaricato non corrisponde" in result.stderr
+    assert not [c for c in m.calls() if c.startswith("apt ")]
+
+
+def test_a_package_signed_but_not_the_one_written_in_the_script_installs_nothing(server, machine, tmp_path):
+    # SHA256SUMS signed again for another file: the checksum written in the script still says no.
+    folder = release_folder(server)
+    package = folder / "kira-terminal_ubuntu24.04_amd64.deb"
+    saved = {name: (folder / name).read_bytes() for name in ("SHA256SUMS", "SHA256SUMS.sig", package.name)}
+    try:
+        package.write_bytes(os.urandom(1000))
+        sign(folder, server / "keys/private.pem")
+        m = machine()
+        result = run(server, m)
+    finally:
+        for name, data in saved.items():
+            (folder / name).write_bytes(data)
+    assert result.returncode == 1 and "impronta" in result.stderr
+    assert not [c for c in m.calls() if c.startswith("apt ")]
+
+
+def test_a_missing_file_on_the_server_is_a_failed_download(server, machine):
+    m = machine()
+    result = run(server, m, KIRA_INSTALL_TEST_SERVER=f"http://127.0.0.1:{PORT + 1}")
+    assert result.returncode == 1 and "Scaricamento non riuscito" in result.stderr
+
+
+@pytest.mark.parametrize("address", ["http://localhost:18437", "https://127.0.0.1:18437", "http://127.0.0.1",
+                                     "http://127.0.0.1:18437/", "http://127.0.0.1:99999", "http://127.0.0.1:0",
+                                     "http://127.0.0.1:18437@example.com", "http://10.0.0.1:18437", ""])
+def test_only_the_loopback_server_of_the_tests_is_accepted(server, machine, address):
+    m = machine()
+    result = run(server, m, KIRA_INSTALL_TEST_SERVER=address)
+    assert result.returncode == 1 and "KIRA_INSTALL_TEST_SERVER" in result.stderr
+    assert m.calls() == []
+
+
+def test_the_simulated_system_needs_the_test_server(server, machine):
+    # Without the test server the script reads the real /etc/os-release, never another file
+    # (and stops at the missing openssl, before it would download anything).
+    m = machine(os_release='ID=fedora\nVERSION_ID=43\nPRETTY_NAME="Fedora finta"\n', without=("openssl",))
+    env = m.env()
+    env.pop("KIRA_INSTALL_TEST_SERVER")
+    with script(server).open("rb") as stream:
+        result = subprocess.run(["dash", "-s"], stdin=stream, capture_output=True,
+                                text=True, env=env, timeout=30, start_new_session=True)
+    assert "Fedora finta" not in result.stdout + result.stderr
+    if Path("/etc/os-release").read_text().count("ID=ubuntu") and "VERSION_ID=\"24.04\"" in Path(
+            "/etc/os-release").read_text():
+        assert "Manca openssl" in result.stderr
+
+
+def test_the_same_version_changes_nothing(server, machine):
+    m = machine(installed={"kira-terminal": VERSION})
+    result = run(server, m)
+    assert result.returncode == 0
+    assert "Kira Terminal 0.48.0 è già installata ed è aggiornata." in result.stdout
+    assert "Non ho cambiato nulla." in result.stdout and m.calls() == []
+
+
+def test_a_newer_version_changes_nothing(server, machine):
+    m = machine(installed={"kira-desktop": "0.49.1"})
+    result = run(server, m)
+    assert result.returncode == 0 and "più recente di questa (0.48.0)" in result.stdout and m.calls() == []
+
+
+def test_an_installed_kira_with_kira_update_passes_to_it(server, machine):
+    m = machine(installed={"kira-desktop": "0.47.0"})
+    result = run(server, m)
+    assert result.returncode == 0
+    assert "la aggiorno con «kira update»" in result.stdout
+    assert m.calls() == ["kira update"]
+
+
+def test_an_older_kira_without_kira_update_is_updated_by_the_script(server, machine):
+    m = machine(installed={"kira-desktop": "0.46.0"})
+    result = run(server, m)
+    assert result.returncode == 0, result.stderr
+    assert "Kira Desktop 0.46.0 è installata: la aggiorno alla 0.48.0." in result.stdout
+    calls = m.calls()
+    assert "kira-desktop stop-service" in calls  # 0.46 has no --update
+    assert calls.index("kira-desktop stop-service") < [i for i, c in enumerate(calls) if c.startswith("apt ")][0]
+    assert m.installed() == {"kira-desktop": VERSION}
+
+
+def test_kira_desktop_open_stops_the_update_before_downloading(server, machine):
+    m = machine(installed={"kira-desktop": "0.46.0"})
+    window = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "/opt/kira-desktop/launcher.py"])
+    try:
+        result = run(server, m)
+    finally:
+        window.kill()
+        window.wait()
+    assert result.returncode == 1
+    assert "Kira Desktop è aperta (finestra o icona vicino all'orologio): aggiornala dalla finestra" in result.stderr
+    assert m.calls() == ["sudo -n true"] and "Scarico" not in result.stdout
+
+
+def test_a_kira_service_alone_is_not_an_open_window(server, machine):
+    m = machine(installed={"kira-desktop": "0.46.0"})
+    service = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)",
+                                "/opt/kira-desktop/launcher.py", "service"])
+    try:
+        result = run(server, m)
+    finally:
+        service.kill()
+        service.wait()
+    assert result.returncode == 0, result.stderr
+
+
+def test_switching_to_kira_desktop_replaces_kira_terminal(server, machine):
+    m = machine(installed={"kira-terminal": "0.47.0"})
+    result = run(server, m, "--desktop")
+    assert result.returncode == 0, result.stderr
+    assert "Kira Desktop prende il posto di Kira Terminal" in result.stdout
+    calls = m.calls()
+    assert "kira stop-service" in calls
+    apt = [c for c in calls if c.startswith("apt ")][0]
+    assert apt.startswith("apt install -y /tmp/kira.") and "--no-remove" not in apt
+    assert m.installed() == {"kira-desktop": VERSION}
+
+
+def test_replacing_kira_desktop_without_a_terminal_needs_yes(server, machine):
+    m = machine(installed={"kira-desktop": VERSION})
+    result = run(server, m, "--terminal")
+    assert result.returncode == 1 and "aggiungi --yes" in result.stderr
+    assert m.calls() == ["sudo -n true"] and m.installed() == {"kira-desktop": VERSION}
+
+
+def test_replacing_kira_desktop_with_yes(server, machine):
+    m = machine(installed={"kira-desktop": VERSION})
+    result = run(server, m, "--terminal", "--yes")
+    assert result.returncode == 0, result.stderr
+    calls = m.calls()
+    assert "kira-desktop stop-service --update" in calls
+    assert [c for c in calls if c.startswith("apt ")][0].startswith("apt install -y /tmp/kira.")
+    assert m.installed() == {"kira-terminal": VERSION}
+    assert "sudo apt autoremove" in result.stdout
+
+
+def test_kira_desktop_open_refuses_the_switch_from_its_service(server, machine):
+    m = machine(installed={"kira-desktop": VERSION})
+    result = run(server, m, "--terminal", "--yes", FAKE_STOP="window")
+    assert result.returncode == 1 and "Kira Desktop è aperta" in result.stderr and "chiudila e riprova" in result.stderr
+    assert not [c for c in m.calls() if c.startswith("apt ")]
+
+
+def test_a_busy_kira_is_not_replaced(server, machine):
+    m = machine(installed={"kira-terminal": "0.47.0"})
+    result = run(server, m, "--desktop", FAKE_STOP="busy")
+    assert result.returncode == 1 and "Kira sta lavorando" in result.stderr
+    assert m.installed() == {"kira-terminal": "0.47.0"}
+
+
+def test_a_failed_apt_shows_its_last_lines(server, machine):
+    m = machine()
+    result = run(server, m, FAKE_APT="fail")
+    assert result.returncode == 1 and "E: dpkg failed" in result.stderr and "apt non è riuscita" in result.stderr
+
+
+def test_options(server, machine):
+    m = machine()
+    result = run(server, m, "--help")
+    assert result.returncode == 0 and "--desktop" in result.stdout and "0.48.0" in result.stdout
+    assert run(server, m, "--terminal", "--desktop").returncode == 2
+    assert run(server, m, "--fretta").returncode == 2
+    assert m.calls() == []
+
+
+def test_english_outside_italian(server, machine):
+    m = machine()
+    result = run(server, m, LANG="de_DE.UTF-8")
+    assert "Signature and checksum verified" in result.stdout
+
+
+def test_colours_and_signs_follow_the_terminal(server, machine):
+    m = machine()
+    result = run(server, m, LANG="C", NO_COLOR=None)
+    # Not a terminal: no colours; not UTF-8: plain signs.
+    assert "\x1b[" not in result.stdout and "OK Firma" not in result.stdout and "OK Signature" in result.stdout
+
+
+# ------------------------------------------------------------------------------ in a terminal
+
+
+def test_the_question_of_variant_c_in_a_terminal(server, machine):
+    m = machine()
+    out = run_in_terminal(server, m, answers=["2"], FAKE_SUDO="ok")
+    assert "[exit 0]" in out, out
+    assert "Quale edizione installo?" in out
+    assert re.search(r"1\s+Kira Terminal\s+solo il terminale\s+0,2 MB", out), out
+    assert re.search(r"2\s+Kira Desktop\s+la finestra e il terminale\s+0,2 MB", out), out
+    assert "Scrivi 1 o 2 e premi Invio [1]:" in out
+    assert m.installed() == {"kira-desktop": VERSION}
+    assert "sudo -v" in m.calls()
+    assert "Installo con: sudo apt install -y --no-remove /tmp/kira." in out
+    assert "╭" in out and "kira-desktop" in out and "conteggio anonimo" in out
+
+
+def test_enter_chooses_kira_terminal(server, machine):
+    m = machine()
+    out = run_in_terminal(server, m, answers=[""])
+    assert "[exit 0]" in out and m.installed() == {"kira-terminal": VERSION}
+
+
+def test_no_question_with_an_option(server, machine):
+    m = machine()
+    out = run_in_terminal(server, m, "--terminal", answers=[])
+    assert "[exit 0]" in out and "Quale edizione" not in out
+
+
+def test_colours_live_lines_in_a_terminal(server, machine):
+    m = machine()
+    out = run_in_terminal(server, m, "--terminal", answers=[], NO_COLOR=None)
+    assert "[exit 0]" in out and "✓ Scaricato kira-terminal_ubuntu24.04_amd64.deb" in out
+
+
+def test_replacing_kira_desktop_asks_and_lets_apt_ask(server, machine):
+    m = machine(installed={"kira-desktop": VERSION})
+    out = run_in_terminal(server, m, "--terminal", answers=["s"])
+    assert "[exit 0]" in out, out
+    assert "Vuoi sostituire Kira Desktop con la sola Kira Terminal?" in out
+    apt = [c for c in m.calls() if c.startswith("apt ")][0]
+    assert apt.startswith("apt install /tmp/kira.") and " -y " not in apt
+
+
+def test_no_keeps_kira_desktop(server, machine):
+    m = machine(installed={"kira-desktop": VERSION})
+    out = run_in_terminal(server, m, "--terminal", answers=["n"])
+    assert "[exit 0]" in out and m.installed() == {"kira-desktop": VERSION}
+    assert not [c for c in m.calls() if c.startswith("apt ")]
+
+
+def test_kira_update_gets_the_terminal(server, machine):
+    m = machine(installed={"kira-terminal": "0.47.0"})
+    out = run_in_terminal(server, m, answers=[])
+    assert "[exit 0]" in out and m.calls() == ["kira update"]
+
+
+def test_ctrl_c_removes_the_temporary_folder(server, machine):
+    m = machine()
+    folder = release_folder(server)
+    big = folder / "kira-terminal_ubuntu24.04_amd64.deb"
+    before = leftovers()
+    # A slow download: the server of the test answers this file one byte at a time.
+    with slow_file(big):
+        process = subprocess.Popen(["dash", "-s"], stdin=script(server).open("rb"), env=m.env(),
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and leftovers() == before:
+            time.sleep(0.05)
+        time.sleep(0.3)
+        os.killpg(process.pid, 2)
+        process.wait(timeout=20)
+    assert process.returncode != 0
+    assert leftovers() == before
+
+
+@contextlib.contextmanager
+def slow_file(path: Path):
+    original = Quiet.copyfile
+
+    def slow(self, source, outputfile):
+        if getattr(source, "name", "") == str(path):
+            while chunk := source.read(1024):
+                outputfile.write(chunk)
+                time.sleep(0.05)
+        else:
+            original(self, source, outputfile)
+
+    Quiet.copyfile = slow
+    try:
+        yield
+    finally:
+        Quiet.copyfile = original
+
+
+def test_the_release_builds_the_scripts_before_signing_and_runs_them():
+    workflow = (ROOT / ".github/workflows/release.yml").read_text()
+    order = [workflow.index(marker) for marker in (
+        "name: Collect the release assets", "python3 scripts/build_install_scripts.py build/release-assets",
+        "sha256sum -- *.deb *.exe install.sh install.ps1 > SHA256SUMS",
+        "python3 scripts/check_install_script.py build/release-assets", "name: Sign the checksums")]
+    assert order == sorted(order)
+    assert 'for target in noble resolute; do' in workflow
