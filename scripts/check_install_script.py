@@ -29,12 +29,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from datetime import UTC, datetime
@@ -88,10 +90,15 @@ class InstallCheck:
     # ---------------------------------------------------------------------------- plumbing
 
     def command(self, argv: list[str], *, timeout: int = 900, check: bool = True,
-                stdin: str | None = None) -> subprocess.CompletedProcess:
+                stdin: str | None = None, answers: list[tuple[str, str]] | None = None,
+                ) -> subprocess.CompletedProcess:
         with self.log_path.open("a", encoding="utf-8") as log:
             log.write("$ " + shlex.join(argv) + "\n")
-        result = subprocess.run(argv, input=stdin, text=True, capture_output=True, timeout=timeout, check=False)
+        if answers is None:
+            result = subprocess.run(argv, input=stdin, text=True, capture_output=True, timeout=timeout,
+                                    check=False)
+        else:
+            result = self.typed(argv, answers, timeout)
         with self.log_path.open("a", encoding="utf-8") as log:
             log.write(result.stdout + result.stderr + f"[exit {result.returncode}]\n")
         if check and result.returncode != 0:
@@ -99,15 +106,58 @@ class InstallCheck:
                                f"{(result.stdout + result.stderr)[-4000:]}")
         return result
 
+    @staticmethod
+    def typed(argv: list[str], answers: list[tuple[str, str]], timeout: int) -> subprocess.CompletedProcess:
+        """Runs argv and types each answer only once its prompt is on screen: apt 3 throws away what
+        was typed before it asks, so answers sent all at once would leave apt waiting."""
+        process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        assert process.stdin is not None and process.stdout is not None and process.stderr is not None
+        chunks: list[bytes] = []
+        errors: list[bytes] = []
+        out, err = process.stdout, process.stderr
+        readers = [threading.Thread(target=lambda: chunks.extend(iter(lambda: os.read(out.fileno(), 4096), b""))),
+                   threading.Thread(target=lambda: errors.append(err.read()))]
+        for reader in readers:
+            reader.start()
+        deadline = time.monotonic() + timeout
+        pending = list(answers)
+        seen = 0
+        while process.poll() is None and time.monotonic() < deadline:
+            if pending:
+                screen = b"".join(chunks).decode("utf-8", "replace")
+                prompt, answer = pending[0]
+                where = screen.find(prompt, seen)
+                if where >= 0:
+                    time.sleep(0.5)
+                    process.stdin.write(answer.encode())
+                    process.stdin.flush()
+                    seen = where + len(prompt)
+                    pending.pop(0)
+                    continue
+            time.sleep(0.2)
+        if process.poll() is None:
+            process.kill()
+        process.wait()
+        for reader in readers:
+            reader.join(timeout=30)
+        process.stdin.close()
+        stdout = b"".join(chunks).decode("utf-8", "replace")
+        if pending:
+            stdout += f"\n[check_install_script: still waiting for {pending[0][0]!r}]\n"
+        return subprocess.CompletedProcess(argv, process.returncode, stdout,
+                                           b"".join(errors).decode("utf-8", "replace"))
+
     def inside(self, *argv: str, user: str = "root", timeout: int = 900, check: bool = True,
-               env: dict[str, str] | None = None, stdin: str | None = None) -> subprocess.CompletedProcess:
+               env: dict[str, str] | None = None, stdin: str | None = None,
+               answers: list[tuple[str, str]] | None = None) -> subprocess.CompletedProcess:
         prefix = ["docker", "exec"]
-        if stdin is not None:
+        if stdin is not None or answers is not None:
             prefix.append("--interactive")
         prefix += ["--user", user, "--workdir", "/tmp" if user == "root" else f"/home/{user}"]
         for key, value in (env or {}).items():
             prefix += ["--env", f"{key}={value}"]
-        return self.command(prefix + [self.container, *argv], timeout=timeout, check=check, stdin=stdin)
+        return self.command(prefix + [self.container, *argv], timeout=timeout, check=check, stdin=stdin,
+                            answers=answers)
 
     def apt_get(self, *argv: str) -> None:
         """apt-get in the container; a mirror caught mid-sync (404) gets two more tries."""
@@ -202,15 +252,16 @@ class InstallCheck:
                 "KIRA_REPOSITORY_PATH": f"{self.repository}/releases/download/v{self.version}",
                 "HOME": "/root", "KIRA_NETWORK": "local", **extra}
 
-    def run(self, tool: str, *options: str, user: str = USER, answers: str | None = None,
+    def run(self, tool: str, *options: str, user: str = USER, answers: list[tuple[str, str]] | None = None,
             env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-        """The command of the guide; with ``answers`` in a terminal (util-linux script) that types them."""
+        """The command of the guide; with ``answers`` (prompt, what to type) in a terminal (util-linux
+        script) where each answer is typed once its prompt shows."""
         variables = self.env(HOME=f"/home/{user}" if user != "root" else "/root", **(env or {}))
         command = ["/usr/local/bin/run-install", tool, *options]
         if answers is None:
             return self.inside(*command, user=user, env=variables, check=False)
         return self.inside("script", "--quiet", "--return", "--command", shlex.join(command), "/dev/null",
-                           user=user, env={**variables, "TERM": "xterm-256color"}, check=False, stdin=answers)
+                           user=user, env={**variables, "TERM": "xterm-256color"}, check=False, answers=answers)
 
     def kira_version(self, command: str) -> str:
         return self.inside(command, "--version", user=USER, env={"KIRA_NETWORK": "local"}).stdout.strip()
@@ -224,7 +275,7 @@ class InstallCheck:
         terminal = f"kira-terminal_ubuntu{self.ubuntu}_amd64.deb"
         desktop = f"kira-desktop_ubuntu{self.ubuntu}_amd64.deb"
 
-        result = self.run("curl", answers="1\n")
+        result = self.run("curl", answers=[("[1]:", "1\n")])
         out = result.stdout + result.stderr
         assert result.returncode == 0, out[-3000:]
         for text in ("Which edition should I install?", "Kira Terminal", "Type 1 or 2 and press Enter [1]:",
@@ -256,11 +307,12 @@ class InstallCheck:
         assert self.installed() == {"kira-desktop": self.version}
         self.record("back to Kira Terminal without a terminal and without --yes: refused", result)
 
-        result = self.run("curl", "--terminal", answers="y\ny\n")
+        result = self.run("curl", "--terminal", answers=[("[y/N]", "y\n"), ("[Y/n]", "y\n")])
         out = result.stdout + result.stderr
         assert result.returncode == 0, out[-3000:]
         assert "Do you want to replace Kira Desktop with Kira Terminal alone?" in out
-        assert "The following packages will be REMOVED" in out and "kira-desktop" in out
+        # apt 2.7 (24.04) and apt 3 (26.04) word the removal differently.
+        assert ("The following packages will be REMOVED" in out or "REMOVING:" in out) and "kira-desktop" in out
         assert "sudo apt install /tmp/kira." in out and terminal in out and "sudo apt autoremove" in out
         assert self.installed() == {"kira-terminal": self.version}
         self.record("back to Kira Terminal in a terminal: the yes of the script, then apt's", result,
