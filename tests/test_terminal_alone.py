@@ -141,6 +141,15 @@ def test_kira_terminal_alone_works_without_the_window_libraries(alone):
 
     rpc = kira(alone, "rpc", "hello")
     assert rpc.returncode == 0 and json.loads(rpc.stdout)["edition"] == "terminal"
+    # A key saved from Kira Terminal alone stays in a file only this user can read.
+    call(paths, "settings.update", {"claude_api_enabled": True})
+    saved = kira(alone, "rpc", "backend.account", json.dumps({
+        "backend": "claude_api", "action": "configure", "api_key": "chiave-finta-di-prova"}))
+    assert saved.returncode == 0, saved.stderr
+    assert "chiave-finta-di-prova" not in saved.stdout
+    key_files = [path for path in Path(alone["env"]["KIRA_HOME"]).rglob("account.json")
+                 if "chiave-finta-di-prova" in path.read_text()]
+    assert key_files and all(path.stat().st_mode & 0o777 == 0o600 for path in key_files)
 
     # The window's ways in: one sentence each, no trace, nothing of Qt loaded.
     for arguments in (["--finestra"], ["--spotlight"], ["--background"], ["spotlight"], ["browser-install"]):
