@@ -26,6 +26,10 @@ mirrors; nothing else goes to the network. The cases:
   update`): that release's Kira Desktop with its service on for the user (as `kira` leaves it),
   updated with `curl … | sudo sh` (the service stops as the user's, before apt), and refused when
   root runs the command without sudo (the service is another user's);
+* a person whose sudo asks for the password (no NOPASSWD), in a terminal where the password is
+  typed only when sudo asks: on 24.04 the classic sudo, on 26.04 sudo-rs (Ubuntu's own) and then
+  the classic one. A new Kira Terminal asks once, and the live line never hides the question;
+  with timestamp_timeout=0 (sudo never remembers) it asks again for apt, in view, and installs;
 * a new installation of Kira Desktop by root without sudo, with wget; with --previous, that
   release put back and updated by the script without a terminal, then in a terminal with --yes;
 * openssl missing, a user without sudo, a user that sudo does not let in: each stops before
@@ -114,6 +118,58 @@ while time.monotonic() < deadline:
 _, status = os.waitpid(pid, 0)
 sys.stdout.write(output.decode("utf-8", "replace") + f"\\n[Ctrl+C typed: {bool(typed)}, {typed} times]\\n")
 sys.exit(os.waitstatus_to_exitcode(status))
+"""
+# password COMMAND...: COMMAND in a new terminal, of which it is the session leader, typing the
+# password (from the file $KIRA_TEST_PASSWORD_FILE) at each question of sudo (classic: «[sudo] password for USER:»,
+# sudo-rs: «[sudo: authenticate] Password:») one second after it shows, as a person would read it
+# first; the edition question gets «1». Then the output and a last line of JSON: the status,
+# how many questions, whether something erased each one during that second, and whether COMMAND
+# was still running after 10 minutes (stuck: killed).
+PASSWORD = """#!/usr/bin/python3
+import fcntl, json, os, pty, re, select, signal, struct, sys, termios, time
+question = re.compile(rb"\\[sudo[^\\]]*\\][^\\n]*[Pp]assword[^\\n]*: ?")
+pid, terminal = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 160, 0, 0))
+output, seen, erased, edition = b"", 0, [], False
+deadline = time.monotonic() + 600
+
+def read(seconds):
+    global output
+    ready, _, _ = select.select([terminal], [], [], seconds)
+    if not ready:
+        return True
+    try:
+        chunk = os.read(terminal, 65536)
+    except OSError:
+        return False
+    output += chunk
+    return bool(chunk)
+
+while time.monotonic() < deadline:
+    if not read(0.1):
+        break
+    found = question.search(output, seen)
+    if found:
+        seen = found.end()
+        shown = time.monotonic() + 1
+        while time.monotonic() < shown and read(0.05):
+            pass
+        after = output[found.end():]
+        erased.append(b"\\x1b[2K" in after or b"\\r" in after.replace(b"\\r\\n", b""))
+        with open(os.environ["KIRA_TEST_PASSWORD_FILE"], "rb") as secret:
+            os.write(terminal, secret.read().strip() + b"\\n")
+    elif not edition and b"[1]:" in output:
+        time.sleep(0.3)
+        os.write(terminal, b"1\\n")
+        edition = True
+stuck = time.monotonic() >= deadline
+if stuck:
+    os.killpg(pid, signal.SIGKILL)
+_, status = os.waitpid(pid, 0)
+sys.stdout.write(output.decode("utf-8", "replace") + "\\n" + json.dumps(
+    {"exit": os.waitstatus_to_exitcode(status), "questions": len(erased), "erased": erased, "stuck": stuck}) + "\\n")
 """
 # The stand-in package's postinst: it says when it starts and lasts long enough for Ctrl+C.
 POSTINST = """#!/bin/sh
@@ -285,6 +341,7 @@ class InstallCheck:
         self.sign(self.served, keys / "private.pem")
         (self.work / "run.sh").write_text(RUN)
         (self.work / "ctrl-c.py").write_text(CTRL_C)
+        (self.work / "password.py").write_text(PASSWORD)
         self.prepare_stand_in(keys)
 
     def sign(self, folder: Path, key: Path) -> None:
@@ -334,8 +391,9 @@ class InstallCheck:
         self.command(["docker", "cp", str(self.work / "srv") + "/.", f"{self.container}:/srv/"], timeout=600)
         self.command(["docker", "cp", str(self.work / "run.sh"), f"{self.container}:/usr/local/bin/run-install"])
         self.command(["docker", "cp", str(self.work / "ctrl-c.py"), f"{self.container}:/usr/local/bin/ctrl-c"])
+        self.command(["docker", "cp", str(self.work / "password.py"), f"{self.container}:/usr/local/bin/password"])
         self.inside("chmod", "-R", "a+rX", "/srv")
-        self.inside("chmod", "0755", "/usr/local/bin/run-install", "/usr/local/bin/ctrl-c")
+        self.inside("chmod", "0755", "/usr/local/bin/run-install", "/usr/local/bin/ctrl-c", "/usr/local/bin/password")
         self.serve("/srv", PORT, "/tmp/server.log")
 
     def serve(self, folder: str, port: int, log: str) -> None:
@@ -538,6 +596,62 @@ class InstallCheck:
             expect(self.installed() == {"kira-desktop": self.version}, label, self.installed())
             self.record(f"Kira Desktop {before} updated by the script {label}", result, installed=self.installed())
 
+    def user_with_a_password(self) -> None:
+        """A person on Ubuntu Desktop: sudo asks for the password (no NOPASSWD), in a terminal. On
+        26.04 the sudo of the system is sudo-rs (the alternative Ubuntu chooses when the sudo
+        package brings it in), then the classic one too."""
+        self.start("user-with-a-password", ["curl", "openssl", "sudo"])
+        password = uuid.uuid4().hex
+        self.inside("usermod", "--append", "--groups", "sudo", USER)
+        # A password of this run, never on a command line (the log keeps those).
+        self.inside("chpasswd", stdin=f"{USER}:{password}\n")
+        self.inside("sh", "-c", f"umask 077 && cat > /home/{USER}/.test-password", user=USER, stdin=password)
+        sudos = ["/usr/lib/cargo/bin/sudo", "/usr/bin/sudo.ws"] if self.target == "resolute" else [""]
+        for sudo in sudos:
+            if sudo:
+                self.inside("update-alternatives", "--set", "sudo", sudo)
+            which = self.inside("sudo", "--version").stdout.splitlines()[0]
+            self.report.setdefault("sudo", []).append(which)
+            self.inside("sh", "-c", "dpkg --purge kira-terminal kira-desktop >/dev/null 2>&1 || true")
+            self.inside("rm", "-f", "/etc/sudoers.d/kira-test-timeout")
+            # a) A new Kira Terminal: the password once, before the live line, which never hides it.
+            result, facts = self.with_password()
+            out = result.stdout
+            expect(facts["exit"] == 0 and not facts["stuck"], which, out[-3000:])
+            expect(facts["questions"] == 1 and facts["erased"] == [False], which, facts, out[-3000:])
+            expect("Which edition should I install?" in out and f"Kira Terminal {self.version} is ready." in out,
+                   which, out[-3000:])
+            expect("does not remember the password" not in out, which, out[-3000:])
+            expect(self.installed() == {"kira-terminal": self.version}, which, self.installed())
+            self.record(f"{which}, a password: new Kira Terminal in a terminal, the password asked once", result,
+                        **facts)
+            # c) A sudo that never remembers (timestamp_timeout=0): it asks again, in view.
+            self.inside("dpkg", "--purge", "kira-terminal")
+            self.inside("sh", "-c", "echo 'Defaults timestamp_timeout=0' > /etc/sudoers.d/kira-test-timeout && "
+                                    "chmod 0440 /etc/sudoers.d/kira-test-timeout")
+            result, facts = self.with_password("--terminal")
+            out = result.stdout
+            expect(facts["exit"] == 0 and not facts["stuck"], which, out[-3000:])
+            expect(facts["questions"] == 2 and facts["erased"] == [False, False], which, facts, out[-3000:])
+            expect("sudo does not remember the password from one command to the next: it asks again for apt." in out,
+                   which, out[-3000:])
+            expect(f"Kira Terminal {self.version} is ready." in out, which, out[-3000:])
+            expect(self.installed() == {"kira-terminal": self.version}, which, self.installed())
+            expect(self.inside("dpkg", "--audit").stdout.strip() == "", which, "dpkg --audit is not empty")
+            self.record(f"{which}, timestamp_timeout=0: sudo asks again for apt, in view", result, **facts)
+            self.inside("rm", "-f", "/etc/sudoers.d/kira-test-timeout")
+        expect(not self.inside("sh", "-c", "ls -d /tmp/kira.* 2>/dev/null", check=False).stdout.strip())
+
+    def with_password(self, *options: str) -> tuple[subprocess.CompletedProcess, dict[str, Any]]:
+        variables = self.env(HOME=f"/home/{USER}", TERM="xterm-256color",
+                             KIRA_TEST_PASSWORD_FILE=f"/home/{USER}/.test-password")
+        result = self.inside("/usr/local/bin/password", "/usr/local/bin/run-install", "curl", *options, user=USER,
+                             env=variables, check=False, timeout=900)
+        lines = result.stdout.rstrip().splitlines()
+        facts = json.loads(lines[-1]) if lines and lines[-1].startswith("{") else {
+            "exit": result.returncode, "questions": -1, "erased": [], "stuck": True}
+        return result, facts
+
     def stops_before_downloading(self) -> None:
         self.start("stops-before-downloading", ["curl"], recommends=False)
         server_log_before = self.requests()
@@ -572,6 +686,7 @@ class InstallCheck:
     def verify(self) -> None:
         self.prepare_release()
         self.user_with_sudo()
+        self.user_with_a_password()
         self.root_without_sudo()
         self.stops_before_downloading()
         self.report["status"] = "PASS"

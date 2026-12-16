@@ -276,7 +276,8 @@ jobs:
       - name: Run the installation command against these packages
         # The real install.sh in clean Ubuntu 24.04 and 26.04 containers, with the packages above
         # served on the container's 127.0.0.1: new installations of both editions (in a terminal
-        # and without, with sudo and as root without it), the same command again, the switches,
+        # and without, with sudo and as root without it), a sudo that asks for the password (sudo-rs
+        # and the classic one on 26.04; also with timestamp_timeout=0), the same command again, the switches,
         # openssl or sudo missing, and Ctrl+C while dpkg configures a stand-in package (apt must
         # finish and the package be installed). With --previous the published Kira Desktop (verified
         # above) is updated by the script: without a terminal, with --yes, and with `curl | sudo sh`
