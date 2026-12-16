@@ -40,8 +40,26 @@ def print_error(exc: BaseException) -> int:
     return 1
 
 
-async def stop_service() -> dict[str, Any]:
-    """Ask a running service of any version to stop; never start one to stop it."""
+#: ``kira stop-service --update`` while a window of Kira Desktop uses the service (as kira update).
+WINDOW_OPEN_MESSAGE = "Kira Desktop is open: update it from its window, or close it and try again"
+
+
+async def _windows_connected(client: Any) -> int:
+    """The windows of Kira Desktop a service of another version counts (0 if it cannot say)."""
+    try:
+        counts = (await client.request("service.clients", {}, timeout=10)).get("clients", {})
+    except (KiraError, OSError, TimeoutError, AttributeError):
+        return 0
+    windows = counts.get("window") if isinstance(counts, dict) else 0
+    return windows if type(windows) is int and windows > 0 else 0
+
+
+async def stop_service(for_update: bool = False) -> dict[str, Any]:
+    """Ask a running service of any version to stop; never start one to stop it.
+
+    ``for_update`` stops it as ``kira update`` does (the installation command uses it before
+    it replaces Kira): refused with ``WINDOW_OPEN`` while a window of Kira Desktop is connected.
+    """
     from kira.client import Client
 
     client = Client()
@@ -49,9 +67,13 @@ async def stop_service() -> dict[str, Any]:
         hello = await client.connect(same_version=False)
     except (FileNotFoundError, ConnectionRefusedError):
         return {"stopping": False, "running": False, "message": "Kira service is not running"}
+    same = hello.get("app_version") == __version__
     # The service's log names who asked; a service of another version may not know the field.
-    params = {"origin": "stop_service"} if hello.get("app_version") == __version__ else {}
+    params = {"origin": "update" if for_update else "stop_service"} if same else {}
     try:
+        if for_update and not same and await _windows_connected(client):
+            # The service of this version refuses by itself (origin "update"); another one is asked.
+            raise KiraError("WINDOW_OPEN", WINDOW_OPEN_MESSAGE)
         result = dict(await client.request("service.shutdown", params))
     finally:
         await client.close()
@@ -146,8 +168,10 @@ def main(argv: list[str] | None = None, entry: str = "desktop") -> int:
     workspace.add_argument("project_id")
     workspace.add_argument("--open", action="store_true", help="Request the saved native tools")
     workspace.add_argument("--request-id", help="Reuse an explicit ID to reconcile a prior open request")
-    sub.add_parser("stop-service", help="Stop an idle service safely before an upgrade, "
-                   "including a service of another version")
+    stop = sub.add_parser("stop-service", help="Stop an idle service safely before an upgrade, "
+                          "including a service of another version")
+    stop.add_argument("--update", dest="for_update", action="store_true",
+                      help="Stop it as kira update does: refused (WINDOW_OPEN) while Kira Desktop is open")
     sub.add_parser("browser-install", help="Download Kira's isolated Chromium engine for the selected profile")
     sub.add_parser("update", aliases=["aggiorna"],
                    help="Download and verify the new version of this Kira, then install it after a confirmation")
@@ -247,7 +271,7 @@ def main(argv: list[str] | None = None, entry: str = "desktop") -> int:
 
         async def invoke() -> dict:
             if args.command == "stop-service":
-                return await stop_service()
+                return await stop_service(args.for_update)
             # An update that is ending is waited for, a few seconds; said on stderr (stdout is JSON).
             from kira.domain.paths import Paths
             from kira.domain.updating import after_update

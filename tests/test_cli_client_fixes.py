@@ -155,6 +155,42 @@ def test_stop_service_reports_a_busy_service_as_an_error(service, no_bootstrap, 
     assert out is None and err == {"error": {"code": "BUSY", "message": "Active runs remain"}}
 
 
+# The installation command stops Kira as kira update does: never under an open window.
+def test_stop_service_for_an_update_asks_as_kira_update(service, no_bootstrap, capsys, cli):
+    fake = service(answers={"service.shutdown": {"result": {"stopping": True}}})
+    assert cli("stop-service", "--update") == 0
+    assert fake.requests[-1]["params"] == {"origin": "update"}
+
+
+def test_stop_service_for_an_update_reports_an_open_window(service, no_bootstrap, capsys, cli):
+    service(answers={"service.shutdown": {"error": {"code": "WINDOW_OPEN", "message": "Kira Desktop is open"}}})
+    assert cli("stop-service", "--update") == 1
+    out, err = output(capsys)
+    assert out is None and err["error"]["code"] == "WINDOW_OPEN"
+
+
+def test_stop_service_for_an_update_asks_another_version_for_its_windows(service, no_bootstrap, capsys, cli):
+    fake = service(app_version="0.0.1", answers={"service.clients": {"result": {"clients": {"window": 1}}}})
+    assert cli("stop-service", "--update") == 1
+    _, err = output(capsys)
+    assert err["error"]["code"] == "WINDOW_OPEN"
+    assert fake.methods() == ["hello", "service.clients"]  # nothing stopped
+
+
+def test_stop_service_for_an_update_stops_another_version_without_windows(service, no_bootstrap, capsys, cli):
+    fake = service(app_version="0.0.1", answers={"service.clients": {"result": {"clients": {"terminal": 1}}},
+                                                 "service.shutdown": {"result": {"stopping": True}}})
+    assert cli("stop-service", "--update") == 0
+    assert fake.methods() == ["hello", "service.clients", "service.shutdown"]
+    assert fake.requests[-1]["params"] == {}
+
+
+def test_stop_service_for_an_update_without_a_service_starts_nothing(profile, no_bootstrap, capsys, cli):
+    assert cli("stop-service", "--update") == 0
+    out, _ = output(capsys)
+    assert out["running"] is False and not profile.exists()
+
+
 def test_other_commands_still_refuse_another_version(service, bootstrap_noop, capsys, cli):
     fake = service(app_version="0.0.1")
     assert cli("rpc", "project.list") == 1
