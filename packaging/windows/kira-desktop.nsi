@@ -11,6 +11,13 @@
 ; are accepted from the in-app update of earlier Kira versions. /LANG=IT|EN
 ; chooses the language instead of the one of Windows.
 ; Uninstaller: /S silent, /PURGE also deletes the user data.
+;
+; Two editions from this one script (-DEDITION=desktop|terminal): Kira Desktop, the window and
+; Kira Terminal, and Kira Terminal alone, without the window's libraries. Each has its folder,
+; uninstaller and registry key, and an «edition» file in its folder; both use the same profile.
+; One is installed at a time: Kira Desktop replaces Kira Terminal (the switch to the complete
+; edition); Kira Terminal asks before it replaces Kira Desktop, which already comprises it (No
+; by default), and when silent stops with exit code 3 unless /REPLACEDESKTOP is given.
 
 Unicode true
 Target amd64-unicode
@@ -34,9 +41,49 @@ XPStyle on
   !uninstfinalize 'cp "%1" "${UNINSTALLER_EXPORT}"'
 !endif
 
-!define PRODUCT "Kira Desktop"
+!ifndef EDITION
+  !define EDITION "desktop"
+!endif
+!if "${EDITION}" == "terminal"
+  !define PRODUCT "Kira Terminal"
+  !define UNINSTALLER "Uninstall Kira Terminal.exe"
+  !define EDITION_KEY "KiraTerminal"
+  !define OTHER_PRODUCT "Kira Desktop"
+  !define OTHER_UNINSTALLER "Uninstall Kira Desktop.exe"
+  !define OTHER_EDITION_KEY "KiraDesktop"
+  !define OTHER_EDITION "desktop"
+  ; The Start menu entry an update looks for to keep the shortcuts there are.
+  !define START_LINK "Kira Terminal.lnk"
+  ; The texts that differ between the editions (the LangStrings below use them).
+  !define TEXT_OptionsStart_IT "Aggiungi Kira Terminal al menu Start"
+  !define TEXT_OptionsStart_EN "Add Kira Terminal to the Start menu"
+  !define TEXT_CloseKira_IT "Kira Terminal è ancora aperta. Chiudila (scrivi /esci o premi Ctrl+C due volte), poi fai clic su Riprova."
+  !define TEXT_CloseKira_EN "Kira Terminal is still open. Close it (type /exit or press Ctrl+C twice), then click Retry."
+  !define TEXT_ErrorPathCharacters_IT "Il percorso della cartella di installazione non può contenere «;» o «%»: Windows li usa nel PATH e il comando kira non funzionerebbe. Scegli un'altra cartella."
+  !define TEXT_ErrorPathCharacters_EN "The installation folder path cannot contain the characters ; or %: Windows uses them in the PATH and the kira command would not work. Choose another folder."
+  !define TEXT_FinishText_IT "Kira Terminal ${VERSION} è installata.$\r$\n$\r$\nAprila dal menu Start o scrivi kira in un terminale nuovo. Per toglierla usa Impostazioni di Windows → App → App installate."
+  !define TEXT_FinishText_EN "Kira Terminal ${VERSION} is installed.$\r$\n$\r$\nOpen it from the Start menu or type kira in a new terminal. To remove it, use Windows Settings → Apps → Installed apps."
+!else if "${EDITION}" == "desktop"
+  !define PRODUCT "Kira Desktop"
+  !define UNINSTALLER "Uninstall Kira Desktop.exe"
+  !define EDITION_KEY "KiraDesktop"
+  !define OTHER_PRODUCT "Kira Terminal"
+  !define OTHER_UNINSTALLER "Uninstall Kira Terminal.exe"
+  !define OTHER_EDITION_KEY "KiraTerminal"
+  !define OTHER_EDITION "terminal"
+  !define START_LINK "Kira Desktop.lnk"
+  !define TEXT_OptionsStart_IT "Aggiungi Kira Desktop e Kira Terminal al menu Start"
+  !define TEXT_OptionsStart_EN "Add Kira Desktop and Kira Terminal to the Start menu"
+  !define TEXT_CloseKira_IT "Kira Desktop è ancora aperta. Chiudi tutte le sue finestre, anche Kira Terminal, poi fai clic su Riprova."
+  !define TEXT_CloseKira_EN "Kira Desktop is still open. Close all its windows, Kira Terminal too, then click Retry."
+  !define TEXT_ErrorPathCharacters_IT "Il percorso della cartella di installazione non può contenere «;» o «%»: Windows li usa nel PATH e i comandi kira e kira-desktop non funzionerebbero. Scegli un'altra cartella."
+  !define TEXT_ErrorPathCharacters_EN "The installation folder path cannot contain the characters ; or %: Windows uses them in the PATH and the kira and kira-desktop commands would not work. Choose another folder."
+  !define TEXT_FinishText_IT "Kira Desktop ${VERSION} è installata.$\r$\n$\r$\nPuoi aprirla dal menu Start o dal Desktop. Per toglierla usa Impostazioni di Windows → App → App installate."
+  !define TEXT_FinishText_EN "Kira Desktop ${VERSION} is installed.$\r$\n$\r$\nOpen it from the Start menu or the Desktop. To remove it, use Windows Settings → Apps → Installed apps."
+!else
+  !error "EDITION is desktop or terminal"
+!endif
 !define PUBLISHER "Kira Desktop"
-!define UNINSTALLER "Uninstall Kira Desktop.exe"
 ; Where the installation writes outside its folder. Release builds use the
 ; defaults; an isolated test build (-D on the makensis command line) points
 ; them elsewhere so that it never touches the tester's own Kira.
@@ -44,10 +91,14 @@ XPStyle on
   !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !endif
 !ifndef UNINSTALL_KEY
-  !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\KiraDesktop"
+  !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${EDITION_KEY}"
+!endif
+; The other edition's entry, which tells where it is installed.
+!ifndef OTHER_UNINSTALL_KEY
+  !define OTHER_UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${OTHER_EDITION_KEY}"
 !endif
 !ifndef SETTINGS_KEY
-  !define SETTINGS_KEY "Software\Kira Desktop"
+  !define SETTINGS_KEY "Software\${PRODUCT}"
 !endif
 !ifndef DESKTOP_DIR
   !define DESKTOP_DIR "$DESKTOP"
@@ -66,7 +117,10 @@ XPStyle on
   !define DATA_DIR "$LOCALAPPDATA\Kira"
 !endif
 !ifndef DEFAULT_INSTDIR
-  !define DEFAULT_INSTDIR "$LOCALAPPDATA\Programs\Kira Desktop"
+  !define DEFAULT_INSTDIR "$LOCALAPPDATA\Programs\${PRODUCT}"
+!endif
+!ifndef OTHER_DEFAULT_INSTDIR
+  !define OTHER_DEFAULT_INSTDIR "$LOCALAPPDATA\Programs\${OTHER_PRODUCT}"
 !endif
 
 Name "${PRODUCT}"
@@ -99,6 +153,8 @@ Var DesktopCheck
 Var StartCheck
 Var PurgeData
 Var KeepRadio
+Var OtherDir        ; the folder of the other edition when it is installed, otherwise empty
+Var ReplaceOther    ; 1 when this installation removes the other edition first
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
@@ -110,6 +166,7 @@ Var KeepRadio
 !define MUI_HEADERIMAGE_UNBITMAP "${ASSETS}/installer-header.bmp"
 !define MUI_ABORTWARNING
 !define MUI_UNABORTWARNING
+!define MUI_CUSTOMFUNCTION_GUIINIT AskToReplaceOther
 
 ; ---------------------------------------------------------------- pages
 
@@ -150,7 +207,7 @@ LicenseLangString LicenseFile ${LANG_ITALIAN} "${LICENSE_IT}"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductName" "${PRODUCT}"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "CompanyName" "${PUBLISHER}"
-VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "Kira Desktop Setup"
+VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "${PRODUCT} Setup"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "LegalCopyright" "Copyright (c) 2026 Kira Desktop contributors. MIT License."
@@ -158,12 +215,12 @@ VIAddVersionKey /LANG=${LANG_ENGLISH} "OriginalFilename" "${OUTNAME}"
 
 ; ---------------------------------------------------------------- texts
 
-LangString WelcomeTitle ${LANG_ITALIAN} "Benvenuto in Kira Desktop"
-LangString WelcomeTitle ${LANG_ENGLISH} "Welcome to Kira Desktop"
-LangString WelcomeFresh ${LANG_ITALIAN} "Questa procedura installa Kira Desktop ${VERSION} sul computer.$\r$\n$\r$\nKira si installa solo per il tuo utente e non chiede diritti di amministratore. Tutto ciò che serve è già qui dentro: durante l'installazione non viene scaricato nulla da Internet.$\r$\n$\r$\nFai clic su Avanti per continuare."
-LangString WelcomeFresh ${LANG_ENGLISH} "This wizard installs Kira Desktop ${VERSION} on your computer.$\r$\n$\r$\nKira is installed for your user only and needs no administrator rights. Everything it needs is already in here: nothing is downloaded from the Internet during the installation.$\r$\n$\r$\nClick Next to continue."
-LangString WelcomeUpgrade ${LANG_ITALIAN} "Kira Desktop $OldVersion è già installato: questa procedura lo aggiorna alla versione ${VERSION}.$\r$\n$\r$\nProgetti, chat e impostazioni restano dove sono. Se Kira è aperta, chiudila prima di continuare: il servizio in background si ferma da solo.$\r$\n$\r$\nFai clic su Avanti per continuare."
-LangString WelcomeUpgrade ${LANG_ENGLISH} "Kira Desktop $OldVersion is already installed: this wizard updates it to version ${VERSION}.$\r$\n$\r$\nProjects, chats and settings stay where they are. If Kira is open, close it before you continue: the background service stops by itself.$\r$\n$\r$\nClick Next to continue."
+LangString WelcomeTitle ${LANG_ITALIAN} "Benvenuto in ${PRODUCT}"
+LangString WelcomeTitle ${LANG_ENGLISH} "Welcome to ${PRODUCT}"
+LangString WelcomeFresh ${LANG_ITALIAN} "Questa procedura installa ${PRODUCT} ${VERSION} sul computer.$\r$\n$\r$\nKira si installa solo per il tuo utente e non chiede diritti di amministratore. Tutto ciò che serve è già qui dentro: durante l'installazione non viene scaricato nulla da Internet.$\r$\n$\r$\nFai clic su Avanti per continuare."
+LangString WelcomeFresh ${LANG_ENGLISH} "This wizard installs ${PRODUCT} ${VERSION} on your computer.$\r$\n$\r$\nKira is installed for your user only and needs no administrator rights. Everything it needs is already in here: nothing is downloaded from the Internet during the installation.$\r$\n$\r$\nClick Next to continue."
+LangString WelcomeUpgrade ${LANG_ITALIAN} "${PRODUCT} $OldVersion è già installato: questa procedura lo aggiorna alla versione ${VERSION}.$\r$\n$\r$\nProgetti, chat e impostazioni restano dove sono. Se Kira è aperta, chiudila prima di continuare: il servizio in background si ferma da solo.$\r$\n$\r$\nFai clic su Avanti per continuare."
+LangString WelcomeUpgrade ${LANG_ENGLISH} "${PRODUCT} $OldVersion is already installed: this wizard updates it to version ${VERSION}.$\r$\n$\r$\nProjects, chats and settings stay where they are. If Kira is open, close it before you continue: the background service stops by itself.$\r$\n$\r$\nClick Next to continue."
 LangString PreviousVersion ${LANG_ITALIAN} "(versione precedente)"
 LangString PreviousVersion ${LANG_ENGLISH} "(earlier version)"
 
@@ -185,19 +242,21 @@ LangString PrivacyUrl ${LANG_ENGLISH} "https://kiradesktop.com/en/privacy#instal
 
 LangString OptionsTitle ${LANG_ITALIAN} "Collegamenti"
 LangString OptionsTitle ${LANG_ENGLISH} "Shortcuts"
-LangString OptionsSubtitle ${LANG_ITALIAN} "Scegli da dove vuoi aprire Kira Desktop."
-LangString OptionsSubtitle ${LANG_ENGLISH} "Choose where you want to open Kira Desktop from."
+LangString OptionsSubtitle ${LANG_ITALIAN} "Scegli da dove vuoi aprire ${PRODUCT}."
+LangString OptionsSubtitle ${LANG_ENGLISH} "Choose where you want to open ${PRODUCT} from."
 LangString OptionsDesktop ${LANG_ITALIAN} "Crea un collegamento sul Desktop"
 LangString OptionsDesktop ${LANG_ENGLISH} "Create a Desktop shortcut"
-LangString OptionsStart ${LANG_ITALIAN} "Aggiungi Kira Desktop e Kira Terminal al menu Start"
-LangString OptionsStart ${LANG_ENGLISH} "Add Kira Desktop and Kira Terminal to the Start menu"
+LangString OptionsStart ${LANG_ITALIAN} "${TEXT_OptionsStart_IT}"
+LangString OptionsStart ${LANG_ENGLISH} "${TEXT_OptionsStart_EN}"
 LangString OptionsFolder ${LANG_ITALIAN} "Kira verrà installata in:$\r$\n$INSTDIR"
 LangString OptionsFolder ${LANG_ENGLISH} "Kira will be installed in:$\r$\n$INSTDIR"
 
 LangString StepStop ${LANG_ITALIAN} "Arresto del servizio di Kira in esecuzione..."
 LangString StepStop ${LANG_ENGLISH} "Stopping the running Kira service..."
-LangString StepFiles ${LANG_ITALIAN} "Copia di Kira Desktop e del suo Python..."
-LangString StepFiles ${LANG_ENGLISH} "Copying Kira Desktop and its Python..."
+LangString StepFiles ${LANG_ITALIAN} "Copia di ${PRODUCT} e del suo Python..."
+LangString StepFiles ${LANG_ENGLISH} "Copying ${PRODUCT} and its Python..."
+LangString StepReplace ${LANG_ITALIAN} "Rimozione di ${OTHER_PRODUCT} (progetti, chat e accessi restano)..."
+LangString StepReplace ${LANG_ENGLISH} "Removing ${OTHER_PRODUCT} (projects, chats and sign-ins stay)..."
 LangString StepSwap ${LANG_ITALIAN} "Sostituzione della versione precedente..."
 LangString StepSwap ${LANG_ENGLISH} "Replacing the earlier version..."
 LangString StepConfigure ${LANG_ITALIAN} "Registrazione delle tue scelte..."
@@ -205,18 +264,24 @@ LangString StepConfigure ${LANG_ENGLISH} "Saving your choices..."
 LangString StepShortcuts ${LANG_ITALIAN} "Creazione dei collegamenti e della voce di disinstallazione..."
 LangString StepShortcuts ${LANG_ENGLISH} "Creating shortcuts and the uninstall entry..."
 
-LangString CloseKira ${LANG_ITALIAN} "Kira Desktop è ancora aperta. Chiudi tutte le sue finestre, anche Kira Terminal, poi fai clic su Riprova."
-LangString CloseKira ${LANG_ENGLISH} "Kira Desktop is still open. Close all its windows, Kira Terminal too, then click Retry."
-LangString ErrorRunning ${LANG_ITALIAN} "Kira Desktop è ancora in esecuzione: non ho cambiato nulla. Chiudila e riprova."
-LangString ErrorRunning ${LANG_ENGLISH} "Kira Desktop is still running: nothing was changed. Close it and try again."
-LangString ErrorInUse ${LANG_ITALIAN} "Alcuni file di Kira Desktop sono in uso: la versione installata è rimasta com'era. Chiudi Kira e riprova."
-LangString ErrorInUse ${LANG_ENGLISH} "Some Kira Desktop files are in use: the installed version was left as it was. Close Kira and try again."
+LangString CloseKira ${LANG_ITALIAN} "${TEXT_CloseKira_IT}"
+LangString CloseKira ${LANG_ENGLISH} "${TEXT_CloseKira_EN}"
+LangString ErrorRunning ${LANG_ITALIAN} "${PRODUCT} è ancora in esecuzione: non ho cambiato nulla. Chiudila e riprova."
+LangString ErrorRunning ${LANG_ENGLISH} "${PRODUCT} is still running: nothing was changed. Close it and try again."
+LangString ErrorInUse ${LANG_ITALIAN} "Alcuni file di ${PRODUCT} sono in uso: la versione installata è rimasta com'era. Chiudi Kira e riprova."
+LangString ErrorInUse ${LANG_ENGLISH} "Some ${PRODUCT} files are in use: the installed version was left as it was. Close Kira and try again."
+LangString ErrorReplace ${LANG_ITALIAN} "Non sono riuscito a togliere ${OTHER_PRODUCT} (codice $1): non ho installato nulla. Chiudi Kira e riprova."
+LangString ErrorReplace ${LANG_ENGLISH} "${OTHER_PRODUCT} could not be removed (code $1): nothing was installed. Close Kira and try again."
+!if "${EDITION}" == "terminal"
+LangString ReplaceDesktop ${LANG_ITALIAN} "Kira Desktop è già installata e comprende già Kira Terminal: scrivi kira in un terminale.$\r$\n$\r$\nVuoi sostituire Kira Desktop con la sola Kira Terminal? La finestra di Kira non ci sarà più; progetti, chat, impostazioni e accessi restano dove sono.$\r$\n$\r$\nSe scegli No, non cambia nulla."
+LangString ReplaceDesktop ${LANG_ENGLISH} "Kira Desktop is already installed and already comprises Kira Terminal: type kira in a terminal.$\r$\n$\r$\nDo you want to replace Kira Desktop with Kira Terminal alone? Kira's window will be gone; projects, chats, settings and sign-ins stay where they are.$\r$\n$\r$\nIf you choose No, nothing changes."
+!endif
 LangString ErrorLongPath ${LANG_ITALIAN} "Il percorso della cartella di installazione è troppo lungo per Windows: scegline uno più corto ($INSTDIR)."
 LangString ErrorLongPath ${LANG_ENGLISH} "The installation folder path is too long for Windows: choose a shorter one ($INSTDIR)."
-LangString ErrorPathCharacters ${LANG_ITALIAN} "Il percorso della cartella di installazione non può contenere «;» o «%»: Windows li usa nel PATH e i comandi kira e kira-desktop non funzionerebbero. Scegli un'altra cartella."
-LangString ErrorPathCharacters ${LANG_ENGLISH} "The installation folder path cannot contain the characters ; or %: Windows uses them in the PATH and the kira and kira-desktop commands would not work. Choose another folder."
-LangString DirectoryTop ${LANG_ITALIAN} "Kira Desktop verrà installata in questa cartella. Per sceglierne un'altra, fai clic su Sfoglia. Fai clic su Avanti per continuare."
-LangString DirectoryTop ${LANG_ENGLISH} "Kira Desktop will be installed in this folder. To choose another one, click Browse. Click Next to continue."
+LangString ErrorPathCharacters ${LANG_ITALIAN} "${TEXT_ErrorPathCharacters_IT}"
+LangString ErrorPathCharacters ${LANG_ENGLISH} "${TEXT_ErrorPathCharacters_EN}"
+LangString DirectoryTop ${LANG_ITALIAN} "${PRODUCT} verrà installata in questa cartella. Per sceglierne un'altra, fai clic su Sfoglia. Fai clic su Avanti per continuare."
+LangString DirectoryTop ${LANG_ENGLISH} "${PRODUCT} will be installed in this folder. To choose another one, click Browse. Click Next to continue."
 LangString ErrorTelemetry ${LANG_ITALIAN} "Kira è installata, ma la scelta sul conteggio delle installazioni non è stata salvata. Controllala in Kira: Impostazioni → Dati locali → Aggiornamenti."
 LangString ErrorTelemetry ${LANG_ENGLISH} "Kira is installed, but the choice about the installation count was not saved. Check it in Kira: Settings → Local data → Updates."
 LangString ShortcutComment ${LANG_ITALIAN} "Agente AI per i tuoi progetti"
@@ -224,15 +289,15 @@ LangString ShortcutComment ${LANG_ENGLISH} "AI agent for your projects"
 LangString TerminalComment ${LANG_ITALIAN} "Kira nel terminale: gli stessi progetti e le stesse chat"
 LangString TerminalComment ${LANG_ENGLISH} "Kira in the terminal: the same projects and chats"
 
-LangString FinishTitle ${LANG_ITALIAN} "Kira Desktop è pronta"
-LangString FinishTitle ${LANG_ENGLISH} "Kira Desktop is ready"
-LangString FinishText ${LANG_ITALIAN} "Kira Desktop ${VERSION} è installata.$\r$\n$\r$\nPuoi aprirla dal menu Start o dal Desktop. Per toglierla usa Impostazioni di Windows → App → App installate."
-LangString FinishText ${LANG_ENGLISH} "Kira Desktop ${VERSION} is installed.$\r$\n$\r$\nOpen it from the Start menu or the Desktop. To remove it, use Windows Settings → Apps → Installed apps."
-LangString FinishRun ${LANG_ITALIAN} "Avvia Kira Desktop"
-LangString FinishRun ${LANG_ENGLISH} "Start Kira Desktop"
+LangString FinishTitle ${LANG_ITALIAN} "${PRODUCT} è pronta"
+LangString FinishTitle ${LANG_ENGLISH} "${PRODUCT} is ready"
+LangString FinishText ${LANG_ITALIAN} "${TEXT_FinishText_IT}"
+LangString FinishText ${LANG_ENGLISH} "${TEXT_FinishText_EN}"
+LangString FinishRun ${LANG_ITALIAN} "Avvia ${PRODUCT}"
+LangString FinishRun ${LANG_ENGLISH} "Start ${PRODUCT}"
 
-LangString UnTitle ${LANG_ITALIAN} "Disinstalla Kira Desktop"
-LangString UnTitle ${LANG_ENGLISH} "Uninstall Kira Desktop"
+LangString UnTitle ${LANG_ITALIAN} "Disinstalla ${PRODUCT}"
+LangString UnTitle ${LANG_ENGLISH} "Uninstall ${PRODUCT}"
 LangString UnSubtitle ${LANG_ITALIAN} "Scegli cosa fare dei tuoi dati."
 LangString UnSubtitle ${LANG_ENGLISH} "Choose what to do with your data."
 LangString UnText ${LANG_ITALIAN} "Il programma verrà rimosso da:$\r$\n$INSTDIR$\r$\n$\r$\nI tuoi progetti, le chat, le impostazioni e gli accessi salvati sono in:$\r$\n${DATA_DIR}"
@@ -241,16 +306,16 @@ LangString UnKeep ${LANG_ITALIAN} "Conserva i miei dati (consigliato): se reinst
 LangString UnKeep ${LANG_ENGLISH} "Keep my data (recommended): if you reinstall Kira, everything is still there."
 LangString UnPurge ${LANG_ITALIAN} "Elimina anche i miei dati. Non si possono recuperare."
 LangString UnPurge ${LANG_ENGLISH} "Also delete my data. It cannot be recovered."
-LangString UnFinishTitle ${LANG_ITALIAN} "Kira Desktop è stata disinstallata"
-LangString UnFinishTitle ${LANG_ENGLISH} "Kira Desktop has been uninstalled"
-LangString UnFinishText ${LANG_ITALIAN} "Kira Desktop è stata rimossa dal computer.$\r$\n$\r$\nFai clic su Chiudi per uscire."
-LangString UnFinishText ${LANG_ENGLISH} "Kira Desktop has been removed from your computer.$\r$\n$\r$\nClick Finish to close."
+LangString UnFinishTitle ${LANG_ITALIAN} "${PRODUCT} è stata disinstallata"
+LangString UnFinishTitle ${LANG_ENGLISH} "${PRODUCT} has been uninstalled"
+LangString UnFinishText ${LANG_ITALIAN} "${PRODUCT} è stata rimossa dal computer.$\r$\n$\r$\nFai clic su Chiudi per uscire."
+LangString UnFinishText ${LANG_ENGLISH} "${PRODUCT} has been removed from your computer.$\r$\n$\r$\nClick Finish to close."
 LangString UnDataKept ${LANG_ITALIAN} "I dati in ${DATA_DIR} sono stati conservati."
 LangString UnDataKept ${LANG_ENGLISH} "The data in ${DATA_DIR} were kept."
-LangString UnStepStop ${LANG_ITALIAN} "Chiusura di Kira Desktop..."
-LangString UnStepStop ${LANG_ENGLISH} "Closing Kira Desktop..."
-LangString UnStepRemove ${LANG_ITALIAN} "Rimozione di Kira Desktop..."
-LangString UnStepRemove ${LANG_ENGLISH} "Removing Kira Desktop..."
+LangString UnStepStop ${LANG_ITALIAN} "Chiusura di ${PRODUCT}..."
+LangString UnStepStop ${LANG_ENGLISH} "Closing ${PRODUCT}..."
+LangString UnStepRemove ${LANG_ITALIAN} "Rimozione di ${PRODUCT}..."
+LangString UnStepRemove ${LANG_ENGLISH} "Removing ${PRODUCT}..."
 
 ; ---------------------------------------------------------------- shared steps
 
@@ -415,10 +480,16 @@ Function .onInit
     ${EndIf}
   ${EndIf}
 
-  ; An installation already in this folder: earlier versions wrote no registry entry.
+  ; An installation already in this folder: earlier versions wrote no registry entry. One of
+  ; the other edition there is not updated but replaced (FindOtherEdition).
   StrCpy $Existing 0
   ${If} ${FileExists} "$INSTDIR\app\src\kira\__init__.py"
-    StrCpy $Existing 1
+    Push "$INSTDIR"
+    Call EditionAt
+    Pop $R1
+    ${If} $R1 == "${EDITION}"
+      StrCpy $Existing 1
+    ${EndIf}
   ${EndIf}
   StrCpy $OldVersion ""
   ${If} $Existing == 1
@@ -434,7 +505,7 @@ Function .onInit
     ${If} ${FileExists} "${DESKTOP_DIR}\Kira Desktop.lnk"
       StrCpy $WantDesktop 1
     ${EndIf}
-    ${If} ${FileExists} "${STARTMENU_DIR}\Kira Desktop.lnk"
+    ${If} ${FileExists} "${STARTMENU_DIR}\${START_LINK}"
       StrCpy $WantStart 1
     ${EndIf}
     ${If} $WantDesktop == 0
@@ -446,8 +517,117 @@ Function .onInit
   ${ElseIf} ${Silent}
     StrCpy $WantDesktop 0
   ${EndIf}
+!if "${EDITION}" == "terminal"
+  ; Kira Terminal has a Start menu entry, no Desktop shortcut.
+  StrCpy $WantDesktop 0
+!endif
 
   Call ReadTelemetryChoice
+  Call FindOtherEdition
+FunctionEnd
+
+; Pushes the edition installed in the folder on the stack: its «edition» file, or "desktop"
+; for a Kira installed before there were two editions (from 0.46 or earlier).
+Function EditionAt
+  Exch $0
+  Push $1
+  ClearErrors
+  FileOpen $1 "$0\edition" r
+  ${If} ${Errors}
+    StrCpy $0 "desktop"
+  ${Else}
+    FileRead $1 $0 16
+    FileClose $1
+    ${If} $0 != "terminal"
+      StrCpy $0 "desktop"
+    ${EndIf}
+  ${EndIf}
+  Pop $1
+  Exch $0
+FunctionEnd
+
+; The other edition, when it is installed: where its registry entry says, or its usual folder.
+; Kira Desktop replaces Kira Terminal without asking; Kira Terminal asks first (AskToReplaceOther),
+; and when silent it changes nothing unless /REPLACEDESKTOP is given.
+Function FindOtherEdition
+  StrCpy $OtherDir ""
+  StrCpy $ReplaceOther 0
+  ReadRegStr $R1 HKCU "${OTHER_UNINSTALL_KEY}" "InstallLocation"
+  ${If} $R1 == ""
+    StrCpy $R1 "${OTHER_DEFAULT_INSTDIR}"
+  ${EndIf}
+  ; This folder holds the other edition (a folder chosen by hand): that one is replaced.
+  ${If} ${FileExists} "$INSTDIR\app\src\kira\__init__.py"
+  ${AndIf} $Existing != 1
+    StrCpy $R1 "$INSTDIR"
+  ${EndIf}
+  ${IfNot} ${FileExists} "$R1\${OTHER_UNINSTALLER}"
+    Return
+  ${EndIf}
+  Push "$R1"
+  Call EditionAt
+  Pop $R2
+  ${If} $R2 != "${OTHER_EDITION}"
+    Return
+  ${EndIf}
+  StrCpy $OtherDir "$R1"
+!if "${EDITION}" == "terminal"
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/REPLACEDESKTOP" $R1
+  ${IfNot} ${Errors}
+    StrCpy $ReplaceOther 1
+  ${ElseIf} ${Silent}
+    ; Kira Desktop already comprises Kira Terminal: a silent installation changes nothing.
+    SetErrorLevel 3
+    Quit
+  ${EndIf}
+!else
+  StrCpy $ReplaceOther 1
+!endif
+FunctionEnd
+
+; Before the first page, in the installer's language. No is the default answer.
+Function AskToReplaceOther
+!if "${EDITION}" == "terminal"
+  ${If} $OtherDir != ""
+  ${AndIf} $ReplaceOther != 1
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(ReplaceDesktop)" IDYES replace
+    SetErrorLevel 3
+    Quit
+    replace:
+    StrCpy $ReplaceOther 1
+  ${EndIf}
+!endif
+FunctionEnd
+
+; Remove the other edition with its own uninstaller, silent and keeping the user's data, before
+; anything of this one is copied. Its folder goes too when nothing else is left in it.
+Function RemoveOtherEdition
+  ${If} $ReplaceOther != 1
+  ${OrIf} $OtherDir == ""
+    Return
+  ${EndIf}
+  DetailPrint "$(StepReplace)"
+  ; _?= runs that uninstaller in place, so that this installer waits for it to finish.
+  ClearErrors
+  ExecWait '"$OtherDir\${OTHER_UNINSTALLER}" /S _?=$OtherDir' $1
+  ${If} ${Errors}
+    StrCpy $1 "-"
+  ${EndIf}
+  SetDetailsPrint listonly
+  DetailPrint "uninstall ${OTHER_EDITION}: $1"
+  SetDetailsPrint both
+  ${If} $1 != 0
+  ${OrIf} ${FileExists} "$OtherDir\app\src\kira\__init__.py"
+    StrCpy $0 "$(ErrorReplace)"
+    Call Fail
+  ${EndIf}
+  Delete "$OtherDir\${OTHER_UNINSTALLER}"
+  RMDir "$OtherDir"
+  ${If} $OtherDir == $INSTDIR
+    StrCpy $Existing 0
+  ${EndIf}
 FunctionEnd
 
 ; The version in the installed source: __version__ = "x.y.z".
@@ -619,11 +799,13 @@ Function OptionsPage
   ${If} $0 == error
     Abort
   ${EndIf}
+!if "${EDITION}" == "desktop"
   ${NSD_CreateCheckbox} 0 4u 100% 12u "$(OptionsDesktop)"
   Pop $DesktopCheck
   ${If} $WantDesktop == 1
     ${NSD_Check} $DesktopCheck
   ${EndIf}
+!endif
   ${NSD_CreateCheckbox} 0 22u 100% 12u "$(OptionsStart)"
   Pop $StartCheck
   ${If} $WantStart == 1
@@ -635,7 +817,11 @@ Function OptionsPage
 FunctionEnd
 
 Function OptionsLeave
+!if "${EDITION}" == "desktop"
   ${NSD_GetState} $DesktopCheck $0
+!else
+  StrCpy $0 ${BST_UNCHECKED}
+!endif
   ${NSD_GetState} $StartCheck $1
   StrCpy $WantDesktop 0
   StrCpy $WantStart 0
@@ -732,6 +918,14 @@ FunctionEnd
 
 Function WriteShortcuts
   SetOutPath "$INSTDIR"
+!if "${EDITION}" == "terminal"
+  ; Kira Terminal alone: only its entry in the Start menu.
+  ${If} $WantStart == 1
+    !insertmacro KiraTerminalShortcut "${STARTMENU_DIR}\Kira Terminal.lnk"
+  ${Else}
+    Delete "${STARTMENU_DIR}\Kira Terminal.lnk"
+  ${EndIf}
+!else
   ${If} $WantDesktop == 1
     !insertmacro KiraShortcut "${DESKTOP_DIR}\Kira Desktop.lnk"
   ${Else}
@@ -748,6 +942,7 @@ Function WriteShortcuts
   ${If} ${FileExists} "${PINNED}\Kira Desktop.lnk"
     !insertmacro KiraShortcut "${PINNED}\Kira Desktop.lnk"
   ${EndIf}
+!endif
 FunctionEnd
 
 Function WriteRegistry
@@ -770,7 +965,7 @@ Function WriteRegistry
   WriteRegStr HKCU "${SETTINGS_KEY}" "Language" "$LANGUAGE"
 FunctionEnd
 
-Section "-Kira Desktop"
+Section "-${PRODUCT}"
   StrLen $0 $INSTDIR
   ${If} $0 > ${MAX_INSTDIR_LENGTH}
     StrCpy $0 "$(ErrorLongPath)"
@@ -787,6 +982,10 @@ Section "-Kira Desktop"
   ${EndIf}
   SetOutPath "$INSTDIR"
   Call WaitForKira
+  ; The other edition goes first: one Kira at a time, with the same profile.
+  SetOutPath "$TEMP"
+  Call RemoveOtherEdition
+  SetOutPath "$INSTDIR"
   DetailPrint "$(StepStop)"
   Call StopKira
   Call EnsureClosed
@@ -811,13 +1010,19 @@ Section "-Kira Desktop"
   File "${STAGE}/launch_kira.pyw"
   File "${STAGE}/kira.ico"
   File "${STAGE}/kira.cmd"
+!if "${EDITION}" == "desktop"
   File "${STAGE}/kira-desktop.cmd"
   File "${STAGE}/Kira Desktop (Console).cmd"
+!endif
   File "${STAGE}/requirements.lock.txt"
-  ; Only the two commands: this folder goes into the user's PATH.
+  ; The edition this folder holds, read by Kira and by the installers.
+  File "${STAGE}/edition"
+  ; Only the commands: this folder goes into the user's PATH (Kira Terminal: kira alone).
   SetOutPath "$INSTDIR\bin"
   File "${STAGE}/bin/kira.cmd"
+!if "${EDITION}" == "desktop"
   File "${STAGE}/bin/kira-desktop.cmd"
+!endif
   SetOutPath "$INSTDIR"
   RMDir /r "$INSTDIR\licenses"
   SetOutPath "$INSTDIR\licenses"
@@ -873,7 +1078,12 @@ SectionEnd
 
 Function LaunchKira
   SetOutPath "$INSTDIR"
+!if "${EDITION}" == "terminal"
+  ; Kira Terminal in a terminal window, as from its Start menu entry.
+  Exec '"$INSTDIR\runtime\Scripts\KiraDesktop.exe" -I "$INSTDIR\launch_kira.pyw" --kira-entry=terminal-window'
+!else
   Exec '"$INSTDIR\runtime\Scripts\KiraDesktop.exe" -I "$INSTDIR\launch_kira.pyw"'
+!endif
 FunctionEnd
 
 Function .onInstSuccess
@@ -974,20 +1184,25 @@ Section "Uninstall"
   Delete "$INSTDIR\bin\kira-desktop.cmd"
   RMDir "$INSTDIR\bin"
   Delete "$INSTDIR\requirements.lock.txt"
+  Delete "$INSTDIR\edition"
   Delete "$INSTDIR\Kira Desktop.vbs"
   Delete "$INSTDIR\setup_windows_env.py"
   Delete "$INSTDIR\${UNINSTALLER}"
   ; Only an empty folder is removed: nothing the user put there is deleted.
   RMDir "$INSTDIR"
 
+  Delete "${STARTMENU_DIR}\Kira Terminal.lnk"
+!if "${EDITION}" == "desktop"
   Delete "${DESKTOP_DIR}\Kira Desktop.lnk"
   Delete "${STARTMENU_DIR}\Kira Desktop.lnk"
-  Delete "${STARTMENU_DIR}\Kira Terminal.lnk"
   Delete "${PINNED}\Kira Desktop.lnk"
+!endif
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   DeleteRegKey HKCU "${SETTINGS_KEY}"
+!if "${EDITION}" == "desktop"
   ; «Avvia Kira all'accensione»: the value Kira wrote in the current user's Run key.
   DeleteRegValue HKCU "${RUN_KEY}" "Kira Desktop"
+!endif
 
   ${If} $PurgeData == 1
     RMDir /r "${DATA_DIR}"

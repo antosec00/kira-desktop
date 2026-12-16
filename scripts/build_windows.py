@@ -466,6 +466,31 @@ INSTALLER_IMAGES = ("installer-welcome.bmp", "installer-header.bmp")
 # Multi-size icon of the installer, the shortcuts and KiraDesktop.exe (scripts/render_installer_images.py).
 WINDOWS_ICON = WINDOWS_PACKAGING / "kira.ico"
 UNINSTALLER_NAME = "Uninstall Kira Desktop.exe"
+#: The two editions: Kira Desktop (the window and Kira Terminal) and Kira Terminal alone,
+#: without PySide6, shiboken6 and playwright. One is installed at a time, with the same profile.
+EDITIONS = ("desktop", "terminal")
+PRODUCTS = {"desktop": "Kira Desktop", "terminal": "Kira Terminal"}
+#: Command files of the window, left out of Kira Terminal alone.
+WINDOW_COMMANDS = ("kira-desktop.cmd", "Kira Desktop (Console).cmd", "bin/kira-desktop.cmd")
+
+
+def uninstaller_name(edition: str = "desktop") -> str:
+    return f"Uninstall {PRODUCTS[edition]}.exe"
+
+
+def package_name(edition: str = "desktop") -> str:
+    return "kira-desktop" if edition == "desktop" else "kira-terminal"
+
+
+def deb_builder() -> ModuleType:
+    """scripts/build_deb.py: the Terminal edition's requirements come from the same lock."""
+    spec = importlib.util.spec_from_file_location("kira_build_deb", REPO_ROOT / "scripts" / "build_deb.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Cannot load scripts/build_deb.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault("kira_build_deb", module)
+    spec.loader.exec_module(module)
+    return module
 # Parts of the standalone Python that Kira never uses: Tk, IDLE, the test
 # suite, C headers and import libraries, pip and its bootstrap.
 PYTHON_PRUNED_DIRS = ("include", "libs", "tcl", "Scripts", "Lib/tkinter", "Lib/idlelib",
@@ -480,6 +505,18 @@ WINDOWS_MAX_PATH = 259
 # Characters the installation folder can always use (a long user name included).
 MIN_INSTALL_ROOM = 90
 
+LICENSE_PREAMBLE_TERMINAL = {
+    "it": ("Kira Terminal è software libero, distribuito con la licenza MIT riportata sotto.\r\n\r\n"
+           "Il programma di installazione contiene anche componenti di terze parti con le loro "
+           "licenze: Python (licenza PSF), le librerie Python elencate in requirements.lock.txt "
+           "e uv (MIT). I testi sono nella cartella «licenses» dell'installazione, in "
+           "runtime\\LICENSE.txt e nelle cartelle *.dist-info delle librerie."),
+    "en": ("Kira Terminal is free software, distributed under the MIT License below.\r\n\r\n"
+           "This installer also contains third-party components under their own licenses: "
+           "Python (PSF License), the Python libraries listed in requirements.lock.txt and uv "
+           "(MIT). Their texts are in the installation's \"licenses\" folder, in "
+           "runtime\\LICENSE.txt and in each library's *.dist-info folder."),
+}
 LICENSE_PREAMBLE = {
     "it": ("Kira Desktop è software libero, distribuito con la licenza MIT riportata sotto.\r\n\r\n"
            "Il programma di installazione contiene anche componenti di terze parti con le loro "
@@ -596,7 +633,7 @@ def wheel_install_command(requirements: Path, site_packages: Path) -> list[str]:
             "--link-mode", "copy", "--no-progress", "-r", str(requirements)]
 
 
-def _install_wheels(requirements: Path, site_packages: Path) -> None:
+def _install_wheels(requirements: Path, site_packages: Path, edition: str = "desktop") -> None:
     environment = {**os.environ, "UV_NO_CONFIG": "1"}
     subprocess.run(wheel_install_command(requirements, site_packages), cwd=REPO_ROOT, env=environment,
                    stdin=subprocess.DEVNULL, check=True)
@@ -606,9 +643,16 @@ def _install_wheels(requirements: Path, site_packages: Path) -> None:
         for leftover in sorted(site_packages.rglob(name), reverse=True):
             if leftover.is_dir():
                 shutil.rmtree(leftover)
+    window = ("PySide6", "shiboken6", "playwright", "greenlet")
     for required in ("PySide6", "playwright", "pydantic_core", "wasmtime", "anthropic", "jiter"):
+        if edition == "terminal" and required in window:
+            continue
         if not (site_packages / required).is_dir():
             raise RuntimeError(f"The Windows wheels did not install {required}")
+    if edition == "terminal":
+        leftovers = [name for name in window if (site_packages / name).exists()]
+        if leftovers:
+            raise RuntimeError(f"Kira Terminal must not hold {leftovers}")
 
 
 def _compile_bytecode(folders: list[Path]) -> None:
@@ -853,11 +897,12 @@ def verify_installer(executable: Path) -> None:
         raise RuntimeError(f"Windows program {executable.name} is not releasable: " + "; ".join(problems))
 
 
-def _write_license_texts(folder: Path) -> dict[str, Path]:
+def _write_license_texts(folder: Path, edition: str = "desktop") -> dict[str, Path]:
     """The license page text per language: a short note, then Kira's MIT license."""
     license_text = (REPO_ROOT / "LICENSE").read_text(encoding="utf-8").replace("\r\n", "\n").replace("\n", "\r\n")
     paths = {}
-    for language, preamble in LICENSE_PREAMBLE.items():
+    preambles = LICENSE_PREAMBLE if edition == "desktop" else LICENSE_PREAMBLE_TERMINAL
+    for language, preamble in preambles.items():
         path = folder / f"license-{language}.txt"
         # UTF-8 with a byte order mark: what NSIS reads as Unicode text.
         path.write_bytes(b"\xef\xbb\xbf" + (preamble + "\r\n\r\n" + license_text).encode("utf-8"))
@@ -872,13 +917,32 @@ def _find_makensis() -> list[str]:
     return [command]
 
 
-def _stage_payload(stage_dir: Path, work_dir: Path, ico_path: Path, version: str) -> None:
+def place_edition(stage_dir: Path, edition: str = "desktop") -> None:
+    """The «edition» file next to launch_kira.pyw; Kira Terminal alone keeps only `kira`."""
+    if edition == "terminal":
+        for name in WINDOW_COMMANDS:
+            (stage_dir / name).unlink()
+    # The single word the application reads to know which edition it is.
+    (stage_dir / "edition").write_text(edition, encoding="ascii")
+
+
+def edition_requirements(target: Path, edition: str = "desktop") -> None:
+    """The runtime lock for this edition: Kira Terminal leaves out what only the window needs."""
+    _export_requirements(target)
+    if edition == "terminal":
+        builder = deb_builder()
+        builder.edition_requirements(builder.EDITIONS["terminal"], target, target)
+
+
+def _stage_payload(stage_dir: Path, work_dir: Path, ico_path: Path, version: str,
+                   edition: str = "desktop") -> None:
     downloads = REPO_ROOT / "build" / "downloads"
     runtime = stage_dir / "runtime"
+    product = PRODUCTS[edition]
     _stage_python(runtime, fetch_python_archive(downloads))
     requirements = stage_dir / "requirements.lock.txt"
-    _export_requirements(requirements)
-    _install_wheels(requirements, runtime / "Lib" / "site-packages")
+    edition_requirements(requirements, edition)
+    _install_wheels(requirements, runtime / "Lib" / "site-packages", edition)
     # The venv layout of Windows: the programs in Scripts\ with the interpreter DLLs, the
     # pyvenv.cfg the installer writes in runtime\ (its folder is only known then). That
     # keeps sys.prefix on runtime\ and leaves out the user's own site-packages.
@@ -887,14 +951,15 @@ def _stage_payload(stage_dir: Path, work_dir: Path, ico_path: Path, version: str
     for name in ("python.exe", "pythonw.exe", "python312.dll", "python3.dll",
                  "vcruntime140.dll", "vcruntime140_1.dll"):
         shutil.copy2(runtime / name, scripts / name)
+    # The same program name in both editions (launch_kira.pyw and the installer look for it).
     brand_executable(runtime / "pythonw.exe", scripts / "KiraDesktop.exe", ico_path,
-                     {"CompanyName": "Kira Desktop", "FileDescription": "Kira Desktop",
-                      "ProductName": "Kira Desktop", "ProductVersion": version,
+                     {"CompanyName": "Kira Desktop", "FileDescription": product,
+                      "ProductName": product, "ProductVersion": version,
                       "FileVersion": WINDOWS_PYTHON, "InternalName": "KiraDesktop",
                       "OriginalFilename": "KiraDesktop.exe",
                       "LegalCopyright": "Python: Copyright (c) Python Software Foundation. "
-                                        "Kira Desktop: MIT License.",
-                      "Comments": f"Python {WINDOWS_PYTHON} (pythonw) with the Kira Desktop icon"},
+                                        f"{product}: MIT License.",
+                      "Comments": f"Python {WINDOWS_PYTHON} (pythonw) with the {product} icon"},
                      WINDOWS_PYTHON, version)
 
     app = stage_dir / "app"
@@ -907,8 +972,11 @@ def _stage_payload(stage_dir: Path, work_dir: Path, ico_path: Path, version: str
 
     shutil.copy2(ico_path, stage_dir / "kira.ico")
     _write_launchers(stage_dir, "", python="runtime\\Scripts\\python.exe")
+    place_edition(stage_dir, edition)
     _stage_uv(stage_dir, fetch_uv_archive(downloads))
-    shutil.copytree(REPO_ROOT / "packaging" / "licenses", stage_dir / "licenses")
+    window_only = deb_builder().WINDOW_ONLY_LICENSES if edition == "terminal" else ()
+    shutil.copytree(REPO_ROOT / "packaging" / "licenses", stage_dir / "licenses",
+                    ignore=shutil.ignore_patterns(*window_only) if window_only else None)
     shutil.copy2(runtime / "LICENSE.txt", stage_dir / "licenses" / "Python-LICENSE.txt")
     # The native libraries in that Python (OpenSSL, SQLite, libffi, XZ, bzip2, zlib, expat,
     # mpdecimal), taken from the full archive of the same python-build-standalone release.
@@ -943,7 +1011,7 @@ def drop_long_bytecode(stage_dir: Path) -> list[str]:
 
 
 def makensis_command(version: str, stage_dir: Path, work_dir: Path, output_exe: Path,
-                     signed_uninstaller: Path | None = None) -> list[str]:
+                     signed_uninstaller: Path | None = None, edition: str = "desktop") -> list[str]:
     licenses = {language: work_dir / "nsis" / f"license-{language}.txt" for language in ("it", "en")}
     room = WINDOWS_MAX_PATH - longest_installed_path(stage_dir)
     if room < MIN_INSTALL_ROOM:
@@ -953,26 +1021,31 @@ def makensis_command(version: str, stage_dir: Path, work_dir: Path, output_exe: 
         "VERSION": version, "PYTHON_VERSION": WINDOWS_PYTHON, "STAGE": str(stage_dir),
         "OUTFILE": str(output_exe), "OUTNAME": output_exe.name, "ASSETS": str(WINDOWS_PACKAGING),
         "ICON": str(work_dir / "kira.ico"), "LICENSE_IT": str(licenses["it"]),
-        "LICENSE_EN": str(licenses["en"]), "MAX_INSTDIR_LENGTH": str(room),
+        "LICENSE_EN": str(licenses["en"]), "MAX_INSTDIR_LENGTH": str(room), "EDITION": edition,
     }
     if signed_uninstaller is not None:
         defines["SIGNED_UNINSTALLER"] = str(signed_uninstaller)
     else:
-        defines["UNINSTALLER_EXPORT"] = str(work_dir / "uninstaller" / UNINSTALLER_NAME)
+        defines["UNINSTALLER_EXPORT"] = str(work_dir / "uninstaller" / uninstaller_name(edition))
     return [*_find_makensis(), "-V2", "-INPUTCHARSET", "UTF8",
             *(f"-D{key}={value}" for key, value in defines.items()), str(NSIS_SCRIPT)]
 
 
-def _build_windows_installer(output_exe: Path, *, signed_uninstaller: Path | None = None) -> Path:
-    """Build kira-desktop_<version>_windows_amd64_setup.exe with NSIS.
+def installer_work_dir(edition: str = "desktop") -> Path:
+    return REPO_ROOT / "build" / ("windows-installer" if edition == "desktop" else f"windows-installer-{edition}")
+
+
+def _build_windows_installer(output_exe: Path, *, signed_uninstaller: Path | None = None,
+                             edition: str = "desktop") -> Path:
+    """Build kira-desktop_<version>_windows_amd64_setup.exe (or kira-terminal_…) with NSIS.
 
     Without ``signed_uninstaller`` the payload is staged from scratch and the
     uninstaller NSIS generates is also left in build/windows-installer/uninstaller/
-    for signing. With it, the staged payload is reused and that (signed)
-    uninstaller is the one the installer writes.
+    (build/windows-installer-terminal/ for Kira Terminal) for signing. With it, the
+    staged payload is reused and that (signed) uninstaller is the one the installer writes.
     """
     version = _read_version()
-    work_dir = REPO_ROOT / "build" / "windows-installer"
+    work_dir = installer_work_dir(edition)
     stage_dir = work_dir / "stage"
     ico_path = work_dir / "kira.ico"
     if signed_uninstaller is None:
@@ -982,12 +1055,12 @@ def _build_windows_installer(output_exe: Path, *, signed_uninstaller: Path | Non
         (work_dir / "nsis").mkdir()
         (work_dir / "uninstaller").mkdir()
         shutil.copy2(WINDOWS_ICON, ico_path)
-        _stage_payload(stage_dir, work_dir, ico_path, version)
+        _stage_payload(stage_dir, work_dir, ico_path, version, edition)
         dropped = drop_long_bytecode(stage_dir)
         if dropped:
             print(f"Left out {len(dropped)} precompiled files with too long a path; "
                   "Python compiles those modules when they are imported.")
-        _write_license_texts(work_dir / "nsis")
+        _write_license_texts(work_dir / "nsis", edition)
     elif not (stage_dir / "runtime" / "Scripts" / "KiraDesktop.exe").is_file():
         raise RuntimeError("Build the installer once without --signed-uninstaller first")
     else:
@@ -997,11 +1070,11 @@ def _build_windows_installer(output_exe: Path, *, signed_uninstaller: Path | Non
     output_exe = output_exe.resolve()
     output_exe.parent.mkdir(parents=True, exist_ok=True)
     output_exe.unlink(missing_ok=True)
-    subprocess.run(makensis_command(version, stage_dir, work_dir, output_exe, signed_uninstaller),
+    subprocess.run(makensis_command(version, stage_dir, work_dir, output_exe, signed_uninstaller, edition),
                    cwd=REPO_ROOT, stdin=subprocess.DEVNULL, check=True)
     verify_installer(output_exe)
     if signed_uninstaller is None:
-        verify_installer(work_dir / "uninstaller" / UNINSTALLER_NAME)
+        verify_installer(work_dir / "uninstaller" / uninstaller_name(edition))
     return output_exe
 
 
@@ -1009,6 +1082,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Sync and build native Windows Kira Desktop.")
     parser.add_argument("--no-shortcuts", action="store_true", help="Skip creating Desktop and Start Menu shortcuts.")
     parser.add_argument("--package", action="store_true", help="Build standalone dist/kira-desktop_<version>_windows_amd64_setup.exe installer.")
+    parser.add_argument("--edition", choices=EDITIONS, default="desktop",
+                        help="With --package: terminal builds kira-terminal_<version>_windows_amd64_setup.exe.")
     parser.add_argument("--output", type=Path, default=None, help="Custom output path for --package.")
     parser.add_argument("--signed-uninstaller", type=Path, default=None,
                         help="With --package: rebuild from the staged payload with this signed uninstaller.")
@@ -1016,8 +1091,9 @@ def main() -> int:
 
     if args.package:
         version = _read_version()
-        out_path = args.output or (REPO_ROOT / "dist" / f"kira-desktop_{version}_windows_amd64_setup.exe")
-        built = _build_windows_installer(out_path, signed_uninstaller=args.signed_uninstaller)
+        out_path = args.output or (REPO_ROOT / "dist" / f"{package_name(args.edition)}_{version}_windows_amd64_setup.exe")
+        built = _build_windows_installer(out_path, signed_uninstaller=args.signed_uninstaller,
+                                         edition=args.edition)
         print(f"Installer Windows generato: {built} ({built.stat().st_size} byte)")
         return 0
 

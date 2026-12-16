@@ -44,12 +44,20 @@ def test_the_linux_menu_has_the_window_and_kira_terminal_with_the_same_icon():
     assert terminal["Type"] == "Application" and "Comment[it]" in terminal
 
 
-@pytest.mark.parametrize("builder", ["scripts/build_deb.py", "packaging/resolute/build.py"])
-def test_both_linux_packages_install_the_two_commands_and_the_two_menu_entries(builder):
-    source = (ROOT / builder).read_text()
-    assert '("kira-desktop", ""), ("kira", " --kira-entry=terminal")' in source
-    for name in ("kira-desktop", "kira-terminal"):
-        assert f'"packaging/{name}.desktop": "usr/share/applications/{name}.desktop"' in source
+def test_both_linux_packages_install_the_two_commands_and_the_two_menu_entries():
+    import runpy
+
+    editions = runpy.run_path(str(ROOT / "scripts/build_deb.py"))["EDITIONS"]
+    assert editions["desktop"].commands == (("kira-desktop", ""), ("kira", " --kira-entry=terminal"))
+    assert editions["desktop"].menu == ("kira-desktop", "kira-terminal")
+    # Kira Terminal alone: `kira` and its menu entry, nothing of the window.
+    assert editions["terminal"].commands == (("kira", " --kira-entry=terminal"),)
+    assert editions["terminal"].menu == ("kira-terminal",)
+    # Both targets place the commands and the entries with the same function.
+    builder = (ROOT / "scripts/build_deb.py").read_text()
+    assert 'f"packaging/{entry}.desktop": f"usr/share/applications/{entry}.desktop"' in builder
+    assert 'noble["place_application"](stage, edition, library, requirements)' in (
+        ROOT / "packaging/resolute/build.py").read_text()
 
 
 def test_the_package_checks_follow_the_menu_entry():
@@ -74,9 +82,13 @@ def test_kira_cmd_is_kira_terminal_and_kira_desktop_cmd_the_window(build_windows
 
 def test_the_installer_places_both_commands_and_the_uninstaller_removes_both():
     nsi = NSI.read_text(encoding="utf-8")
-    install = nsi[nsi.index('Section "-Kira Desktop"'):nsi.index("Function LaunchKira")]
-    for name in ("kira.cmd", "kira-desktop.cmd", "Kira Desktop (Console).cmd"):
-        assert f'File "${{STAGE}}/{name}"' in install, name  # next to each other, as before
+    install = nsi[nsi.index('Section "-${PRODUCT}"'):nsi.index("Function LaunchKira")]
+    assert 'File "${STAGE}/kira.cmd"' in install
+    # The window's commands only in Kira Desktop (the Terminal edition has kira alone).
+    window = install[install.index('!if "${EDITION}" == "desktop"'):]
+    window = window[:window.index("!endif")]
+    for name in ("kira-desktop.cmd", "Kira Desktop (Console).cmd"):
+        assert f'File "${{STAGE}}/{name}"' in window, name
     uninstall = nsi[nsi.index('Section "Uninstall"'):]
     for name in ("kira.cmd", "kira-desktop.cmd", "Kira Desktop (Console).cmd"):
         assert f'Delete "$INSTDIR\\{name}"' in uninstall, name
@@ -100,12 +112,18 @@ def test_kira_terminal_is_in_the_start_menu_with_the_apps_icon_and_every_other_s
     window_macro = nsi[nsi.index("!macro KiraShortcut"):]
     window_macro = window_macro[:window_macro.index("!macroend")]
     assert "--kira-entry" not in window_macro
+    launch = nsi[nsi.index("Function LaunchKira"):]
+    launch = launch[:launch.index("FunctionEnd")]
+    terminal, desktop = launch.split("!else")
     for line in nsi.splitlines():
         if line.strip().startswith(("Exec ", "ExecWait ")):
-            assert "--kira-entry" not in line, line
+            # Only Kira Terminal alone restarts as Kira Terminal, in its terminal window.
+            assert "--kira-entry" not in line or line in terminal, line
+    assert "--kira-entry=terminal-window" in terminal and "--kira-entry" not in desktop
     # Updating from 0.45: the shortcuts that exist are kept, so the Start menu gets Kira Terminal too.
     init = nsi[nsi.index("Function .onInit"):nsi.index("Function ReadInstalledVersion")]
-    assert '${If} ${FileExists} "${STARTMENU_DIR}\\Kira Desktop.lnk"\n      StrCpy $WantStart 1' in init
+    assert '${If} ${FileExists} "${STARTMENU_DIR}\\${START_LINK}"\n      StrCpy $WantStart 1' in init
+    assert '!define START_LINK "Kira Desktop.lnk"' in nsi and '!define START_LINK "Kira Terminal.lnk"' in nsi
 
 
 # -- Windows: the Start menu entry opens a terminal ----------------------------------------------------
@@ -417,7 +435,7 @@ def test_the_installer_refuses_a_folder_with_a_semicolon_or_a_percent():
     check = check[:check.index("FunctionEnd")]
     assert '${StrStr} $1 $INSTDIR ";"' in check and '${StrStr} $1 $INSTDIR "%"' in check
     # A silent new installation with /D= stops before it changes anything (an update stays where it is).
-    install = nsi[nsi.index('Section "-Kira Desktop"'):]
+    install = nsi[nsi.index('Section "-${PRODUCT}"'):]
     install = install[:install.index("Call WaitForKira")]
     assert ('Call UnsafePathCharacter\n  Pop $0\n  ${If} $0 != ""\n  ${AndIf} $Existing != 1\n'
             '    StrCpy $0 "$(ErrorPathCharacters)"\n    Call Fail') in install
@@ -429,8 +447,9 @@ def test_the_installer_refuses_a_folder_with_a_semicolon_or_a_percent():
 def test_the_installer_adds_bin_to_the_path_and_the_uninstaller_takes_it_away():
     nsi = NSI.read_text(encoding="utf-8")
     assert '!define ENVIRONMENT_KEY "Environment"' in nsi
-    install = nsi[nsi.index('Section "-Kira Desktop"'):nsi.index("Function LaunchKira")]
-    assert 'SetOutPath "$INSTDIR\\bin"\n  File "${STAGE}/bin/kira.cmd"\n  File "${STAGE}/bin/kira-desktop.cmd"' in install
+    install = nsi[nsi.index('Section "-${PRODUCT}"'):nsi.index("Function LaunchKira")]
+    assert ('SetOutPath "$INSTDIR\\bin"\n  File "${STAGE}/bin/kira.cmd"\n!if "${EDITION}" == "desktop"\n'
+            '  File "${STAGE}/bin/kira-desktop.cmd"\n!endif') in install
     add = ('ExecWait \'"$INSTDIR\\runtime\\Scripts\\pythonw.exe" -I "$INSTDIR\\app\\kira_setup.py" path-add '
            '"$INSTDIR\\bin" "${ENVIRONMENT_KEY}"\' $0')
     assert install.count(add) == 1 and install.index("Call SwapFolders") < install.index(add)

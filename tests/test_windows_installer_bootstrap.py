@@ -86,7 +86,8 @@ def test_wizard_has_every_page_in_order(nsi):
 def test_per_user_installation_without_administrator_rights(nsi):
     assert "RequestExecutionLevel user" in nsi
     assert "Target amd64-unicode" in nsi
-    assert '!define DEFAULT_INSTDIR "$LOCALAPPDATA\\Programs\\Kira Desktop"' in nsi
+    assert '!define DEFAULT_INSTDIR "$LOCALAPPDATA\\Programs\\${PRODUCT}"' in nsi
+    assert '!define PRODUCT "Kira Desktop"' in nsi and '!define PRODUCT "Kira Terminal"' in nsi
     assert "HKLM" not in nsi and "SetShellVarContext all" not in nsi and "$PROGRAMFILES" not in nsi
 
 
@@ -133,12 +134,13 @@ def test_the_installer_helper_writes_the_privacy_choice_into_kira_settings(tmp_p
 
 def test_uninstaller_is_registered_and_keeps_user_data_unless_asked(nsi):
     assert 'WriteUninstaller "$INSTDIR\\${UNINSTALLER}"' in nsi
-    registry = nsi[nsi.index("Function WriteRegistry"):nsi.index("Section \"-Kira Desktop\"")]
+    registry = nsi[nsi.index("Function WriteRegistry"):nsi.index("Section \"-${PRODUCT}\"")]
     for value in ("DisplayName", "DisplayVersion", "Publisher", "DisplayIcon", "InstallLocation",
                   "UninstallString", "QuietUninstallString", "EstimatedSize"):
         assert f'"${{UNINSTALL_KEY}}" "{value}"' in registry, value
     assert '!define PUBLISHER "Kira Desktop"' in nsi
-    assert '"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\KiraDesktop"' in nsi
+    assert '"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${EDITION_KEY}"' in nsi
+    assert '!define EDITION_KEY "KiraDesktop"' in nsi and '!define EDITION_KEY "KiraTerminal"' in nsi
     page = nsi[nsi.index("Function un.DataPage"):nsi.index("Function un.DataLeave")]
     # "Keep my data" is the default; deleting needs a choice (or /PURGE when silent).
     assert "${NSD_CreateFirstRadioButton}" in page and "$(UnKeep)" in page and "$(UnPurge)" in page
@@ -176,9 +178,12 @@ def test_installer_runs_no_shell_no_download_and_no_vbs(installed_sources, nsi):
         "https://kiradesktop.com/privacy#conteggio-installazioni",
         "https://kiradesktop.com/en/privacy#installation-count", "https://kiradesktop.com"}
     assert [line for line in lines if line.startswith("ExecShell")] == ['ExecShell "open" "$(PrivacyUrl)"']
-    # Everything started is inside the package: Kira's own Python and Kira itself.
+    # Everything started is inside the package: Kira's own Python and Kira itself. The one
+    # exception is the other edition's own uninstaller, when this edition replaces it.
+    other = "ExecWait '\"$OtherDir\\${OTHER_UNINSTALLER}\" /S _?=$OtherDir' $1"
+    assert lines.count(other) == 1
     for line in lines:
-        if line.startswith(("Exec ", "ExecWait ")):
+        if line.startswith(("Exec ", "ExecWait ")) and line != other:
             assert re.match(r"Exec(Wait)? '\"(\$INSTDIR\\runtime\\Scripts\\(pythonw|KiraDesktop)\.exe|\$1)\" -I ", line), line
     # A .vbs of an earlier installer is only ever deleted.
     for line in lines:
@@ -187,7 +192,7 @@ def test_installer_runs_no_shell_no_download_and_no_vbs(installed_sources, nsi):
 
 
 def test_python_and_libraries_come_from_the_package(nsi, build_windows):
-    section = nsi[nsi.index('Section "-Kira Desktop"'):nsi.index("Function LaunchKira")]
+    section = nsi[nsi.index('Section "-${PRODUCT}"'):nsi.index("Function LaunchKira")]
     assert 'File /r "${STAGE}/runtime/*"' in section and 'File /r "${STAGE}/app/*"' in section
     # The private Python ignores user site-packages and other environments.
     assert "include-system-site-packages = false" in section
@@ -206,7 +211,7 @@ def test_update_replaces_program_and_libraries_and_keeps_the_rest(nsi):
     assert swap.index('Rename "$INSTDIR\\runtime" "$INSTDIR\\runtime.old"') < swap.index(
         'Rename "$INSTDIR\\runtime.new" "$INSTDIR\\runtime"')
     assert 'RMDir /r "$INSTDIR\\runtime.old"' in swap and "Call Fail" in swap
-    section = nsi[nsi.index('Section "-Kira Desktop"'):nsi.index("Function LaunchKira")]
+    section = nsi[nsi.index('Section "-${PRODUCT}"'):nsi.index("Function LaunchKira")]
     assert section.index("Call StopKira") < section.index("Call EnsureClosed") < section.index("Call SwapFolders")
     # The working directory must not be a folder that is about to be renamed.
     assert section.index('SetOutPath "$INSTDIR"\n  Call SwapFolders') > section.index('File /r "${STAGE}/app/*"')
@@ -352,9 +357,10 @@ def test_release_workflow_signs_on_github_runners_before_the_checksums():
     assert set(re.findall(r"runs-on: (\S+)", workflow)) == {"ubuntu-24.04"}
     assert "SIGN_WINDOWS: ${{ github.ref == 'refs/heads/main' && vars.SIGNPATH_SIGNING == 'true' }}" in workflow
     steps = re.findall(r"uses: (signpath/github-action-submit-signing-request@[0-9a-f]{40})", workflow)
-    assert len(steps) == 2
+    # Kira Desktop's uninstaller and installer, then Kira Terminal's.
+    assert len(steps) == 4
     signing = [match.start() for match in re.finditer(r"if: env.SIGN_WINDOWS == 'true'", workflow)]
-    assert len(signing) == 6
+    assert len(signing) == 12
     order = [workflow.index(marker) for marker in (
         "python3 scripts/build_windows.py --package\n", "name: Sign the uninstaller",
         "--signed-uninstaller", "name: Sign the installer", "name: Use the signed installer",
@@ -400,7 +406,7 @@ def test_paths_stay_under_the_windows_limit(build_windows, tmp_path, nsi, monkey
     # The wizard keeps Next disabled, and a silent installation stops, past that length.
     verify = nsi[nsi.index("Function .onVerifyInstDir"):]
     assert "${If} $0 > ${MAX_INSTDIR_LENGTH}\n    Abort" in verify
-    assert '"$(ErrorLongPath)"' in nsi[nsi.index('Section "-Kira Desktop"'):]
+    assert '"$(ErrorLongPath)"' in nsi[nsi.index('Section "-${PRODUCT}"'):]
     assert "objects-Debug" in build_windows.WHEEL_BUILD_LEFTOVERS
 
 
