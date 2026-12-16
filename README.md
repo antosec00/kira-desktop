@@ -187,12 +187,27 @@ in `%LOCALAPPDATA%\Programs\Kira Terminal`, puts only `kira` in the PATH and
 adds «Kira Terminal» to the Start menu.
 
 The two editions do not live together: installing one removes the other, while
-projects, chats, settings and sign-ins stay where they are. To move to the
-complete edition install Kira Desktop as above (on Ubuntu
-`sudo apt install ./kira-desktop_ubuntu24.04_amd64.deb`, without `--no-remove`,
-which would stop the replacement); on Windows the Kira Desktop installer takes
-Kira Terminal's place on its own. The Kira Terminal installer, over Kira
-Desktop, asks before replacing it.
+projects, chats, settings and sign-ins stay where they are. **Before switching
+edition, close Kira: the window and the terminals.** On Ubuntu apt asks before it
+removes the other edition. To move to the complete edition:
+
+```sh
+cd "$(mktemp -d)"
+wget https://github.com/antosec00/kira-desktop/releases/latest/download/kira-desktop_ubuntu24.04_amd64.deb
+sudo apt install ./kira-desktop_ubuntu24.04_amd64.deb
+```
+
+Here without `--no-remove`, which would stop the replacement. To go back to Kira
+Terminal alone install its package the same way, then remove the graphical
+libraries that are no longer needed:
+
+```sh
+sudo apt install ./kira-terminal_ubuntu24.04_amd64.deb
+sudo apt autoremove
+```
+
+On Windows the Kira Desktop installer takes Kira Terminal's place on its own; the
+Kira Terminal installer, over Kira Desktop, asks before replacing it.
 
 **From source (Linux or Windows):**
 

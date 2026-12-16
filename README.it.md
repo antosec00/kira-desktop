@@ -188,12 +188,27 @@ dalla pagina [Releases](https://github.com/antosec00/kira-desktop/releases): si 
 «Kira Terminal» al menu Start.
 
 Le due edizioni non stanno insieme: installarne una toglie l'altra, mentre
-progetti, chat, impostazioni e accessi restano dove sono. Per passare
-all'edizione completa installa Kira Desktop come sopra (su Ubuntu
-`sudo apt install ./kira-desktop_ubuntu24.04_amd64.deb`, senza `--no-remove`,
-che fermerebbe la sostituzione); su Windows l'installer di Kira Desktop prende
-il posto di Kira Terminal da solo. L'installer di Kira Terminal, sopra Kira
-Desktop, chiede prima di sostituirla.
+progetti, chat, impostazioni e accessi restano dove sono. **Prima di cambiare
+edizione chiudi Kira, la finestra e i terminali.** Su Ubuntu apt chiede prima
+di togliere l'altra edizione. Per passare all'edizione completa:
+
+```sh
+cd "$(mktemp -d)"
+wget https://github.com/antosec00/kira-desktop/releases/latest/download/kira-desktop_ubuntu24.04_amd64.deb
+sudo apt install ./kira-desktop_ubuntu24.04_amd64.deb
+```
+
+Qui senza `--no-remove`, che fermerebbe la sostituzione. Per tornare alla sola
+Kira Terminal installa il suo pacchetto allo stesso modo, poi togli le librerie
+grafiche che non servono più:
+
+```sh
+sudo apt install ./kira-terminal_ubuntu24.04_amd64.deb
+sudo apt autoremove
+```
+
+Su Windows l'installer di Kira Desktop prende il posto di Kira Terminal da
+solo; quello di Kira Terminal, sopra Kira Desktop, chiede prima di sostituirla.
 
 **Dal sorgente (Linux o Windows):**
 
