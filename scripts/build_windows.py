@@ -441,7 +441,7 @@ def _read_version() -> str:
     for line in init_text.splitlines():
         if line.startswith("__version__"):
             return line.split('"')[1]
-    return "0.46.0"
+    return "0.47.0"
 
 
 # ---------------------------------------------------------------------------
@@ -974,9 +974,8 @@ def _stage_payload(stage_dir: Path, work_dir: Path, ico_path: Path, version: str
     _write_launchers(stage_dir, "", python="runtime\\Scripts\\python.exe")
     place_edition(stage_dir, edition)
     _stage_uv(stage_dir, fetch_uv_archive(downloads))
-    window_only = deb_builder().WINDOW_ONLY_LICENSES if edition == "terminal" else ()
     shutil.copytree(REPO_ROOT / "packaging" / "licenses", stage_dir / "licenses",
-                    ignore=shutil.ignore_patterns(*window_only) if window_only else None)
+                    ignore=shutil.ignore_patterns(*deb_builder().license_patterns(edition, "windows")))
     shutil.copy2(runtime / "LICENSE.txt", stage_dir / "licenses" / "Python-LICENSE.txt")
     # The native libraries in that Python (OpenSSL, SQLite, libffi, XZ, bzip2, zlib, expat,
     # mpdecimal), taken from the full archive of the same python-build-standalone release.

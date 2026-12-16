@@ -181,8 +181,8 @@ kira
 ```
 
 For Ubuntu 26.04 use `kira-terminal_ubuntu26.04_amd64.deb`. On Windows download
-`kira-terminal_<version>_windows_amd64_setup.exe` from the
-[Releases](https://github.com/antosec00/kira-desktop/releases) page: it installs
+and run [`kira-terminal_windows_amd64_setup.exe`](https://github.com/antosec00/kira-desktop/releases/latest/download/kira-terminal_windows_amd64_setup.exe)
+from the [Releases](https://github.com/antosec00/kira-desktop/releases) page: it installs
 in `%LOCALAPPDATA%\Programs\Kira Terminal`, puts only `kira` in the PATH and
 adds «Kira Terminal» to the Start menu.
 

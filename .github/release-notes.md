@@ -23,6 +23,7 @@
 | **Windows 10 / 11 (64 bit, nativo)** | `kira-desktop_windows_amd64_setup.exe` |
 | **Ubuntu 24.04 LTS** (anche in WSL2 su Windows) | `kira-desktop_ubuntu24.04_amd64.deb` |
 | **Ubuntu 26.04 LTS** | `kira-desktop_ubuntu26.04_amd64.deb` |
+| **Solo Kira Terminal** (senza la finestra) | `kira-terminal_windows_amd64_setup.exe`, `kira-terminal_ubuntu24.04_amd64.deb`, `kira-terminal_ubuntu26.04_amd64.deb` |
 
 ### Su Windows 10 / 11 (nativo)
 
@@ -59,6 +60,7 @@ Se aggiorni da una versione precedente, segui la
 | **Windows 10 / 11 (64-bit, native)** | `kira-desktop_windows_amd64_setup.exe` |
 | **Ubuntu 24.04 LTS** (also in WSL2 on Windows) | `kira-desktop_ubuntu24.04_amd64.deb` |
 | **Ubuntu 26.04 LTS** | `kira-desktop_ubuntu26.04_amd64.deb` |
+| **Kira Terminal alone** (without the window) | `kira-terminal_windows_amd64_setup.exe`, `kira-terminal_ubuntu24.04_amd64.deb`, `kira-terminal_ubuntu26.04_amd64.deb` |
 
 Download [`kira-desktop_windows_amd64_setup.exe`](https://github.com/__REPOSITORY__/releases/download/__TAG__/kira-desktop_windows_amd64_setup.exe) on Windows 10/11, or use the commands above on Ubuntu 24.04 / 26.04.
 Full instructions for native Windows, Linux, and WSL2 are in

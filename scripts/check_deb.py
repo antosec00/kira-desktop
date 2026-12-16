@@ -533,7 +533,7 @@ print(json.dumps(found))
                              quiet=True)
         assert "installed" not in status or "not-installed" in status or "no packages found" in status, status
         assert self.profile() == profile
-        self.record("package_purge_preserves_profile", status=status.strip())
+        self.record("package_purge_preserves_profile", dpkg_status=status.strip(), profile_files=len(profile))
 
     def terminal_contents(self) -> None:
         """No window libraries, no Qt licenses, the dependency list without PySide6 and playwright."""
@@ -547,6 +547,9 @@ assert not names & window, names & window
 assert not [p for p in ('PySide6','shiboken6','playwright','greenlet') if (root/p).exists()]
 licenses=sorted(p.name for p in (doc/'licenses').iterdir())
 assert not {'LGPL-3.0-only.txt','GPL-3.0-only.txt','Qt-GPL-exception-1.0.txt'} & set(licenses), licenses
+# Pillow's wheels bring their native libraries: the Linux texts, not the Windows ones.
+assert [n for n in licenses if n.startswith('Pillow-')] == ['Pillow-13.0.0-linux-wheels.txt'], licenses
+assert (root/'PIL').is_dir() and (root/'pillow.libs').is_dir()
 lock=(doc/'requirements.lock.txt').read_text().lower()
 assert 'pyside6' not in lock.split('# kira terminal',1)[-1].split('\\n',1)[-1] and 'playwright==' not in lock
 entry=dict(l.split('=',1) for l in Path('/usr/share/applications/kira-terminal.desktop').read_text().splitlines() if '=' in l)
@@ -565,7 +568,16 @@ print(json.dumps({'dependencies':len(names),'licenses':licenses,'opt_bytes':size
                 "capture_output=True, text=True, timeout=60); "
                 "assert r.returncode == 2 and 'kira -p' in r.stderr, (r.returncode, r.stderr[-800:]); print(r.returncode)")
         self.inside("python3", "-c", code, user=True, quiet=True)
-        self.record("kira_command", version=version)
+        # The window's functions say they are only in Kira Desktop, without a trace.
+        refused = {}
+        for argv in (["--finestra"], ["spotlight"], ["browser-install"]):
+            code = ("import subprocess, sys; r=subprocess.run(['/usr/bin/kira', *sys.argv[1:]], stdin=subprocess.DEVNULL, "
+                    "capture_output=True, text=True, timeout=60); "
+                    "assert r.returncode == 2, (r.returncode, r.stdout[-400:], r.stderr[-800:]); "
+                    "assert 'Kira Desktop' in r.stderr and 'Traceback' not in r.stderr, r.stderr[-800:]; "
+                    "print(r.stderr.strip().splitlines()[0])")
+            refused[" ".join(argv)] = self.inside("python3", "-c", code, *argv, user=True, quiet=True).strip()
+        self.record("kira_command", version=version, desktop_only=refused)
 
     def start_endpoint(self) -> None:
         self.command(["docker", "cp", str(ENDPOINT), f"{self.container}:/tmp/fake_openai_endpoint.py"])
@@ -587,8 +599,14 @@ print(json.dumps({'dependencies':len(names),'licenses':licenses,'opt_bytes':size
     def provider_turn(self, command: str, label: str) -> dict[str, Any]:
         """A real turn: `kira -p` through the installed service to the scripted server."""
         self.start_endpoint()
-        doctor = json.loads(self.inside("env", "QT_QPA_PLATFORM=offscreen", command, "doctor",
-                                        user=True, timeout=180, quiet=True))
+        try:
+            doctor = json.loads(self.inside("env", "QT_QPA_PLATFORM=offscreen", command, "doctor",
+                                            user=True, timeout=180, quiet=True))
+        except RuntimeError as exc:
+            # Why the service did not start, in the evidence.
+            log = self.inside("sh", "-c", f"tail -n 30 {TEST_HOME}/.local/state/kira/service.log 2>&1 || true",
+                              quiet=True)
+            raise RuntimeError(f"{exc}\nservice.log:\n{log}") from exc
         assert doctor["service"]["app_version"] == VERSION, doctor["service"]
         self.rpc(command, "settings.update", {"openai_compatible_enabled": True})
         self.rpc(command, "backend.account", {"backend": "openai_compatible", "action": "configure",

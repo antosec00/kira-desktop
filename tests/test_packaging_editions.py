@@ -141,6 +141,8 @@ def test_each_edition_places_its_commands_menu_edition_and_licenses(tmp_path, na
     qt = set(NOBLE["WINDOW_ONLY_LICENSES"])
     assert (qt <= licenses) if name == "desktop" else not (qt & licenses)
     assert "deepseek_pow_solver-MIT.txt" in licenses
+    # Pillow's native libraries: the Linux texts only.
+    assert [name for name in licenses if name.startswith("Pillow-")] == ["Pillow-13.0.0-linux-wheels.txt"]
     assert (documentation / "requirements.lock.txt").read_text() == "fixture==1\n"
     assert (stage / "usr/share/icons/hicolor/512x512/apps/kira-desktop.png").is_file()
 
@@ -201,6 +203,18 @@ def test_the_makensis_command_names_the_edition(build_windows, tmp_path, monkeyp
     assert "-DEDITION=terminal" in command
     assert any(arg.endswith("Uninstall Kira Terminal.exe") for arg in command if arg.startswith("-DUNINSTALLER_EXPORT="))
     assert "-DEDITION=desktop" in build_windows.makensis_command("1.2.3", stage, tmp_path, tmp_path / "s.exe")
+
+
+@pytest.mark.parametrize("edition", ["desktop", "terminal"])
+def test_each_system_keeps_the_licenses_of_its_own_wheels(edition):
+    linux = NOBLE["license_patterns"](edition, "linux")
+    windows = NOBLE["license_patterns"](edition, "windows")
+    assert "*-windows-wheels.txt" in linux and "*-linux-wheels.txt" not in linux
+    assert "*-linux-wheels.txt" in windows and "*-windows-wheels.txt" not in windows
+    qt = set(NOBLE["WINDOW_ONLY_LICENSES"])
+    assert (qt <= set(linux) and qt <= set(windows)) == (edition == "terminal")
+    for name in ("Pillow-13.0.0-linux-wheels.txt", "Pillow-13.0.0-windows-wheels.txt"):
+        assert (ROOT / "packaging/licenses" / name).is_file(), name
 
 
 def test_the_terminal_license_page_does_not_mention_qt(build_windows, tmp_path):
@@ -286,6 +300,9 @@ def test_the_release_signs_and_publishes_both_editions():
                  "kira-terminal_${VERSION}_windows_amd64_setup.exe", "Uninstall Kira Terminal.exe",
                  "--edition terminal"):
         assert name in workflow, name
+    # Published without the version, like Kira Desktop's installer.
+    assert ('cp "dist/kira-terminal_${VERSION}_windows_amd64_setup.exe" '
+            "build/release-assets/kira-terminal_windows_amd64_setup.exe") in workflow
     # Each program is signed alone (the SignPath configuration takes one *.exe per zip).
     assert workflow.count("artifact-configuration-slug: windows-executable") == 4
     assert workflow.count("github-action-submit-signing-request@") == 4

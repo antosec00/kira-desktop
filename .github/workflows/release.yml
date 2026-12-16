@@ -233,10 +233,11 @@ jobs:
           cp "dist/kira-desktop_${VERSION}_amd64.deb" build/release-assets/kira-desktop_ubuntu24.04_amd64.deb
           cp "dist/resolute/kira-desktop_${VERSION}_amd64.deb" build/release-assets/kira-desktop_ubuntu26.04_amd64.deb
           cp "dist/kira-desktop_${VERSION}_windows_amd64_setup.exe" build/release-assets/kira-desktop_windows_amd64_setup.exe
-          # Kira Terminal alone: the names its update looks for.
+          # Kira Terminal alone: the names its update looks for; the installer without the
+          # version, like Kira Desktop's, so releases/latest/download/ links keep working.
           cp "dist/kira-terminal_${VERSION}_amd64.deb" build/release-assets/kira-terminal_ubuntu24.04_amd64.deb
           cp "dist/resolute/kira-terminal_${VERSION}_amd64.deb" build/release-assets/kira-terminal_ubuntu26.04_amd64.deb
-          cp "dist/kira-terminal_${VERSION}_windows_amd64_setup.exe" "build/release-assets/kira-terminal_${VERSION}_windows_amd64_setup.exe"
+          cp "dist/kira-terminal_${VERSION}_windows_amd64_setup.exe" build/release-assets/kira-terminal_windows_amd64_setup.exe
           (cd build/release-assets && sha256sum -- *.deb *.exe > SHA256SUMS && cat SHA256SUMS)
           # Documentation links name the built commit: the tag exists only once the
           # draft is published, so tag links would fail while the draft is reviewed.

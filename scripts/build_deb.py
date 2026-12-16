@@ -55,6 +55,15 @@ TERMINAL_SUGGESTS = "git"
 WINDOW_ONLY_DISTRIBUTIONS = ("pyside6-essentials", "shiboken6", "playwright")
 #: License texts in packaging/licenses that cover Qt and PySide6 only.
 WINDOW_ONLY_LICENSES = ("GPL-3.0-only.txt", "LGPL-3.0-only.txt", "Qt-GPL-exception-1.0.txt")
+#: License texts of the native libraries in one system's wheels (Pillow): each package keeps
+#: the ones of its own system and leaves out the other's.
+OTHER_SYSTEM_LICENSES = {"linux": ("*-windows-wheels.txt",), "windows": ("*-linux-wheels.txt",)}
+
+
+def license_patterns(edition: str, system: str) -> tuple[str, ...]:
+    """The files of packaging/licenses that a package of ``edition`` for ``system`` leaves out."""
+    window = WINDOW_ONLY_LICENSES if edition == "terminal" else ()
+    return (*window, *OTHER_SYSTEM_LICENSES[system])
 
 
 @dataclass(frozen=True)
@@ -285,8 +294,8 @@ def place_application(stage: Path, edition: Edition, library: Path, requirements
     copy_placements(stage, [*placements.items(), *icon_placements()])
     shutil.copy2(requirements, stage / documentation / "requirements.lock.txt")
     licenses = stage / documentation / "licenses"
-    ignored = shutil.ignore_patterns(*WINDOW_ONLY_LICENSES) if edition.name == "terminal" else None
-    shutil.copytree(ROOT / "packaging/licenses", licenses, ignore=ignored)
+    shutil.copytree(ROOT / "packaging/licenses", licenses,
+                    ignore=shutil.ignore_patterns(*license_patterns(edition.name, "linux")))
     dependencies = sorted(
         ({"name": dist.metadata["Name"], "version": dist.version,
           "license": dist.metadata.get("License-Expression") or dist.metadata.get("License"),
