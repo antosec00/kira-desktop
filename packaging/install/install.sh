@@ -39,6 +39,7 @@ BACKGROUND=''
 # "apt" while apt runs and "after" once it has finished: Ctrl+C then stops nothing halfway.
 PHASE=''
 INTERRUPTED=no
+APT_WAIT=''
 
 # ------------------------------------------------------------------------- language and look
 
@@ -126,6 +127,10 @@ con la stessa verifica.' ;;
       downloaded) fmt='Scaricato %s (%s)' ;;
       download_failed) fmt='Scaricamento non riuscito: %s non è arrivato.' ;;
       download_hint) fmt='Ho cancellato i file a metà. Riprova quando la rete funziona.' ;;
+      download_retry) fmt='Riprova quando la rete funziona.' ;;
+      disk_failed) fmt='Non riesco a scrivere %s in %s: probabilmente lo spazio sul disco è finito.' ;;
+      disk_hint) fmt='Ho cancellato i file a metà. Libera spazio e riprova.' ;;
+      disk_retry) fmt='Libera spazio e riprova.' ;;
       verified) fmt='Firma e impronta verificate' ;;
       bad_signature) fmt='La firma di SHA256SUMS non è valida: non installo nulla e ho cancellato i file scaricati.' ;;
       bad_checksum) fmt="L'impronta del file scaricato non corrisponde: non installo nulla e ho cancellato il file." ;;
@@ -151,6 +156,7 @@ con la stessa verifica.' ;;
       terminal_open) fmt='Kira è aperta in un terminale: chiudila (scrivi /esci) e riprova.' ;;
       busy) fmt='Kira sta lavorando: riprova quando ha finito.' ;;
       not_stopped) fmt='Il servizio di Kira non si è fermato: chiudi Kira e riprova.' ;;
+      other_service) fmt="Kira è accesa per un altro utente di questo computer (il suo servizio): fermala da quell'utente con «kira stop-service» e riprova." ;;
       start_terminal) fmt='Scrivi %s per iniziare.' ;;
       start_desktop) fmt='Apri Kira Desktop dal menu delle applicazioni, oppure scrivi %s.' ;;
       ready) fmt='%s %s è pronta.' ;;
@@ -200,6 +206,10 @@ updates it, with the same verification.' ;;
       downloaded) fmt='Downloaded %s (%s)' ;;
       download_failed) fmt='Download failed: %s did not arrive.' ;;
       download_hint) fmt='I deleted the partial files. Try again when the network works.' ;;
+      download_retry) fmt='Try again when the network works.' ;;
+      disk_failed) fmt='I cannot write %s in %s: the disk is probably full.' ;;
+      disk_hint) fmt='I deleted the partial files. Free some space and try again.' ;;
+      disk_retry) fmt='Free some space and try again.' ;;
       verified) fmt='Signature and checksum verified' ;;
       bad_signature) fmt='The signature of SHA256SUMS is not valid: I install nothing and deleted the downloaded files.' ;;
       bad_checksum) fmt="The downloaded file's checksum does not match: I install nothing and deleted the file." ;;
@@ -225,6 +235,7 @@ updates it, with the same verification.' ;;
       terminal_open) fmt='Kira is open in a terminal: close it (type /exit) and try again.' ;;
       busy) fmt='Kira is working: try again when it has finished.' ;;
       not_stopped) fmt="Kira's service did not stop: close Kira and try again." ;;
+      other_service) fmt='Kira is on for another user of this computer (its service): stop it as that user with "kira stop-service" and try again.' ;;
       start_terminal) fmt='Type %s to start.' ;;
       start_desktop) fmt='Open Kira Desktop from the applications menu, or type %s.' ;;
       ready) fmt='%s %s is ready.' ;;
@@ -417,11 +428,31 @@ file_field() {  # file_field NAME COLUMN: from KIRA_FILES (2 = checksum, 3 = siz
 
 package_name() { printf 'kira-%s_ubuntu%s_amd64.deb' "$1" "$UBUNTU"; }
 
-# Kira's processes other than its service (a window, the icon by the clock, a terminal session),
-# for the installed package's folder $1: "window", "terminal" or nothing. A process counts only
-# when it runs Kira's launcher the way Kira's commands start it,
+# What the process $1 (/proc/PID) is to the installed package's folder $2: "window" (a window,
+# the icon by the clock), "terminal" (a session in a terminal), "service" or nothing. A process
+# counts only when it runs Kira's launcher the way Kira's commands start it,
 #   /usr/bin/python3 -I [-B] FOLDER/launcher.py [--kira-entry=ENTRY] [COMMAND …]
-# (-B from 0.47.0), and not as the service (COMMAND service, stop-service, service-stopped).
+# (-B from 0.47.0). COMMAND service is the service; stop-service and service-stopped are nothing.
+process_kind() {
+  grep -qsF -e "$2/launcher.py" "$1/cmdline" || return 0
+  tr '\0' '\n' < "$1/cmdline" 2>/dev/null | awk -v launcher="$2/launcher.py" '
+    NR == 1 {
+      if ($0 != "/usr/bin/python3" && $0 != "python3" && $0 !~ /^\/usr\/bin\/python3\.[0-9]+$/) exit
+      step = 1; next }
+    step == 1 { if ($0 != "-I") exit; step = 2; next }
+    step == 2 && $0 == "-B" { step = 3; next }
+    step == 2 || step == 3 { if ($0 != launcher) exit; step = 4; next }
+    step == 4 && /^--kira-entry=/ { entry = substr($0, 14); step = 5; next }
+    step == 4 || step == 5 { command = $0; step = 6; exit }
+    END {
+      if (step < 4) exit
+      if (command == "service") { print "service"; exit }
+      if (command == "stop-service" || command == "service-stopped") exit
+      print (entry == "terminal" ? "terminal" : "window") }' || true
+}
+
+# Kira's processes other than its service, for the installed package's folder $1: "window",
+# "terminal" or nothing. Another user's count only for root.
 open_kira() {
   open_kind=''
   me=$(id -u)
@@ -431,25 +462,30 @@ open_kira() {
       owner=$(stat -c %u "$process" 2>/dev/null) || continue
       [ "$owner" = "$me" ] || continue
     fi
-    kind=$(tr '\0' '\n' < "$process/cmdline" 2>/dev/null | awk -v launcher="$1/launcher.py" '
-      NR == 1 {
-        if ($0 != "/usr/bin/python3" && $0 != "python3" && $0 !~ /^\/usr\/bin\/python3\.[0-9]+$/) exit
-        step = 1; next }
-      step == 1 { if ($0 != "-I") exit; step = 2; next }
-      step == 2 && $0 == "-B" { step = 3; next }
-      step == 2 || step == 3 { if ($0 != launcher) exit; step = 4; next }
-      step == 4 && /^--kira-entry=/ { entry = substr($0, 14); step = 5; next }
-      step == 4 || step == 5 { command = $0; step = 6; exit }
-      END {
-        if (step < 4) exit
-        if (command == "service" || command == "stop-service" || command == "service-stopped") exit
-        print (entry == "terminal" ? "terminal" : "window") }') || continue
-    case $kind in
+    case $(process_kind "$process" "$1") in
       window) open_kind=window ;;
       terminal) [ -n "$open_kind" ] || open_kind=terminal ;;
     esac
   done
   printf '%s' "$open_kind"
+}
+
+# The services of the installed package's folder $1 that are not root's: «UID PID», one a line.
+user_services() {
+  for process in /proc/[0-9]*; do
+    grep -qsF -e "$1/launcher.py" "$process/cmdline" || continue
+    [ "$(process_kind "$process" "$1")" = service ] || continue
+    owner=$(stat -c %u "$process" 2>/dev/null) || continue
+    [ "$owner" = 0 ] || printf '%s %s\n' "$owner" "${process#/proc/}"
+  done
+}
+
+# curl … | sudo sh: the person who ran sudo (their uid), whose service the script stops as
+# theirs; nothing otherwise.
+sudo_person() {
+  if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ] && [ -n "${SUDO_UID:-}" ] && [ "$SUDO_UID" != 0 ]; then
+    printf '%s' "$SUDO_UID"
+  fi
 }
 
 # ------------------------------------------------------------------------------ the edition
@@ -539,9 +575,10 @@ plan_same_edition() {
     say "  $C_DIM$(m nothing_changed)$C_OFF"
     exit 0
   fi
+  # As root (`sudo sh`, su) `kira update` would stop root's service only: the script updates Kira
+  # itself, and stops the service of the person who ran sudo as theirs.
   if [ "$(version_compare "$INSTALLED_VERSION" "$KIRA_HAS_UPDATE")" != -1 ] && [ "$HAS_TTY" = yes ] \
-      && [ "$YES" = no ] && [ -t 1 ]; then
-    # The same check as the script's own update: as root `kira update` sees only root's Kira.
+      && [ "$YES" = no ] && [ -t 1 ] && [ "$(id -u)" != 0 ]; then
     check_closed update
     say "$(m with_kira_update "$(product "$EDITION")" "$INSTALLED_VERSION")"
     kira_command=$(command -v kira || printf '/usr/bin/kira')
@@ -572,7 +609,9 @@ plan_installed() {
   check_closed switch
 }
 
-# Before downloading: nothing of the installed Kira may be open but its service.
+# Before downloading: nothing of the installed Kira may be open but its service. As root
+# (`sudo sh`, su) a user's service counts too: root's stop-service reaches root's own only; the
+# service of the person who ran sudo is stopped as theirs (stop_installed), another's is not.
 check_closed() {
   open=$(open_kira "/opt/kira-$INSTALLED")
   if [ "$open" = window ]; then
@@ -580,6 +619,12 @@ check_closed() {
     fail "$(m window_open)"
   fi
   if [ "$open" = terminal ]; then fail "$(m terminal_open)"; fi
+  if [ "$(id -u)" = 0 ]; then
+    person=$(sudo_person)
+    for owner in $(user_services "/opt/kira-$INSTALLED" | awk '{ print $1 }'); do
+      [ "$owner" = "$person" ] || fail "$(m other_service)"
+    done
+  fi
 }
 
 # Right before apt: the installed Kira's service stops if it is idle. Kira Desktop from the
@@ -592,16 +637,48 @@ stop_installed() {
   else
     command=$(command -v kira) || return 0
   fi
-  set -- stop-service
+  update_flag=''
   if [ "$INSTALLED" = desktop ] && [ "$(version_compare "$INSTALLED_VERSION" "$KIRA_STOP_FOR_UPDATE")" != -1 ]; then
-    set -- stop-service --update
+    update_flag=--update
   fi
-  if output=$("$command" "$@" 2>&1 </dev/null); then return 0; fi
+  set -- "$command" stop-service
+  if [ -n "$update_flag" ]; then set -- "$@" "$update_flag"; fi
+  run_stop "$@"
+  stop_for_the_sudo_person
+}
+
+run_stop() {
+  if output=$("$@" 2>&1 </dev/null); then return 0; fi
   case $output in
     *WINDOW_OPEN*) fail "$(m window_open)" ;;
     *BUSY*) fail "$(m busy)" ;;
     *) fail "$(m not_stopped)" ;;
   esac
+}
+
+# The service of the person who ran `sudo sh`, stopped by them (sudo -u) with the profile it runs
+# with: HOME, KIRA_HOME and the XDG folders from its own environment. Then it has to end.
+stop_for_the_sudo_person() {
+  person=$(sudo_person)
+  [ -n "$person" ] || return 0
+  pid=$(user_services "/opt/kira-$INSTALLED" | awk -v uid="$person" '$1 == uid { print $2; exit }')
+  [ -n "$pid" ] || return 0
+  command -v sudo >/dev/null 2>&1 || fail "$(m other_service)"
+  tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null \
+    | grep -E '^(HOME|KIRA_HOME|XDG_RUNTIME_DIR|XDG_STATE_HOME|XDG_CONFIG_HOME|XDG_DATA_HOME)=' \
+    > "$TMP_DIR/service.env" || true
+  set -- sudo -u "$SUDO_USER" env
+  while IFS= read -r variable; do set -- "$@" "$variable"; done < "$TMP_DIR/service.env"
+  rm -f -- "$TMP_DIR/service.env"
+  set -- "$@" "$command" stop-service
+  if [ -n "$update_flag" ]; then set -- "$@" "$update_flag"; fi
+  run_stop "$@"
+  waited=0
+  while [ -n "$(user_services "/opt/kira-$INSTALLED" | awk -v uid="$person" '$1 == uid')" ]; do
+    waited=$((waited + 1))
+    [ "$waited" -le 40 ] || fail "$(m not_stopped)"
+    sleep 0.25 || true
+  done
 }
 
 # ------------------------------------------------------------------- download and verification
@@ -626,7 +703,7 @@ cleanup() {
 interrupted() {
   case $PHASE in
     apt)
-      if [ "$INTERRUPTED" = no ]; then printf '\n%s\n' "$(m apt_wait)" >&2 || true; fi
+      if [ "$INTERRUPTED" = no ]; then printf '\n%s\n' "$APT_WAIT" >&2 || true; fi
       INTERRUPTED=yes
       return 0 ;;
     after)
@@ -655,17 +732,35 @@ make_folder() {
   chmod 0755 "$TMP_DIR"
 }
 
-# download URL FILE: one file, silently; status 0 when it arrived whole. curl and wget write to
-# standard output and the shell writes the file: a curl or wget installed as a snap has a /tmp
-# of its own and could not write into this script's folder. Each try starts the file again.
+# download URL FILE: one file, silently; status 0 when it arrived whole, 2 when the file could
+# not be written (curl 23, wget 3: a full disk, and trying again does not help), 1 otherwise.
+# curl and wget write to standard output and the shell writes the file: a curl or wget installed
+# as a snap has a /tmp of its own and could not write into this script's folder. Each try starts
+# the file again.
 download() {
   tries=0
   while :; do
     tries=$((tries + 1))
-    if download_once "$1" >"$2"; then return 0; fi
+    fetched=0
+    download_once "$1" >"$2" || fetched=$?
+    if [ "$fetched" = 0 ]; then return 0; fi
+    if [ ! -f "$2" ]; then return 2; fi
+    case $DOWNLOADER:$fetched in curl:23|wget:3) return 2 ;; esac
     if [ "$tries" -ge 3 ]; then return 1; fi
     sleep 2 || true
   done
+}
+
+# download_failed NAME STATUS FILE: why the download of NAME (into FILE) failed, and «I deleted
+# the partial files» only when some of it had arrived (the folder goes at the end).
+download_failed() {
+  if [ -s "$3" ]; then partial=yes; else partial=no; fi
+  if [ "$2" = 2 ]; then
+    if [ "$partial" = yes ]; then hint=$(m disk_hint); else hint=$(m disk_retry); fi
+    fail "$(m disk_failed "$1" "${TMP_DIR%/*}")" "$hint"
+  fi
+  if [ "$partial" = yes ]; then hint=$(m download_hint); else hint=$(m download_retry); fi
+  fail "$(m download_failed "$1")" "$hint"
 }
 
 download_once() {
@@ -697,7 +792,7 @@ download_package() {
   label=$(m downloading "$name")
   if [ "$LIVE" = no ]; then
     say "$(m download_start "$name")"
-    download "$BASE/$name" "$target" || fail "$(m download_failed "$name")" "$(m download_hint)"
+    download "$BASE/$name" "$target" || download_failed "$name" $? "$target"
   else
     download "$BASE/$name" "$target" &
     BACKGROUND=$!
@@ -711,7 +806,7 @@ download_package() {
     wait "$BACKGROUND" || status=$?
     BACKGROUND=''
     printf '\r\033[2K'
-    [ "$status" = 0 ] || fail "$(m download_failed "$name")" "$(m download_hint)"
+    [ "$status" = 0 ] || download_failed "$name" "$status" "$target"
   fi
   ok "$(m downloaded "$name" "$(size_text "$(wc -c < "$target")")")"
 }
@@ -755,12 +850,17 @@ still_verified() {
 
 # --------------------------------------------------------------------------------- with apt
 
-spinner() {  # spinner PID: until that process ends
-  frames=$(printf '%s\n' "$SPIN" | awk '{ print NF }')
-  label=$(m installing)
+# spinner PID LABEL: until that process ends. Only the shell's own commands and sleep: a $(…)
+# that Ctrl+C ends would end the script with it (set -e), and nobody would say how apt went.
+spinner() {
+  spinning=$1 label=$2
+  # shellcheck disable=SC2086 # the frames are the words of $SPIN
+  set -- $SPIN
   tick=0
-  while kill -0 "$1" 2>/dev/null; do
-    glyph=$(printf '%s\n' "$SPIN" | cut -d ' ' -f $((tick % frames + 1)))
+  while kill -0 "$spinning" 2>/dev/null; do
+    glyph=$1
+    shift
+    set -- "$@" "$glyph"
     seconds=$((tick / 10))
     if [ "$seconds" -gt 0 ]; then shown="  $C_DIM$seconds s$C_OFF"; else shown=''; fi
     printf '\r\033[2K%s%s%s %s%s' "$C_ACC" "$glyph" "$C_OFF" "$label" "$shown"
@@ -798,6 +898,9 @@ apt_install() {
   still_verified "$name"
   log="$TMP_DIR/apt.log"
   status=0
+  # The texts of the wait, written before: while apt works the script runs no $(…) (see spinner).
+  APT_WAIT=$(m apt_wait)
+  installing=$(m installing)
   # From here apt and dpkg are never stopped halfway (that leaves packages half configured and
   # every later apt refused): Ctrl+C only makes the script say that it waits for apt.
   PHASE=apt
@@ -809,10 +912,12 @@ apt_install() {
     # In the background with Ctrl+C and the closed terminal ignored, inherited by sudo, apt and dpkg.
     (trap '' INT HUP; exec "$@" </dev/null >"$log" 2>&1) &
     BACKGROUND=$!
-    if [ "$LIVE" = yes ]; then spinner "$BACKGROUND"; else say "$(m installing)"; fi
+    if [ "$LIVE" = yes ]; then spinner "$BACKGROUND" "$installing"; else say "$installing"; fi
     wait_for "$BACKGROUND" || status=$?
     BACKGROUND=''
   fi
+  # Nothing is left to interrupt: the script says how apt went, whatever is typed.
+  trap '' INT HUP
   PHASE=after
   if [ "$status" != 0 ]; then
     if [ "$interactive" = yes ]; then fail --changed "$(m install_failed_above)"; fi
@@ -898,9 +1003,9 @@ main() {
   trap interrupted INT TERM HUP
   make_folder
   name=$(package_name "$EDITION")
-  download "$BASE/SHA256SUMS" "$TMP_DIR/SHA256SUMS" || fail "$(m download_failed SHA256SUMS)" "$(m download_hint)"
+  download "$BASE/SHA256SUMS" "$TMP_DIR/SHA256SUMS" || download_failed SHA256SUMS $? "$TMP_DIR/SHA256SUMS"
   download "$BASE/SHA256SUMS.sig" "$TMP_DIR/SHA256SUMS.sig" \
-    || fail "$(m download_failed SHA256SUMS.sig)" "$(m download_hint)"
+    || download_failed SHA256SUMS.sig $? "$TMP_DIR/SHA256SUMS.sig"
   download_package "$name"
   verify "$name"
   apt_install "$name"

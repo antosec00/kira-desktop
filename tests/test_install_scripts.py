@@ -115,6 +115,7 @@ FAKE_SUDO = r"""#!/bin/sh
 echo "sudo $*" >> "$FAKE_LOG"
 case $1 in
   -n|-v) [ "${FAKE_SUDO:-ok}" = ok ] || exit 1; [ "$1" = -v ] && exit 0; shift ;;
+  -u) shift 2; export FAKE_AS_PERSON=yes ;;
 esac
 [ "${FAKE_SUDO:-ok}" = ok ] || exit 1
 exec "$@"
@@ -143,6 +144,10 @@ case $1 in -m) echo "${FAKE_ARCH:-x86_64}" ;; -s) echo Linux ;; *) exec /usr/bin
 """
 FAKE_KIRA = r"""#!/bin/sh
 echo "$(basename "$0") $*" >> "$FAKE_LOG"
+# The service of the person who ran sudo ends when they stop it (sudo -u, see FAKE_SUDO).
+if [ "$1" = stop-service ] && [ "${FAKE_AS_PERSON:-}" = yes ] && [ -n "${FAKE_SERVICE_PID:-}" ]; then
+  kill "$FAKE_SERVICE_PID"
+fi
 case "$1 ${FAKE_STOP:-}" in
   "stop-service window") echo '{"error": {"code": "WINDOW_OPEN", "message": "open"}}' >&2; exit 1 ;;
   "stop-service busy") echo '{"error": {"code": "BUSY", "message": "busy"}}' >&2; exit 1 ;;
@@ -849,6 +854,43 @@ def test_a_missing_file_on_the_server_is_a_failed_download(server, machine):
     m = machine()
     result = run(server, m, KIRA_INSTALL_TEST_SERVER=f"http://127.0.0.1:{PORT + 1}")
     assert result.returncode == 1 and "Scaricamento non riuscito" in result.stderr
+    # Nothing arrived: nothing to have deleted.
+    assert "Riprova quando la rete funziona." in result.stderr and "cancellato" not in result.stderr
+
+
+# curl or wget that write a part of the package and stop: CODE (curl 23 and wget 3 are a failed
+# write, 18 and 4 a cut connection); each run is written down.
+CUT_DOWNLOAD = r"""#!/bin/sh
+echo "download $*" >> "$FAKE_LOG"
+for argument in "$@"; do url=$argument; done
+case $url in *.deb) head -c 1000 /dev/urandom; exit CODE ;; esac
+exec REAL "$@"
+"""
+
+
+@pytest.mark.parametrize(("tool", "code", "disk"), [("curl", 23, True), ("curl", 18, False), ("wget", 3, True),
+                                                     ("wget", 4, False)])
+def test_a_failed_write_is_not_the_network(server, machine, tool, code, disk):
+    if shutil.which(tool) is None:
+        pytest.skip(f"{tool} is not installed")
+    m = machine(without=("curl",) if tool == "wget" else ())
+    (m.bin / tool).unlink()
+    (m.bin / tool).write_text(CUT_DOWNLOAD.replace("CODE", str(code)).replace("REAL", shutil.which(tool) or tool))
+    (m.bin / tool).chmod(0o755)
+    (m.bin / "head").exists() or (m.bin / "head").symlink_to(shutil.which("head") or "head")
+    before = leftovers()
+    result = run(server, m)
+    assert result.returncode == 1, result.stderr
+    tries = [call for call in m.calls() if call.startswith("download ") and call.endswith(".deb")]
+    if disk:
+        assert ("Non riesco a scrivere kira-terminal_ubuntu24.04_amd64.deb in /tmp: probabilmente lo spazio sul "
+                "disco è finito." in result.stderr), result.stderr
+        assert "Ho cancellato i file a metà. Libera spazio e riprova." in result.stderr
+        assert len(tries) == 1 and "rete" not in result.stderr  # trying again would not help
+    else:
+        assert "Scaricamento non riuscito" in result.stderr and "Ho cancellato i file a metà" in result.stderr
+        assert len(tries) == 3
+    assert not [c for c in m.calls() if c.startswith("apt ")] and leftovers() == before
 
 
 @pytest.mark.parametrize("address", ["http://localhost:18437", "https://127.0.0.1:18437", "http://127.0.0.1",
@@ -1011,6 +1053,42 @@ def test_as_root_an_open_window_stops_also_the_way_to_kira_update(server, machin
         out = run_in_terminal(server, m, answers=[], FAKE_UID="0")
     assert "[exit 1]" in out and "aggiornala dalla finestra" in out, out
     assert m.calls() == []
+
+
+def test_sudo_sh_stops_the_service_of_the_person_who_ran_sudo_as_theirs(server, machine):
+    # curl … | sudo sh: root's stop-service reaches root's profile only; the person's own service
+    # stops as theirs (sudo -u, with the profile of its environment), and ends before apt.
+    m = machine(installed={"kira-desktop": "0.47.0"})
+    with process_as(*SERVICE) as service:
+        result = run(server, m, FAKE_UID="0", SUDO_USER="persona", SUDO_UID=str(os.getuid()),
+                     FAKE_SERVICE_PID=str(service.pid))
+        assert service.wait(timeout=10) is not None
+    assert result.returncode == 0, result.stderr
+    calls = m.calls()
+    as_person = [i for i, call in enumerate(calls) if call.startswith("sudo -u persona env ")]
+    assert len(as_person) == 1 and f"HOME={os.environ['HOME']}" in calls[as_person[0]], calls
+    assert calls[as_person[0]].endswith("/kira-desktop stop-service"), calls
+    assert calls.index("kira-desktop stop-service") < as_person[0] < [
+        i for i, call in enumerate(calls) if call.startswith("apt ")][0]
+    assert m.installed() == {"kira-desktop": VERSION}
+
+
+@pytest.mark.parametrize("person", [{}, {"SUDO_USER": "altra", "SUDO_UID": "4242"}], ids=["su", "sudo by another"])
+def test_as_root_another_user_s_service_stops_the_update_before_downloading(server, machine, person):
+    m = machine(installed={"kira-desktop": "0.47.0"})
+    with process_as(*SERVICE):
+        result = run(server, m, FAKE_UID="0", **person)
+    assert result.returncode == 1 and "Kira è accesa per un altro utente di questo computer" in result.stderr
+    assert "kira stop-service" in result.stderr and "Scarico" not in result.stdout
+    assert not [c for c in m.calls() if c.startswith("apt ")] and m.installed() == {"kira-desktop": "0.47.0"}
+
+
+def test_as_root_in_a_terminal_the_script_updates_kira_itself(server, machine):
+    # `kira update` as root would stop root's service only.
+    m = machine(installed={"kira-terminal": "0.47.0"}, without=("sudo",))
+    out = run_in_terminal(server, m, answers=[], FAKE_UID="0")
+    assert "[exit 0]" in out and "la aggiorno alla 0.48.0" in out and "kira update" not in m.calls(), out
+    assert m.installed() == {"kira-terminal": VERSION}
 
 
 def test_switching_to_kira_desktop_replaces_kira_terminal(server, machine):
@@ -1190,9 +1268,10 @@ echo "apt finished" >> "$FAKE_LOG"
 
 
 def ctrl_c_during_apt(release: Path, machine: Machine, *args: str, answers: tuple[str, ...] = (),
-                      **env: str) -> tuple[str, int]:
+                      burst: bool = False, **env: str) -> tuple[str, int]:
     """The script in a terminal as `sh -s` (the terminal's foreground group): Ctrl+C is typed once
-    apt has started, as a person would during «Installo…»."""
+    apt has started, as a person would during «Installo…». With ``burst``, from then on every
+    10 ms until the script ends (during apt and after it)."""
     master, slave = pty.openpty()
 
     def controlling_terminal() -> None:
@@ -1206,9 +1285,10 @@ def ctrl_c_during_apt(release: Path, machine: Machine, *args: str, answers: tupl
     output = b""
     pending = list(answers)
     sent = False
+    last = 0.0
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
-        ready, _, _ = select.select([master], [], [], 0.1)
+        ready, _, _ = select.select([master], [], [], 0.002 if burst and sent else 0.1)
         if ready:
             try:
                 chunk = os.read(master, 65536)
@@ -1221,7 +1301,10 @@ def ctrl_c_during_apt(release: Path, machine: Machine, *args: str, answers: tupl
                 os.write(master, (pending.pop(0) + "\n").encode())
         elif process.poll() is not None:
             break
-        if not sent and any(call.startswith("apt ") for call in machine.calls()):
+        if burst and sent and time.monotonic() - last >= 0.01:
+            os.write(master, b"\x03")
+            last = time.monotonic()
+        elif not sent and any(call.startswith("apt ") for call in machine.calls()):
             time.sleep(0.5)
             os.write(master, b"\x03")  # Ctrl+C: SIGINT to the terminal's foreground group
             sent = True
@@ -1245,6 +1328,27 @@ def test_ctrl_c_during_apt_waits_for_apt_and_says_how_it_went(server, machine, l
     assert "Aspetto che apt finisca" in out and "Interrotto" not in out
     assert "Kira Terminal 0.48.0 è installata." in out and "Kira Terminal 0.48.0 è pronta." in out
     assert leftovers() == before
+
+
+def test_ctrl_c_typed_again_and_again_on_the_live_line_still_says_how_apt_went(server, machine):
+    # The live line runs no $(…) while apt works (Ctrl+C would end it, and set -e the script),
+    # and after apt Ctrl+C is ignored: the script always says how it went.
+    m = machine()
+    (m.bin / "apt").write_text(SLOW_APT.replace("[ $i -lt 30 ]", "[ $i -lt 80 ]"))  # eight seconds
+    out, code = ctrl_c_during_apt(server, m, "--terminal", burst=True, NO_COLOR=None, TERM="xterm-256color")
+    calls = m.calls()
+    assert "apt TERM" not in calls and "apt INT" not in calls and "apt finished" in calls, calls
+    assert code == 0, out
+    assert out.count("Aspetto che apt finisca") == 1 and "Interrotto" not in out, out
+    assert "Kira Terminal 0.48.0 è installata." in out and "Kira Terminal 0.48.0 è pronta." in out, out
+    # The same, read in the script (a Ctrl+C has to land inside a $(…) for the run above to see it):
+    # from apt's start to Ctrl+C ignored, in the spinner and in what Ctrl+C runs meanwhile.
+    text = script(server).read_text()
+    during = text[text.index("  PHASE=apt\n"):text.index("  trap '' INT HUP\n  PHASE=after")]
+    spinner = text[text.index("spinner() {"):text.index("apt_install() {")]
+    waiting = text[text.index("interrupted() {"):text.index("  cleanup\n  printf '\\n%s\\n' \"$(m interrupted)\"")]
+    for part in (during, spinner, waiting):
+        assert "$(" not in part.replace("$((", ""), part
 
 
 def test_ctrl_c_while_apt_asks_says_that_apt_did_not_install(server, machine):
