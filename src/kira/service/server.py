@@ -50,7 +50,9 @@ from kira.service.provider_switches import (LOCAL_WHILE_OFF, OFF_MESSAGE as PROV
 from kira.backends.local_progress import (MAX_MAX_OUTPUT_TOKENS, MAX_SILENCE_MINUTES, MIN_MAX_OUTPUT_TOKENS,
                                           local_answer_settings)
 from kira.domain.request_layout import SuppliedContext
-from kira.domain.surfaces import SURFACE_TERMINAL, SURFACE_WINDOW, TERMINAL_INSTRUCTIONS, surface as run_surface
+from kira.domain.surfaces import (SURFACE_TERMINAL, SURFACE_WINDOW, TERMINAL_EDITION_INSTRUCTIONS,
+                                  TERMINAL_INSTRUCTIONS, surface as run_surface)
+from kira.domain import edition as editions
 from kira.domain.web import WEB_SETTINGS, validate_web_settings
 from kira.service.account_usage import AccountUsage
 from kira.service.direct_context_service import DirectContexts, METHODS as CONTEXT_METHODS
@@ -152,7 +154,8 @@ SHUTDOWN_ORIGINS = {
     "close_button": "the window (its X button)",
     "close_shortcut": "the window (Ctrl+W)",
     "installer": "the installer, through the window",
-    "stop_service": "kira-desktop stop-service (an installer or another program)",
+    "stop_service": "kira stop-service (an installer or another program)",
+    "update": "kira update, before installing a new version",
 }
 
 
@@ -862,6 +865,9 @@ class Service:
         if method == "hello":
             fields(params, set())
             return {"version": IPC_VERSION, "app_version": __version__,
+                    # Which Kira runs this service, and from which folder: a client of another
+                    # edition or installation stops it and starts its own (kira.client).
+                    **editions.describe(),
                     # Who to end, as a last resort, if a stopping service never exits.
                     "pid": os.getpid(), "process_started": process_started(os.getpid()) or "",
                     # A restart Kira did not ask for (for example, the computer ran out of memory).
@@ -871,14 +877,16 @@ class Service:
                      "workspaces": True, "desktop_actions": True, "diagnostics": True,
                      "teams": True, "input_questions": True, "workbench": True,
                      "prompt_queue": True, "run_modes": True, "chat_goals": True, "autonomous_goals": True,
-                     "event_triggers": True, "ambient_spotlight": True,
-                     "provider_continuity": True, "image_attachments": True, "embedded_browser": True,
+                     "event_triggers": True, "ambient_spotlight": editions.window_available(),
+                     "provider_continuity": True, "image_attachments": True,
+                     "embedded_browser": editions.browser_available(),
+                     "image_editor": editions.window_available(),
                      "project_research": True, "knowledge": True, "project_tools": True, "personalized_souls": True,
                      "os_sandbox": self._sandbox["available"] is True,
                      "shadow_checkpoints": True, "semantic_code_index": True,
-                     "interactive_canvas": True, "omnibox_search": True,
+                     "interactive_canvas": editions.window_available(), "omnibox_search": True,
                      **({"studio_m1": True, "studio_agent_gateway": True}
-                        if studio_domain.STUDIO_AVAILABLE else {})}}
+                        if studio_domain.STUDIO_AVAILABLE and editions.window_available() else {})}}
         if method == "project.list":
             fields(params, set())
             return {"projects": self.store.all(
@@ -1895,7 +1903,13 @@ class Service:
         return self.store.run_lane(run_id)
 
     def run_surface(self, run_id: str) -> str:
-        """Where the person reads this turn: Kira Terminal or the window."""
+        """Where the person reads this turn: Kira Terminal or the window.
+
+        Where there is no window (Kira Terminal alone), every turn is read in the terminal,
+        also the ones Kira starts by itself.
+        """
+        if not editions.window_available():
+            return SURFACE_TERMINAL
         return self.run_surfaces.get(run_id, SURFACE_WINDOW)
 
     def effective_project(self, run_id: str, project: Json) -> Json:
@@ -2627,7 +2641,9 @@ class Service:
             if backend is None:
                 backend = self._backend(session["backend"])
             tool_mode = "review" if lane.get("lane") == "team_conversation" else selected_mode
-            context_options = self.web.attach(session, project, run_id, cancel, tool_mode, context_options or {})
+            context_options = context_options or {}
+            if editions.browser_available():  # Kira's browser and Computer: only in Kira Desktop
+                context_options = self.web.attach(session, project, run_id, cancel, tool_mode, context_options)
             context_options = self.generated_images.attach(session, project, run_id, tool_mode, context_options)
             context_options = self.generated_audio.attach(session, project, run_id, tool_mode, context_options)
             if not managed_member:
@@ -2639,11 +2655,13 @@ class Service:
                 context_options = self.mcp_servers.attach(session, project, run_id, cancel, tool_mode, context_options)
                 context_options = self.knowledge.attach(session, project, run_id, cancel, tool_mode, context_options)
                 context_options = self.goals.attach(session, project, run_id, cancel, tool_mode, context_options)
-                context_options = self.studio.attach(session, project, run_id, cancel,
-                                                     tool_mode, context_options)
+                if editions.window_available():  # Studio draws with Qt: only in Kira Desktop
+                    context_options = self.studio.attach(session, project, run_id, cancel,
+                                                         tool_mode, context_options)
             if self.run_surface(run_id) == SURFACE_TERMINAL:
                 context_options = {**(context_options or {}), "assistant_instructions":
-                    str((context_options or {}).get("assistant_instructions", "")) + TERMINAL_INSTRUCTIONS}
+                    str((context_options or {}).get("assistant_instructions", "")) + TERMINAL_INSTRUCTIONS
+                    + (TERMINAL_EDITION_INSTRUCTIONS if editions.is_terminal() else "")}
             instructions = (context_options or {}).get("assistant_instructions", "")
             if instructions:
                 inspected_context = "Kira application instructions:\n" + instructions + "\n" + inspected_context

@@ -175,3 +175,52 @@ async def test_kira_terminal_sends_its_turns_and_its_queued_requests_as_the_term
     assert await Workspace._enqueue(workspace, "e poi", "execute", [])  # type: ignore[arg-type]
     started = [params for method, params in sent if method in {"run.start", "queue.add"}]
     assert [params.get("surface") for params in started] == ["terminal", "terminal"]
+
+
+async def test_kira_terminal_alone_never_offers_the_windows_features(chat, monkeypatch) -> None:
+    """Without the window every turn is a terminal turn: no Canvas, browser, Computer or Studio.
+
+    The same chat in Kira Desktop gets the browser and Computer (test above for the Canvas).
+    """
+    from kira.domain import edition as editions
+    from kira.domain.surfaces import TERMINAL_EDITION_INSTRUCTIONS
+
+    service, backend, session = chat
+    monkeypatch.setattr(editions, "edition", lambda: editions.TERMINAL)
+    capability_ids = ("canvas", "browser", "computer", "studio", "image_editor")
+    run = (await service.dispatch("run.start", {
+        "session_id": session["id"], "prompt": "Apri il sito nel browser", "request_id": str(uuid4()),
+        "mode": "execute"}))["run"]
+    await _finished(service, run["id"])
+    turn = backend.turns[-1]
+    assert not {name for name in turn["tools"] if name.split(".")[0] in {"browser", "computer", "studio"}}
+    assert "kira.canvas" not in turn["tools"]
+    assert TERMINAL_EDITION_INSTRUCTIONS in turn["instructions"] and TERMINAL_INSTRUCTIONS in turn["instructions"]
+    assert turn["environment"]["environment"]["interface"] == "terminal"
+    for identity in capability_ids:
+        page = service.knowledge.read(session["project_id"], session["id"], f"capability:{identity}")
+        capability = json.loads(page["content"])
+        assert capability["status"] == "blocked" and capability["allowed"] is False, capability
+        assert capability["reason"].startswith("Only in Kira Desktop"), capability
+
+
+async def test_the_windows_features_answer_desktop_only_in_kira_terminal_alone(chat, monkeypatch) -> None:
+    from kira.domain import edition as editions
+    from kira.service import image_edit
+
+    service, _, session = chat
+    monkeypatch.setattr(editions, "edition", lambda: editions.TERMINAL)
+    with pytest.raises(KiraError) as refused:
+        image_edit.painting()
+    assert refused.value.code == "DESKTOP_ONLY"
+    with pytest.raises(KiraError) as refused:
+        await service.web.browser_dispatch("browser.open", {"project_id": session["project_id"],
+                                                            "session_id": session["id"]}, object())
+    assert refused.value.code == "DESKTOP_ONLY"
+    with pytest.raises(KiraError) as refused:
+        await service.studio._render(session["project_id"], export=False)
+    assert refused.value.code == "DESKTOP_ONLY"
+    hello = await service.dispatch("hello", {})
+    assert not any(hello["capabilities"][name] for name in (
+        "ambient_spotlight", "embedded_browser", "image_editor", "interactive_canvas"))
+    assert "studio_m1" not in hello["capabilities"]

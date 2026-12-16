@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from kira import __version__
+from kira.domain.edition import is_terminal
 from kira.domain.assistant import assistant_tool_specs
 from kira.domain.knowledge import IDENTITY_INSTRUCTIONS
 from kira.domain.contracts import Json, KiraError
@@ -306,7 +307,8 @@ class Assistant:
             "('completed','failed','cancelled','interrupted','paused') OR EXISTS "
             "(SELECT 1 FROM project_reservations p WHERE p.owner_kind='team' AND p.owner_id=team_runs.id)) "
             "ORDER BY created_at DESC LIMIT 12", (project["id"],))
-        return {"application": "Kira Desktop", "version": __version__, "assistant_identity": "Kira assistant",
+        application = "Kira Terminal" if is_terminal() else "Kira Desktop"  # Kira Terminal alone: no window
+        return {"application": application, "version": __version__, "assistant_identity": "Kira assistant",
             "project": {k: project[k] for k in ("id", "name", "root", "permission")},
             "chat": {"id": session["id"], "backend": session["backend"], "model": session["model"],
                 "reasoning_effort": session["settings"].get("reasoning_effort")},

@@ -18,6 +18,7 @@ from collections.abc import Callable
 import uuid
 
 from kira.domain.contracts import Json, KiraError, WRITE_PERMISSIONS
+from kira.domain.edition import DESKTOP_ONLY, DESKTOP_ONLY_CODE, window_available
 from kira.domain.studio import MAX_SCENE_BYTES, patch_scene, poster_scene, validate_scene
 from kira.service.project_context import ProjectChats
 from kira.service.storage import encode, now
@@ -383,6 +384,8 @@ class Studio:
                       guard: Callable[[], None] | None = None) -> Json:
         if guard is not None:
             guard()
+        if not window_available():  # the renderer draws with Qt: Kira Terminal alone has none
+            raise KiraError(DESKTOP_ONLY_CODE, DESKTOP_ONLY)
         state = self._world(project_id)
         if not state["enabled"] or not state["scene"]:
             raise KiraError("STUDIO_DISABLED", "Studio is not enabled or has no scene")
@@ -397,7 +400,7 @@ class Studio:
         # This worker is a crash/fault boundary, not a general same-UID sandbox.
         env = {"QT_QPA_PLATFORM": "offscreen", "PATH": os.defpath,
                "LANG": os.environ.get("LANG", "C.UTF-8")}
-        # Packaged .deb uses python -I with /opt/kira-desktop/lib injected by
+        # An installed Kira runs python -I with its own lib folder put on the path by
         # its launcher. A plain python -m here would fail to locate bundled Kira.
         # Anchor this child to the already-imported, trusted Kira package root.
         package_root = str(Path(__file__).resolve().parents[2])

@@ -18,6 +18,7 @@ from urllib.parse import quote
 from uuid import UUID
 
 from kira.domain.contracts import MAX_FRAME_BYTES, Json, KiraError
+from kira.domain.edition import DESKTOP_ONLY, DESKTOP_ONLY_CODE, browser_available
 from kira.domain.providers import WEB_BACKENDS as WEB_BACKENDS  # Re-exported for existing importers.
 from kira.domain.computer import (
     COMPUTER_MUTATIONS, MAX_COMPUTER_OBSERVATIONS, computer_tool_specs,
@@ -407,6 +408,8 @@ class Web:
     async def browser_dispatch(self, method: str, params: Json, client: Client | None) -> Json:
         if client is None:
             raise KiraError("INVALID_REQUEST", "Embedded browser operations require a connected desktop client")
+        if not browser_available():  # Kira Terminal alone has no browser
+            raise KiraError(DESKTOP_ONLY_CODE, DESKTOP_ONLY)
         operation = method.rsplit(".", 1)[1]
         allowed = {"project_id", "session_id"} | ({"request_id", "url"} if operation == "open" else {"browser_id"})
         if operation in {"command", "close"}:

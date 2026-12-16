@@ -23,6 +23,12 @@ TERMINAL_INSTRUCTIONS = (
     "one is produced, Kira Terminal says where it is saved and how to open it."
 )
 
+#: Added after it in Kira Terminal alone, which has no window at all.
+TERMINAL_EDITION_INSTRUCTIONS = (
+    " This is Kira Terminal alone, installed without Kira Desktop: Kira's browser, Computer, Studio "
+    "and the picture editor are not part of it (they exist only in Kira Desktop), so never offer them."
+)
+
 
 def surface(params: Json) -> str:
     """The surface a request names: the window when it names none."""

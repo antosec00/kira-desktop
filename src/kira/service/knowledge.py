@@ -16,6 +16,7 @@ from kira import __version__
 from kira.domain.contracts import HOST_PERMISSIONS, Json, KiraError
 from kira.domain.providers import WEB_BACKENDS
 from kira.domain.souls import SOUL_TOOL_NAMES, soul_tool_specs
+from kira.domain.edition import browser_available, window_available
 from kira.domain.surfaces import SURFACE_TERMINAL, SURFACE_WINDOW
 from kira.domain.knowledge import (
     KNOWLEDGE_SCOPES, KNOWLEDGE_TOOL_NAMES, MAX_BOOTSTRAP_BYTES, MAX_QUERY_CHARS,
@@ -45,6 +46,11 @@ _CAPABILITIES = (
     ("browser", "Isolated browser", {"browser.navigate", "browser.snapshot"}),
     ("computer", "Visual browser control", {"computer.observe", "computer.act"}),
     ("host_commands", "Host command execution", {"run_command"}),
+)
+#: Listed only in Kira Terminal alone, as unavailable: they belong to Kira Desktop's window.
+_DESKTOP_ONLY_CAPABILITIES = (
+    ("studio", "Studio"),
+    ("image_editor", "picture editor"),
 )
 
 
@@ -202,14 +208,22 @@ class Knowledge:
                 reason = "Model research access requires enabled sharing and accepted records."
             elif identity == "project_tools":
                 reason = "Read/describe are metadata; register needs writable Execute, test/run trusted-host."
+            elif identity in {"browser", "computer"} and not browser_available():
+                allowed = False
+                reason = ("Only in Kira Desktop: Kira Terminal alone has no browser, so Kira's browser "
+                          "and Computer are not available here.")
             elif identity in {"browser", "computer"}:
                 reason = "Availability also depends on the owned browser engine, mode and chat consent."
+            elif identity == "canvas" and not window_available():
+                allowed = False
+                reason = ("Only in Kira Desktop: Kira Terminal alone has no window, so there is no Canvas; "
+                          "put short content directly in the reply.")
             elif identity == "canvas" and surface == SURFACE_TERMINAL:
                 allowed = False
                 reason = "Kira Terminal shows no Canvas: artifacts are visible only in the Kira Desktop window."
             status = ("disabled" if not enabled else "blocked" if not allowed else
                       "registered" if registered else "unknown")
-            if not registered and identity in {"browser", "computer"}:
+            if not registered and identity in {"browser", "computer"} and allowed:
                 unavailable = self._web_unavailable(identity, session)
                 if unavailable is not None:
                     status, reason = "disabled", unavailable
@@ -227,6 +241,15 @@ class Knowledge:
                         actions.extend(["test", "run"])
                 capability["permitted_actions"] = actions
             result.append(capability)
+        if not window_available():
+            # Kira Terminal alone: what only the window has, said so the model never offers it.
+            for identity, label in _DESKTOP_ONLY_CAPABILITIES:
+                result.append({"id": identity, "label": label, "status": "blocked",
+                               "reason": "Only in Kira Desktop: Kira Terminal alone has no window, so there is no "
+                                         f"{label} here.",
+                               "source": "configuration", "registered": False, "allowed": False,
+                               "registered_tools": [], "observed_tools": [], "transport": "unknown",
+                               "ref": "capability:" + identity})
         return result
 
     def _summary(self, session_id: str, *, body: bool = False) -> Json | None:
