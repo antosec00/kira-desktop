@@ -168,6 +168,32 @@ when you ask, after verifying their signature
 to run Kira inside WSL2 on Windows, see
 [Installation → On Windows with WSL](docs/en/INSTALLATION.md#on-windows-with-wsl).
 
+**Kira Terminal alone (without the window).** Kira Terminal is the same Kira
+in the terminal, with the `kira` command. Kira Desktop already comprises it; if
+the terminal is all you need you can install Kira Terminal alone, a smaller
+package that brings no graphical libraries. On Ubuntu 24.04:
+
+```sh
+cd "$(mktemp -d)"
+wget https://github.com/antosec00/kira-desktop/releases/latest/download/kira-terminal_ubuntu24.04_amd64.deb
+sudo apt install ./kira-terminal_ubuntu24.04_amd64.deb
+kira
+```
+
+For Ubuntu 26.04 use `kira-terminal_ubuntu26.04_amd64.deb`. On Windows download
+`kira-terminal_<version>_windows_amd64_setup.exe` from the
+[Releases](https://github.com/antosec00/kira-desktop/releases) page: it installs
+in `%LOCALAPPDATA%\Programs\Kira Terminal`, puts only `kira` in the PATH and
+adds «Kira Terminal» to the Start menu.
+
+The two editions do not live together: installing one removes the other, while
+projects, chats, settings and sign-ins stay where they are. To move to the
+complete edition install Kira Desktop as above (on Ubuntu
+`sudo apt install ./kira-desktop_ubuntu24.04_amd64.deb`, without `--no-remove`,
+which would stop the replacement); on Windows the Kira Desktop installer takes
+Kira Terminal's place on its own. The Kira Terminal installer, over Kira
+Desktop, asks before replacing it.
+
 **From source (Linux or Windows):**
 
 ```sh
@@ -196,7 +222,8 @@ your first request. The
 **Building the packages.** `python3 scripts/build_deb.py` builds the `.deb`
 package for Ubuntu 24.04 (`--target resolute` for 26.04);
 `python3 scripts/build_windows.py --package` builds the native Windows
-installer (`dist/kira-desktop_<version>_windows_amd64_setup.exe`).
+installer (`dist/kira-desktop_<version>_windows_amd64_setup.exe`). With
+`--edition terminal` the same commands build Kira Terminal alone.
 [Installation](docs/en/INSTALLATION.md) covers requirements, checksum
 verification, data paths, separate profiles, backups and upgrades.
 

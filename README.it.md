@@ -169,6 +169,32 @@ chiedi, dopo averne verificato la firma
 usare WSL2 su Windows, i passi sono in
 [Installazione → Su Windows con WSL](docs/it/INSTALLAZIONE.md#su-windows-con-wsl).
 
+**Solo Kira Terminal (senza la finestra).** Kira Terminal è la stessa Kira nel
+terminale, con il comando `kira`. Kira Desktop la comprende già; se ti basta il
+terminale puoi installare da sola Kira Terminal, un pacchetto più piccolo che
+non porta con sé le librerie grafiche. Su Ubuntu 24.04:
+
+```sh
+cd "$(mktemp -d)"
+wget https://github.com/antosec00/kira-desktop/releases/latest/download/kira-terminal_ubuntu24.04_amd64.deb
+sudo apt install ./kira-terminal_ubuntu24.04_amd64.deb
+kira
+```
+
+Per Ubuntu 26.04 usa `kira-terminal_ubuntu26.04_amd64.deb`. Su Windows scarica
+`kira-terminal_<versione>_windows_amd64_setup.exe` dalla pagina
+[Releases](https://github.com/antosec00/kira-desktop/releases): si installa in
+`%LOCALAPPDATA%\Programs\Kira Terminal`, mette nel PATH solo `kira` e aggiunge
+«Kira Terminal» al menu Start.
+
+Le due edizioni non stanno insieme: installarne una toglie l'altra, mentre
+progetti, chat, impostazioni e accessi restano dove sono. Per passare
+all'edizione completa installa Kira Desktop come sopra (su Ubuntu
+`sudo apt install ./kira-desktop_ubuntu24.04_amd64.deb`, senza `--no-remove`,
+che fermerebbe la sostituzione); su Windows l'installer di Kira Desktop prende
+il posto di Kira Terminal da solo. L'installer di Kira Terminal, sopra Kira
+Desktop, chiede prima di sostituirla.
+
 **Dal sorgente (Linux o Windows):**
 
 ```sh
@@ -197,7 +223,8 @@ la prima richiesta. La
 **Costruire i pacchetti.** `python3 scripts/build_deb.py` costruisce il
 pacchetto `.deb` per Ubuntu 24.04 (`--target resolute` per la 26.04);
 `python3 scripts/build_windows.py --package` costruisce l'installer nativo per
-Windows (`dist/kira-desktop_<versione>_windows_amd64_setup.exe`).
+Windows (`dist/kira-desktop_<versione>_windows_amd64_setup.exe`). Con
+`--edition terminal` gli stessi comandi costruiscono Kira Terminal da sola.
 [Installazione](docs/it/INSTALLAZIONE.md) copre requisiti, controllo delle
 impronte, percorsi dei dati, profili separati, backup e aggiornamenti.
 

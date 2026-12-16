@@ -1,13 +1,15 @@
 name: Release packages
-# Run by hand. On any branch it builds both Ubuntu packages with the same scripts
-# used locally and validates each one in a disposable container. Only on main
+# Run by hand. On any branch it builds the Ubuntu packages with the same scripts
+# used locally and validates each one in a disposable container: Kira Desktop and
+# Kira Terminal alone (kira-terminal, without the window), the switches between
+# the two and the upgrades from the latest published release. Only on main
 # does a separate job, the only one with write access, attach them to a draft
 # release for the version in pyproject.toml, with SHA256SUMS signed for the
 # in-app update. Publishing the draft (which creates the tag) stays a manual
 # step on GitHub.
 #
-# Authenticode signing of the Windows installer and uninstaller (SignPath) is
-# prepared and off: it runs only on main and only when the repository variable
+# Authenticode signing of the Windows installers and uninstallers of both
+# editions (SignPath) is prepared and off: it runs only on main and only when the repository variable
 # SIGNPATH_SIGNING is "true" (see CODE_SIGNING_POLICY.md). Every job that leads
 # to it runs on runners hosted by GitHub.
 on:
@@ -21,7 +23,7 @@ jobs:
   packages:
     name: Build and validate the .deb packages
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
@@ -56,6 +58,45 @@ jobs:
         run: python3 scripts/build_deb.py --target resolute
       - name: Validate the Ubuntu 26.04 package
         run: python3 scripts/check_deb.py --target resolute
+      # Kira Terminal alone: built from the same lock without the window's libraries, then
+      # installed in a clean container with a real turn to a scripted provider, the switch to
+      # Kira Desktop (the package above) and back, removal and purge.
+      - name: Build the Kira Terminal packages
+        run: |
+          /usr/bin/python3 scripts/build_deb.py --edition terminal
+          python3 scripts/build_deb.py --target resolute --edition terminal
+      - name: Validate the Kira Terminal Ubuntu 24.04 package
+        run: python3 scripts/check_deb.py --target noble --edition terminal
+      - name: Validate the Kira Terminal Ubuntu 26.04 package
+        run: python3 scripts/check_deb.py --target resolute --edition terminal
+      - name: Upgrade from the latest published release
+        # The published kira-desktop packages, checked with their signed SHA256SUMS, each with a
+        # profile, then the new Kira Desktop and the new Kira Terminal over them.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/published
+          gh release download --repo "$GITHUB_REPOSITORY" --dir build/published \
+            --pattern 'kira-desktop_ubuntu24.04_amd64.deb' --pattern 'kira-desktop_ubuntu26.04_amd64.deb' \
+            --pattern SHA256SUMS --pattern SHA256SUMS.sig
+          verified=no
+          for public in packaging/release-signing-key.pub.pem packaging/release-signing-key.previous.pub.pem; do
+            if [ -f "$public" ] && openssl pkeyutl -verify -pubin -inkey "$public" -rawin \
+                -in build/published/SHA256SUMS -sigfile build/published/SHA256SUMS.sig; then
+              verified=yes
+            fi
+          done
+          [ "$verified" = yes ] || { echo "::error::The published SHA256SUMS is not signed with a key in packaging/"; exit 1; }
+          (cd build/published && sha256sum --check --ignore-missing SHA256SUMS)
+          for target in noble resolute; do
+            ubuntu=$([ "$target" = noble ] && echo 24.04 || echo 26.04)
+            for edition in desktop terminal; do
+              python3 scripts/check_deb.py --target "$target" --edition "$edition" --only-upgrade \
+                --upgrade-from "build/published/kira-desktop_ubuntu${ubuntu}_amd64.deb" \
+                --evidence "build/releases/upgrade/$target-$edition"
+            done
+          done
       - name: Build the Windows 10/11 x64 installer
         # NSIS (zlib licence) from Ubuntu; the payload holds only pinned, verified files.
         run: |
@@ -120,9 +161,68 @@ jobs:
           signed="build/signed/installer/kira-desktop_${VERSION}_windows_amd64_setup.exe"
           osslsigncode verify -CAfile /etc/ssl/certs/ca-certificates.crt -in "$signed"
           cp "$signed" "dist/kira-desktop_${VERSION}_windows_amd64_setup.exe"
+      - name: Build the Kira Terminal Windows installer
+        run: python3 scripts/build_windows.py --package --edition terminal
+      # The same signing, for Kira Terminal's uninstaller and installer.
+      - name: Upload the Kira Terminal uninstaller for signing
+        id: unsigned-terminal-uninstaller
+        if: env.SIGN_WINDOWS == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-terminal-uninstaller-unsigned
+          path: build/windows-installer-terminal/uninstaller/Uninstall Kira Terminal.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign the Kira Terminal uninstaller
+        if: env.SIGN_WINDOWS == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-executable
+          github-artifact-id: ${{ steps.unsigned-terminal-uninstaller.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: build/signed/terminal-uninstaller
+      - name: Rebuild the Kira Terminal installer around the signed uninstaller
+        if: env.SIGN_WINDOWS == 'true'
+        run: |
+          osslsigncode verify -CAfile /etc/ssl/certs/ca-certificates.crt -in "build/signed/terminal-uninstaller/Uninstall Kira Terminal.exe"
+          python3 scripts/build_windows.py --package --edition terminal \
+            --signed-uninstaller "build/signed/terminal-uninstaller/Uninstall Kira Terminal.exe"
+      - name: Upload the Kira Terminal installer for signing
+        id: unsigned-terminal-installer
+        if: env.SIGN_WINDOWS == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-terminal-installer-unsigned
+          path: dist/kira-terminal_${{ steps.version.outputs.version }}_windows_amd64_setup.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign the Kira Terminal installer
+        if: env.SIGN_WINDOWS == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-executable
+          github-artifact-id: ${{ steps.unsigned-terminal-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: build/signed/terminal-installer
+      - name: Use the signed Kira Terminal installer
+        if: env.SIGN_WINDOWS == 'true'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          signed="build/signed/terminal-installer/kira-terminal_${VERSION}_windows_amd64_setup.exe"
+          osslsigncode verify -CAfile /etc/ssl/certs/ca-certificates.crt -in "$signed"
+          cp "$signed" "dist/kira-terminal_${VERSION}_windows_amd64_setup.exe"
       - name: Show validation logs
         if: failure()
-        run: tail -n 200 build/releases/*/*/package/package-validation.log || true
+        run: tail -n 200 build/releases/*/*/package*/package-validation.log build/releases/upgrade/*/package-validation.log || true
       - name: Collect the release assets
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -133,6 +233,10 @@ jobs:
           cp "dist/kira-desktop_${VERSION}_amd64.deb" build/release-assets/kira-desktop_ubuntu24.04_amd64.deb
           cp "dist/resolute/kira-desktop_${VERSION}_amd64.deb" build/release-assets/kira-desktop_ubuntu26.04_amd64.deb
           cp "dist/kira-desktop_${VERSION}_windows_amd64_setup.exe" build/release-assets/kira-desktop_windows_amd64_setup.exe
+          # Kira Terminal alone: the names its update looks for.
+          cp "dist/kira-terminal_${VERSION}_amd64.deb" build/release-assets/kira-terminal_ubuntu24.04_amd64.deb
+          cp "dist/resolute/kira-terminal_${VERSION}_amd64.deb" build/release-assets/kira-terminal_ubuntu26.04_amd64.deb
+          cp "dist/kira-terminal_${VERSION}_windows_amd64_setup.exe" "build/release-assets/kira-terminal_${VERSION}_windows_amd64_setup.exe"
           (cd build/release-assets && sha256sum -- *.deb *.exe > SHA256SUMS && cat SHA256SUMS)
           # Documentation links name the built commit: the tag exists only once the
           # draft is published, so tag links would fail while the draft is reviewed.
