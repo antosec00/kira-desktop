@@ -1,0 +1,14 @@
+#!/bin/sh
+# @NAME@, before its files are unpacked (scripts/build_deb.py fills in the folder).
+# Bytecode in @ROOT@ that no package installed (an earlier Kira run as root, or another
+# Python) goes, so that only the new version's code runs: Kira 0.46 and earlier had no
+# scripts to remove it. Nothing else is touched, and never the person's profile.
+set -e
+case "$1" in
+  install|upgrade)
+    if [ -d @ROOT@ ]; then
+      find @ROOT@ -depth -type d -name __pycache__ -exec rm -rf {} + || true
+    fi
+    ;;
+esac
+exit 0

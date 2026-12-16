@@ -1,0 +1,13 @@
+#!/bin/sh
+# @NAME@, after its files are removed: what is left of @ROOT@ is bytecode written after
+# the removal began and empty folders. Both go; anything else stays where it is.
+set -e
+case "$1" in
+  remove|purge|disappear)
+    if [ -d @ROOT@ ]; then
+      find @ROOT@ -depth -type d -name __pycache__ -exec rm -rf {} + || true
+      find @ROOT@ -depth -type d -empty -delete || true
+    fi
+    ;;
+esac
+exit 0

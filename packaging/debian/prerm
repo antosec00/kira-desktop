@@ -1,0 +1,12 @@
+#!/bin/sh
+# @NAME@, before its files are removed or replaced: the bytecode in @ROOT@ goes, the
+# package's own and any other, so that dpkg can remove the folder.
+set -e
+case "$1" in
+  remove|upgrade|deconfigure)
+    if [ -d @ROOT@ ]; then
+      find @ROOT@ -depth -type d -name __pycache__ -exec rm -rf {} + || true
+    fi
+    ;;
+esac
+exit 0

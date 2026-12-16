@@ -41,9 +41,9 @@ def test_the_unit_keeps_the_service_when_a_command_runs_out_of_memory():
     # The rest of the stop behaviour is unchanged: the whole group still ends with the service.
     assert "KillMode=control-group" in lines and "Restart=on-failure" in lines
     # One unit for both editions: the launcher of the installed edition's own root.
-    stopped = "ExecStopPost=-/usr/bin/python3 -I @ROOT@/launcher.py service-stopped"
+    stopped = "ExecStopPost=-/usr/bin/python3 -I -B @ROOT@/launcher.py service-stopped"
     assert stopped in lines and lines.index(stopped) > lines.index("[Service]")
-    assert "ExecStart=/usr/bin/python3 -I @ROOT@/launcher.py service" in lines
+    assert "ExecStart=/usr/bin/python3 -I -B @ROOT@/launcher.py service" in lines
 
 
 # ---------------------------------------------------------------- the kernel's first choice

@@ -49,11 +49,15 @@ def test_package_metadata_excludes_local_builder_paths_and_keeps_public_provenan
     local.mkdir()
     provenance = local / "direct_url.json"
     provenance.write_text(json.dumps({"url": (tmp_path / "private-build/app.whl").as_uri()}))
+    # uv's note of when it built the wheel changes at every build.
+    built = local / "uv_cache.json"
+    built.write_text('{"timestamp":{"secs_since_epoch":1797419484}}')
     record = local / "RECORD"
     with record.open("w", newline="") as stream:
         csv.writer(stream).writerows([
             ["kira/__init__.py", "sha256=fixture", "12"],
             [provenance.relative_to(tmp_path).as_posix(), "sha256=private-fixture", "100"],
+            [built.relative_to(tmp_path).as_posix(), "sha256=build-time", "40"],
             [record.relative_to(tmp_path).as_posix(), "", ""],
         ])
     public = tmp_path / "dependency-0.0.0.dist-info"
@@ -61,7 +65,7 @@ def test_package_metadata_excludes_local_builder_paths_and_keeps_public_provenan
     public_provenance = public / "direct_url.json"
     public_provenance.write_text('{"url":"https://example.invalid/dependency.whl"}')
     NOBLE["remove_local_install_provenance"](tmp_path)
-    assert not provenance.exists()
+    assert not provenance.exists() and not built.exists()
     with record.open(newline="") as stream:
         assert list(csv.reader(stream)) == [
             ["kira/__init__.py", "sha256=fixture", "12"],

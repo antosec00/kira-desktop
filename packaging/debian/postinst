@@ -1,0 +1,19 @@
+#!/bin/sh
+# @NAME@, once installed. The other edition (@OTHER_PACKAGE@) is not installed any more: its
+# folder, @OTHER_ROOT@, is removed if only bytecode and empty folders are left of it, as
+# @OTHER_PACKAGE@ 0.46 and earlier, without package scripts, leave it.
+set -e
+case "$1" in
+  configure)
+    status=$(dpkg-query --show --showformat='${db:Status-Status}' @OTHER_PACKAGE@ 2>/dev/null || true)
+    case "$status" in
+      ""|not-installed|config-files)
+        if [ -d @OTHER_ROOT@ ]; then
+          find @OTHER_ROOT@ -depth -type d -name __pycache__ -exec rm -rf {} + || true
+          find @OTHER_ROOT@ -depth -type d -empty -delete || true
+        fi
+        ;;
+    esac
+    ;;
+esac
+exit 0

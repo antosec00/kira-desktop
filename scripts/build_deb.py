@@ -13,6 +13,7 @@ import argparse
 import csv
 import hashlib
 import importlib.metadata
+import importlib.util
 import json
 import os
 import re
@@ -41,10 +42,12 @@ DEPENDS = (
     "libcups2t64, libdrm2, libgbm1, libxcomposite1, libxdamage1, libxfixes3, "
     "libxrandr2, libasound2t64, libcairo2, libpango-1.0-0, xvfb, libxtst6"
 )
-# Kira Terminal alone: Python, the C library and the GCC runtime its compiled wheels load
-# (wasmtime, pydantic-core, jiter, cryptography), and the system's root certificates, which
-# the Claude API library trusts (truststore). Nothing graphical.
-TERMINAL_DEPENDS = "python3 (>= 3.12), python3 (<< 3.13), libc6 (>= 2.39), libgcc-s1, ca-certificates"
+# Kira Terminal alone: Python, the libraries its compiled wheels load (the C library and the
+# GCC runtime for wasmtime, pydantic-core, jiter and cryptography; zlib for Pillow's _imaging,
+# the C++ runtime for the AVIF library in pillow.libs), and the system's root certificates,
+# which the Claude API library trusts (truststore). Nothing graphical.
+TERMINAL_DEPENDS = ("python3 (>= 3.12), python3 (<< 3.13), libc6 (>= 2.39), libgcc-s1, libstdc++6, zlib1g, "
+                    "ca-certificates")
 # Useful, not needed: bubblewrap confines commands where Landlock is not available. git (the
 # projects' changes and @git) is only suggested: on Ubuntu it recommends ssh-client, which
 # recommends xauth and the X11 libraries, and Kira Terminal brings nothing graphical.
@@ -105,6 +108,64 @@ EDITIONS = {
 
 def run(*args: str) -> None:
     subprocess.run(args, cwd=ROOT, check=True)
+
+
+def source_date_epoch() -> int:
+    """The time given to every file of the package: SOURCE_DATE_EPOCH, or the built commit's time.
+
+    Each version needs its own: with one time for all versions, a module of the same size in
+    two versions looked unchanged to Python, which kept running a .pyc left by the earlier one.
+    """
+    given = os.environ.get("SOURCE_DATE_EPOCH", "").strip()
+    if given:
+        if not given.isdigit():
+            raise SystemExit(f"SOURCE_DATE_EPOCH must be a number of seconds, not {given!r}")
+        return int(given)
+    try:
+        commit = subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--format=%ct", "HEAD"],
+                                capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        commit = ""
+    if not commit.isdigit():
+        raise SystemExit("Not a git checkout: set SOURCE_DATE_EPOCH to the time of the built commit "
+                         "(git log -1 --format=%ct)")
+    return int(commit)
+
+
+def compile_bytecode(library: Path, root: str) -> None:
+    """Ship the bytecode, checked against each module's source (PEP 552, checked-hash).
+
+    Python never trusts it for a source it does not match, whatever the files' times, and
+    nothing has to be compiled at each start (/opt is not writable by the person, and the
+    commands and the unit run Python with -B). Run with the target's own Python.
+    """
+    # Some third-party files are examples for other Python versions: compileall reports them only.
+    # One process, in compileall's sorted order: the same bytes at every build (in parallel
+    # workers the marshalled references depend on what each worker compiled before).
+    subprocess.run([sys.executable, "-I", "-m", "compileall", "-q", "-q",
+                    "--invalidation-mode", "checked-hash", "-d", f"{root}/lib", str(library)],
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=False)
+    missing = [str(path.relative_to(library)) for path in sorted((library / "kira").rglob("*.py"))
+               if not Path(importlib.util.cache_from_source(str(path))).is_file()]
+    if missing:
+        raise RuntimeError("Kira's modules were not compiled: " + ", ".join(missing[:5]))
+
+
+def package_scripts(stage: Path, edition: Edition) -> None:
+    """DEBIAN/preinst, prerm, postinst and postrm from packaging/debian: they remove the bytecode
+    this package did not install, and the folder once it is empty. Nothing else."""
+    other = EDITIONS["terminal" if edition.name == "desktop" else "desktop"]
+    values = {"@NAME@": edition.title, "@ROOT@": edition.root,
+              "@OTHER_PACKAGE@": other.package, "@OTHER_ROOT@": other.root}
+    for name in ("preinst", "prerm", "postinst", "postrm"):
+        text = (ROOT / "packaging/debian" / name).read_text()
+        for marker, value in values.items():
+            text = text.replace(marker, value)
+        if "@" in "".join(line for line in text.splitlines() if not line.startswith("#")):
+            raise RuntimeError(f"packaging/debian/{name} has an unknown marker")
+        script = stage / "DEBIAN" / name
+        script.write_text(text)
+        script.chmod(0o755)
 
 
 def _normalized(name: str) -> str:
@@ -211,11 +272,14 @@ def edition_requirements(edition: Edition, exported: Path, target: Path) -> Path
 
 
 def remove_local_install_provenance(library: Path) -> None:
-    """Do not distribute the wheel installer's private builder path (PEP 610)."""
-    for direct_url in library.glob("*.dist-info/direct_url.json"):
-        provenance = json.loads(direct_url.read_text())
-        if not str(provenance.get("url", "")).startswith("file:"):
-            continue
+    """Do not distribute the wheel installer's private builder path (PEP 610), nor uv's note of
+    when it built Kira's own wheel (uv_cache.json): every build gives the same files."""
+    notes = [*library.glob("*.dist-info/direct_url.json"), *library.glob("*.dist-info/uv_cache.json")]
+    for direct_url in notes:
+        if direct_url.name == "direct_url.json":
+            provenance = json.loads(direct_url.read_text())
+            if not str(provenance.get("url", "")).startswith("file:"):
+                continue
         record = direct_url.parent / "RECORD"
         if record.exists():
             with record.open(newline="") as stream:
@@ -281,7 +345,8 @@ def place_application(stage: Path, edition: Edition, library: Path, requirements
     (stage / "usr/bin").mkdir(parents=True)
     for name, entry in edition.commands:
         binary = stage / "usr/bin" / name
-        binary.write_text(f'#!/bin/sh\nexec /usr/bin/python3 -I {edition.root}/launcher.py{entry} "$@"\n')
+        # -B: Python writes no bytecode in /opt, even run as root (the package ships it).
+        binary.write_text(f'#!/bin/sh\nexec /usr/bin/python3 -I -B {edition.root}/launcher.py{entry} "$@"\n')
         binary.chmod(0o755)
     unit = stage / "usr/lib/systemd/user/kira-desktop.service"
     unit.parent.mkdir(parents=True)
@@ -352,6 +417,8 @@ def build(edition: Edition) -> None:
         raise SystemExit("Build with Ubuntu 24.04 /usr/bin/python3 (3.12)")
     # A developer's own uv configuration (for example another index) must not apply.
     os.environ["UV_NO_CONFIG"] = "1"
+    epoch = source_date_epoch()
+    os.environ["SOURCE_DATE_EPOCH"] = str(epoch)
     stage = ROOT / ("build/deb" if edition.name == "desktop" else f"build/deb-{edition.name}")
     if stage.exists():
         shutil.rmtree(stage)
@@ -382,20 +449,22 @@ def build(edition: Edition) -> None:
     shutil.rmtree(lib / "bin", ignore_errors=True)
     for cache in lib.rglob("__pycache__"):
         shutil.rmtree(cache)
+    compile_bytecode(lib, edition.root)
     place_application(stage, edition, lib, requirements)
     control = stage / "DEBIAN"
     control.mkdir()
+    package_scripts(stage, edition)
     size = sum(p.stat().st_size for p in stage.rglob("*") if p.is_file()) // 1024
     depends = DEPENDS if edition.name == "desktop" else TERMINAL_DEPENDS
     description = ("Python 3.12 and bundled Qt 6.11.3, Ubuntu 24.04 LTS baseline."
                    if edition.name == "desktop" else
                    "Python 3.12, no window and no graphics libraries, Ubuntu 24.04 LTS baseline.")
     (control / "control").write_text(control_text(edition, size, depends, "", description))
-    # No maintainer scripts: installs/upgrades/removals never touch active work or user data.
+    # The package scripts only remove bytecode the package did not install, and its empty
+    # folders: installs, upgrades and removals never touch active work or user data.
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
     artifact = dist / f"{edition.package}_{VERSION}_amd64.deb"
-    epoch = int(os.environ.setdefault("SOURCE_DATE_EPOCH", "1791417600"))
     normalize_stage(stage, epoch)
     temporary = artifact.with_suffix(".deb.building")
     run("dpkg-deb", "--root-owner-group", "-Zxz", "-z3", "--build", str(stage), str(temporary))

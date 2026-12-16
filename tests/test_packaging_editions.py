@@ -109,8 +109,9 @@ def test_one_unit_for_both_editions_starts_the_launcher_of_its_own_root():
     for edition in EDITIONS.values():
         unit = NOBLE["service_unit"](edition).splitlines()
         assert "@" not in "".join(line for line in unit if not line.startswith("#"))
-        assert f"ExecStart=/usr/bin/python3 -I {edition.root}/launcher.py service" in unit
-        assert f"ExecStopPost=-/usr/bin/python3 -I {edition.root}/launcher.py service-stopped" in unit
+        # -B: Python writes no bytecode in /opt, even when Kira runs as root.
+        assert f"ExecStart=/usr/bin/python3 -I -B {edition.root}/launcher.py service" in unit
+        assert f"ExecStopPost=-/usr/bin/python3 -I -B {edition.root}/launcher.py service-stopped" in unit
         assert f"Documentation=file:/usr/share/doc/{edition.package}/README.md" in unit
         assert "OOMPolicy=continue" in unit
     assert EDITIONS["terminal"].root == "/opt/kira-terminal" and EDITIONS["desktop"].root == "/opt/kira-desktop"
@@ -131,7 +132,10 @@ def test_each_edition_places_its_commands_menu_edition_and_licenses(tmp_path, na
     commands = sorted(path.name for path in (stage / "usr/bin").iterdir())
     assert commands == (["kira", "kira-desktop"] if name == "desktop" else ["kira"])
     assert (stage / "usr/bin/kira").read_text() == (
-        f'#!/bin/sh\nexec /usr/bin/python3 -I {edition.root}/launcher.py --kira-entry=terminal "$@"\n')
+        f'#!/bin/sh\nexec /usr/bin/python3 -I -B {edition.root}/launcher.py --kira-entry=terminal "$@"\n')
+    if name == "desktop":
+        assert (stage / "usr/bin/kira-desktop").read_text() == (
+            f'#!/bin/sh\nexec /usr/bin/python3 -I -B {edition.root}/launcher.py "$@"\n')
     entries = sorted(path.name for path in (stage / "usr/share/applications").iterdir())
     assert entries == (["kira-desktop.desktop", "kira-terminal.desktop"] if name == "desktop"
                        else ["kira-terminal.desktop"])
@@ -147,6 +151,87 @@ def test_each_edition_places_its_commands_menu_edition_and_licenses(tmp_path, na
     assert (stage / "usr/share/icons/hicolor/512x512/apps/kira-desktop.png").is_file()
 
 
+def test_kira_terminal_declares_the_libraries_of_pillow():
+    # PIL/_imaging needs libz, the AVIF library in pillow.libs the C++ runtime (Debian policy 8.6).
+    for depends in (NOBLE["TERMINAL_DEPENDS"], RESOLUTE["dependencies"]("terminal")):
+        packages = [entry.split()[0] for entry in depends.split(", ")]
+        assert "zlib1g" in packages and "libstdc++6" in packages
+
+
+# -- bytecode: never an earlier version's ---------------------------------------------------------
+def test_each_version_has_its_own_file_times(monkeypatch):
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "1800000000")
+    assert NOBLE["source_date_epoch"]() == 1800000000
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "ieri")
+    with pytest.raises(SystemExit):
+        NOBLE["source_date_epoch"]()
+    # Without it, the built commit's time: never one fixed time for every version.
+    monkeypatch.delenv("SOURCE_DATE_EPOCH")
+    assert NOBLE["source_date_epoch"]() > 1_700_000_000
+    builder = (ROOT / "scripts/build_deb.py").read_text() + (ROOT / "packaging/resolute/build.py").read_text()
+    assert "1791417600" not in builder
+    monkeypatch.setenv("SOURCE_DATE_EPOCH", "1800000001")
+    assert "SOURCE_DATE_EPOCH=1800000001" in RESOLUTE["container_command"](ROOT, "sha256:fixture")
+    assert "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" in (ROOT / ".github/workflows/release.yml").read_text()
+
+
+def test_the_package_ships_bytecode_checked_against_the_source(tmp_path):
+    import importlib.util
+
+    library = tmp_path / "lib"
+    (library / "kira").mkdir(parents=True)
+    (library / "kira/__init__.py").write_text('__version__ = "0.47.0"\n')
+    NOBLE["compile_bytecode"](library, "/opt/kira-terminal")
+    pyc = Path(importlib.util.cache_from_source(str(library / "kira/__init__.py")))
+    # PEP 552 flags: 0b11 = hash-based and checked at every import, whatever the file times.
+    assert int.from_bytes(pyc.read_bytes()[4:8], "little") == 0b11
+    # A module of Kira left uncompiled stops the build.
+    (library / "kira/rotto.py").write_text("def (:\n")
+    with pytest.raises(RuntimeError, match="rotto.py"):
+        NOBLE["compile_bytecode"](library, "/opt/kira-terminal")
+
+
+@pytest.mark.parametrize("name", ["desktop", "terminal"])
+def test_the_package_scripts_remove_only_bytecode_and_empty_folders(tmp_path, name):
+    import subprocess
+
+    edition = EDITIONS[name]
+    other = EDITIONS["terminal" if name == "desktop" else "desktop"]
+    stage = tmp_path / "stage"
+    (stage / "DEBIAN").mkdir(parents=True)
+    NOBLE["package_scripts"](stage, edition)
+    scripts = {path.name: path for path in (stage / "DEBIAN").iterdir()}
+    assert sorted(scripts) == ["postinst", "postrm", "preinst", "prerm"]
+    for script in scripts.values():
+        text = script.read_text()
+        assert script.stat().st_mode & 0o111 and text.startswith("#!/bin/sh\n") and "@" not in text
+        subprocess.run(["sh", "-n", str(script)], check=True)
+        # Only bytecode folders, empty folders, and only under the two editions' roots.
+        for line in text.splitlines():
+            if "rm " in line or "-delete" in line:
+                assert ("-name __pycache__ -exec rm -rf {} +" in line or "-type d -empty -delete" in line), line
+                assert f"find {edition.root} " in line or f"find {other.root} " in line, line
+    assert f"dpkg-query --show --showformat='${{db:Status-Status}}' {other.package}" in scripts["postinst"].read_text()
+    for name_, arguments in (("preinst", "install|upgrade)"), ("prerm", "remove|upgrade|deconfigure)"),
+                             ("postrm", "remove|purge|disappear)")):
+        assert arguments in scripts[name_].read_text(), name_
+    # Run on a copy of the folder: the bytecode and the empty folders go, anything else stays.
+    root = tmp_path / "opt" / edition.package
+    (root / "lib/kira/__pycache__").mkdir(parents=True)
+    (root / "lib/kira/__pycache__/x.cpython-312.pyc").write_bytes(b"x")
+    (root / "lib/vuota").mkdir()
+    (root / "lib/kira/__init__.py").write_text("")
+    for script in ("prerm", "postrm"):
+        text = scripts[script].read_text().replace(edition.root, str(root))
+        subprocess.run(["sh", "-c", text, script, "remove"], check=True)
+    assert not (root / "lib/kira/__pycache__").exists() and not (root / "lib/vuota").exists()
+    assert (root / "lib/kira/__init__.py").is_file()
+    (root / "lib/kira/__init__.py").unlink()
+    subprocess.run(["sh", "-c", scripts["postrm"].read_text().replace(edition.root, str(root)), "postrm", "remove"],
+                   check=True)
+    assert not root.exists()
+
+
 def test_the_checksums_keep_both_editions(tmp_path):
     sums = tmp_path / "SHA256SUMS"
     for name, digest in (("kira-terminal_1_amd64.deb", "b" * 64), ("kira-desktop_1_amd64.deb", "a" * 64),
@@ -158,7 +243,8 @@ def test_the_checksums_keep_both_editions(tmp_path):
 def test_the_package_check_covers_the_switches_the_upgrade_and_the_purge():
     check = (ROOT / "scripts/check_deb.py").read_text()
     for step in ("fresh_install_without_graphics", "real_turn_with_scripted_provider_", "switch_to_",
-                 "package_purge_preserves_profile", "upgrade_from_published_kira_desktop_"):
+                 "package_purge_preserves_profile", "upgrade_from_published_",
+                 "bytecode_written_as_root_never_outlives_an_upgrade"):
         assert step in check, step
     assert CHECK["ENDPOINT"] == ROOT / "tests/fixtures/fake_openai_endpoint.py" and CHECK["ENDPOINT"].is_file()
 
@@ -279,6 +365,23 @@ def test_the_other_edition_goes_with_its_own_uninstaller_keeping_the_data():
     # After the checks of the folder and before anything of this edition is stopped or copied.
     assert install.index("Call UnsafePathCharacter") < install.index("Call RemoveOtherEdition")
     assert install.index("Call RemoveOtherEdition") < install.index("Call StopKira") < install.index("Call SwapFolders")
+
+
+def test_a_failure_after_the_other_edition_was_removed_says_so():
+    remove = section("RemoveOtherEdition")
+    # Set only once the other edition's uninstaller has succeeded.
+    assert remove.index("Call Fail") < remove.index("StrCpy $OtherRemoved 1")
+    fail = NSI[NSI.index("!macro Fail UN"):NSI.index("!macroend", NSI.index("!macro Fail UN"))]
+    assert '${If} $OtherRemoved == 1\n    StrCpy $0 "$(ErrorAfterReplace)"' in fail
+    failed = section(".onInstFailed")
+    assert "$OtherRemoved == 1" in failed and "$FailShown != 1" in failed and '"$(ErrorAfterReplace)"' in failed
+    for language in ("ITALIAN", "ENGLISH"):
+        text = re.search(rf'LangString ErrorAfterReplace \$\{{LANG_{language}\}} "([^"]+)"', NSI)[1]
+        assert "${OTHER_PRODUCT}" in text and "${PRODUCT}" in text
+        assert "nulla" not in text and "nothing" not in text
+    # No unused variable in the Kira Terminal installer (makensis warning 6001).
+    declaration = NSI.index("Var DesktopCheck")
+    assert NSI.rfind('!if "${EDITION}" == "desktop"', 0, declaration) > NSI.rfind("!endif", 0, declaration)
 
 
 def test_kira_terminal_alone_has_only_its_start_menu_entry_and_no_window_leftovers():

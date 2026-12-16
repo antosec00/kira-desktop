@@ -8,10 +8,11 @@ StartLimitBurst=3
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 -I @ROOT@/launcher.py service
+# -B: no bytecode written in the package's folder (it ships its own).
+ExecStart=/usr/bin/python3 -I -B @ROOT@/launcher.py service
 # Records why the service stopped (systemd's $SERVICE_RESULT), so that the next
 # start can tell the chat that Kira restarted on its own, and why.
-ExecStopPost=-/usr/bin/python3 -I @ROOT@/launcher.py service-stopped
+ExecStopPost=-/usr/bin/python3 -I -B @ROOT@/launcher.py service-stopped
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=25

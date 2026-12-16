@@ -9,8 +9,11 @@ No host installation, privileged container, or host data mount is used.
 ``--edition terminal`` checks Kira Terminal alone: nothing graphical comes with it,
 `kira` works, a real turn reaches a scripted OpenAI-compatible server through the
 installed service, and switching to Kira Desktop and back keeps the profile and one
-service. ``--upgrade-from`` also installs a published kira-desktop package first, makes
-a profile with it, then installs this package over it.
+service. ``--upgrade-from`` also installs a published package first (kira-desktop, or
+kira-terminal from 0.47), runs it once as root, makes a profile with it, then installs this
+package over it. Both checks also run Kira as root, then a version identical but for its
+number: the person must see the new version, and removal must leave nothing in /opt.
+The container is offline except while apt-get runs.
 """
 
 from __future__ import annotations
@@ -79,6 +82,8 @@ class PackageCheck:
         with self.artifact.open("rb") as package:
             artifact_sha256 = hashlib.file_digest(package, "sha256").hexdigest()
         limitations = ["Container has no running systemd user manager or KDE/Wayland desktop",
+                       "The container is offline (only loopback) except while apt-get runs; Kira runs "
+                       "with KIRA_NETWORK=local",
                        "External providers are absent; these checks do not verify live inference",
                        "Synthetic upgrade changes Debian version metadata only, not application schema"]
         if not service:
@@ -120,7 +125,7 @@ class PackageCheck:
         prefix = ["docker", "exec", "--workdir", workdir, self.container]
         if user:
             prefix += ["runuser", "--user", TEST_USER, "--", "env",
-                       f"XDG_RUNTIME_DIR={TEST_RUNTIME}"]
+                       f"XDG_RUNTIME_DIR={TEST_RUNTIME}", "KIRA_NETWORK=local"]
         return self.command(prefix + list(argv), timeout=timeout, quiet=quiet)
 
     def record(self, step: str, **evidence: Any) -> None:
@@ -142,6 +147,7 @@ class PackageCheck:
                       "--label", "org.kira.test=package-validation", self.image,
                       "sleep", "infinity"], timeout=300)
         self.containers.append(self.container)
+        self.network(False)
         self.report.setdefault("containers", {})[label] = self.container
         self.report["image_id"] = self.command(
             ["docker", "inspect", "--format", "{{.Image}}", self.container], quiet=True).strip()
@@ -158,7 +164,19 @@ class PackageCheck:
         self.inside("useradd", "--create-home", "--uid", "1001", "--shell", "/bin/bash", TEST_USER)
         self.inside("install", "--directory", "--mode", "0700", "--owner", TEST_USER,
                     "--group", TEST_USER, TEST_RUNTIME)
-        self.inside("apt-get", "update", timeout=300)
+        self.apt("update", timeout=300)
+
+    def network(self, online: bool) -> None:
+        """Kira never reaches the network in the container: only apt does, while it installs."""
+        self.command(["docker", "network", "connect" if online else "disconnect", "bridge", self.container],
+                     quiet=True)
+
+    def apt(self, *argv: str, timeout: int = 300) -> str:
+        self.network(True)
+        try:
+            return self.inside("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", *argv, timeout=timeout)
+        finally:
+            self.network(False)
 
     def copy_in(self, source: Path, target: str) -> None:
         self.command(["docker", "cp", str(source), f"{self.container}:{target}"])
@@ -187,7 +205,7 @@ class PackageCheck:
             listed = simulated.split("The following packages will be REMOVED:", 1)
             assert len(listed) == 2 and removes in listed[1].split("\n", 2)[1], simulated[-2000:]
         before = self.installed_packages()
-        self.inside("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
+        self.apt("install", "-y",
                     *options, deb, timeout=900)
         after = self.installed_packages()
         return {"removed": removed, "added": sorted(set(after) - set(before)),
@@ -227,8 +245,8 @@ class PackageCheck:
         unit = self.inside("cat", "/usr/lib/systemd/user/kira-desktop.service", quiet=True).splitlines()
         root = root_of(package)
         for line in ("OOMPolicy=continue", "KillMode=control-group",
-                     f"ExecStart=/usr/bin/python3 -I {root}/launcher.py service",
-                     f"ExecStopPost=-/usr/bin/python3 -I {root}/launcher.py service-stopped"):
+                     f"ExecStart=/usr/bin/python3 -I -B {root}/launcher.py service",
+                     f"ExecStopPost=-/usr/bin/python3 -I -B {root}/launcher.py service-stopped"):
             assert line in unit, f"kira-desktop.service lacks {line}"
         launcher = self.inside("sha256sum", f"{root}/launcher.py", quiet=True).split()[0]
         assert launcher == hashlib.sha256((ROOT / "packaging/launcher.py").read_bytes()).hexdigest()
@@ -370,7 +388,7 @@ print(json.dumps(found))
         self.copy_in(self.artifact, "/tmp/kira-original.deb")
         self.command(["docker", "cp", str(ROOT / "scripts/installed_smoke.py"),
                       f"{self.container}:/tmp/installed_smoke.py"])
-        self.inside("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
+        self.apt("install", "-y",
                     "--no-install-recommends", "/tmp/kira-original.deb", "xvfb", "xauth",
                     "dbus-x11", "fonts-dejavu-core", timeout=600)
         version = self.inside("dpkg-query", "--show", "--showformat=${Version}",
@@ -421,7 +439,7 @@ print(json.dumps(found))
                     upgrade_version)
         self.inside("dpkg-deb", "--root-owner-group", "-Zgzip", "-z1", "--build",
                     "/tmp/kira-upgrade", "/tmp/kira-upgrade.deb", timeout=180)
-        self.inside("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
+        self.apt("install", "-y",
                     "/tmp/kira-upgrade.deb", timeout=300)
         installed_version = self.inside("dpkg-query", "--show", "--showformat=${Version}",
                                         "kira-desktop", quiet=True).strip()
@@ -433,7 +451,7 @@ print(json.dumps(found))
         assert upgraded["project_id"] == original["project_id"]
         self.stop_service()
         before_removal = self.user_files()
-        self.inside("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "remove", "-y",
+        self.apt("remove", "-y",
                     "kira-desktop", timeout=300)
         self.inside("python3", "-c", "from pathlib import Path; "
                     "assert not Path('/usr/bin/kira-desktop').exists(); "
@@ -441,16 +459,17 @@ print(json.dumps(found))
                     "assert not Path('/usr/share/applications/kira-desktop.desktop').exists(); "
                     "assert not Path('/usr/share/applications/kira-terminal.desktop').exists(); "
                     "assert not Path('/usr/lib/systemd/user/kira-desktop.service').exists(); "
-                    "assert not Path('/opt/kira-desktop/edition').exists()")
+                    "assert not Path('/opt/kira-desktop').exists(), 'apt remove left /opt/kira-desktop'")
         assert self.user_files() == before_removal
         self.record("package_removal_preserves_user_files", hashes=before_removal)
-        self.inside("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y",
+        self.apt("install", "-y",
                     "/tmp/kira-original.deb", timeout=300)
         assert self.user_files() == before_removal
         reinstalled = self.smoke("reinstalled-offscreen")
         assert reinstalled["project_id"] == original["project_id"]
         self.stop_service()
         self.record("reinstall_preserves_project_and_launches", project_id=original["project_id"])
+        self.verify_bytecode("/tmp/kira-original.deb")
 
     def service_stopped_record(self, command: str) -> None:
         self.inside("env", "SERVICE_RESULT=oom-kill", "EXIT_CODE=killed", "EXIT_STATUS=KILL",
@@ -517,23 +536,25 @@ print(json.dumps(found))
                         added_packages=switch["added"], installed=installed, chat=found,
                         profile_files=len(profile))
         # 4. Removal and purge keep the person's profile, as for Kira Desktop.
-        self.inside("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "remove", "-y", "kira-terminal",
+        self.apt("remove", "-y", "kira-terminal",
                     timeout=300)
         gone = ["/usr/bin/kira", "/usr/share/applications/kira-terminal.desktop",
-                "/usr/lib/systemd/user/kira-desktop.service", "/opt/kira-terminal/launcher.py",
-                "/opt/kira-terminal/edition"]
+                "/usr/lib/systemd/user/kira-desktop.service", "/opt/kira-terminal"]
         self.require_files([], gone)
         assert self.profile() == profile
         self.record("package_removal_preserves_profile", profile_files=len(profile))
         self.apt_install("/tmp/kira-terminal.deb")
-        self.inside("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "purge", "-y", "kira-terminal",
+        self.apt("purge", "-y", "kira-terminal",
                     timeout=300)
-        self.require_files([], [*gone, "/opt/kira-terminal"])
+        self.require_files([], gone)
         status = self.inside("sh", "-c", "dpkg-query --show --showformat='${Status}' kira-terminal 2>&1 || true",
                              quiet=True)
         assert "installed" not in status or "not-installed" in status or "no packages found" in status, status
         assert self.profile() == profile
         self.record("package_purge_preserves_profile", dpkg_status=status.strip(), profile_files=len(profile))
+        # 5. Bytecode written as root by an earlier Kira never outlives an upgrade.
+        self.apt_install("/tmp/kira-terminal.deb")
+        self.verify_bytecode("/tmp/kira-terminal.deb")
 
     def terminal_contents(self) -> None:
         """No window libraries, no Qt licenses, the dependency list without PySide6 and playwright."""
@@ -656,17 +677,86 @@ project=home/'progetto'; project.mkdir(exist_ok=True)
         self.record("synthetic_profile_without_service")
         return {"session_id": "chat-1"}
 
-    # ---------------------------------------------------------------- from a published Desktop
+    # ---------------------------------------------------------------- bytecode
+
+    def foreign_bytecode(self, root: str, package: str) -> list[str]:
+        """The .pyc files under ``root`` that ``package`` did not install."""
+        code = ("import json, pathlib, subprocess, sys\n"
+                "owned = set(subprocess.run(['dpkg-query', '--listfiles', sys.argv[2]], capture_output=True,\n"
+                "                           text=True).stdout.splitlines())\n"
+                "found = {str(p) for p in pathlib.Path(sys.argv[1]).rglob('*.pyc')} if pathlib.Path(sys.argv[1]).exists() else set()\n"
+                "print(json.dumps(sorted(found - owned)))\n")
+        return list(json.loads(self.inside("python3", "-c", code, root, package, quiet=True)))
+
+    def write_bytecode_as_root(self, root: str) -> int:
+        """What Kira 0.46 and earlier did when run as root (no -B): bytecode with the sources' times.
+        Imports Kira from the package's lib/ directly, also with -O; returns how many files it wrote."""
+        self.inside("sh", "-c", f"find {root}/lib/kira -depth -type d -name __pycache__ -exec rm -rf {{}} +")
+        self.inside("touch", "/tmp/bytecode-mark")
+        for options in ([], ["-O"]):
+            self.inside("python3", "-I", *options, "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                        "import kira.cli; print(kira.__version__)", f"{root}/lib", quiet=True)
+        return int(self.inside("sh", "-c", f"find {root} -name '*.pyc' -newer /tmp/bytecode-mark | wc -l",
+                               quiet=True).strip())
+
+    def verify_bytecode(self, deb: str) -> None:
+        """Kira run as root, then a version identical but for its number, with modules of the same size
+        and time: the person sees the new version, and removal leaves no folder in /opt."""
+        root, package = self.root, self.package
+        command = "/usr/bin/kira-desktop" if package == "kira-desktop" else "/usr/bin/kira"
+        # 1. The package's commands, run as root, write nothing in /opt (-B).
+        self.inside("touch", "/tmp/bytecode-mark")
+        self.inside(command, "--version", quiet=True)
+        self.inside("/usr/bin/kira", "--version", quiet=True)
+        written = self.inside("sh", "-c", f"find {root} -newer /tmp/bytecode-mark | head", quiet=True).split()
+        assert not written, f"Running as root wrote in {root}: {written}"
+        assert not self.foreign_bytecode(root, package), "The package does not own all its bytecode"
+        # 2. An earlier Kira run as root leaves bytecode by time and size.
+        stale = self.write_bytecode_as_root(root)
+        assert stale > 0, "The stale bytecode of the test was not written"
+        # 3. The same package with another version number of the same length, same file times.
+        new_version = VERSION[:-1] + ("8" if VERSION.endswith("9") else "9")
+        module = f"{root}/lib/kira/__init__.py"
+        script = (f"set -e; rm -rf /tmp/bytecode-variant; dpkg-deb --raw-extract {deb} /tmp/bytecode-variant; "
+                  f"m=/tmp/bytecode-variant{module}; cp -p \"$m\" /tmp/bytecode-time; "
+                  f"sed -i 's/^__version__ = \"{VERSION}\"$/__version__ = \"{new_version}\"/' \"$m\"; "
+                  f"grep -qx '__version__ = \"{new_version}\"' \"$m\"; touch -r /tmp/bytecode-time \"$m\"; "
+                  f"[ $(stat -c %s \"$m\") = $(stat -c %s /tmp/bytecode-time) ]; "
+                  f"sed -i 's/^Version: .*/Version: {new_version}/' /tmp/bytecode-variant/DEBIAN/control; "
+                  "dpkg-deb --root-owner-group -Zgzip -z1 --build /tmp/bytecode-variant /tmp/bytecode-variant.deb "
+                  ">/dev/null; rm -rf /tmp/bytecode-variant")
+        self.inside("sh", "-c", script, timeout=600)
+        self.inside("env", "DEBIAN_FRONTEND=noninteractive", "dpkg", "-i", "/tmp/bytecode-variant.deb", timeout=600)
+        seen = self.inside(command, "--version", user=True, quiet=True).strip()
+        product = "Kira Desktop" if package == "kira-desktop" else "Kira Terminal"
+        assert seen == f"{product} {new_version}", f"After the upgrade the person runs {seen!r}, not {new_version}"
+        assert not self.foreign_bytecode(root, package), "Bytecode written as root outlived the upgrade"
+        # 4. Bytecode written as root again, then removal: nothing of the folder is left.
+        self.write_bytecode_as_root(root)
+        self.apt("remove", "-y", package, timeout=300)
+        self.require_files([], [root])
+        self.record("bytecode_written_as_root_never_outlives_an_upgrade", stale_files=stale,
+                    new_version=new_version, seen=seen, removed_folder=root)
+
+    # ---------------------------------------------------------------- from a published release
 
     def verify_upgrade(self) -> None:
-        """A published kira-desktop with a profile, then this package over it."""
+        """A published package (kira-desktop, or kira-terminal from 0.47) with a profile, run once as root
+        as people do on servers, then this package over it."""
         assert self.upgrade_from is not None
         self.start_container("upgrade")
         self.copy_in(self.upgrade_from, "/tmp/kira-published.deb")
         self.copy_in(self.artifact, "/tmp/kira-new.deb")
+        published = self.inside("dpkg-deb", "--field", "/tmp/kira-published.deb", "Package", quiet=True).strip()
+        assert published in PACKAGES.values(), published
         self.apt_install("/tmp/kira-published.deb", recommends=False)
-        old_version = self.installed_packages()["kira-desktop"]
-        command = "/usr/bin/kira-desktop"
+        old_version = self.installed_packages()[published]
+        command = "/usr/bin/kira-desktop" if published == "kira-desktop" else "/usr/bin/kira"
+        # Kira 0.46 and earlier write bytecode in /opt when run as root.
+        self.inside("touch", "/tmp/bytecode-mark")
+        self.inside(command, "--version", quiet=True)
+        stale = int(self.inside("sh", "-c", f"find {root_of(published)} -name '*.pyc' -newer /tmp/bytecode-mark | wc -l",
+                                quiet=True).strip())
         self.inside("install", "--directory", "--owner", TEST_USER, "--group", TEST_USER, f"{TEST_HOME}/progetto")
         # A new profile starts with every provider off; the chat's provider is turned on, never used.
         self.rpc(command, "settings.update", {"codex_enabled": True})
@@ -677,19 +767,26 @@ project=home/'progetto'; project.mkdir(exist_ok=True)
                                                        "title": "Chat della versione pubblicata"})["session"]
         self.stop_service(command)
         profile = self.profile()
-        upgrade = self.apt_install("/tmp/kira-new.deb",
-                                   removes="kira-desktop" if self.package == "kira-terminal" else None)
+        upgrade = self.apt_install("/tmp/kira-new.deb", removes=published if published != self.package else None)
         installed = self.check_edition_installed(self.package)
         assert self.profile() == profile, "The upgrade changed the profile"
+        # Nothing of the published package's bytecode is left: its folder is gone, or holds only
+        # the new package's files.
+        if published != self.package:
+            self.require_files([], [root_of(published)])
+        assert not self.foreign_bytecode(self.root, self.package), "Bytecode of the published version is left"
+        new_command = "/usr/bin/kira" if self.package == "kira-terminal" else "/usr/bin/kira-desktop"
+        seen = self.inside(new_command, "--version", user=True, quiet=True).strip()
+        assert seen.endswith(f" {VERSION}"), seen
         found = None
         if self.service:
-            new_command = "/usr/bin/kira" if self.package == "kira-terminal" else "/usr/bin/kira-desktop"
             found = self.find_chat(new_command, {"project_id": project["id"], "session_id": session["id"]})
             self.ownership(self.root)
             self.stop_service(new_command)
-        self.record(f"upgrade_from_published_kira_desktop_{old_version}", from_version=old_version,
-                    to_package=self.package, removed=upgrade["removed"], installed=installed, chat=found,
-                    profile_files=len(profile))
+        self.record(f"upgrade_from_published_{published.replace('-', '_')}_{old_version}", from_package=published,
+                    from_version=old_version, to_package=self.package, removed=upgrade["removed"],
+                    installed=installed, chat=found, profile_files=len(profile), stale_bytecode_as_root=stale,
+                    version_seen=seen)
 
     def finish(self) -> None:
         # The container names are unique to this run, so removing them is safe even
@@ -717,7 +814,7 @@ def main() -> int:
     parser.add_argument("--desktop-deb", type=Path,
                         help="With --edition terminal: the Desktop package of the same build, for the switches")
     parser.add_argument("--upgrade-from", type=Path,
-                        help="A published kira-desktop package to install first, with a profile")
+                        help="A published package (kira-desktop or kira-terminal) to install first, with a profile")
     parser.add_argument("--only-upgrade", action="store_true",
                         help="With --upgrade-from: check only the upgrade from that package")
     parser.add_argument("--without-service", action="store_true",

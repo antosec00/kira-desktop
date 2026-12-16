@@ -57,7 +57,8 @@ def build_inside(edition_name: str = "desktop") -> None:
     require_platform()
     noble = runpy.run_path(str(ROOT / "scripts/build_deb.py"))
     edition = noble["EDITIONS"][edition_name]
-    epoch = int(os.environ.get("SOURCE_DATE_EPOCH", "1791417600"))
+    # Given by build() outside the container: the built commit's time (scripts/build_deb.py).
+    epoch = noble["source_date_epoch"]()
     os.environ["SOURCE_DATE_EPOCH"] = str(epoch)
     build = Path("/build")
     output = Path("/dist")
@@ -91,6 +92,7 @@ def build_inside(edition_name: str = "desktop") -> None:
     shutil.rmtree(library / "bin", ignore_errors=True)
     for cache in library.rglob("__pycache__"):
         shutil.rmtree(cache)
+    noble["compile_bytecode"](library, edition.root)
     noble["place_application"](stage, edition, library, requirements)
     documentation = stage / edition.documentation
     installed = json.loads((documentation / "dependencies.json").read_text())
@@ -100,6 +102,7 @@ def build_inside(edition_name: str = "desktop") -> None:
     (documentation / "target.json").write_text(json.dumps(target, indent=2) + "\n")
     control = stage / "DEBIAN"
     control.mkdir()
+    noble["package_scripts"](stage, edition)
     size = sum(path.stat().st_size for path in stage.rglob("*") if path.is_file()) // 1024
     description = ("Python 3.14 and bundled Qt 6.11.3, Ubuntu 26.04 LTS target."
                    if edition.name == "desktop" else
@@ -135,8 +138,10 @@ def build_inside(edition_name: str = "desktop") -> None:
     print(f"Built {artifact}: {artifact_hash}", flush=True)
 
 
-def container_command(root: Path, image_id: str, edition: str = "desktop") -> list[str]:
+def container_command(root: Path, image_id: str, edition: str = "desktop", epoch: int | None = None) -> list[str]:
     """Keep the checkout read-only and restrict writable binds to this target."""
+    if epoch is None:
+        epoch = runpy.run_path(str(ROOT / "scripts/build_deb.py"))["source_date_epoch"]()
     return ["docker", "run", "--rm", "--cap-drop=ALL", "--security-opt=no-new-privileges",
             "--read-only", "--user", f"{os.getuid()}:{os.getgid()}",
             "--tmpfs", "/tmp:rw,mode=1777,size=1g",
@@ -145,6 +150,7 @@ def container_command(root: Path, image_id: str, edition: str = "desktop") -> li
             "--mount", f"type=bind,src={root / 'dist/resolute'},dst=/dist",
             "--env", "UV_CACHE_DIR=/build/uv-cache",
             "--env", f"KIRA_BUILDER_IMAGE_ID={image_id}",
+            "--env", f"SOURCE_DATE_EPOCH={epoch}",
             image_id, "/usr/bin/python3", "/workspace/packaging/resolute/build.py", "--inside",
             "--edition", edition]
 
@@ -166,7 +172,8 @@ def build(edition: str = "desktop") -> None:
         if (not image_id.startswith("sha256:") or len(image_id) != 71
                 or any(character not in "0123456789abcdef" for character in image_id[7:])):
             raise RuntimeError("Docker did not return a valid immutable builder image ID")
-    run(*container_command(ROOT, image_id, edition))
+    epoch = runpy.run_path(str(ROOT / "scripts/build_deb.py"))["source_date_epoch"]()
+    run(*container_command(ROOT, image_id, edition, epoch))
 
 
 if __name__ == "__main__":
