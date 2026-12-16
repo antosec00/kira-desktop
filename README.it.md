@@ -194,15 +194,28 @@ di togliere l'altra edizione. Per passare all'edizione completa:
 
 ```sh
 cd "$(mktemp -d)"
-wget https://github.com/antosec00/kira-desktop/releases/latest/download/kira-desktop_ubuntu24.04_amd64.deb
+wget https://github.com/antosec00/kira-desktop/releases/latest/download/kira-desktop_ubuntu24.04_amd64.deb \
+     https://github.com/antosec00/kira-desktop/releases/latest/download/SHA256SUMS \
+     https://github.com/antosec00/kira-desktop/releases/latest/download/SHA256SUMS.sig \
+     https://raw.githubusercontent.com/antosec00/kira-desktop/main/packaging/release-signing-key.pub.pem
+openssl pkeyutl -verify -pubin -inkey release-signing-key.pub.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install ./kira-desktop_ubuntu24.04_amd64.deb
 ```
 
-Qui senza `--no-remove`, che fermerebbe la sostituzione. Per tornare alla sola
-Kira Terminal installa il suo pacchetto allo stesso modo, poi togli le librerie
-grafiche che non servono più:
+`openssl` deve rispondere `Signature Verified Successfully` e `sha256sum` `OK`;
+altrimenti non installare nulla. Qui senza `--no-remove`, che fermerebbe la
+sostituzione. Per tornare alla sola Kira Terminal installa il suo pacchetto allo
+stesso modo, poi togli le librerie grafiche che non servono più:
 
 ```sh
+cd "$(mktemp -d)"
+wget https://github.com/antosec00/kira-desktop/releases/latest/download/kira-terminal_ubuntu24.04_amd64.deb \
+     https://github.com/antosec00/kira-desktop/releases/latest/download/SHA256SUMS \
+     https://github.com/antosec00/kira-desktop/releases/latest/download/SHA256SUMS.sig \
+     https://raw.githubusercontent.com/antosec00/kira-desktop/main/packaging/release-signing-key.pub.pem
+openssl pkeyutl -verify -pubin -inkey release-signing-key.pub.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install ./kira-terminal_ubuntu24.04_amd64.deb
 sudo apt autoremove
 ```

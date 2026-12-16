@@ -301,17 +301,36 @@ It depends only on Python 3, the system's base libraries (`libc6`, `libgcc-s1`,
 confines the agent's commands where Landlock is not available, and suggests
 `git`. It brings nothing graphical.
 
-**Moving to the complete edition.** Install Kira Desktop without `--no-remove`,
-which would stop the replacement: `apt` asks before it removes Kira Terminal
-alone.
+**Moving to the complete edition.** Download Kira Desktop, verify its signature and
+checksum, and install it without `--no-remove`, which would stop the replacement:
+`apt` asks before it removes Kira Terminal alone.
 
 ```sh
+cd "$(mktemp -d)"
+wget https://github.com/antosec00/kira-desktop/releases/latest/download/kira-desktop_ubuntu24.04_amd64.deb \
+     https://github.com/antosec00/kira-desktop/releases/latest/download/SHA256SUMS \
+     https://github.com/antosec00/kira-desktop/releases/latest/download/SHA256SUMS.sig \
+     https://raw.githubusercontent.com/antosec00/kira-desktop/main/packaging/release-signing-key.pub.pem
+openssl pkeyutl -verify -pubin -inkey release-signing-key.pub.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+sha256sum --check --ignore-missing SHA256SUMS
 sudo apt install ./kira-desktop_ubuntu24.04_amd64.deb
 ```
 
 **Going back to Kira Terminal alone.** Install `kira-terminal` the same way, then
 remove the graphical libraries that are no longer needed with
-`sudo apt autoremove`.
+`sudo apt autoremove`:
+
+```sh
+cd "$(mktemp -d)"
+wget https://github.com/antosec00/kira-desktop/releases/latest/download/kira-terminal_ubuntu24.04_amd64.deb \
+     https://github.com/antosec00/kira-desktop/releases/latest/download/SHA256SUMS \
+     https://github.com/antosec00/kira-desktop/releases/latest/download/SHA256SUMS.sig \
+     https://raw.githubusercontent.com/antosec00/kira-desktop/main/packaging/release-signing-key.pub.pem
+openssl pkeyutl -verify -pubin -inkey release-signing-key.pub.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig
+sha256sum --check --ignore-missing SHA256SUMS
+sudo apt install ./kira-terminal_ubuntu24.04_amd64.deb
+sudo apt autoremove
+```
 
 **Removing Kira Terminal.** `sudo apt remove kira-terminal` removes the program
 and the `/opt/kira-terminal` folder; your profile stays, as for Kira Desktop (see
