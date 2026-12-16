@@ -320,7 +320,7 @@ async def _stop_service(paths: Paths) -> str:
 
 def main(*, ask: Callable[[str], str] | None = None, paths: Paths | None = None,
          fetch: Callable[[], Json] | None = None,
-         prepare: Callable[[Json, str, Path, str], Path] | None = None,
+         prepare: Callable[[Json, str, Path, str], tuple[Path, str]] | None = None,
          run: Callable[[list[str]], int] | None = None,
          start_installer: Callable[[Path], int | None] | None = None,
          stop: Callable[[Paths], str] | None = None,
@@ -334,6 +334,10 @@ def main(*, ask: Callable[[str], str] | None = None, paths: Paths | None = None,
     """
     releases = _releases()
     paths = paths or Paths.from_env()
+    if updating.active(paths):
+        # One update at a time: another «kira update», or the window, is updating Kira now.
+        _say(updating.message(), error=True)
+        return 1
     kind, root = releases.install_kind()
     if kind == "source":
         _say(tr("Questa è una copia dei sorgenti di Kira ({folder}): aggiornala con git (git pull, poi uv sync).",
@@ -367,18 +371,18 @@ def main(*, ask: Callable[[str], str] | None = None, paths: Paths | None = None,
     _say(tr("Scarico il pacchetto e ne verifico la firma…"))
     cache = paths.data / "updates"
     try:
+        # The file, and the checksum the signature vouches for: what apt or the installer
+        # gets is checked against that one right before it runs.
         if prepare is not None:
-            package = prepare(release, version_id, cache, edition())
+            package, digest = prepare(release, version_id, cache, edition())
         else:
             with releases.http_client() as client:
-                package = releases.prepare_package(client, release, version_id, cache, edition())
+                package, digest = releases.prepare_package(client, release, version_id, cache, edition())
     except Exception as error:
         _say(_failure(error) if isinstance(error, releases.UpdateError)
              else tr("Download non riuscito: non installo nulla."), error=True)
         return 1
     _say(tr("Firma e impronta verificate: {path}", path=str(package)))
-    # What was verified: checked again right before apt or the installer runs.
-    digest = releases.file_sha256(package)
     if sys.platform == "win32":
         return _windows(package, digest, ask, paths, start_installer, stop)
     return _linux(package, digest, ask, paths, run, stop)
@@ -390,6 +394,8 @@ def _windows_open(paths: Paths) -> int:
 
 def _stop(paths: Paths, stop: Callable[[Paths], str] | None) -> str:
     """Mark the profile as updating, then stop the service; the mark goes if the stop is refused."""
+    if updating.active(paths):
+        return updating.message()  # another update started meanwhile: it keeps its mark
     updating.begin(paths)
     try:
         refused = stop(paths) if stop is not None else asyncio.run(_stop_service(paths))

@@ -9,6 +9,9 @@ window tries again by itself).
 The mark never stays behind: it names the process that holds it (its identifier and the
 moment the system started it), so it counts as gone once that process has ended, and it
 has a time limit of its own.
+
+One update at a time: an updater that finds the mark held does nothing, and an updater
+only ever clears its own mark (another one's stays until that one ends).
 """
 
 from __future__ import annotations
@@ -60,10 +63,20 @@ def begin(paths: Paths, pid: int | None = None) -> None:
     os.replace(temporary, path)
 
 
-def end(paths: Paths) -> None:
-    """The update has finished (or did not start): clients may start the service again."""
-    with contextlib.suppress(OSError):
-        _path(paths).unlink()
+def end(paths: Paths, pid: int | None = None) -> None:
+    """The update held by ``pid`` (this process by default) has finished, or did not start:
+    clients may start the service again. Another updater's mark is left alone."""
+    pid = os.getpid() if pid is None else int(pid)
+    record = _read(paths)
+    if record and record.get("pid") == pid:
+        _clear(paths, record)
+
+
+def _clear(paths: Paths, record: dict[str, Any]) -> None:
+    """Remove the mark, only if it is still ``record`` (not one written meanwhile)."""
+    if _read(paths) == record:
+        with contextlib.suppress(OSError):
+            _path(paths).unlink()
 
 
 def active(paths: Paths, *, now: float | None = None) -> bool:
@@ -74,10 +87,10 @@ def active(paths: Paths, *, now: float | None = None) -> bool:
     pid, started, at = record.get("pid"), record.get("started"), record.get("at")
     now = time.time() if now is None else now
     if type(pid) is not int or not isinstance(started, str) or not isinstance(at, (int, float)):
-        end(paths)
+        _clear(paths, record)
         return False
     if not 0 <= now - at < MAX_SECONDS or not started or process_started(pid) != started:
-        end(paths)
+        _clear(paths, record)  # its process has ended, or it is too old: nobody holds it
         return False
     return True
 

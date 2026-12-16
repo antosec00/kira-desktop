@@ -263,6 +263,10 @@ class Updates(QObject):
         if not self._workspace.connected:
             self._set(state="failed", message=tr("Attendi che il servizio sia collegato, poi riprova."))
             return
+        if updating.active(self._workspace.paths):
+            # One update at a time: a «kira update» (or another window) is updating Kira now.
+            self._set(state="failed", message=updating.message())
+            return
         self._generation += 1
         self._steps = {"backup": "running"}
         self._set(state="updating", message="")
@@ -281,10 +285,10 @@ class Updates(QObject):
             cache = self._workspace.paths.data / "updates"
 
             def work() -> tuple[Path, str]:
+                # The file and its signed checksum: checked again right before it is installed.
                 with releases.http_client() as client:
-                    package = releases.prepare_package(client, release, version_id, cache, edition())
-                # What was verified: checked again right before it is installed.
-                return package, releases.file_sha256(package)
+                    package, digest = releases.prepare_package(client, release, version_id, cache, edition())
+                return package, digest
             self._run("prepare", work)
         else:
             root = self._root
@@ -305,6 +309,10 @@ class Updates(QObject):
             return
         if isinstance(value, tuple):
             self._package, self._package_digest = value
+        if updating.active(self._workspace.paths):
+            # Another update started while this one was being prepared: it goes first.
+            self._fail("prepare", updating.message())
+            return
         self._steps.update(prepare="done", stop="running")
         self.changed.emit()
         # From here the service is meant to stop: it must not be restarted meanwhile, by this

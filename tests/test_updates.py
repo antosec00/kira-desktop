@@ -99,8 +99,10 @@ def test_a_signed_package_is_downloaded_privately(signer, tmp_path):
     with release_server(payload, *signed(signer, payload)) as client:
         release = latest_release(client)
         assert release["version"] == newer() and release["notes"] == "Novità sintetiche"
-        target = prepare_package(client, release, "24.04", tmp_path / "updates")
+        target, digest = prepare_package(client, release, "24.04", tmp_path / "updates")
     assert target.read_bytes() == payload and target.stat().st_mode & 0o777 == 0o600
+    # The checksum given back is the signed one (from SHA256SUMS), the one checked before installing.
+    assert digest == verified_checksums(*signed(signer, payload))[DEB] == hashlib.sha256(payload).hexdigest()
     assert target.name == f"kira-desktop_{newer()}_ubuntu24.04_amd64.deb"
 
 
@@ -328,8 +330,10 @@ def flow(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(releases_module, "ubuntu_version", lambda: "24.04")
     package = tmp_path / "kira.deb"
     package.write_bytes(b"deb")
+    signed_digest = hashlib.sha256(b"deb").hexdigest()
     monkeypatch.setattr(releases_module, "prepare_package",
-                        lambda client, release, version, cache, edition: (chosen.append(edition), package)[1])
+                        lambda client, release, version, cache, edition:
+                        (chosen.append(edition), releases_module.Prepared(package, signed_digest))[1])
     launched, exits = [], []
     monkeypatch.setattr(updates_module.QProcess, "startDetached",
                         lambda program, arguments, directory: (launched.append(program), (True, 1))[1])
@@ -535,3 +539,53 @@ def test_the_update_dialog_and_chip_load_cleanly(qapp, tmp_path, monkeypatch, qt
     assert not any("TypeError" in record.message or "ReferenceError" in record.message
                    or "Unable to assign" in record.message or "UpdateDialog" in record.message
                    for record in qtlog.records), [record.message for record in qtlog.records]
+
+
+# ------------------------------------------------------------- one update at a time, the window
+@pytest.fixture
+def other_updater():
+    """Another updater («kira update» in a terminal), as a process that is still running."""
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    yield process
+    process.kill()
+    process.wait(timeout=30)
+
+
+def test_the_window_does_not_update_while_kira_update_runs(flow, other_updater):
+    updates, requests, paths = flow["updates"], flow["requests"], flow["workspace"].paths
+    updates.check()
+    updating.begin(paths, other_updater.pid)
+    updates.install()
+    assert updates.state == "failed" and updates.message == "Kira si sta aggiornando: riprova tra poco."
+    assert requests == [] and flow["held"] == []  # no backup, nothing held or stopped
+    assert json.loads((paths.state / updating.FILE).read_text(encoding="utf-8"))["pid"] == other_updater.pid
+
+
+def test_an_update_that_starts_while_the_window_prepares_goes_first(flow, other_updater):
+    updates, requests, paths = flow["updates"], flow["requests"], flow["workspace"].paths
+    updates.check()
+    updates.install()
+    updating.begin(paths, other_updater.pid)  # «kira update» marked the profile during the backup
+    answer(requests, "database.backup", {"path": "/synthetic/backup.sqlite3"})
+    assert updates.state == "failed" and "si sta aggiornando" in updates.message
+    assert [name for name, _done, _failed in requests] == ["database.backup"]  # no service.shutdown
+    assert flow["held"] == [] and updating.active(paths)
+    assert json.loads((paths.state / updating.FILE).read_text(encoding="utf-8"))["pid"] == other_updater.pid
+    # The window's own end never clears it either.
+    updates._mark_updating(False)
+    assert updating.active(paths)
+
+
+def test_the_window_installs_only_a_file_that_still_matches_the_signed_checksum(flow, monkeypatch):
+    """The checksum checked before pkexec is the signed one, not one read again after the check."""
+    ran = []
+    monkeypatch.setattr(updates_module.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(updates_module.subprocess, "run", lambda command, **kwargs: ran.append(command))
+    flow["package"].write_bytes(b"something else")  # replaced right after its signature was checked
+    updates, requests = flow["updates"], flow["requests"]
+    updates.check()
+    updates.install()
+    answer(requests, "database.backup", {"path": "/synthetic/backup.sqlite3"})
+    answer(requests, "service.shutdown", {"stopping": True})
+    assert updates.state == "failed" and "è cambiato" in updates.message and ran == []
+    assert not updating.active(flow["workspace"].paths)

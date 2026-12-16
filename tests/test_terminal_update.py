@@ -572,3 +572,83 @@ def test_leaving_kira_terminal_never_waits_for_a_network_that_does_not_answer(te
         assert behind and all(thread.daemon for thread in behind)
     finally:
         release.set()
+
+
+# ------------------------------------------------------------------- one update at a time
+@pytest.fixture
+def other_updater():
+    """Another updater (a second «kira update», a window), as a process that is still running."""
+    import subprocess
+
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    yield process
+    process.kill()
+    process.wait(timeout=30)
+
+
+def test_an_updater_never_clears_another_updaters_mark(terminal, other_updater):
+    """The race of the check (A marks, B marks over it, A ends): B's mark stays until B ends."""
+    from kira.domain import updating
+
+    updating.begin(terminal)                       # A, this process
+    updating.begin(terminal, other_updater.pid)    # B, still updating
+    updating.end(terminal)                         # A has finished
+    assert updating.active(terminal), "A cleared the mark of B, which is still updating"
+    updating.end(terminal, other_updater.pid)      # B has finished
+    assert not updating.active(terminal) and not (terminal.state / updating.FILE).exists()
+
+
+def test_kira_update_does_nothing_while_another_update_runs(signer, terminal, monkeypatch, capsys, other_updater):
+    from kira.domain import updating
+
+    files = signed_files(signer, {"kira-terminal_ubuntu24.04_amd64.deb": b"package"})
+    updating.begin(terminal, other_updater.pid)
+    with ReleaseServer(files, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        assert update.main(ask=lambda question: pytest.fail("asked"), paths=terminal,
+                           run=lambda command: pytest.fail("ran"), stop=lambda paths: pytest.fail("stopped")) == 1
+    assert "Kira si sta aggiornando: riprova tra poco." in capsys.readouterr().err
+    assert server.requests == []  # nothing checked or downloaded
+    mark = json.loads((terminal.state / updating.FILE).read_text(encoding="utf-8"))
+    assert mark["pid"] == other_updater.pid and updating.active(terminal)
+
+
+def test_an_update_that_starts_during_the_question_goes_first(signer, terminal, monkeypatch, capsys, other_updater):
+    """Another updater marks the profile while this one waits for its «yes»: nothing is stopped."""
+    from kira.domain import updating
+
+    files = signed_files(signer, {"kira-terminal_ubuntu24.04_amd64.deb": b"package"})
+
+    def yes_while_another_starts(question):
+        updating.begin(terminal, other_updater.pid)
+        return "s"
+
+    with ReleaseServer(files, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        assert update.main(ask=yes_while_another_starts, paths=terminal, run=lambda command: pytest.fail("ran"),
+                           stop=lambda paths: pytest.fail("stopped")) == 1
+    assert "si sta aggiornando" in capsys.readouterr().err
+    mark = json.loads((terminal.state / updating.FILE).read_text(encoding="utf-8"))
+    assert mark["pid"] == other_updater.pid and updating.active(terminal)
+
+
+# ------------------------------------------------------------------- the signed checksum
+def test_apt_gets_the_file_only_if_it_still_matches_the_signed_checksum(terminal, monkeypatch, capsys):
+    """The checksum checked before apt is the signed one, not one read again after the check."""
+    from kira.domain import updating
+
+    package = terminal.data / "updates" / f"kira-terminal_{newer()}_ubuntu24.04_amd64.deb"
+    signed_digest = hashlib.sha256(b"package").hexdigest()
+
+    def prepared_then_swapped(release, version_id, cache, edition):
+        # Verified against the signature, then replaced before the caller reads it again.
+        package.parent.mkdir(parents=True, exist_ok=True)
+        package.write_bytes(b"something else")
+        return releases.Prepared(package, signed_digest)
+
+    with ReleaseServer({}, version=newer()) as server:
+        monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
+        assert update.main(ask=lambda question: "s", paths=terminal, prepare=prepared_then_swapped,
+                           run=lambda command: pytest.fail("ran"), stop=lambda paths: "") == 1
+    assert "è cambiato" in capsys.readouterr().err and not updating.active(terminal)
+

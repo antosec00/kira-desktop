@@ -23,7 +23,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
 from cryptography.exceptions import InvalidSignature
@@ -570,9 +570,19 @@ def release_asset(release: Json, version_id: str, edition: str = DESKTOP) -> str
                  if name in release.get("assets", {})), "")
 
 
+class Prepared(NamedTuple):
+    """A downloaded file and the checksum its signed SHA256SUMS gives for it."""
+
+    path: Path
+    digest: str
+
+
 def prepare_package(client: httpx.Client, release: Json, version_id: str, cache: Path,
-                    edition: str = DESKTOP) -> Path:
-    """Download this system's file of ``edition``; accept it only with a valid signature and checksum."""
+                    edition: str = DESKTOP) -> Prepared:
+    """Download this system's file of ``edition``; accept it only with a valid signature and checksum.
+
+    The signed checksum comes back with the file: :func:`still_verified` compares the file
+    with that one right before it is installed, never with a checksum read again later."""
     if not asset_names(version_id, edition, str(release.get("version") or "")):
         raise UpdateError(tr("Non c'è un pacchetto di Kira per questo sistema."))
     assets = release["assets"]
@@ -595,7 +605,7 @@ def prepare_package(client: httpx.Client, release: Json, version_id: str, cache:
     if file_sha256(target) != expected:
         target.unlink(missing_ok=True)
         raise UpdateError(tr("L'impronta del pacchetto scaricato non corrisponde: non installo nulla."))
-    return target
+    return Prepared(target, expected)
 
 
 def windows_installer_command(package: Path, pid: int) -> list[str]:
