@@ -37,11 +37,9 @@ from kira.service.image_edit import (
     MAX_STROKES,
     PREPARED_KINDS,
     RATIO_TOLERANCE,
-    dilate,
     model_scale,
-    render_mask,
-    tinted,
 )
+from kira.service.image_edit_paint import dilate, render_mask, tinted
 from kira.service.image_attachments import byte_target as image_byte_target
 from kira.service.image_edit import strokes as checked_strokes
 from kira.ui import model_catalog

@@ -34,6 +34,8 @@ dependencies = [
     "markdown-it-py==4.0.0",
     "pydantic==2.12.5",
     "PyJWT[crypto]==2.15.1",
+    # Attachments and pictures in both editions, without Qt.
+    "Pillow==13.0.0",
     "playwright==1.65.3",
     # Kira Terminal (kira.terminal) only; the window never imports them.
     "prompt-toolkit==3.0.53",

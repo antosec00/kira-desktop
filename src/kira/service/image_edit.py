@@ -21,25 +21,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from PySide6.QtCore import QPointF, QRect, Qt
-from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
-
 from kira.domain.contracts import Json, KiraError
+from kira.domain.edition import DESKTOP_ONLY, DESKTOP_ONLY_CODE, window_available
 from kira.domain.image_edit import ASPECT_RATIOS, MASK_TOOLS, RECOMPOSED_TOOLS, TOOLS, ratio_value
 from kira.service.image_attachments import MAX_IMAGE_BYTES, _decode, _png
 
 if TYPE_CHECKING:
-    from kira.service.server import Service
+    from types import ModuleType
 
-#: The highlighted copy sent to the model: the zone tinted magenta at 40% and a 4 px magenta
-#: contour, the recipe proven by the paid probe of the editor's tools. Magenta is almost never
-#: in a picture, so the model tells the zone apart even when the object has the interface's
-#: own selection colour. On screen the selection keeps the interface's colours.
-HIGHLIGHT_FILL = QColor(255, 0, 200, 102)
-HIGHLIGHT_LINE = QColor(255, 0, 200)
-HIGHLIGHT_LINE_PX = 4
-#: The empty sides of a format canvas.
-CANVAS_FILL = QColor(128, 128, 128)
+    from kira.service.server import Service
 #: The longest side of what the model receives: a format canvas, and the reduced copy of a
 #: large photo (with its selection). Kira Cloud's models return about 1K pictures; a phone's
 #: photo is several times larger, and its extra pixels would only cost and fill the 8 MiB.
@@ -73,12 +63,39 @@ PREPARED_KINDS = frozenset({"mask", "highlight", "canvas", "reduced"})
 #: it, or a photo still in the composer (saved in the private cache, sent nowhere yet).
 GENERATED, PHOTO, DRAFT = "generated", "photo", "draft"
 
-_ARGB = QImage.Format.Format_ARGB32_Premultiplied
 _Stroke = tuple[bool, float, list[tuple[float, float]]]
+
+
+#: What the drawing module (Qt) provides; reached here only when it is used.
+_PAINTED = frozenset({
+    "HIGHLIGHT_FILL", "HIGHLIGHT_LINE", "HIGHLIGHT_LINE_PX", "CANVAS_FILL", "model_copy", "render_mask",
+    "covered", "mask_png", "mask_from_png", "dilate", "erode", "tinted", "highlight", "format_canvas",
+    "mean_difference", "recompose_zone", "recompose_canvas", "from_pillow", "to_pillow"})
 
 
 def _invalid(message: str, code: str = "INVALID_ARGUMENT") -> KiraError:
     return KiraError(code, message)
+
+
+def painting() -> ModuleType:
+    """The drawing module, with Qt: only the window's picture editor needs it.
+
+    Kira Terminal alone has no Qt: an edit is refused there with the window's own reason.
+    """
+    if not window_available():
+        raise KiraError(DESKTOP_ONLY_CODE, DESKTOP_ONLY)
+    from kira.service import image_edit_paint
+
+    return image_edit_paint
+
+
+def __getattr__(name: str) -> Any:
+    # The drawing functions keep their old names here; Qt loads the first time one is used.
+    if name in _PAINTED:
+        from kira.service import image_edit_paint
+
+        return getattr(image_edit_paint, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _identity(value: object, label: str) -> str:
@@ -95,24 +112,11 @@ def _number(value: object) -> bool:
             and math.isfinite(float(value)))
 
 
-# ---------------------------------------------------------------------------------- drawing
+# ---------------------------------------------------------------------------------- shapes
 def model_scale(width: int, height: int) -> float:
     """How much a picture is reduced before it goes to the model (1.0: sent as it is)."""
     longest = max(width, height)
     return MODEL_SIDE / longest if longest > MODEL_SIDE else 1.0
-
-
-def model_copy(image: QImage, side: int = MODEL_SIDE) -> QImage:
-    """The picture with its longest side at most ``side`` (the same picture when smaller)."""
-    longest = max(image.width(), image.height())
-    if longest <= side:
-        return image
-    scale = side / longest
-    out = image.scaled(max(1, round(image.width() * scale)), max(1, round(image.height() * scale)),
-                       Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation)
-    if out.isNull():
-        raise _invalid("The picture could not be reduced within local memory limits", "INVALID_ATTACHMENT")
-    return out
 
 
 def scaled_strokes(drawn: list[_Stroke], scale: float) -> list[_Stroke]:
@@ -121,22 +125,6 @@ def scaled_strokes(drawn: list[_Stroke], scale: float) -> list[_Stroke]:
         return drawn
     return [(erase, max(1.0, size * scale), [(x * scale, y * scale) for x, y in points])
             for erase, size, points in drawn]
-
-
-def _blank(width: int, height: int) -> QImage:
-    image = QImage(width, height, _ARGB)
-    if image.isNull():
-        raise _invalid("The picture could not be prepared within local memory limits",
-                       "INVALID_ATTACHMENT")
-    image.fill(Qt.GlobalColor.transparent)
-    return image
-
-
-def _rows(image: QImage) -> list[bytes]:
-    """The bytes of each row of an image, without the padding at the end of a row."""
-    data = bytes(cast(memoryview, image.constBits()))
-    step, width = image.bytesPerLine(), image.width() * image.depth() // 8
-    return [data[row * step:row * step + width] for row in range(image.height())]
 
 
 def strokes(value: object, width: int, height: int) -> list[_Stroke]:
@@ -171,111 +159,6 @@ def strokes(value: object, width: int, height: int) -> list[_Stroke]:
     return parsed
 
 
-def render_mask(width: int, height: int, drawn: list[_Stroke]) -> QImage:
-    """The selected zone as alpha: brush strokes add to it, eraser strokes remove from it."""
-    mask = _blank(width, height)
-    painter = QPainter(mask)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    white = QColor(255, 255, 255)
-    for erase, size, points in drawn:
-        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear if erase
-                                   else QPainter.CompositionMode.CompositionMode_SourceOver)
-        if len(points) == 1:
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(white)
-            painter.drawEllipse(QPointF(*points[0]), size / 2, size / 2)
-            continue
-        painter.setPen(QPen(white, size, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
-                            Qt.PenJoinStyle.RoundJoin))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        path = QPainterPath(QPointF(*points[0]))
-        for x, y in points[1:]:
-            path.lineTo(x, y)
-        painter.drawPath(path)
-    painter.end()
-    return mask
-
-
-def covered(mask: QImage) -> bool:
-    """Whether a mask selects anything at all."""
-    alpha = mask.convertToFormat(QImage.Format.Format_Alpha8)
-    return any(row.count(0) != len(row) for row in _rows(alpha))
-
-
-def mask_png(mask: QImage) -> QImage:
-    """The mask as it is kept: white zone on black, like the probe's."""
-    gray = mask.convertToFormat(QImage.Format.Format_Alpha8)
-    if not gray.reinterpretAsFormat(QImage.Format.Format_Grayscale8):
-        raise _invalid("The selection could not be prepared", "INVALID_ATTACHMENT")
-    return gray
-
-
-def mask_from_png(image: QImage, width: int, height: int) -> QImage:
-    """A kept mask back as alpha, at the source's size."""
-    gray = image.convertToFormat(QImage.Format.Format_Grayscale8)
-    if (gray.width(), gray.height()) != (width, height):
-        gray = gray.scaled(width, height, Qt.AspectRatioMode.IgnoreAspectRatio,
-                           Qt.TransformationMode.SmoothTransformation)
-    gray = gray.copy()
-    if not gray.reinterpretAsFormat(QImage.Format.Format_Alpha8):
-        raise _invalid("The saved selection could not be read", "INVALID_ATTACHMENT")
-    return gray.convertToFormat(_ARGB)
-
-
-def dilate(mask: QImage, radius: int) -> QImage:
-    """The zone grown by ``radius`` pixels in every direction."""
-    out = _blank(mask.width(), mask.height())
-    painter = QPainter(out)
-    for dy in range(-radius, radius + 1):
-        for dx in range(-radius, radius + 1):
-            if dx * dx + dy * dy <= radius * radius + radius:
-                painter.drawImage(dx, dy, mask)
-    painter.end()
-    return out
-
-
-def _inverted(mask: QImage) -> QImage:
-    out = _blank(mask.width(), mask.height())
-    out.fill(QColor(255, 255, 255))
-    painter = QPainter(out)
-    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
-    painter.drawImage(0, 0, mask)
-    painter.end()
-    return out
-
-
-def erode(mask: QImage, radius: int) -> QImage:
-    """The zone shrunk by ``radius`` pixels."""
-    return _inverted(dilate(_inverted(mask), radius))
-
-
-def tinted(mask: QImage, color: QColor) -> QImage:
-    """``color`` wherever the mask is, with the mask's coverage."""
-    out = _blank(mask.width(), mask.height())
-    painter = QPainter(out)
-    painter.drawImage(0, 0, mask)
-    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
-    painter.fillRect(out.rect(), color)
-    painter.end()
-    return out
-
-
-def highlight(source: QImage, mask: QImage) -> QImage:
-    """The source with the zone tinted and outlined in magenta, as the model receives it."""
-    half = HIGHLIGHT_LINE_PX // 2
-    ring = dilate(mask, half)
-    painter = QPainter(ring)
-    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOut)
-    painter.drawImage(0, 0, erode(mask, half))
-    painter.end()
-    out = source.convertToFormat(_ARGB)
-    painter = QPainter(out)
-    painter.drawImage(0, 0, tinted(mask, HIGHLIGHT_FILL))
-    painter.drawImage(0, 0, tinted(ring, HIGHLIGHT_LINE))
-    painter.end()
-    return out
-
-
 def canvas_geometry(width: int, height: int, ratio: str, side: int = MAX_CANVAS_SIDE) -> Json:
     """Size of the enlarged canvas, at most ``side`` long, and where the source sits in it (centred)."""
     if ratio not in ASPECT_RATIOS:
@@ -293,169 +176,6 @@ def canvas_geometry(width: int, height: int, ratio: str, side: int = MAX_CANVAS_
     return {"size": [canvas_width, canvas_height],
             "box": [math.floor((canvas_width - box_width) / 2 + 0.5),
                     math.floor((canvas_height - box_height) / 2 + 0.5), box_width, box_height]}
-
-
-def format_canvas(source: QImage, geometry: Json) -> QImage:
-    """The source centred on the canvas of the new format; the sides neutral grey."""
-    (width, height), (x, y, box_width, box_height) = geometry["size"], geometry["box"]
-    canvas = QImage(width, height, _ARGB)
-    if canvas.isNull():
-        raise _invalid("The canvas could not be prepared within local memory limits",
-                       "INVALID_ATTACHMENT")
-    canvas.fill(CANVAS_FILL)
-    painter = QPainter(canvas)
-    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    painter.drawImage(QRect(x, y, box_width, box_height), source)
-    painter.end()
-    return canvas
-
-
-# ------------------------------------------------------------------------------ recomposing
-def _same_ratio(image: QImage, width: int, height: int) -> bool:
-    return abs((image.width() / image.height()) / (width / height) - 1) <= RATIO_TOLERANCE
-
-
-def _sample_size(width: int, height: int) -> tuple[int, int]:
-    scale = min(1.0, SAMPLE_SIDE / max(width, height))
-    return max(1, round(width * scale)), max(1, round(height * scale))
-
-
-def _scaled(image: QImage, width: int, height: int) -> QImage:
-    if (image.width(), image.height()) == (width, height):
-        return image
-    return image.scaled(width, height, Qt.AspectRatioMode.IgnoreAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation)
-
-
-def mean_difference(first: QImage, second: QImage, zone: QImage | None = None) -> float | None:
-    """Mean difference (0-255) of the colours, measured on reduced copies.
-
-    With ``zone``, pixels in it or within the blended edge around it are left out; None when
-    nothing is left to compare.
-    """
-    width, height = _sample_size(first.width(), first.height())
-    a = _rows(_scaled(first, width, height).convertToFormat(QImage.Format.Format_RGB888))
-    b = _rows(_scaled(second, width, height).convertToFormat(QImage.Format.Format_RGB888))
-    skip: list[bytes] | None = None
-    if zone is not None:
-        margin = math.ceil(OUTSIDE_MARGIN_PX * width / first.width()) + 1
-        skip = _rows(dilate(_scaled(zone, width, height), margin)
-                     .convertToFormat(QImage.Format.Format_Alpha8))
-    total = count = 0
-    for y in range(height):
-        row_a, row_b = a[y], b[y]
-        row_skip = skip[y] if skip is not None else None
-        for x in range(width):
-            if row_skip is not None and row_skip[x]:
-                continue
-            i = 3 * x
-            total += (abs(row_a[i] - row_b[i]) + abs(row_a[i + 1] - row_b[i + 1])
-                      + abs(row_a[i + 2] - row_b[i + 2]))
-            count += 1
-    return total / count / 3 if count else None
-
-
-def _feather(mask: QImage) -> QImage:
-    """The zone, fully covered, fading to nothing a few pixels outside it."""
-    width, height = mask.width(), mask.height()
-    small = _scaled(mask, max(1, math.ceil(width / ZONE_FEATHER_PX)), max(1, math.ceil(height / ZONE_FEATHER_PX)))
-    blurred = _scaled(small, width, height).convertToFormat(_ARGB)
-    out = _blank(width, height)
-    painter = QPainter(out)
-    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
-    painter.drawImage(0, 0, blurred)
-    painter.drawImage(0, 0, blurred)
-    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
-    painter.drawImage(0, 0, mask)
-    painter.end()
-    return out
-
-
-def _masked(image: QImage, alpha: QImage) -> QImage:
-    out = image.convertToFormat(_ARGB)
-    painter = QPainter(out)
-    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
-    painter.drawImage(0, 0, alpha)
-    painter.end()
-    return out
-
-
-def _not_compared(source: QImage, zone: QImage | None) -> QImage | None:
-    """What a framing check leaves out: the zone, and where the source is transparent.
-
-    A model returns an opaque picture; what it paints where the source is see-through says
-    nothing about the framing.
-    """
-    if not source.hasAlphaChannel():
-        return zone
-    clear = _inverted(source.convertToFormat(_ARGB))
-    if zone is None:
-        return clear
-    painter = QPainter(clear)
-    painter.drawImage(0, 0, zone)
-    painter.end()
-    return clear
-
-
-def recompose_zone(source: QImage, answer: QImage, mask: QImage) -> tuple[QImage, str]:
-    """Select and erase: the answer inside the zone, the source's own pixels outside it.
-
-    When the answer has another format, or the scene outside the zone moved, the model
-    changed the framing: its picture is kept as it is.
-    """
-    width, height = source.width(), source.height()
-    if not _same_ratio(answer, width, height):
-        return answer, MODEL_IMAGE
-    fitted = _scaled(answer, width, height)
-    difference = mean_difference(source, fitted, _not_compared(source, mask))
-    if difference is not None and difference > FRAMING_LIMIT:
-        return answer, MODEL_IMAGE
-    out = source.convertToFormat(_ARGB)
-    painter = QPainter(out)
-    painter.drawImage(0, 0, _masked(fitted, _feather(mask)))
-    painter.end()
-    return out, RECOMPOSED
-
-
-def _edges(width: int, height: int, sides: tuple[bool, bool, bool, bool]) -> QImage:
-    """Opaque, fading out over a few pixels on the given sides (left, top, right, bottom)."""
-    out = _blank(width, height)
-    out.fill(QColor(255, 255, 255))
-    painter = QPainter(out)
-    painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationIn)
-    band = max(1, min(EDGE_FEATHER_PX, width // 4, height // 4))
-    left, top, right, bottom = sides
-    for enabled, start, end, rect in (
-            (left, (0, 0), (band, 0), QRect(0, 0, band, height)),
-            (right, (width, 0), (width - band, 0), QRect(width - band, 0, band, height)),
-            (top, (0, 0), (0, band), QRect(0, 0, width, band)),
-            (bottom, (0, height), (0, height - band), QRect(0, height - band, width, band))):
-        if not enabled:
-            continue
-        gradient = QLinearGradient(*start, *end)
-        gradient.setColorAt(0, QColor(255, 255, 255, 0))
-        gradient.setColorAt(1, QColor(255, 255, 255, 255))
-        painter.fillRect(rect, gradient)
-    painter.end()
-    return out
-
-
-def recompose_canvas(source: QImage, answer: QImage, geometry: Json) -> tuple[QImage, str]:
-    """Format: the model's new sides, the source's own pixels in the centre."""
-    (width, height), (x, y, box_width, box_height) = geometry["size"], geometry["box"]
-    if not _same_ratio(answer, width, height):
-        return answer, MODEL_IMAGE
-    fitted = _scaled(answer, width, height)
-    placed = _scaled(source, box_width, box_height)
-    difference = mean_difference(placed, fitted.copy(x, y, box_width, box_height), _not_compared(placed, None))
-    if difference is not None and difference > FRAMING_LIMIT:
-        return answer, MODEL_IMAGE
-    sides = (x > 0, y > 0, x + box_width < width, y + box_height < height)
-    out = fitted.convertToFormat(_ARGB)
-    painter = QPainter(out)
-    painter.drawImage(x, y, _masked(placed, _edges(box_width, box_height, sides)))
-    painter.end()
-    return out, RECOMPOSED
 
 
 # ---------------------------------------------------------------------------------- service
@@ -541,6 +261,7 @@ class ImageEdits:
         unknown = set(params) - {"session_id", "source", "tool", "strokes", "ratio"}
         if unknown:
             raise _invalid(f"Unknown parameter: {sorted(unknown)[0]}")
+        painting()  # the picture editor is the window's
         session_id = params.get("session_id")
         if not isinstance(session_id, str) or not 0 < len(session_id) <= 128:
             raise _invalid("session_id must be a chat identifier")
@@ -595,8 +316,9 @@ class ImageEdits:
         A picture larger than MODEL_SIDE goes to the model reduced. A very detailed one is
         reduced further until the edit's pictures fit within 8 MiB each and EDIT_BYTES together.
         """
+        paint = painting()
         images = self.service.image_inputs.images
-        picture = _decode(images.read_png(source))
+        picture = paint.from_pillow(_decode(images.read_png(source)))
         stem = Path(str(source.get("name") or "image.png")).stem[:80] or "image"
         width, height = picture.width(), picture.height()
         longest = max(width, height)
@@ -604,27 +326,27 @@ class ImageEdits:
             # The canvas holds the source reduced inside it: it is never larger than MODEL_SIDE.
             for side in MODEL_SIDES:
                 geometry = canvas_geometry(width, height, ratio, side)
-                canvas = _png(format_canvas(picture, geometry))
+                canvas = _png(paint.to_pillow(paint.format_canvas(picture, geometry)))
                 if len(canvas[0]) <= MAX_IMAGE_BYTES:
                     return {"geometry": geometry,
                             "canvas": images.store_image(canvas, f"{stem}-{ratio.replace(':', 'x')}.png")}
             raise _invalid("The picture is too detailed to be sent; choose a smaller one", "INVALID_ATTACHMENT")
         sides = ([0] if longest <= MODEL_SIDE else []) + [side for side in MODEL_SIDES if side < longest]
         for side in sides:
-            sent = model_copy(picture, side) if side else picture
+            sent = paint.model_copy(picture, side) if side else picture
             encoded: dict[str, tuple[bytes, int, int]] = {}
             weight = int(source["bytes"])
             if side:
-                encoded["reduced"] = _png(sent)
+                encoded["reduced"] = _png(paint.to_pillow(sent))
                 weight = len(encoded["reduced"][0])
             if tool in MASK_TOOLS:
                 # The selection is drawn at the size the model receives; recomposing brings it
                 # back to the source's size.
-                mask = render_mask(sent.width(), sent.height(), scaled_strokes(drawn, sent.width() / width))
-                if not covered(mask):
+                mask = paint.render_mask(sent.width(), sent.height(), scaled_strokes(drawn, sent.width() / width))
+                if not paint.covered(mask):
                     raise _invalid("Select a zone with the brush before sending")
-                encoded["mask"] = _png(mask_png(mask))
-                encoded["highlight"] = _png(highlight(sent, mask))
+                encoded["mask"] = _png(paint.to_pillow(paint.mask_png(mask)))
+                encoded["highlight"] = _png(paint.to_pillow(paint.highlight(sent, mask)))
                 weight += len(encoded["highlight"][0])
             if weight <= EDIT_BYTES and all(len(data) <= MAX_IMAGE_BYTES for data, _, _ in encoded.values()):
                 names = {"reduced": f"{stem}-{sent.width()}px.png", "mask": f"{stem}-mask.png",
@@ -637,6 +359,7 @@ class ImageEdits:
         """The edit carried by ``run.start``, normalized; None for an ordinary message."""
         if value is None:
             return None
+        painting()  # an edit's pictures come from the window's editor
         allowed = {"tool", "source", "mask", "highlight", "canvas", "ratio", "reduced", "note"}
         if not isinstance(value, dict) or set(value) - allowed:
             raise _invalid("image_edit has unknown fields")
@@ -734,19 +457,22 @@ class ImageEdits:
         """The picture to keep for an edit's answer, and how it was made (worker thread)."""
         images = self.service.image_inputs.images
         try:
-            answer = _decode(data)
-            source = _decode(images.read_png(inputs["source"]))
+            # Without the window's libraries the model's picture stays as it is.
+            paint = painting()
+            answer = paint.from_pillow(_decode(data))
+            source = paint.from_pillow(_decode(images.read_png(inputs["source"])))
             if inputs["tool"] in MASK_TOOLS:
-                mask = mask_from_png(_decode(images.read_png(inputs["mask"])), source.width(), source.height())
-                picture, outcome = recompose_zone(source, answer, mask)
+                mask = paint.mask_from_png(paint.from_pillow(_decode(images.read_png(inputs["mask"]))),
+                                           source.width(), source.height())
+                picture, outcome = paint.recompose_zone(source, answer, mask)
             else:
-                picture, outcome = recompose_canvas(source, answer, inputs["geometry"])
+                picture, outcome = paint.recompose_canvas(source, answer, inputs["geometry"])
         except KiraError:
             # The source or the mask is no longer readable: the model's picture stays as it is.
             return data, MODEL_IMAGE
         if outcome != RECOMPOSED:
             return data, outcome
-        return _png(picture)[0], outcome
+        return _png(paint.to_pillow(picture))[0], outcome
 
     # versions -----------------------------------------------------------------------------
     def versions(self, params: Json) -> Json:

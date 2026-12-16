@@ -1,5 +1,8 @@
 """Explicit, bounded local image imports; only immutable PNG bytes reach providers.
 
+Pictures are decoded and encoded with Pillow, in the window and in Kira Terminal alike:
+the service never needs Qt for them.
+
 Importing prepares a private preview and does not perform any network operation.
 The service owns attachment metadata and durable run links; this module never
 stores data URLs or source paths in SQLite, events, or sidecar files.
@@ -9,15 +12,16 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import os
 import stat
+import struct
+import warnings
 import zlib
 from pathlib import Path
-from typing import cast
 from uuid import UUID, uuid4
 
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QSize, Qt
-from PySide6.QtGui import QColorSpace, QImage, QImageReader
+from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
 
 from kira.domain.contracts import Json, KiraError
 
@@ -40,7 +44,11 @@ FIT_SIDES = (4096, 3072, 2560, 2048, 1536, 1024, 768, 512)
 #: Below this many pixels a picture is encoded at once; above, a few tiles estimate it first.
 ESTIMATE_PIXELS = 2_000_000
 SUPPORTED_FORMATS = frozenset({b"png", b"jpeg", b"webp", b"gif"})
-#: Brands of the HEIF container (HEIC photos of iPhones), which Qt cannot read here.
+#: The only decoders Pillow may use here; a JPEG with extra pictures (MPF) opens as MPO.
+PILLOW_FORMATS = ("PNG", "JPEG", "WEBP", "GIF")
+FORMAT_NAMES = {"PNG": b"png", "JPEG": b"jpeg", "MPO": b"jpeg", "WEBP": b"webp", "GIF": b"gif"}
+ORIENTATION_TAG = 0x0112
+#: Brands of the HEIF container (HEIC photos of iPhones), which Kira cannot read here.
 HEIF_BRANDS = frozenset({b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"hevm", b"hevs",
                          b"mif1", b"msf1"})
 
@@ -57,6 +65,11 @@ UNDECODABLE = "The image could not be decoded; attach a complete supported image
 TOO_DETAILED = "The image cannot be reduced within its byte limit"
 CHANGED = "The image changed while being read; attach it again"
 UNREADABLE = "The image cannot be opened or saved as a private regular file"
+
+_SRGB = ImageCms.createProfile("sRGB")
+# Pillow refuses a picture larger than twice this before reading its pixels; Kira's own limits
+# (MAX_PIXELS, MAX_PHOTO_PIXELS) are checked first and are lower.
+Image.MAX_IMAGE_PIXELS = MAX_PHOTO_PIXELS
 
 
 def _error(message: str) -> KiraError:
@@ -145,95 +158,187 @@ def _heif(raw: bytes) -> bool:
     return bool(brands & HEIF_BRANDS) and b"avif" not in brands and b"avis" not in brands
 
 
-def _read(raw: bytes, *, photo: bool = False) -> tuple[QImage, int, int]:
+def _format(raw: bytes) -> bytes:
+    """The format the first bytes name (b"" for any other), before any decoder reads the file."""
+    if raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        return b"png"
+    if raw.startswith(b"\xff\xd8\xff"):
+        return b"jpeg"
+    if raw[:6] in {b"GIF87a", b"GIF89a"}:
+        return b"gif"
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+        return b"webp"
+    return b""
+
+
+def _orientation(image: Image.Image) -> int:
+    """The EXIF orientation of a picture (1: as stored), whatever container carries it."""
+    try:
+        value = image.getexif().get(ORIENTATION_TAG, 1)
+    except (OSError, ValueError, SyntaxError, struct.error, TypeError):
+        return 1
+    return value if type(value) is int and 1 <= value <= 8 else 1
+
+
+def _eight_bits(image: Image.Image) -> Image.Image:
+    """16-bit grey (PNG) as 8-bit grey: the levels scaled, never clipped to white."""
+    if image.mode not in {"I", "I;16", "I;16B", "I;16L", "I;16N"}:
+        return image
+    alpha = image.convert("RGBA").getchannel("A") if "transparency" in image.info else None
+    grey = image.convert("I").point(lambda value: value * (1 / 256)).convert("L")
+    if alpha is not None:
+        grey = grey.convert("LA")
+        grey.putalpha(alpha)
+    if "icc_profile" in image.info:
+        grey.info["icc_profile"] = image.info["icc_profile"]
+    return grey
+
+
+def _to_srgb(image: Image.Image) -> Image.Image:
+    """The pixels in sRGB, RGB or RGBA: an embedded colour profile is applied, as Qt applied it.
+
+    A profile that cannot be read, or that does not fit the pixels, is left out: the pixels
+    are then taken as sRGB, like a picture that carries no profile.
+    """
+    image = _eight_bits(image)
+    profile = image.info.get("icc_profile")
+    alpha: Image.Image | None = None
+    if image.mode in {"RGBA", "LA", "PA"}:
+        alpha = image.getchannel("A")
+    elif "transparency" in image.info:
+        alpha = image.convert("RGBA").getchannel("A")
+    converted: Image.Image | None = None
+    if isinstance(profile, bytes) and profile:
+        try:
+            source = ImageCms.ImageCmsProfile(io.BytesIO(profile))
+            space = str(source.profile.xcolor_space).strip()
+            grey = image.mode in {"1", "L", "LA"}
+            mode = {"RGB": "RGB", "GRAY": "L", "CMYK": "CMYK"}.get(space)
+            fits = (mode == "CMYK" and image.mode == "CMYK" or mode == "L" and grey
+                    or mode == "RGB" and image.mode != "CMYK")
+            if mode is not None and fits:
+                pixels = image if image.mode == mode else image.convert(mode)
+                converted = ImageCms.profileToProfile(pixels, source, _SRGB, outputMode="RGB")
+        except (ImageCms.PyCMSError, OSError, ValueError, TypeError):
+            converted = None
+    if converted is None:
+        converted = image.convert("RGB")
+    if alpha is not None:
+        converted = converted.convert("RGBA")
+        converted.putalpha(alpha)
+    return converted
+
+
+def _read(raw: bytes, *, photo: bool = False) -> tuple[Image.Image, int, int]:
     """Decode one complete still image into sRGB pixels, refusing anything else.
 
     Returns the pixels and the size of the image as it is seen (orientation applied). With
     ``photo`` a JPEG beyond MAX_PIXELS is decoded already reduced by a power of two, so the
     pixels are smaller than that size; without it, such an image is refused.
     """
-    source = QBuffer()
-    source.setData(QByteArray(raw))
-    source.open(QIODevice.OpenModeFlag.ReadOnly)
-    reader = QImageReader(source)
-    reader.setDecideFormatFromContent(True)
-    reader.setAutoTransform(True)
-    format_ = bytes(reader.format().data()).lower()
+    format_ = _format(raw)
     if format_ not in SUPPORTED_FORMATS:
         raise _error(HEIF_PHOTO if _heif(raw) else NOT_AN_IMAGE)
     _check_container(raw, format_)
-    # The size as seen: the reader applies the orientation to it, and to a scaled size.
-    size = reader.size()
-    width, height = size.width(), size.height()
-    if width <= 0 or height <= 0:
-        raise _error(UNDECODABLE)
-    if width * height > MAX_PIXELS:
-        if not photo:
-            raise _error("The image has invalid dimensions or exceeds 32 million pixels")
-        if format_ != b"jpeg":
-            raise _error(WHOLE_PIXELS)
-        if width * height > MAX_PHOTO_PIXELS:
-            raise _error(TOO_MANY_PIXELS)
-        # The JPEG decoder scales by 1/2, 1/4 or 1/8 while it reads: no full-size buffer.
-        step = next(step for step in (2, 4, 8) if -(-width // step) * -(-height // step) <= MAX_PIXELS)
-        reader.setScaledSize(QSize(-(-width // step), -(-height // step)))
-    if reader.imageCount() > 1:
-        raise _error(ANIMATED)
-    decoded = reader.read()
-    if decoded.isNull():
-        raise _error(UNDECODABLE)
-    if reader.supportsAnimation() and reader.canRead():
-        raise _error(ANIMATED)
-    if decoded.width() <= 0 or decoded.height() <= 0 or decoded.width() * decoded.height() > MAX_PIXELS:
-        raise _error("The decoded image exceeds the pixel limit")
-    if decoded.colorSpace().isValid():
-        decoded = decoded.convertedToColorSpace(QColorSpace.NamedColorSpace.SRgb)
-    if width != height and (width > height) != (decoded.width() > decoded.height()):
+    with warnings.catch_warnings():
+        # Kira's own limits below decide; Pillow's warning about large pictures is not a refusal.
+        warnings.simplefilter("ignore", Image.DecompressionBombWarning)
+        try:
+            image = Image.open(io.BytesIO(raw), formats=PILLOW_FORMATS)
+        except Image.DecompressionBombError as exc:
+            raise _error(TOO_MANY_PIXELS) from exc
+        except (UnidentifiedImageError, OSError, ValueError, SyntaxError, struct.error, EOFError,
+                TypeError) as exc:
+            raise _error(UNDECODABLE) from exc
+        if FORMAT_NAMES.get(str(image.format or "")) != format_:
+            image.close()
+            raise _error(UNDECODABLE)
+        # The size as seen: a quarter turn of the EXIF orientation swaps the sides.
+        stored_width, stored_height = image.size
+        turned = _orientation(image) in {5, 6, 7, 8}
+        width, height = (stored_height, stored_width) if turned else (stored_width, stored_height)
+        if width <= 0 or height <= 0:
+            raise _error(UNDECODABLE)
+        if width * height > MAX_PIXELS:
+            if not photo:
+                raise _error("The image has invalid dimensions or exceeds 32 million pixels")
+            if format_ != b"jpeg":
+                raise _error(WHOLE_PIXELS)
+            if width * height > MAX_PHOTO_PIXELS:
+                raise _error(TOO_MANY_PIXELS)
+            # The JPEG decoder scales by 1/2, 1/4 or 1/8 while it reads: no full-size buffer.
+            step = next(step for step in (2, 4, 8) if -(-width // step) * -(-height // step) <= MAX_PIXELS)
+            image.draft(image.mode, (-(-stored_width // step), -(-stored_height // step)))
+        # Only the formats that animate have frames; a JPEG's extra pictures (MPF) are not frames.
+        if format_ != b"jpeg" and getattr(image, "is_animated", False):
+            raise _error(ANIMATED)
+        try:
+            image.load()
+            if image.width <= 0 or image.height <= 0 or image.width * image.height > MAX_PIXELS:
+                raise _error("The decoded image exceeds the pixel limit")
+            upright = ImageOps.exif_transpose(image) if _orientation(image) != 1 else image
+            decoded = _to_srgb(upright)
+        except KiraError:
+            raise
+        except (OSError, ValueError, SyntaxError, struct.error, EOFError, TypeError, MemoryError,
+                Image.DecompressionBombError) as exc:
+            raise _error(UNDECODABLE) from exc
+        finally:
+            image.close()
+    if width != height and (width > height) != (decoded.width > decoded.height):
         width, height = height, width  # a reader that reported the size before turning it
-    return decoded, max(width, decoded.width()), max(height, decoded.height())
+    return decoded, max(width, decoded.width), max(height, decoded.height)
 
 
-def _decode(raw: bytes) -> QImage:
+def _decode(raw: bytes) -> Image.Image:
     """Decode one complete still image, of at most MAX_PIXELS, into sRGB pixels."""
     return _read(raw)[0]
 
 
-def _scaled(decoded: QImage, max_side: int) -> QImage:
+def _fit_box(width: int, height: int, side: int) -> tuple[int, int]:
+    """The size within a ``side`` square with the same proportions (Qt's KeepAspectRatio)."""
+    if width <= height:
+        return max(1, side * width // height), side
+    return side, max(1, side * height // width)
+
+
+def _scaled(decoded: Image.Image, max_side: int) -> Image.Image:
     """The pixels with their longest side at most ``max_side`` (0: as they are)."""
-    if max_side <= 0 or max(decoded.width(), decoded.height()) <= max_side:
+    if max_side <= 0 or max(decoded.width, decoded.height) <= max_side:
         return decoded
-    scaled = decoded.scaled(max_side, max_side, Qt.AspectRatioMode.KeepAspectRatio,
-                            Qt.TransformationMode.SmoothTransformation)
-    if scaled.isNull() or scaled.width() <= 0 or scaled.height() <= 0:
+    try:
+        scaled = decoded.resize(_fit_box(decoded.width, decoded.height, max_side),
+                                Image.Resampling.LANCZOS, reducing_gap=3.0)
+    except (MemoryError, ValueError, OSError) as exc:
+        raise _error("The image could not be resized within local memory limits") from exc
+    if scaled.width <= 0 or scaled.height <= 0:
         raise _error("The image could not be resized within local memory limits")
     return scaled
 
 
-def _png(decoded: QImage, max_side: int = 0) -> tuple[bytes, int, int]:
+def _png(decoded: Image.Image, max_side: int = 0) -> tuple[bytes, int, int]:
     """Encode decoded pixels as a metadata-free PNG, optionally bounding the longest side."""
     decoded = _scaled(decoded, max_side)
-    width, height = decoded.width(), decoded.height()
+    width, height = decoded.width, decoded.height
     # A new image copies sRGB pixels, not text chunks, EXIF, ICC profiles or comments.
-    # AutoTransform in _decode preserves the visible orientation.
-    pixels = decoded.convertToFormat(QImage.Format.Format_RGBA8888)
-    normalized = QImage(width, height, QImage.Format.Format_RGBA8888)
-    if normalized.isNull() or pixels.isNull():
-        raise _error("The image could not be prepared within local memory limits")
-    cast(memoryview, normalized.bits())[:] = pixels.constBits()
-    output = QBuffer()
-    output.open(QIODevice.OpenModeFlag.WriteOnly)
-    if not normalized.save(output, "PNG"):  # type: ignore[call-overload]
-        raise _error("The image could not be saved as a private PNG")
-    return bytes(output.data().data()), width, height
+    # The orientation was applied while decoding, so the picture is already upright.
+    try:
+        pixels = decoded if decoded.mode == "RGBA" else decoded.convert("RGBA")
+        normalized = Image.frombytes("RGBA", (width, height), pixels.tobytes())
+        output = io.BytesIO()
+        normalized.save(output, "PNG")
+    except (MemoryError, ValueError, OSError) as exc:
+        raise _error("The image could not be saved as a private PNG") from exc
+    return output.getvalue(), width, height
 
 
-def _estimate(picture: QImage) -> float:
+def _estimate(picture: Image.Image) -> float:
     """The bytes of the PNG, estimated from five tiles; 0 for a small picture, encoded at once.
 
     The tiles are encoded at the picture's own size: they come within about 15% of the
     whole, a little above it, in a tenth of the time.
     """
-    width, height = picture.width(), picture.height()
+    width, height = picture.width, picture.height
     if width * height <= ESTIMATE_PIXELS:
         return 0.0
     side = min(384, width, height)
@@ -241,19 +346,19 @@ def _estimate(picture: QImage) -> float:
     for x, y in ((0.5, 0.5), (0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)):
         left = min(max(0, round(width * x) - side // 2), width - side)
         top = min(max(0, round(height * y) - side // 2), height - side)
-        data, tile_width, tile_height = _png(picture.copy(left, top, side, side))
+        data, tile_width, tile_height = _png(picture.crop((left, top, left + side, top + side)))
         total += len(data)
         pixels += tile_width * tile_height
     return total / pixels * width * height
 
 
-def _fit(decoded: QImage, limit: int) -> tuple[bytes, int, int]:
+def _fit(decoded: Image.Image, limit: int) -> tuple[bytes, int, int]:
     """The PNG at the largest size within ``limit`` bytes: the picture's own, else FIT_SIDES in turn.
 
     Encoding a photo of 12 MP takes seconds, so a size is encoded only when its estimate
     fits; the smallest size is always tried before giving up.
     """
-    longest = max(decoded.width(), decoded.height())
+    longest = max(decoded.width, decoded.height)
     sides = [0, *(side for side in FIT_SIDES if side < longest)]
     for side in sides:
         picture = _scaled(decoded, side)
@@ -396,7 +501,7 @@ class ImageAttachments:
         except OSError as exc:
             raise _error("The image cannot be saved as a private regular file") from exc
 
-    def store_image(self, image: QImage | tuple[bytes, int, int], name: str) -> Json:
+    def store_image(self, image: Image.Image | tuple[bytes, int, int], name: str) -> Json:
         """Save a picture Kira drew here (a selection, a highlighted copy, a canvas) as a private PNG.
 
         ``image`` may also be the picture already encoded by ``_png``, to measure it first.
