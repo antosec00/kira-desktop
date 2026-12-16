@@ -373,6 +373,9 @@ function Get-KiraStateFolder {
 # and start time) and is younger than 30 minutes. Meanwhile Kira is closed: no process shows it.
 function Test-KiraMarkHeld {
   $mark = Join-Path (Get-KiraStateFolder) 'updating.json'
+  # Usually there is no mark: Test-Path first, because a Get-Item that fails leaves a
+  # "TerminatingError" line in PowerShell's transcripts (Start-Transcript) even when caught.
+  if (-not (Test-Path -LiteralPath $mark -PathType Leaf)) { return $false }
   try {
     $item = Get-Item -LiteralPath $mark -Force -ErrorAction Stop
     if ($item.PSIsContainer -or $item.Length -gt 1024) { return $false }

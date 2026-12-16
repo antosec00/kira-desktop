@@ -649,6 +649,36 @@ def test_on_windows_the_mark_of_an_update_stops_the_script(server, tmp_path):
     assert "Kira is updating: try again shortly." in out.stdout and "Downloading" not in out.stdout, out.stdout
 
 
+@needs_pwsh
+def test_on_windows_a_missing_mark_leaves_no_error_in_the_transcript(server, tmp_path):
+    # Usually there is no updating.json: in a transcript (Start-Transcript, or the ones some
+    # companies turn on for everybody) a Get-Item that fails leaves «TerminatingError» even when
+    # caught. The script, with Kira installed and nothing open, updates it without such a line.
+    path = without_windows_checks(server, tmp_path, installer=(
+        "  $global:KiraFakeInstalled = @{ 'KiraTerminal' = '0.48.0' }; return 0"))
+    transcript = tmp_path / "transcript.txt"
+    for state in ("no folder", "an empty folder"):
+        if state == "an empty folder":
+            (tmp_path / "state").mkdir()
+        transcript.unlink(missing_ok=True)
+        command = (installed_windows("terminal", "0.47.0") + FAKE_PROCESSES +
+                   f"Start-Transcript -LiteralPath '{transcript}' | Out-Null\n"
+                   f"& ([scriptblock]::Create((Get-Content -Raw '{path}'))) -Yes\n"
+                   "Stop-Transcript | Out-Null")
+        out = pwsh(command, env={"KIRA_INSTALL_TEST_SERVER": SERVER, "KIRA_INSTALL_TEST_ARCH": "AMD64",
+                                 "KIRA_HOME": str(tmp_path)})
+        assert "Kira Terminal 0.48.0 is ready." in out.stdout, (state, out.stdout, out.stderr)
+        text = transcript.read_text(encoding="utf-8", errors="replace")
+        assert "PS>TerminatingError" not in text and "updating.json" not in text, (state, text)
+    # The function alone: no mark, no error, $false.
+    functions = ps_functions("Get-KiraStateFolder", "Test-KiraMarkHeld")
+    command = (functions + f"\nStart-Transcript -LiteralPath '{transcript}' | Out-Null\n"
+               "\"held=[$(Test-KiraMarkHeld)] errors=[$($Error.Count)]\"\nStop-Transcript | Out-Null")
+    out = pwsh(command, env={"KIRA_HOME": str(tmp_path / "elsewhere")}).stdout
+    assert "held=[False] errors=[0]" in out, out
+    assert "PS>TerminatingError" not in transcript.read_text(encoding="utf-8", errors="replace")
+
+
 def run_ps_file(path: Path, *arguments: str, **env: str) -> subprocess.CompletedProcess:
     return subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-File", str(path), *arguments],
                           capture_output=True, text=True, timeout=120,
