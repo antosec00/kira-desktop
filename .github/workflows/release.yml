@@ -5,7 +5,8 @@ name: Release packages
 # the two and the upgrades from the latest published release. Only on main
 # does a separate job, the only one with write access, attach them to a draft
 # release for the version in pyproject.toml, with SHA256SUMS signed for the
-# in-app update. Publishing the draft (which creates the tag) stays a manual
+# in-app update and for the installation commands (install.sh, install.ps1), which are
+# release files too. Publishing the draft (which creates the tag) stays a manual
 # step on GitHub.
 #
 # Authenticode signing of the Windows installers and uninstallers of both
@@ -257,12 +258,36 @@ jobs:
           cp "dist/kira-terminal_${VERSION}_amd64.deb" build/release-assets/kira-terminal_ubuntu24.04_amd64.deb
           cp "dist/resolute/kira-terminal_${VERSION}_amd64.deb" build/release-assets/kira-terminal_ubuntu26.04_amd64.deb
           cp "dist/kira-terminal_${VERSION}_windows_amd64_setup.exe" build/release-assets/kira-terminal_windows_amd64_setup.exe
-          (cd build/release-assets && sha256sum -- *.deb *.exe > SHA256SUMS && cat SHA256SUMS)
+      - name: Build the installation commands
+        # install.sh and install.ps1 of this release (kiradesktop.com/install.sh and .ps1 redirect
+        # to releases/latest/download/): the version, each package's checksum and size and, for
+        # Ubuntu, the public keys of packaging/. Before SHA256SUMS, so that they are signed with it.
+        run: python3 scripts/build_install_scripts.py build/release-assets
+      - name: Write the checksums and the notes
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          (cd build/release-assets && sha256sum -- *.deb *.exe install.sh install.ps1 > SHA256SUMS && cat SHA256SUMS)
           # Documentation links name the built commit: the tag exists only once the
           # draft is published, so tag links would fail while the draft is reviewed.
           sed -e "s|__TAG__|$TAG|g" -e "s|__COMMIT__|$GITHUB_SHA|g" \
               -e "s|__REPOSITORY__|$GITHUB_REPOSITORY|g" \
             .github/release-notes.md > build/release-notes.md
+      - name: Run the installation command against these packages
+        # The real install.sh in clean Ubuntu 24.04 and 26.04 containers, with the packages above
+        # served on the container's 127.0.0.1: new installations of both editions (in a terminal
+        # and without, with sudo and as root without it), the same command again, the switches,
+        # and openssl or sudo missing. SHA256SUMS is signed there with a key made for that run
+        # (the release key signs in the publish job); the script must differ only in that key.
+        run: |
+          set -euo pipefail
+          for target in noble resolute; do
+            python3 scripts/check_install_script.py build/release-assets --target "$target" \
+              --evidence "build/releases/install-script/$target"
+          done
+      - name: Show the installation command's logs
+        if: failure()
+        run: tail -n 200 build/releases/install-script/*/install-script.log || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-assets

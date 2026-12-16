@@ -424,4 +424,4 @@ def test_the_release_signs_and_publishes_both_editions():
     # Each program is signed alone (the SignPath configuration takes one *.exe per zip).
     assert workflow.count("artifact-configuration-slug: windows-executable") == 4
     assert workflow.count("github-action-submit-signing-request@") == 4
-    assert "sha256sum -- *.deb *.exe > SHA256SUMS" in workflow
+    assert "sha256sum -- *.deb *.exe install.sh install.ps1 > SHA256SUMS" in workflow

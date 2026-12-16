@@ -364,7 +364,7 @@ def test_release_workflow_signs_on_github_runners_before_the_checksums():
     order = [workflow.index(marker) for marker in (
         "python3 scripts/build_windows.py --package\n", "name: Sign the uninstaller",
         "--signed-uninstaller", "name: Sign the installer", "name: Use the signed installer",
-        "sha256sum -- *.deb *.exe > SHA256SUMS")]
+        "sha256sum -- *.deb *.exe install.sh install.ps1 > SHA256SUMS")]
     assert order == sorted(order)
     assert "sudo apt-get install -y nsis" in workflow and "mono" not in workflow
 

@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Run the installation command for real in disposable Ubuntu containers.
+
+    python3 scripts/check_install_script.py build/release-assets --target noble
+
+The folder holds the release's Ubuntu packages under their published names. The script that
+runs is install.sh filled from those packages by scripts/build_install_scripts.py, with one
+difference: SHA256SUMS is signed with an Ed25519 key made for this run (the release's own key
+signs only in the job that publishes), so the key written in the script is that one. When the
+folder already holds the release's install.sh, the two must differ in the key's lines only.
+
+Inside each container a server of the test serves the files on 127.0.0.1 (the only address
+KIRA_INSTALL_TEST_SERVER accepts) and the command of the guide runs as a person would type it:
+`curl -fsSL …/install.sh | sh`, or with wget. apt downloads Kira's dependencies from Ubuntu's
+mirrors; nothing else goes to the network. The cases:
+
+* a new installation of Kira Terminal by a user with sudo, in a terminal, answering the
+  question (variant C); then the same command again («already up to date»); the switch to Kira
+  Desktop (--desktop); back to Kira Terminal (refused without --yes and without a terminal, then
+  in a terminal with the yes of the script and of apt);
+* a new installation of Kira Desktop by root without sudo, with wget;
+* openssl missing, a user without sudo, a user that sudo does not let in: each stops before
+  downloading the package.
+
+Every container is removed at the end; a report goes to --evidence.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import build_install_scripts  # noqa: E402
+from check_deb import NOBLE_IMAGE  # noqa: E402
+
+PORT = 18438  # fixed, on the container's own 127.0.0.1
+USER = "kira-test"
+UBUNTU = {"noble": "24.04", "resolute": "26.04"}
+# What the command of the guide is, as the person types it (the address is the test's).
+RUN = """#!/bin/sh
+# run.sh curl|wget [OPTIONS...]: the installation command of the guide, against the test server.
+url="$KIRA_INSTALL_TEST_SERVER/$KIRA_REPOSITORY_PATH/install.sh"
+tool=$1
+shift
+if [ "$tool" = wget ]; then
+  wget -qO- "$url" | sh -s -- "$@"
+else
+  curl -fsSL "$url" | sh -s -- "$@"
+fi
+"""
+
+
+class InstallCheck:
+    def __init__(self, assets: Path, target: str, evidence: Path, keep: bool = False) -> None:
+        self.assets = assets.resolve(strict=True)
+        self.target = target
+        self.ubuntu = UBUNTU[target]
+        self.evidence = evidence.resolve()
+        self.evidence.mkdir(parents=True, exist_ok=True)
+        self.keep = keep
+        self.version = build_install_scripts.project_version()
+        self.repository = build_install_scripts.default_repository()
+        self.image = (json.loads((ROOT / "packaging/resolute/source.json").read_text())["base_image"]
+                      if target == "resolute" else NOBLE_IMAGE)
+        self.containers: list[str] = []
+        self.container = ""
+        self.log_path = self.evidence / "install-script.log"
+        self.log_path.write_text("")
+        self.report: dict[str, Any] = {"status": "RUNNING", "target": target, "image": self.image,
+                                       "version": self.version, "started_at": datetime.now(UTC).isoformat(),
+                                       "cases": []}
+        self.work = Path(tempfile.mkdtemp(prefix="kira-install-check-"))
+        self.served = self.work / "srv" / self.repository / "releases/download" / f"v{self.version}"
+
+    # ---------------------------------------------------------------------------- plumbing
+
+    def command(self, argv: list[str], *, timeout: int = 900, check: bool = True,
+                stdin: str | None = None) -> subprocess.CompletedProcess:
+        with self.log_path.open("a", encoding="utf-8") as log:
+            log.write("$ " + shlex.join(argv) + "\n")
+        result = subprocess.run(argv, input=stdin, text=True, capture_output=True, timeout=timeout, check=False)
+        with self.log_path.open("a", encoding="utf-8") as log:
+            log.write(result.stdout + result.stderr + f"[exit {result.returncode}]\n")
+        if check and result.returncode != 0:
+            raise RuntimeError(f"Command failed ({result.returncode}): {shlex.join(argv)}\n"
+                               f"{(result.stdout + result.stderr)[-4000:]}")
+        return result
+
+    def inside(self, *argv: str, user: str = "root", timeout: int = 900, check: bool = True,
+               env: dict[str, str] | None = None, stdin: str | None = None) -> subprocess.CompletedProcess:
+        prefix = ["docker", "exec"]
+        if stdin is not None:
+            prefix.append("--interactive")
+        prefix += ["--user", user, "--workdir", "/tmp" if user == "root" else f"/home/{user}"]
+        for key, value in (env or {}).items():
+            prefix += ["--env", f"{key}={value}"]
+        return self.command(prefix + [self.container, *argv], timeout=timeout, check=check, stdin=stdin)
+
+    def apt_get(self, *argv: str) -> None:
+        self.inside("env", "DEBIAN_FRONTEND=noninteractive", "apt-get", *argv)
+
+    def installed(self) -> dict[str, str]:
+        listing = self.inside("dpkg-query", "--show", "--showformat=${Package}\t${Version}\t${db:Status-Status}\n",
+                              "kira-desktop", "kira-terminal", check=False).stdout
+        return {name: version for name, version, status in
+                (line.split("\t") for line in listing.splitlines() if line.count("\t") == 2)
+                if status == "installed"}
+
+    def record(self, case: str, result: subprocess.CompletedProcess, **facts: Any) -> None:
+        self.report["cases"].append({"case": case, "status": "PASS", "exit": result.returncode,
+                                     "output": (result.stdout + result.stderr)[-3000:], **facts})
+        self.save()
+
+    def save(self) -> None:
+        (self.evidence / "install-script.json").write_text(json.dumps(self.report, indent=2, ensure_ascii=False)
+                                                           + "\n", encoding="utf-8")
+
+    # ------------------------------------------------------------------------ the release
+
+    def prepare_release(self) -> None:
+        """The packages, install.sh filled from them with a key of this run, SHA256SUMS signed with it."""
+        self.served.mkdir(parents=True)
+        for name in build_install_scripts.LINUX_FILES:
+            source = self.assets / name
+            if not source.is_file():
+                raise SystemExit(f"{source} is missing")
+            shutil.copyfile(source, self.served / name)
+        keys = self.work / "keys"
+        keys.mkdir()
+        self.command(["openssl", "genpkey", "-algorithm", "ed25519", "-out", str(keys / "private.pem")])
+        self.command(["openssl", "pkey", "-in", str(keys / "private.pem"), "-pubout", "-out",
+                      str(keys / "public.pem")])
+        build_install_scripts.build(self.served, self.served, self.version, self.repository,
+                                    [keys / "public.pem"], linux_only=True)
+        released = self.assets / "install.sh"
+        if released.is_file():
+            ours = (self.served / "install.sh").read_text().splitlines()
+            theirs = released.read_text().splitlines()
+            changed = [line for line in ours if line not in theirs] + [line for line in theirs if line not in ours]
+            assert changed and all(set(line) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")
+                                   for line in changed), "install.sh differs from the release's beyond the key"
+            self.report["same_as_release_but_key"] = True
+        names = [*build_install_scripts.LINUX_FILES, "install.sh"]
+        sums = subprocess.run(["sha256sum", "--", *names], cwd=self.served, check=True, capture_output=True,
+                              text=True).stdout
+        (self.served / "SHA256SUMS").write_text(sums)
+        self.command(["openssl", "pkeyutl", "-sign", "-inkey", str(keys / "private.pem"), "-rawin",
+                      "-in", str(self.served / "SHA256SUMS"), "-out", str(self.served / "SHA256SUMS.sig")])
+        (self.work / "run.sh").write_text(RUN)
+
+    # ------------------------------------------------------------------------ a container
+
+    def start(self, label: str, packages: list[str], *, recommends: bool = True) -> None:
+        """A new container with `packages` (from Ubuntu's mirrors), the test user and the test server."""
+        self.container = f"kira-install-check-{uuid.uuid4().hex[:10]}"
+        self.command(["docker", "run", "--detach", "--name", self.container, "--label",
+                      "org.kira.test=install-script", self.image, "sleep", "infinity"], timeout=600)
+        self.containers.append(self.container)
+        self.report.setdefault("containers", {})[label] = self.container
+        self.apt_get("update")
+        # python3 serves the files (Ubuntu desktops and servers have it); the rest is the case's.
+        self.apt_get("install", "--yes", *([] if recommends else ["--no-install-recommends"]),
+                     "python3", *packages)
+        self.inside("useradd", "--create-home", "--uid", "1001", "--shell", "/bin/bash", USER)
+        self.inside("mkdir", "-p", "/srv")
+        self.command(["docker", "cp", str(self.work / "srv") + "/.", f"{self.container}:/srv/"], timeout=600)
+        self.command(["docker", "cp", str(self.work / "run.sh"), f"{self.container}:/usr/local/bin/run-install"])
+        self.inside("chmod", "-R", "a+rX", "/srv")
+        self.inside("chmod", "0755", "/usr/local/bin/run-install")
+        self.command(["docker", "exec", "--detach", self.container, "sh", "-c",
+                      f"exec python3 -m http.server {PORT} --bind 127.0.0.1 --directory /srv >/tmp/server.log 2>&1"])
+        for _ in range(100):
+            if self.inside("python3", "-c", f"import urllib.request; urllib.request.urlopen("
+                           f"'http://127.0.0.1:{PORT}/{self.repository}/releases/download/v{self.version}/"
+                           f"SHA256SUMS', timeout=2)", check=False).returncode == 0:
+                break
+            time.sleep(0.2)
+        else:
+            raise RuntimeError("The test server did not start")
+
+    def env(self, **extra: str) -> dict[str, str]:
+        return {"KIRA_INSTALL_TEST_SERVER": f"http://127.0.0.1:{PORT}",
+                "KIRA_REPOSITORY_PATH": f"{self.repository}/releases/download/v{self.version}",
+                "HOME": "/root", "KIRA_NETWORK": "local", **extra}
+
+    def run(self, tool: str, *options: str, user: str = USER, answers: str | None = None,
+            env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+        """The command of the guide; with ``answers`` in a terminal (util-linux script) that types them."""
+        variables = self.env(HOME=f"/home/{user}" if user != "root" else "/root", **(env or {}))
+        command = ["/usr/local/bin/run-install", tool, *options]
+        if answers is None:
+            return self.inside(*command, user=user, env=variables, check=False)
+        return self.inside("script", "--quiet", "--return", "--command", shlex.join(command), "/dev/null",
+                           user=user, env={**variables, "TERM": "xterm-256color"}, check=False, stdin=answers)
+
+    def kira_version(self, command: str) -> str:
+        return self.inside(command, "--version", user=USER, env={"KIRA_NETWORK": "local"}).stdout.strip()
+
+    # ----------------------------------------------------------------------------- the cases
+
+    def user_with_sudo(self) -> None:
+        self.start("user-with-sudo", ["curl", "openssl", "sudo"])
+        self.inside("sh", "-c", f"echo '{USER} ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/{USER} && "
+                                f"chmod 0440 /etc/sudoers.d/{USER}")
+        terminal = f"kira-terminal_ubuntu{self.ubuntu}_amd64.deb"
+        desktop = f"kira-desktop_ubuntu{self.ubuntu}_amd64.deb"
+
+        result = self.run("curl", answers="1\n")
+        out = result.stdout + result.stderr
+        assert result.returncode == 0, out[-3000:]
+        for text in ("Which edition should I install?", "Kira Terminal", "Type 1 or 2 and press Enter [1]:",
+                     "Signature and checksum verified", "sudo apt install -y --no-remove /tmp/kira.",
+                     f"Kira Terminal {self.version} is ready.", "kira update", "kira --help"):
+            assert text in out, (text, out[-3000:])
+        assert self.installed() == {"kira-terminal": self.version}
+        assert self.kira_version("kira") == f"Kira Terminal {self.version}"
+        assert not self.inside("sh", "-c", "ls -d /tmp/kira.* 2>/dev/null", check=False).stdout.strip()
+        self.record("new Kira Terminal, user with sudo, the question answered in a terminal", result,
+                    installed=self.installed())
+
+        result = self.run("curl")
+        assert result.returncode == 0 and "is already installed and up to date" in result.stdout, result.stdout
+        assert "Downloading" not in result.stdout and "Downloaded" not in result.stdout
+        self.record("the same command again: already up to date", result)
+
+        result = self.run("curl", "--desktop")
+        out = result.stdout + result.stderr
+        assert result.returncode == 0, out[-3000:]
+        assert "Kira Desktop takes the place of Kira Terminal" in out and desktop in out
+        assert self.installed() == {"kira-desktop": self.version}
+        assert self.kira_version("kira-desktop") == f"Kira Desktop {self.version}"
+        assert "anonymous installation count" in out
+        self.record("switch to Kira Desktop with --desktop, without a terminal", result, installed=self.installed())
+
+        result = self.run("curl", "--terminal")
+        assert result.returncode == 1 and "add --yes" in result.stderr, result.stdout + result.stderr
+        assert self.installed() == {"kira-desktop": self.version}
+        self.record("back to Kira Terminal without a terminal and without --yes: refused", result)
+
+        result = self.run("curl", "--terminal", answers="y\ny\n")
+        out = result.stdout + result.stderr
+        assert result.returncode == 0, out[-3000:]
+        assert "Do you want to replace Kira Desktop with Kira Terminal alone?" in out
+        assert "The following packages will be REMOVED" in out and "kira-desktop" in out
+        assert "sudo apt install /tmp/kira." in out and terminal in out and "sudo apt autoremove" in out
+        assert self.installed() == {"kira-terminal": self.version}
+        self.record("back to Kira Terminal in a terminal: the yes of the script, then apt's", result,
+                    installed=self.installed())
+
+    def root_without_sudo(self) -> None:
+        self.start("root-without-sudo", ["wget", "openssl"])
+        assert self.inside("sh", "-c", "command -v sudo", check=False).returncode != 0
+        result = self.run("wget", "--desktop", user="root")
+        out = result.stdout + result.stderr
+        assert result.returncode == 0, out[-3000:]
+        assert "Installing with: apt install -y --no-remove /tmp/kira." in out
+        assert self.installed() == {"kira-desktop": self.version}
+        self.record("new Kira Desktop as root without sudo, with wget", result, installed=self.installed())
+
+    def stops_before_downloading(self) -> None:
+        self.start("stops-before-downloading", ["curl"], recommends=False)
+        server_log_before = self.requests()
+        assert self.inside("sh", "-c", "command -v openssl", check=False).returncode != 0
+        result = self.run("curl")
+        assert result.returncode == 1 and "openssl is missing" in result.stderr, result.stderr
+        self.record("openssl missing: stops before downloading", result)
+
+        self.apt_get("install", "--yes", "--no-install-recommends", "openssl")
+        result = self.run("curl")
+        assert result.returncode == 1 and "needs sudo, which this system does not have" in result.stderr, result.stderr
+        self.record("a user on a system without sudo: stops before downloading", result)
+
+        self.apt_get("install", "--yes", "--no-install-recommends", "sudo")
+        result = self.run("curl")
+        assert result.returncode == 1 and "sudo asks for a password" in result.stderr, result.stderr
+        self.record("a user sudo does not let in, without a terminal: stops before downloading", result)
+
+        # Only install.sh itself was asked of the server: no package, no SHA256SUMS.
+        asked = self.requests()[len(server_log_before):]
+        assert len([line for line in asked if "/install.sh " in line]) == 3, asked
+        assert self.installed() == {}
+        assert not [line for line in asked if ".deb" in line or "SHA256SUMS" in line], asked
+
+    def requests(self) -> list[str]:
+        """What the test server was asked, in order."""
+        log = self.inside("cat", "/tmp/server.log", check=False).stdout
+        return [line for line in log.splitlines() if '"GET ' in line]
+
+    # --------------------------------------------------------------------------------- all
+
+    def verify(self) -> None:
+        self.prepare_release()
+        self.user_with_sudo()
+        self.root_without_sudo()
+        self.stops_before_downloading()
+        self.report["status"] = "PASS"
+
+    def finish(self) -> None:
+        removed = True
+        for container in self.containers:
+            if self.keep:
+                removed = False
+                continue
+            try:
+                self.command(["docker", "rm", "--force", container], check=False, timeout=120)
+            except subprocess.TimeoutExpired:
+                removed = False
+        shutil.rmtree(self.work, ignore_errors=True)
+        self.report["containers_removed"] = removed
+        self.report["finished_at"] = datetime.now(UTC).isoformat()
+        self.save()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("assets", type=Path, help="The folder with the release's Ubuntu packages")
+    parser.add_argument("--target", choices=tuple(UBUNTU), default="noble")
+    parser.add_argument("--evidence", type=Path)
+    parser.add_argument("--keep-container", action="store_true")
+    args = parser.parse_args()
+    if shutil.which("docker") is None:
+        parser.error("Docker is required")
+    evidence = args.evidence or ROOT / "build/releases/install-script" / args.target
+    check = InstallCheck(args.assets, args.target, evidence, args.keep_container)
+    start = time.monotonic()
+    try:
+        check.verify()
+        print(f"PASS: {check.evidence / 'install-script.json'}", flush=True)
+        return 0
+    except Exception as exc:  # any failure ends in a FAIL report
+        check.report["status"] = "FAIL"
+        check.report["error"] = str(exc) or repr(exc)
+        print(f"FAIL: {exc!r}\nEvidence: {check.evidence}", file=sys.stderr, flush=True)
+        return 1
+    finally:
+        check.report["duration_seconds"] = round(time.monotonic() - start, 3)
+        check.finish()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
