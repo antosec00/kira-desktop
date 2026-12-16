@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import pytest
-from PySide6.QtGui import QColorSpace, QImage
+from PySide6.QtGui import QColor, QColorSpace, QImage
 
 from kira.domain.contracts import KiraError
 from kira.service import image_attachments
@@ -187,3 +187,42 @@ def test_original_modification_during_read_is_rejected(tmp_path, monkeypatch):
     monkeypatch.setattr(image_attachments.os, "read", changed)
     with pytest.raises(KiraError, match="changed while"):
         ImageAttachments(tmp_path / "images").import_file(str(source))
+
+
+def test_a_colour_profile_is_converted_to_srgb_like_the_window_did(tmp_path):
+    """A wide-gamut photo (Adobe RGB) is sent in sRGB, within a few levels of Qt's own conversion."""
+    from PIL import Image
+
+    source = QImage(64, 32, QImage.Format.Format_RGB32)
+    for x in range(64):
+        for y in range(32):
+            source.setPixelColor(x, y, QColor(x * 4, 255 - y * 8, (x * y) % 256))
+    source.setColorSpace(QColorSpace.NamedColorSpace.AdobeRgb)
+    path = tmp_path / "adobe.png"
+    assert source.save(str(path), "PNG")
+    expected = source.convertedToColorSpace(QColorSpace(QColorSpace.NamedColorSpace.SRgb))
+    item = ImageAttachments(tmp_path / "images").import_file(str(path))
+    with Image.open(preview(item)) as sent:
+        assert "icc_profile" not in sent.info
+        converted = sent.convert("RGB")
+        worst = max(abs(a - b) for x in range(0, 64, 3) for y in range(0, 32, 3)
+                    for a, b in zip(converted.getpixel((x, y)), expected.pixelColor(x, y).getRgb()[:3]))
+    unconverted = max(abs(a - b) for x in range(0, 64, 3) for y in range(0, 32, 3)
+                      for a, b in zip(source.pixelColor(x, y).getRgb()[:3], expected.pixelColor(x, y).getRgb()[:3]))
+    assert worst <= 3 < unconverted
+
+
+def test_a_camera_mpo_photo_is_a_still_jpeg(tmp_path):
+    """Cameras write MPO (a JPEG with a second view): it is a photo, not an animation."""
+    from PIL import Image
+
+    first, second = Image.new("RGB", (40, 30), (200, 30, 30)), Image.new("RGB", (40, 30), (30, 30, 200))
+    path = tmp_path / "camera.jpg"
+    first.save(path, "MPO", save_all=True, append_images=[second])
+    with Image.open(path) as opened:
+        assert opened.format == "MPO" and getattr(opened, "n_frames", 1) == 2
+    item = ImageAttachments(tmp_path / "images").import_file(str(path))
+    assert (item["width"], item["height"]) == (40, 30) and item["mime"] == "image/png"
+    with Image.open(preview(item)) as sent:
+        red, _, blue = sent.convert("RGB").getpixel((20, 15))
+    assert red > 150 and blue < 80  # the first view
