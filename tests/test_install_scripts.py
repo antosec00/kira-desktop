@@ -113,11 +113,18 @@ printf 'installed %s\n' "${line#* }"
 """
 FAKE_SUDO = r"""#!/bin/sh
 echo "sudo $*" >> "$FAKE_LOG"
+# FAKE_SUDO: ok (NOPASSWD), remembers (a password: -n refuses until -v has taken it, then it is
+# remembered), anything else (sudo lets nothing in).
+state=${FAKE_SUDO:-ok}
+if [ "$state" = remembers ]; then
+  if [ "$1" = -v ]; then : > "$FAKE_LOG.remembered"; exit 0; fi
+  if [ -e "$FAKE_LOG.remembered" ]; then state=ok; fi
+fi
 case $1 in
-  -n|-v) [ "${FAKE_SUDO:-ok}" = ok ] || exit 1; [ "$1" = -v ] && exit 0; shift ;;
+  -n|-v) [ "$state" = ok ] || exit 1; [ "$1" = -v ] && exit 0; shift ;;
   -u) shift 2; export FAKE_AS_PERSON=yes ;;
 esac
-[ "${FAKE_SUDO:-ok}" = ok ] || exit 1
+[ "$state" = ok ] || exit 1
 exec "$@"
 """
 FAKE_APT = r"""#!/bin/sh
@@ -1205,7 +1212,7 @@ def test_the_question_of_variant_c_in_a_terminal(server, machine):
     assert re.search(r"2\s+Kira Desktop\s+la finestra e il terminale\s+0,2 MB", out), out
     assert "Scrivi 1 o 2 e premi Invio [1]:" in out
     assert m.installed() == {"kira-desktop": VERSION}
-    assert "sudo -v" in m.calls()
+    assert "sudo -n true" in m.calls() and "sudo -v" not in m.calls()  # NOPASSWD: nothing to ask
     assert "Installo con: sudo env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove /tmp/kira." in out
     assert "╭" in out and "kira-desktop" in out and "statistiche anonime di versione" in out
     assert "Impostazioni → Dati locali → Aggiornamenti → «Statistiche anonime di versione»" in out
@@ -1404,9 +1411,16 @@ import os, signal, sys
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write("sudo " + " ".join(args) + "\\n")
+# FAKE_SUDO_NOPASSWD=yes: Ubuntu's cloud images (NOPASSWD, and the group sudo): commands need no
+# password, but -v asks all the same (verifypw=all), and the password is locked.
+nopasswd = os.environ.get("FAKE_SUDO_NOPASSWD") == "yes"
 if args[:1] == ["-n"]:
-    sys.stderr.write("sudo: a password is required\\n")
-    sys.exit(1)
+    if not nopasswd:
+        sys.stderr.write("sudo: a password is required\\n")
+        sys.exit(1)
+    args = args[1:]
+if nopasswd and args[:1] != ["-v"]:
+    os.execvp(args[0], args)
 before = signal.getsignal(signal.SIGINT)
 signal.signal(signal.SIGINT, lambda *_: os._exit(1))
 for attempt in range(3):
@@ -1487,13 +1501,30 @@ def with_password(release: Path, machine: Machine, *args: str, typed: list[str |
 def test_sudo_that_remembers_the_password_never_asks_in_the_background(server, machine):
     # sudo -v asks before the live line; apt then runs with sudo -n, which never asks.
     m = machine()
-    out = run_in_terminal(server, m, "--terminal", answers=[], NO_COLOR=None, TERM="xterm-256color")
+    out = run_in_terminal(server, m, "--terminal", answers=[], NO_COLOR=None, TERM="xterm-256color",
+                          FAKE_SUDO="remembers")
     assert "[exit 0]" in out, out
     calls = m.calls()
-    assert calls.index("sudo -v") < calls.index("sudo -n true")
+    checks = [index for index, call in enumerate(calls) if call == "sudo -n true"]
+    assert len(checks) == 2 and checks[0] < calls.index("sudo -v") < checks[1], calls
     assert "sudo -n env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove" in " | ".join(calls), calls
     assert not [c for c in calls if c.startswith("sudo env ")], calls
     assert "Installo con: sudo env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove /tmp/kira." in out
+    assert "non ricorda la password" not in out
+
+
+def test_nopasswd_in_the_group_sudo_is_never_asked_a_password(server, machine):
+    # Ubuntu's cloud images and Multipass (user ubuntu): sudo -v would ask a password that does not
+    # exist, three times, and the installation would fail. sudo -v only when sudo -n true fails.
+    m = machine()
+    out, code, erased = with_password(server, m, "--terminal", typed=["no", "no", "no"], FAKE_SUDO_NOPASSWD="yes",
+                                      NO_COLOR=None, TERM="xterm-256color")
+    assert code == 0, out
+    assert "[sudo] password for persona:" not in out and erased == [], out
+    assert m.installed() == {"kira-terminal": VERSION} and "Kira Terminal 0.48.0 è pronta." in out
+    calls = m.calls()
+    assert "sudo -v" not in calls and "sudo: password given" not in calls, calls
+    assert "sudo -n env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove" in " | ".join(calls), calls
     assert "non ricorda la password" not in out
 
 

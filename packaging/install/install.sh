@@ -904,7 +904,10 @@ apt_install() {
   fi
   if [ -n "$SUDO" ]; then set -- sudo "$@"; fi
   say "$(m install_with) $C_BOLD$*$C_OFF"
-  if [ -n "$SUDO" ] && [ "$HAS_TTY" = yes ]; then
+  # The password, if sudo wants one, before the live line. Only then: sudo -v asks also those whose
+  # rule is NOPASSWD when another of theirs is not (%sudo, verifypw=all), as on Ubuntu's cloud
+  # images, where the user has no password at all.
+  if [ -n "$SUDO" ] && [ "$HAS_TTY" = yes ] && ! sudo -n true </dev/null >/dev/null 2>&1; then
     sudo -v </dev/tty || fail "$(m sudo_refused)"
   fi
   stop_installed
