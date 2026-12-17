@@ -1352,6 +1352,12 @@ def ctrl_c_during_apt(release: Path, machine: Machine, *args: str, answers: tupl
     apt has started, as a person would during «Installo…». With ``burst``, from then on every
     10 ms until the script ends (during apt and after it)."""
     master, slave = pty.openpty()
+    if burst:
+        # A terminal throws away the output not yet read at each Ctrl+C (ISIG without NOFLSH): under
+        # load the burst could swallow the script's last lines, which the test reads.
+        attributes = termios.tcgetattr(slave)
+        attributes[3] |= termios.NOFLSH
+        termios.tcsetattr(slave, termios.TCSANOW, attributes)
 
     def controlling_terminal() -> None:
         os.setsid()
@@ -1420,6 +1426,9 @@ def test_ctrl_c_typed_again_and_again_on_the_live_line_still_says_how_apt_went(s
     assert code == 0, out
     assert out.count("Aspetto che apt finisca") == 1 and "Interrotto" not in out, out
     assert "Kira Terminal 0.48.0 è installata." in out and "Kira Terminal 0.48.0 è pronta." in out, out
+    # The seconds on the live line count whole sleeps only: the Ctrl+C that end them do not run them on.
+    shown = [int(seconds) for seconds in re.findall(r"Installo…\s+(\d+) s", out)]
+    assert max(shown, default=0) <= 12, shown
     # The same, read in the script (a Ctrl+C has to land inside a $(…) for the run above to see it):
     # from apt's start to Ctrl+C ignored, in the spinner and in what Ctrl+C runs meanwhile.
     text = script(server).read_text()

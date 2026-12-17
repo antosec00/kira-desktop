@@ -877,8 +877,8 @@ spinner() {
     seconds=$((tick / 10))
     if [ "$seconds" -gt 0 ]; then shown="  $C_DIM$seconds s$C_OFF"; else shown=''; fi
     printf '\r\033[2K%s%s%s %s%s' "$C_ACC" "$glyph" "$C_OFF" "$label" "$shown"
-    sleep 0.1 || true  # Ctrl+C ends the sleep, not the wait for apt
-    tick=$((tick + 1))
+    # Ctrl+C ends the sleep, not the wait for apt; only a whole sleep counts for the seconds.
+    if sleep 0.1; then tick=$((tick + 1)); fi
   done
   printf '\r\033[2K'
 }

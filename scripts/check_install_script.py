@@ -90,11 +90,17 @@ fi
 # dpkg runs the stand-in package's postinst, Ctrl+C is typed (with --burst, then every 10 ms until
 # COMMAND ends); then the whole output and COMMAND's status.
 CTRL_C = """#!/usr/bin/python3
-import os, pty, select, sys, time
+import os, pty, select, sys, termios, time
 burst = sys.argv[1] == "--burst"
 command = sys.argv[2:] if burst else sys.argv[1:]
 pid, terminal = pty.fork()
 if pid == 0:
+    if burst:
+        # Each Ctrl+C would throw away the output not read yet (ISIG without NOFLSH), and with it
+        # the script's last lines, which the check reads.
+        attributes = termios.tcgetattr(0)
+        attributes[3] |= termios.NOFLSH
+        termios.tcsetattr(0, termios.TCSANOW, attributes)
     os.execvp(command[0], command)
 output, typed, last, deadline = b"", 0, 0.0, time.monotonic() + 600
 while time.monotonic() < deadline:
