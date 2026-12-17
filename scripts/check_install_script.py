@@ -30,6 +30,8 @@ mirrors; nothing else goes to the network. The cases:
   typed only when sudo asks: on 24.04 the classic sudo, on 26.04 sudo-rs (Ubuntu's own) and then
   the classic one. A new Kira Terminal asks once, and the live line never hides the question;
   with timestamp_timeout=0 (sudo never remembers) it asks again for apt, in view, and installs;
+  with NOPASSWD in the group sudo and the password locked (Ubuntu's cloud images, Multipass) it
+  never asks;
 * a new installation of Kira Desktop by root without sudo, with wget; with --previous, that
   release put back and updated by the script without a terminal, then in a terminal with --yes;
 * openssl missing, a user without sudo, a user that sudo does not let in: each stops before
@@ -640,6 +642,24 @@ class InstallCheck:
             expect(self.inside("dpkg", "--audit").stdout.strip() == "", which, "dpkg --audit is not empty")
             self.record(f"{which}, timestamp_timeout=0: sudo asks again for apt, in view", result, **facts)
             self.inside("rm", "-f", "/etc/sudoers.d/kira-test-timeout")
+            # h) Ubuntu's cloud images and Multipass (cloud-init): NOPASSWD and the group sudo, the
+            # password locked. sudo -v would ask for it all the same (verifypw=all): never asked.
+            self.inside("dpkg", "--purge", "kira-terminal")
+            self.inside("sh", "-c", f"echo '{USER} ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/90-cloud-init-users && "
+                                    "chmod 0440 /etc/sudoers.d/90-cloud-init-users")
+            self.inside("passwd", "--lock", USER)
+            self.inside("sudo", "-K", user=USER, check=False)
+            result, facts = self.with_password()
+            out = result.stdout
+            expect(facts["exit"] == 0 and not facts["stuck"], which, out[-3000:])
+            expect(facts["questions"] == 0, which, facts, out[-3000:])
+            expect(f"Kira Terminal {self.version} is ready." in out, which, out[-3000:])
+            expect(self.installed() == {"kira-terminal": self.version}, which, self.installed())
+            expect(self.inside("dpkg", "--audit").stdout.strip() == "", which, "dpkg --audit is not empty")
+            self.record(f"{which}, NOPASSWD in the group sudo, the password locked (cloud images): no question",
+                        result, **facts)
+            self.inside("rm", "-f", "/etc/sudoers.d/90-cloud-init-users")
+            self.inside("passwd", "--unlock", USER)
         expect(not self.inside("sh", "-c", "ls -d /tmp/kira.* 2>/dev/null", check=False).stdout.strip())
 
     def with_password(self, *options: str) -> tuple[subprocess.CompletedProcess, dict[str, Any]]:
