@@ -284,8 +284,10 @@ function Get-KiraShownPath([string]$Path) {
     @('$env:USERPROFILE', [Environment]::GetFolderPath('UserProfile')))
   foreach ($pair in $folders) {
     if ($pair[1].Length -lt 4) { continue }  # never a whole drive or a root
-    # The whole folder only, not the start of a longer name (Temp, not Templates).
-    $Path = [regex]::Replace($Path, [regex]::Escape($pair[1]) + '(?![^\\/\s"''])', $pair[0].Replace('$', '$$'), 'IgnoreCase')
+    # The whole folder only, not the start of a longer name (Temp, not Templates, nome, not
+    # nome.bak); also at the end of a sentence (nome. or nome),).
+    $Path = [regex]::Replace($Path, [regex]::Escape($pair[1]) + '(?=$|[\\/\s"'']|[.,;:!?)]+(?:$|[\s"'']))',
+      $pair[0].Replace('$', '$$'), 'IgnoreCase')
   }
   return $Path
 }

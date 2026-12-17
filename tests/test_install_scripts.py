@@ -749,6 +749,30 @@ def test_on_windows_an_unexpected_error_does_not_show_the_user_s_folders(server,
 
 
 @needs_pwsh
+def test_on_windows_the_user_s_folder_is_hidden_also_at_the_end_of_a_sentence(tmp_path):
+    home = tmp_path / "nome"
+    home.mkdir()
+    cases = {
+        f"in {home}.": "in $env:USERPROFILE.",
+        f"in {home}...": "in $env:USERPROFILE...",
+        f"({home}), poi": "($env:USERPROFILE), poi",
+        f"{home}: no": "$env:USERPROFILE: no",
+        f"'{home}'.": "'$env:USERPROFILE'.",
+        f"{home}/x": "$env:USERPROFILE/x",
+        f"{home}.bak": f"{home}.bak",  # another folder: left as it is
+        f"{home}x": f"{home}x",
+        f"{home}.x y": f"{home}.x y",
+    }
+    lines = [ps_functions("Get-KiraShownPath")]
+    for index, text in enumerate(cases):
+        quoted = text.replace("'", "''")
+        lines.append(f"'case {index}=[' + (Get-KiraShownPath '{quoted}') + ']'")
+    out = pwsh("\n".join(lines), env={"HOME": str(home), "TMPDIR": str(tmp_path / "temp")}).stdout
+    for index, (text, expected) in enumerate(cases.items()):
+        assert f"case {index}=[{expected}]" in out, (text, out)
+
+
+@needs_pwsh
 def test_on_windows_run_as_a_file_it_says_to_open_a_new_window(server, tmp_path):
     # The installer puts bin in the PATH of new windows; run as a file, the script's own PATH
     # is the one of that powershell process, gone when it ends.
