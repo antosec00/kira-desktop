@@ -90,9 +90,11 @@ def test_kira_is_the_terminal_and_kira_desktop_the_window(monkeypatch, capsys):
 def test_kira_keeps_every_subcommand_of_kira_desktop(monkeypatch):
     monkeypatch.setattr("kira.terminal.main", lambda **options: pytest.fail("not the terminal"))
     seen = []
-    monkeypatch.setattr(cli, "stop_service", lambda: seen.append("stop") or _done({"running": False}))
+    monkeypatch.setattr(cli, "stop_service",
+                        lambda for_update=False: seen.append(("stop", for_update)) or _done({"running": False}))
     assert cli.terminal_main(["stop-service"]) == 0
-    assert seen == ["stop"]
+    assert cli.terminal_main(["stop-service", "--update"]) == 0
+    assert seen == [("stop", False), ("stop", True)]
 
 
 async def _value(value):
