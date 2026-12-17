@@ -502,14 +502,24 @@ function Set-KiraFake([object[]]$Rows) { $script:KiraFake = @($Rows) }
 """
 
 
-def ps_rows(rows: list[tuple[int, int, str, str]]) -> str:
-    """Win32_Process's rows (identifier, parent, program, command line) in PowerShell."""
+NOT_KNOWN = None  # a CreationDate that Win32_Process does not give
+
+
+def ps_rows(rows: list[tuple]) -> str:
+    """Win32_Process's rows (identifier, parent, program, command line[, started]) in PowerShell.
+    started: seconds from a moment of the test, NOT_KNOWN for none; by default the identifier
+    (a process with a greater identifier started later)."""
     def quoted(text: str) -> str:
         return "'" + text.replace("'", "''") + "'"
+
+    def created(row: tuple) -> str:
+        started = row[4] if len(row) > 4 else row[0]
+        return "$null" if started is NOT_KNOWN else f"[datetime]::new(2026, 12, 17).AddSeconds({started})"
     return "@(" + ", ".join(
-        f"[pscustomobject]@{{ ProcessId = {pid}; ParentProcessId = {parent}; ExecutablePath = {quoted(exe)}; "
-        f"CommandLine = {quoted(line)}; Name = {quoted(exe.rsplit(chr(92), 1)[-1])} }}"
-        for pid, parent, exe, line in rows) + ")"
+        f"[pscustomobject]@{{ ProcessId = {row[0]}; ParentProcessId = {row[1]}; ExecutablePath = {quoted(row[2])}; "
+        f"CommandLine = {quoted(row[3])}; Name = {quoted(row[2].rsplit(chr(92), 1)[-1])}; "
+        f"CreationDate = {created(row)} }}"
+        for row in rows) + ")"
 
 
 def ps_functions(*names: str) -> str:
@@ -535,6 +545,14 @@ WINDOW_CASES = {
     "what the service started, and what that started": ([
         (20, 1, WIN_PY, f'"{WIN_PY}" -P -m kira.service.server'),
         (21, 20, WIN_PY, f'"{WIN_PY}" -I -c "import runpy,sys"'), (22, 21, WIN_PY, f'"{WIN_PY}" -I -c x')], ""),
+    # The window's parent ended (Kira's installer, the old process of a restart); the service the
+    # window started got that parent's identifier, reused by Windows.
+    "the window whose parent's identifier went to its service": ([
+        (100, 8, WIN_KIRA_DESKTOP, f'"{WIN_KIRA_DESKTOP}" -I {WIN_LAUNCHER}', 1),
+        (8, 100, WIN_KIRA_DESKTOP, f'"{WIN_KIRA_DESKTOP}" -P -m kira.service.server', 2)], "window"),
+    "a helper of the service whose start is not known": ([
+        (20, 1, WIN_PY, f'"{WIN_PY}" -P -m kira.service.server'),
+        (21, 20, WIN_PY, f'"{WIN_PY}" -I -c x', NOT_KNOWN)], "window"),
     "kira stop-service": ([(30, 1, WIN_PY, f'"{WIN_PY}" -I {WIN_LAUNCHER} --kira-entry=terminal stop-service')], ""),
     "Kira Terminal": ([(40, 1, WIN_PY, f'"{WIN_PY}" -I {WIN_LAUNCHER} --kira-entry=terminal')], "terminal"),
     "the service and the window": ([(20, 1, WIN_KIRA_DESKTOP, f'"{WIN_KIRA_DESKTOP}" -P -m kira.service.server'),

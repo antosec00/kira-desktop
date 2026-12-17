@@ -415,12 +415,18 @@ function Get-KiraOpen([string]$Folder) {
     }
   }
   # What the service started (a helper of its browser, the interpreter a venv's python.exe starts)
-  # goes with it.
+  # goes with it: only what started after it, since Windows reuses the identifier of a process that
+  # ended (the window whose parent ended may have the service's identifier as its parent's).
+  $byId = @{}
+  foreach ($process in $processes) { $byId[[string]$process.ProcessId] = $process }
   do {
     $more = $false
     foreach ($process in $processes) {
       $id = [string]$process.ProcessId
-      if (-not $service.ContainsKey($id) -and $service.ContainsKey([string]$process.ParentProcessId)) {
+      $parent = [string]$process.ParentProcessId
+      if (-not $service.ContainsKey($id) -and $service.ContainsKey($parent) -and
+          $null -ne $process.CreationDate -and $null -ne $byId[$parent].CreationDate -and
+          $process.CreationDate -ge $byId[$parent].CreationDate) {
         $service[$id] = $true
         $more = $true
       }
