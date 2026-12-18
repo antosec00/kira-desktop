@@ -59,7 +59,7 @@ quando una persona rappresenta ufficialmente la comunità in spazi pubblici.
 ## Applicazione
 
 I casi di comportamento abusivo, molesto o comunque inaccettabile possono essere
-segnalati al manutentore all'indirizzo <antosec00@gmail.com>.
+segnalati al manutentore all'indirizzo <info@kiradesktop.com>.
 Tutte le segnalazioni saranno esaminate e verificate con tempestività ed equità.
 
 Tutte le persone alla guida della comunità sono tenute a rispettare la

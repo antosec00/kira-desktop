@@ -388,7 +388,7 @@ def control_text(edition: Edition, size: int, depends: str, extra: str, descript
     recommends = (f"Recommends: {TERMINAL_RECOMMENDS}\nSuggests: {TERMINAL_SUGGESTS}\n"
                   if edition.name == "terminal" else "")
     return (f"Package: {edition.package}\nVersion: {VERSION}\nArchitecture: amd64\n"
-            "Maintainer: antosec00 <antosec00@gmail.com>\n"
+            "Maintainer: antosec00 <info@kiradesktop.com>\n"
             f"Installed-Size: {size}\nDepends: {depends}\n{recommends}"
             f"Conflicts: {edition.conflicts}\nReplaces: {edition.conflicts}\n"
             f"Section: devel\nPriority: optional\nHomepage: {HOMEPAGE}\n{extra}"
