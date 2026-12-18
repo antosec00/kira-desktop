@@ -32,8 +32,8 @@ ENDPOINT_BACKEND = "openai_compatible"
 KIRA_LOCAL_BACKEND = "kira_local"
 CLAUDE_API_BACKEND = "claude_api"
 BACKENDS = ("ollama", "codex", DIRECT_BACKEND, DEEPSEEK_BACKEND, DEEPSEEK_WEB_BACKEND,
-            CLAUDE_CODE_BACKEND, GOOGLE_CLOUD_BACKEND, OPENROUTER_BACKEND, KIRA_CLOUD_BACKEND, ENDPOINT_BACKEND,
-            KIRA_LOCAL_BACKEND, CLAUDE_API_BACKEND)
+            CLAUDE_CODE_BACKEND, GOOGLE_CLOUD_BACKEND, KIRA_CLOUD_BACKEND, ENDPOINT_BACKEND,
+            KIRA_LOCAL_BACKEND, CLAUDE_API_BACKEND, OPENROUTER_BACKEND)  # OpenRouter last, as in PROVIDERS
 SHARED_SETTINGS = frozenset({"tools", "max_tool_rounds", "max_output_bytes"})
 _OWN_SETTINGS = {
     # The desktop offers every effort a model's catalog declares; Ollama keeps

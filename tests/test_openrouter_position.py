@@ -93,3 +93,19 @@ def test_the_first_start_choices_put_openrouter_last():
         order = re.findall(r'"([a-z_]+)"', text[start:text.index(")", start)])
         assert order[-1] == "openrouter", path.name
         assert set(order) == set(PROVIDERS)
+
+
+DOCS = Path(__file__).resolve().parents[1] / "docs"
+
+
+@pytest.mark.parametrize(("name", "old", "label"), [
+    ("it/CONTESTO_E_MEMORIA.md", "cronologia; con OpenRouter sul prompt", LABEL_IT),
+    ("en/CONTEXT_AND_MEMORY.md", "history; with OpenRouter on the system prompt", LABEL_EN),
+    ("it/GUIDA_UTENTE.md", "Per **Google Cloud** e **OpenRouter**:", f"**{LABEL_IT}**"),
+    ("en/USER_GUIDE.md", "For **Google Cloud** and **OpenRouter**:", f"**{LABEL_EN}**"),
+])
+def test_the_guides_name_openrouter_with_its_own_key_next_to_kira_cloud(name, old, label):
+    """Two passages left after the first round (revisione indipendente, A3)."""
+    text = " ".join((DOCS / name).read_text(encoding="utf-8").split())
+    assert old not in text
+    assert label in text

@@ -1490,7 +1490,8 @@ crediti, con la data della lettura e **Aggiorna**. Per **OpenAI diretto**:
 l'account della chat e i token registrati localmente; il collegamento non
 espone quote, quindi **Apri ChatGPT** porta alla pagina del piano e
 **Copia collegamento** ne copia l'indirizzo (verifica che il browser sia
-collegato allo stesso account). Per **Google Cloud** e **OpenRouter**: i token
+collegato allo stesso account). Per **Google Cloud** e **OpenRouter con chiave
+propria**: i token
 registrati per ingresso, uscita, cache e ragionamento con la stima di costo in
 USD (per OpenRouter ricavata anche dalle tariffe dinamiche del modello e dal
 riepilogo crediti/consumo restituito da `/api/v1/key` nel pannello di

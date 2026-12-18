@@ -338,10 +338,10 @@ riusare la cache del prompt da un messaggio all'altro. Sui modelli che la
 supportano Kira chiede la cache con `cache_control: {"type": "ephemeral"}`. I
 modelli Anthropic Claude memorizzano solo dove trovano un marcatore: con Kira
 Cloud Kira lo mette sul contesto stabile e sull'ultimo messaggio della
-cronologia; con OpenRouter sul prompt di sistema, sull'ultimo strumento e
-sull'ultimo messaggio della cronologia; con Google Cloud · Vertex AI sul prompt
-di sistema, sull'ultimo strumento, sul contesto stabile e sull'ultimo blocco
-della cronologia. Il marcatore cade sempre prima del blocco del punto 4, che
+cronologia; con Google Cloud · Vertex AI sul prompt di sistema, sull'ultimo
+strumento, sul contesto stabile e sull'ultimo blocco della cronologia; infine,
+con OpenRouter con chiave propria, sul prompt di sistema, sull'ultimo strumento
+e sull'ultimo messaggio della cronologia. Il marcatore cade sempre prima del blocco del punto 4, che
 cambia a ogni richiesta, mai dopo, e non sono mai più di quattro, il limite di
 Claude. Gli altri modelli riusano da soli
 l'inizio identico della richiesta. Quando la cronologia supera i limiti ed esce

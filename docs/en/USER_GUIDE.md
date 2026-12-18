@@ -1443,7 +1443,8 @@ credits, with the date of the reading and **Refresh**. For **Direct OpenAI**:
 the chat's account and the locally recorded tokens; the connection does not
 expose quotas, so **Open ChatGPT** goes to the plan page and **Copy link**
 copies its address (check that the browser is signed in to the same account).
-For **Google Cloud** and **OpenRouter**: the tokens recorded for input, output,
+For **Google Cloud** and **OpenRouter with your own key**: the tokens recorded
+for input, output,
 cache and reasoning with the USD cost estimate (for OpenRouter also derived from
 dynamic model pricing and the credit/usage summary returned by `/api/v1/key` in
 the configuration panel). For **Kira Cloud**: the plan, the **Monthly quota**

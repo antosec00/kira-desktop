@@ -330,9 +330,10 @@ prompt cache from one message to the next. On the models that support it Kira
 asks for the cache with `cache_control: {"type": "ephemeral"}`. Anthropic
 Claude models cache only where they find a marker: with Kira Cloud Kira puts
 one on the stable context and on the last message of the history; with
-OpenRouter on the system prompt, on the last tool and on the last message of
-the history; with Google Cloud · Vertex AI on the system prompt, on the last
-tool, on the stable context and on the last block of the history. The marker
+Google Cloud · Vertex AI on the system prompt, on the last tool, on the stable
+context and on the last block of the history; and finally, with OpenRouter with
+your own key, on the system prompt, on the last tool and on the last message of
+the history. The marker
 always falls before the block of point 4, which changes on every request, never
 after it, and there are never more than four, Claude's limit. The other models
 reuse the identical start of the request by
