@@ -81,3 +81,17 @@ def test_the_development_guide_says_when_ci_runs(path, phrase):
     assert "pull_request" not in workflow
     flat = " ".join((ROOT / path).read_text(encoding="utf-8").split())
     assert phrase in flat
+
+
+@pytest.mark.parametrize(("path", "name", "cloud", "local"), [
+    ("docs/it/ARCHITETTURA.md", "OpenRouter con chiave propria usa la tua chiave API", "Kira Cloud usa il token",
+     "sceglie la divisione tra GPU e RAM"),
+    ("docs/en/ARCHITECTURE.md", "OpenRouter with your own key uses your API key", "Kira Cloud uses the device",
+     "chooses their split between GPU and RAM"),
+])
+def test_openrouter_has_its_own_key_name_and_comes_last_in_the_text(path, name, cloud, local):
+    """Seconda revisione, minore 8: never «OpenRouter» alone right before Kira Cloud."""
+    text = " ".join((ROOT / path).read_text(encoding="utf-8").split())
+    assert name in text
+    assert "; OpenRouter usa la tua" not in text and "; OpenRouter uses your" not in text
+    assert text.index(cloud) < text.index(local) < text.index(name)

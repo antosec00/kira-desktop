@@ -76,9 +76,7 @@ Providers fall into two families:
   instance with an API key); DeepSeek Web reuses a web session and solves the
   proof-of-work challenge with a WebAssembly module executed in wasmtime; Google
   Cloud uses `gcloud` ADC, a Gemini API key or a Service Account JSON towards
-  Vertex AI / Gemini API; OpenRouter uses your API key (`sk-or-v1-...`) towards
-  the unified `/api/v1/chat/completions` endpoint with dynamic adaptation to the
-  `/api/v1/models` catalog; Kira Cloud uses the device link token obtained by
+  Vertex AI / Gemini API; Kira Cloud uses the device link token obtained by
   signing in to the Kira account and reads from the service the catalog (with
   each model's usage estimate, `usage_estimate`) and the monthly quota as a
   percentage with today's Kira Eco (the `quota` object; a service without
@@ -104,7 +102,10 @@ Providers fall into two families:
   SHA-256 checksums before the first start and owns at most one llama-server
   process on `127.0.0.1`, with a fresh key at every start and bound to the
   service's lifetime; it uses the models Ollama keeps on disk, and Kira Tune
-  chooses their split between GPU and RAM. Credential files are private
+  chooses their split between GPU and RAM. OpenRouter with your own key uses
+  your API key (`sk-or-v1-...`) towards the unified `/api/v1/chat/completions`
+  endpoint with dynamic adaptation to the `/api/v1/models` catalog. Credential
+  files are private
   configuration and never enter exports.
 - **Codex and Claude Code** own their native tools. Kira observes their
   notifications (exactly once: an observed notification is never re-executed by
