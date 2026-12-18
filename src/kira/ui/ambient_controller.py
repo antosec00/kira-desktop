@@ -204,8 +204,14 @@ class AmbientController(QObject):
                       "whisper.cpp (whisper-cli) con il percorso del suo modello in KIRA_WHISPER_MODEL, come spiega "
                       "la guida utente. L'audio non è stato inviato a nessuno.")
         if code == "model_failed":
-            return tr("whisper.cpp si è fermato con un errore: controlla che KIRA_WHISPER_MODEL indichi un modello "
-                      "di whisper.cpp (per esempio ggml-base.bin). L'audio non è stato inviato a nessuno.")
+            return tr("whisper.cpp non è riuscito a caricare il modello: controlla che KIRA_WHISPER_MODEL indichi un "
+                      "modello di whisper.cpp (per esempio ggml-base.bin). L'audio non è stato inviato a nessuno.")
+        if code == "audio_failed":
+            return tr("Il motore di trascrizione non è riuscito a leggere la registrazione: riprova la dettatura. "
+                      "L'audio non è stato inviato a nessuno.")
+        if code == "engine_error":
+            return tr("Il motore di trascrizione si è fermato con un errore: riprova tra poco. "
+                      "L'audio non è stato inviato a nessuno.")
         if code == "engine_failed":
             return tr("Il motore di trascrizione non ha restituito testo. Riprova parlando più vicino al microfono.")
         return tr("La trascrizione non è riuscita.")

@@ -29,6 +29,8 @@
   "Il file supera il limite di 2 MiB per l'editor integrato.": "The file exceeds the 2 MiB limit for the built-in editor.",
   "Il file è binario e non può essere aperto come testo nell'editor di Kira.": "The file is binary and cannot be opened as text in Kira's editor.",
   "Il motore di trascrizione non ha restituito testo. Riprova parlando più vicino al microfono.": "The transcription engine returned no text. Try again closer to the microphone.",
+  "Il motore di trascrizione non è riuscito a leggere la registrazione: riprova la dettatura. L'audio non è stato inviato a nessuno.": "The transcription engine could not read the recording: try dictating again. The audio was not sent to anyone.",
+  "Il motore di trascrizione si è fermato con un errore: riprova tra poco. L'audio non è stato inviato a nessuno.": "The transcription engine stopped with an error: try again in a moment. The audio was not sent to anyone.",
   "Impossibile avviare il microfono: {error}": "Unable to start microphone: {error}",
   "Impossibile salvare il file: {error}": "Unable to save file: {error}",
   "Invia a Kira (Invio)": "Send to Kira (Enter)",
@@ -50,7 +52,7 @@
   "Selezione allegata alla chat come chip di contesto ({label}).": "Selection attached to chat as context chip ({label}).",
   "Selezione attiva": "Active selection",
   "Trascrizione vocale con Whisper in corso…": "Voice transcription with Whisper in progress…",
-  "whisper.cpp si è fermato con un errore: controlla che KIRA_WHISPER_MODEL indichi un modello di whisper.cpp (per esempio ggml-base.bin). L'audio non è stato inviato a nessuno.": "whisper.cpp stopped with an error: check that KIRA_WHISPER_MODEL names a whisper.cpp model (for example ggml-base.bin). The audio was not sent to anyone.",
+  "whisper.cpp non è riuscito a caricare il modello: controlla che KIRA_WHISPER_MODEL indichi un modello di whisper.cpp (per esempio ggml-base.bin). L'audio non è stato inviato a nessuno.": "whisper.cpp could not load the model: check that KIRA_WHISPER_MODEL names a whisper.cpp model (for example ggml-base.bin). The audio was not sent to anyone.",
   "{source} · {count} caratteri selezionati": "{source} · {count} characters selected",
   "{source} · {count} righe selezionate": "{source} · {count} lines selected"
 }

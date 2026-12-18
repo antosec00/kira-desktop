@@ -388,8 +388,10 @@ solo se è installato nel suo ambiente Python (di fatto solo dai sorgenti), lo
 scarica da Hugging Face dentro il processo di Kira. Quando il modello è già sul
 computer, la dettatura non si collega a nessuno: Kira chiede a faster-whisper
 di usare la copia già scaricata, senza controllare su Hugging Face se ce n'è una
-più nuova. whisper.cpp (`whisper-cli`) non scarica nulla: Kira lo usa solo con
-il file del modello indicato in `KIRA_WHISPER_MODEL` (vedi la
+più nuova. Il modello si scarica solo quando faster-whisper risponde che non
+c'è ancora; se il modello sul computer non si carica, la dettatura si ferma
+senza collegarsi. whisper.cpp (`whisper-cli`) non scarica nulla: Kira lo usa
+solo con il file del modello indicato in `KIRA_WHISPER_MODEL` (vedi la
 [Guida utente](GUIDA_UTENTE.md)).
 
 Il controllo degli aggiornamenti (8 secondi dopo l'avvio e ogni 24 ore, da

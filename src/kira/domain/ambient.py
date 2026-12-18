@@ -186,8 +186,9 @@ class VoiceError(ValueError):
 
     Codes: ``too_short`` (empty or too short a recording), ``no_engine`` (no
     transcription engine on this computer), ``engine_failed`` (the engine ran and
-    gave no text), ``model_failed`` (whisper.cpp stopped with an error, usually
-    because the file in KIRA_WHISPER_MODEL is not one of its models).
+    gave no text), ``model_failed`` (whisper.cpp could not load the file in
+    KIRA_WHISPER_MODEL), ``audio_failed`` (the engine could not read the recording),
+    ``engine_error`` (the engine stopped with another error, for example memory).
     """
 
     def __init__(self, code: str) -> None:
@@ -225,6 +226,13 @@ _ENGLISH_ONLY_MODEL = re.compile(r"\.en(?:[-_.]|$)|distil", re.IGNORECASE)
 # The smallest whisper.cpp models (tiny, quantized) weigh about 30 MB: a file under 1 MiB
 # is an empty file or something else.
 _WHISPER_MODEL_MIN_BYTES = 1 << 20
+# What whisper-cli writes on stderr when it stops: memory first (a failed allocation can
+# also stop the model load), then the model, then the recording.
+_WHISPER_CPP_MEMORY_ERROR = re.compile(r"failed to allocate|out of memory|bad_alloc", re.IGNORECASE)
+_WHISPER_CPP_MODEL_ERROR = re.compile(
+    r"failed to (?:initialize whisper context|load model)|invalid model|bad magic", re.IGNORECASE)
+_WHISPER_CPP_AUDIO_ERROR = re.compile(
+    r"failed to (?:read|open|decode)[^\n]*(?:audio|wav)|input file not found|no input files", re.IGNORECASE)
 
 
 def whisper_cpp_model_issue(language: str = "") -> str:
@@ -316,6 +324,23 @@ def probe_voice_capabilities(language: str = "") -> Json:
     }
 
 
+def _whisper_cpp_failure(proc: subprocess.CompletedProcess[str]) -> str:
+    """The VoiceError code for a whisper-cli run that gave no text, or "" (no error seen).
+
+    Only a message about the model blames the model; a stop by a signal (for example the
+    system out of memory) or an unknown error is ``engine_error``.
+    """
+    stderr = getattr(proc, "stderr", None)
+    stderr = stderr if isinstance(stderr, str) else ""
+    if _WHISPER_CPP_MEMORY_ERROR.search(stderr):
+        return "engine_error"
+    if _WHISPER_CPP_MODEL_ERROR.search(stderr):
+        return "model_failed"
+    if _WHISPER_CPP_AUDIO_ERROR.search(stderr):
+        return "audio_failed"
+    return "engine_error" if proc.returncode != 0 else ""
+
+
 def transcribe_audio_file(wav_path: Path, *, language: str = "it") -> Json:
     """Transcribe with the local Whisper engine, in ``language`` (the interface language).
 
@@ -334,17 +359,20 @@ def transcribe_audio_file(wav_path: Path, *, language: str = "it") -> Json:
             from faster_whisper import WhisperModel  # type: ignore[import-not-found]
 
             # With the model already in the cache, no request to Hugging Face (not even to
-            # check for a newer revision); online only to download a missing model.
+            # check for a newer revision). Online only when the model is not on the computer
+            # yet: huggingface_hub then says LocalEntryNotFoundError, a FileNotFoundError.
+            # Any other error (memory, CTranslate2, a broken cache, a library too old for
+            # local_files_only) stops here, without going online.
             try:
                 wmodel = WhisperModel("base", device="cpu", compute_type="int8", local_files_only=True)
-            except Exception:
+            except FileNotFoundError:
                 wmodel = WhisperModel("base", device="cpu", compute_type="int8")
             segments, _ = wmodel.transcribe(str(wav_path), language=None if code == "auto" else code)
             text = " ".join(seg.text.strip() for seg in segments).strip()
-            if text:
-                return {"text": text, "engine": "faster-whisper"}
         except Exception:
-            pass
+            raise VoiceError("engine_error") from None
+        if text:
+            return {"text": text, "engine": "faster-whisper"}
     elif kind in {"whisper-cli", "whisper-cpp"}:
         model = whisper_cpp_model(code)
         if model is None:  # the model went away after the check
@@ -362,9 +390,10 @@ def transcribe_audio_file(wav_path: Path, *, language: str = "it") -> Json:
                 return {"text": proc.stdout.strip(), "engine": kind}
         except Exception:
             pass
-        if proc is not None and proc.returncode != 0:
-            # whisper-cli stops with an error when the file is not a whisper.cpp model.
-            raise VoiceError("model_failed")
+        if proc is not None:
+            failure = _whisper_cpp_failure(proc)
+            if failure:
+                raise VoiceError(failure)
     elif kind == "whisper":
         try:
             out_dir = wav_path.parent

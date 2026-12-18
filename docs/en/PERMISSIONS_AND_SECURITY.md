@@ -376,7 +376,9 @@ servers; faster-whisper, which Kira uses only when it is installed in Kira's
 own Python environment (in practice only from source), downloads it from
 Hugging Face inside Kira's process. When the model is already on the computer,
 dictation connects to no one: Kira asks faster-whisper to use the copy already
-downloaded, without checking Hugging Face for a newer one. whisper.cpp
+downloaded, without checking Hugging Face for a newer one. The model is
+downloaded only when faster-whisper answers that it is not there yet; if the
+model on the computer does not load, dictation stops without connecting. whisper.cpp
 (`whisper-cli`) downloads nothing: Kira uses it only with the model file named
 in `KIRA_WHISPER_MODEL` (see the [User guide](USER_GUIDE.md)).
 

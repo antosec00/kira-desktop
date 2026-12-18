@@ -349,6 +349,7 @@ def test_whisper_cpp_stopping_with_an_error_points_at_the_model(audio, whisper_m
     class Failed:
         returncode = 3
         stdout = ""
+        stderr = "whisper_model_load: invalid model data (bad magic)\nerror: failed to initialize whisper context\n"
 
     monkeypatch.setattr(ambient, "detect_local_whisper", lambda *_: ENGINE)
     monkeypatch.setattr(ambient.subprocess, "run", lambda *args, **kwargs: Failed())
@@ -408,3 +409,114 @@ def test_the_guides_say_when_dictation_connects():
     assert "When the model is already on the computer, dictation connects to no one" in english
     for path in (root / "it" / "GUIDA_UTENTE.md", root / "en" / "USER_GUIDE.md"):
         assert "distil" in path.read_text(encoding="utf-8"), path.name
+
+
+# --- terza revisione: minori 1 e 2 ----------------------------------------------------
+
+def _fake_whisper_cli(tmp_path: Path, monkeypatch, script: str) -> None:
+    """A real executable ``whisper-cli`` on PATH that runs ``script`` (sh) and nothing else."""
+    folder = tmp_path / "fakebin"
+    folder.mkdir()
+    binary = folder / "whisper-cli"
+    binary.write_text("#!/bin/sh\n" + script + "\n", encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setenv("PATH", str(folder))
+
+
+@pytest.mark.parametrize(("script", "expected"), [
+    # whisper.cpp cannot load the file named in KIRA_WHISPER_MODEL
+    ("echo 'whisper_model_load: invalid model data (bad magic)' >&2\n"
+     "echo 'error: failed to initialize whisper context' >&2\nexit 3", "model_failed"),
+    ("echo 'whisper_init_from_file_with_params_no_state: failed to load model' >&2\nexit 3", "model_failed"),
+    # the recording, not the model (the reviewer's case, and the exit 0 of some versions)
+    ("echo \"error: failed to read audio file 'voice.wav'\" >&2\nexit 2", "audio_failed"),
+    ("echo \"error: failed to read audio file 'voice.wav'\" >&2\nexit 0", "audio_failed"),
+    ("echo \"error: failed to open 'voice.wav' as WAV file\" >&2\nexit 2", "audio_failed"),
+    ("echo \"error: input file not found 'voice.wav'\" >&2\nexit 2", "audio_failed"),
+    # memory or anything else: neither the model nor the recording is blamed
+    ("echo 'ggml_backend_cpu_buffer_type_alloc_buffer: failed to allocate buffer' >&2\n"
+     "echo 'error: failed to initialize whisper context' >&2\nexit 3", "engine_error"),
+    ("kill -9 $$", "engine_error"),
+    ("echo 'something unexpected' >&2\nexit 1", "engine_error"),
+    # it ran and wrote nothing: the old «speak closer»
+    ("exit 0", "engine_failed"),
+])
+def test_a_whisper_cpp_error_blames_the_model_only_when_it_says_so(audio, whisper_model, tmp_path, monkeypatch,
+                                                                     script, expected):
+    """Terza revisione, minore 1: a broken recording or a stop for memory is not «check the model»."""
+    _fake_whisper_cli(tmp_path, monkeypatch, script)
+    assert ambient.detect_local_whisper("it") == ("whisper-cli", str(tmp_path / "fakebin" / "whisper-cli"))
+    with pytest.raises(VoiceError) as raised:
+        transcribe_audio_file(audio, language="it")
+    assert raised.value.code == expected
+
+
+def test_the_audio_and_engine_errors_do_not_speak_of_the_model(workspace):
+    from PySide6.QtQml import QQmlEngine
+
+    from kira.ui.i18n import Localization
+
+    engine = QQmlEngine()
+    localization = Localization(workspace, engine, engine)
+    try:
+        for language, model_word, nobody in (("it", "modell", "nessuno"), ("en", "model", "anyone")):
+            localization.setLanguage(language)
+            texts = {code: workspace.ambient._voice_error_text(VoiceError(code))
+                     for code in ("model_failed", "audio_failed", "engine_error")}
+            assert "KIRA_WHISPER_MODEL" in texts["model_failed"], texts
+            for code in ("audio_failed", "engine_error"):
+                assert model_word not in texts[code].lower(), texts[code]
+                assert nobody in texts[code], texts[code]
+            assert len(set(texts.values())) == 3
+            assert ("trascrizione" in texts["engine_error"]) is (language == "it")
+    finally:
+        localization.setLanguage("it")
+        engine.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.parametrize("error", [
+    RuntimeError("CTranslate2: requested int8 compute type, but the target device does not support it"),
+    MemoryError(),
+    OSError("model.bin: cannot read"),
+    TypeError("__init__() got an unexpected keyword argument 'local_files_only'"),
+])
+def test_faster_whisper_does_not_go_online_when_the_model_fails_for_another_reason(audio, faster_whisper,
+                                                                                   monkeypatch, error):
+    """Terza revisione, minore 2: online only for a model not on the computer yet."""
+    def failing(self, name, **kwargs):
+        type(self).calls.append(dict(kwargs))
+        raise error
+
+    monkeypatch.setattr(faster_whisper, "__init__", failing)
+    with pytest.raises(VoiceError) as raised:
+        transcribe_audio_file(audio, language="it")
+    # one try, with the model on disk only: no second try that could reach Hugging Face
+    assert faster_whisper.calls == [{"device": "cpu", "compute_type": "int8", "local_files_only": True}]
+    assert raised.value.code == "engine_error"
+
+
+def test_faster_whisper_goes_online_for_the_missing_model_of_huggingface_hub(audio, faster_whisper, monkeypatch):
+    """The error of huggingface_hub for a model not in the cache is a FileNotFoundError."""
+    class LocalEntryNotFoundError(FileNotFoundError, ValueError):
+        pass
+
+    real_init = faster_whisper.__init__
+
+    def init(self, name, **kwargs):
+        if kwargs.get("local_files_only"):
+            type(self).calls.append(dict(kwargs))
+            raise LocalEntryNotFoundError("Cannot find an appropriate cached snapshot folder")
+        real_init(self, name, **kwargs)
+
+    monkeypatch.setattr(faster_whisper, "__init__", init)
+    assert transcribe_audio_file(audio, language="it")["text"] == "ciao"
+    assert [call.get("local_files_only") for call in faster_whisper.calls] == [True, None]
+
+
+def test_the_guides_say_a_failing_model_on_disk_does_not_go_online():
+    root = Path(__file__).resolve().parents[1] / "docs"
+    italian = " ".join((root / "it" / "PERMESSI_E_SICUREZZA.md").read_text(encoding="utf-8").split())
+    english = " ".join((root / "en" / "PERMISSIONS_AND_SECURITY.md").read_text(encoding="utf-8").split())
+    assert "se il modello sul computer non si carica, la dettatura si ferma senza collegarsi" in italian
+    assert "if the model on the computer does not load, dictation stops without connecting" in english
