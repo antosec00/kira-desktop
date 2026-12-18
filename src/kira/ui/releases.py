@@ -315,9 +315,12 @@ _SECRET_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(_START + r"xapp-[A-Za-z0-9\-]{10,}"), "[REDACTED]"),
     # A shell prompt or a remote path names the user and the machine:
     # mario@pc-di-mario:~/progetto$, ssh://mario@nas:/srv. Not a package with its version
-    # («@types/node@20:/x», «@scope/pkg@1.2.3:/dist»): a «host» of one to three numbers is a
-    # version; an IP address has four.
-    (re.compile(r"(?<![A-Za-z0-9_.@\-])[A-Za-z_][A-Za-z0-9_.\-]*@(?!\d+(?:\.\d+){0,2}:)"
+    # («@types/node@20:/x», «@scope/pkg@1.2.3:/dist», «b@v1.2.3-beta.1:/x») or its tag
+    # («pkg@latest:/x», «create-app@next:/tmp»): a «host» of one to three numbers, with an
+    # optional «v» and «-label», is a version (an IP address has four); the four npm tags
+    # below are not machine names. Anything longer («latest-box», «v1.example») is a host.
+    (re.compile(r"(?<![A-Za-z0-9_.@\-])[A-Za-z_][A-Za-z0-9_.\-]*@"
+                r"(?!(?:v?\d+(?:\.\d+){0,2}(?:-[A-Za-z][A-Za-z0-9.]*)?|latest|next|canary|nightly):)"
                 r"[A-Za-z0-9][A-Za-z0-9.\-]*:(?=[~/])"),
      "[USER]@[HOST]:"),
     # The Fedora and Red Hat prompt: [mario@fedora ~]$

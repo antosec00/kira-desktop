@@ -155,6 +155,32 @@ def test_remote_paths_after_a_slash_lose_user_and_machine(raw, expected):
     assert redact_user_text(raw) == expected
 
 
+# Terza revisione (minore 6): a package tag or a «v» version is not a machine; a host that
+# only starts like one still is.
+@pytest.mark.parametrize("text", [
+    "pkg@latest:/x",
+    "npx create-app@next:/tmp",
+    "go get github.com/a/b@v1.2.3:/x",
+    "pnpm add react@canary:/tmp e vite@nightly:/x",
+    "npm i pkg@1.2.3-beta.1:/dist",
+])
+def test_package_tags_and_v_versions_are_not_prompts(text):
+    assert redact_report_text(text) == text
+    assert redact_user_text(text) == text
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("ssh://mario@latest-box:/srv", "ssh://[USER]@[HOST]:/srv"),
+    ("mario@v1.example.com:/srv", "[USER]@[HOST]:/srv"),
+    ("mario@next-pc:~/x$ ls", "[USER]@[HOST]:~/x$ ls"),
+    ("scp://anna@192.168.1.10:/backup", "scp://[USER]@[HOST]:/backup"),
+    ("mario@pc-v2:~$ ls", "[USER]@[HOST]:~$ ls"),
+])
+def test_hosts_that_only_start_like_a_version_or_a_tag_still_lose_user_and_machine(raw, expected):
+    assert redact_report_text(raw) == expected
+    assert redact_user_text(raw) == expected
+
+
 def test_a_long_text_is_cleaned_quickly():
     """At least 200,000 characters, the shapes that made the old email rule quadratic."""
     import time
@@ -167,6 +193,7 @@ def test_a_long_text_is_cleaned_quickly():
         "dots": "a" + ".a" * (size // 2) + "@",
         "slashes and ats": ("/" + "a" * 63 + "@") * (size // 65 + 1),
         "remote paths": ("ssh://u@h" * (size // 9 + 1)),
+        "versions and tags": ("/a@v1.2.3-" + "b" * 40 + "latest") * (size // 56 + 1),
         "log": ("riga /home/fixture/x token Bearer abcdefghijkl mario@example.com ok\n" * 3000)[:size],
     }
     for name, text in texts.items():
