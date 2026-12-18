@@ -381,7 +381,9 @@ diagnostiche redatte e ai feedback quando premi tu il pulsante per inviarli e,
 quando lo esegui tu, al download del motore con `kira-desktop browser-install`.
 La dettatura vocale non contatta nessuno: trascrive sul computer con un motore
 Whisper che installi tu (whisper.cpp o Whisper) e l'audio non esce dal computer;
-senza un motore sul computer il microfono non compare.
+senza un motore sul computer il microfono non compare. Il programma Whisper
+scarica da sé il suo modello la prima volta che lo usa; whisper.cpp usa il
+modello che gli hai dato tu.
 
 Il controllo degli aggiornamenti (8 secondi dopo l'avvio e ogni 24 ore, da
 disattivare in **Impostazioni → Dati locali → Aggiornamenti**) chiede a
