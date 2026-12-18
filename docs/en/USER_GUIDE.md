@@ -1966,9 +1966,9 @@ the WAL. Test the restore on a separate copy before replacing the current data.
 Kira checks for updates at launch and every day; with the package or from a
 source checkout it can also install them. **Update to <version>** in the
 sidebar (or the button of the same name in **Settings → Local data**) opens
-**Kira update** with what is new. **Update now** makes a consistent database
-backup, downloads the package and verifies its signature (or checks the
-sources), stops the service only if it has no work in progress, installs and
+**Kira update** with what is new. **Update now** downloads the package and
+verifies its signature (or checks the sources), makes a consistent database
+backup, stops the service only if it has no work in progress, installs and
 restarts Kira; if work is active nothing changes. If Kira cannot ask for the
 password (for example in WSL) it shows you the `sudo apt install` command to
 copy into a terminal, then **Restart Kira**. **Skip this version** hides it from

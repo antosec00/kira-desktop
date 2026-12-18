@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 Json = dict[str, Any]
 FIRST_CHECK_DELAY_MS = 8000
 CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
-STEPS = ("backup", "prepare", "stop", "install", "restart")
+STEPS = ("prepare", "backup", "stop", "install", "restart")
 
 
 class Updates(QObject):
@@ -254,7 +254,10 @@ class Updates(QObject):
         if clipboard is not None and self._manual_command:
             clipboard.setText(self._manual_command)
 
-    # The guided update: backup, prepare, stop when idle, install, restart.
+    # The guided update: prepare, backup, stop when idle, install, restart. The backup comes
+    # after the download and its signature: only the automatic backups of updates that really
+    # start count among the last three that Kira keeps, so failed downloads never push out a
+    # good one.
 
     @Slot()
     def install(self) -> None:
@@ -268,17 +271,8 @@ class Updates(QObject):
             self._set(state="failed", message=updating.message())
             return
         self._generation += 1
-        self._steps = {"backup": "running"}
+        self._steps = {"prepare": "running"}
         self._set(state="updating", message="")
-        self._workspace.flushDrafts()
-        self._workspace.client.request("database.backup", {"kind": "update"}, self._backed_up, self._backup_failed)
-
-    def _backup_failed(self, error: Json) -> None:
-        self._fail("backup", tr("Backup non riuscito: {error}", error=str(error.get("message", ""))))
-
-    def _backed_up(self, result: Json) -> None:
-        self._steps.update(backup="done", prepare="running")
-        self._set(message=tr("Backup coerente creato: {path}", path=str(result.get("path", ""))))
         if self._kind == "package":
             release = dict(self._latest)
             version_id = releases.ubuntu_version()
@@ -313,8 +307,21 @@ class Updates(QObject):
             # Another update started while this one was being prepared: it goes first.
             self._fail("prepare", updating.message())
             return
-        self._steps.update(prepare="done", stop="running")
+        self._steps.update(prepare="done", backup="running")
         self.changed.emit()
+        self._workspace.flushDrafts()
+        self._workspace.client.request("database.backup", {"kind": "update"}, self._backed_up, self._backup_failed)
+
+    def _backup_failed(self, error: Json) -> None:
+        self._fail("backup", tr("Backup non riuscito: {error}", error=str(error.get("message", ""))))
+
+    def _backed_up(self, result: Json) -> None:
+        if updating.active(self._workspace.paths):
+            # Another update started during the backup: it goes first.
+            self._fail("backup", updating.message())
+            return
+        self._steps.update(backup="done", stop="running")
+        self._set(message=tr("Backup coerente creato: {path}", path=str(result.get("path", ""))))
         # From here the service is meant to stop: it must not be restarted meanwhile, by this
         # window or by any other client of the profile (another window, a «kira»).
         self._workspace.holdService(True)

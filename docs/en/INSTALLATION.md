@@ -865,9 +865,10 @@ In both cases the copy is written next to the database, with the name
 it to a safe place outside the data folder and outside the checkout. Kira never
 deletes these copies you make.
 
-Before every update (from the window or with `kira update`) Kira makes a copy
-of its own named `kira-backup-update-<identifier>.sqlite3` and keeps only the
-last three. Once the new version has started, it removes from `updates/` in the
+Before every update (from the window or with `kira update`), after the package
+has been downloaded and verified, Kira makes a copy of its own named
+`kira-backup-update-<identifier>.sqlite3` and keeps only the last three: a
+failed download makes no copy and removes none of the old ones. Once the new version has started, it removes from `updates/` in the
 data folder the downloaded packages of that version and of the earlier ones.
 
 ### Why the database alone is not enough
@@ -963,8 +964,8 @@ What is checked and how the update works depends on the installation:
   Ed25519 signature `SHA256SUMS.sig` of the `SHA256SUMS` file with the public
   key built into Kira, then the SHA-256 checksum of the package. A release
   without a signature, with an invalid signature or with a different checksum is
-  refused and nothing is installed. The downloaded package stays in `updates/`:
-  you can delete it after the update.
+  refused and nothing is installed. The downloaded package stays in `updates/`
+  until the new version has started: then Kira removes it by itself.
 - **Windows installation** (code in the installation folder, usually
   `%LOCALAPPDATA%\Programs\Kira Desktop`): the same check and the same
   signature and checksum verification. Kira downloads
@@ -989,11 +990,11 @@ What is checked and how the update works depends on the installation:
 
 **Update now** runs these steps and shows them in the window:
 
-1. **Back up database**: saves the drafts and creates a consistent copy, as
+1. **Download and signature check** for the package, **Checking the sources**
+   for the checkout. If it fails, Kira stops here and makes no backup.
+2. **Back up database**: saves the drafts and creates a consistent copy, as
    the button of the same name does (see
    [Consistent database backup](#consistent-database-backup)).
-2. **Download and signature check** for the package, **Checking the sources**
-   for the checkout.
 3. **Stopping the service once it is idle**: Kira asks the service to stop and does not
    restart it while the update is in progress. If there is active work (runs,
    Teams, automatic continuations, context maintenance, branches or

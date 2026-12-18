@@ -589,3 +589,57 @@ def test_the_window_installs_only_a_file_that_still_matches_the_signed_checksum(
     answer(requests, "service.shutdown", {"stopping": True})
     assert updates.state == "failed" and "è cambiato" in updates.message and ran == []
     assert not updating.active(flow["workspace"].paths)
+
+
+# ----------------------------------- the automatic backup only when the update really starts
+# Revisione indipendente (A5): the window kept only the last three «update» backups and made one
+# before the download, so three failed downloads could push out the good backup of the update
+# before. The backup is made after the package is downloaded and verified.
+
+def test_a_failed_download_makes_no_backup(flow, monkeypatch):
+    def broken(client, release, version, cache, edition):
+        raise releases_module.UpdateError("synthetic: the signature does not match")
+
+    monkeypatch.setattr(releases_module, "prepare_package", broken)
+    updates, requests = flow["updates"], flow["requests"]
+    updates.check()
+    for _attempt in range(3):
+        updates.install()
+        assert updates.state == "failed" and "signature" in updates.message
+    assert [name for name, _done, _failed in requests] == []  # no database.backup at all
+    steps = {step["key"]: step["status"] for step in updates.steps}
+    assert steps["prepare"] == "failed" and steps["backup"] == "pending"
+
+
+def test_the_backup_comes_after_the_verified_download(flow, monkeypatch):
+    order = []
+    original = releases_module.prepare_package
+    monkeypatch.setattr(releases_module, "prepare_package",
+                        lambda *args: (order.append("prepare"), original(*args))[1])
+    updates, requests = flow["updates"], flow["requests"]
+    original_request = flow["workspace"].client.request
+    monkeypatch.setattr(flow["workspace"].client, "request",
+                        lambda method, params, done, failed=None, **kw: (
+                            order.append(method), original_request(method, params, done, failed, **kw))[1])
+    updates.check()
+    updates.install()
+    assert order == ["prepare", "database.backup"]
+    assert [step["key"] for step in updates.steps][:3] == ["prepare", "backup", "stop"]
+    answer(requests, "database.backup", {"path": "/synthetic/backup.sqlite3"})
+    assert order[-1] == "service.shutdown"
+
+
+def test_a_source_checkout_with_changes_makes_no_backup(flow, monkeypatch, tmp_path):
+    readings = []
+
+    def status(root):  # clean at the check, changed by the time the update starts
+        readings.append(root)
+        return {"upstream": "origin/main", "behind": 2, "version": newer(), "notes": "Synthetic",
+                "dirty": len(readings) > 1, "fast_forward": True}
+
+    monkeypatch.setattr(releases_module, "source_status", status)
+    updates = Updates(flow["workspace"], kind=("source", tmp_path))
+    updates.check()
+    assert updates.state == "available"
+    updates.install()
+    assert updates.state == "failed" and flow["requests"] == []

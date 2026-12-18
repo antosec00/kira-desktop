@@ -867,9 +867,10 @@ In entrambi i casi la copia viene scritta accanto al database, con nome
 poi in un luogo sicuro fuori dalla cartella dati e fuori dal checkout. Kira non
 cancella mai queste copie fatte da te.
 
-Prima di ogni aggiornamento (dalla finestra o con `kira update`) Kira fa da sola
-una copia con nome `kira-backup-update-<identificativo>.sqlite3` e tiene solo le
-ultime tre. Quando la versione nuova è partita, toglie da `updates/` nella
+Prima di ogni aggiornamento (dalla finestra o con `kira update`), dopo aver
+scaricato e verificato il pacchetto, Kira fa da sola una copia con nome
+`kira-backup-update-<identificativo>.sqlite3` e tiene solo le ultime tre: un
+download non riuscito non crea copie e non fa sparire quelle vecchie. Quando la versione nuova è partita, toglie da `updates/` nella
 cartella dati i pacchetti scaricati di quella versione e delle precedenti.
 
 ### Perché il database da solo non basta
@@ -968,8 +969,8 @@ Che cosa controlla e come aggiorna dipende dall'installazione:
   Ed25519 `SHA256SUMS.sig` del file `SHA256SUMS` con la chiave pubblica
   integrata in Kira e poi l'impronta SHA-256 del pacchetto. Una release senza
   firma, con una firma non valida o con un'impronta diversa viene rifiutata e non
-  si installa nulla. Il pacchetto scaricato resta in `updates/`: dopo
-  l'aggiornamento puoi cancellarlo.
+  si installa nulla. Il pacchetto scaricato resta in `updates/` finché la
+  versione nuova non è partita: poi Kira lo toglie da sola.
 - **Installazione Windows** (codice nella cartella di installazione, di solito
   `%LOCALAPPDATA%\Programs\Kira Desktop`): stesso controllo e stessa verifica
   della firma e dell'impronta. Kira scarica `kira-desktop_windows_amd64_setup.exe`
@@ -994,11 +995,12 @@ Che cosa controlla e come aggiorna dipende dall'installazione:
 
 **Aggiorna ora** esegue questi passi e li mostra nella finestra:
 
-1. **Backup del database**: salva le bozze e crea una copia coerente, come
+1. **Download e verifica della firma** per il pacchetto, **Controllo dei
+   sorgenti** per il checkout. Se non riesce, Kira si ferma qui e non fa
+   nessun backup.
+2. **Backup del database**: salva le bozze e crea una copia coerente, come
    l'omonimo pulsante (vedi
    [Backup coerente del database](#backup-coerente-del-database)).
-2. **Download e verifica della firma** per il pacchetto, **Controllo dei
-   sorgenti** per il checkout.
 3. **Arresto del servizio quando è inattivo**: Kira chiede al servizio di
    fermarsi e non lo riavvia finché l'aggiornamento è in corso. Se c'è lavoro
    attivo (esecuzioni, Team, continuazioni automatiche, manutenzione del

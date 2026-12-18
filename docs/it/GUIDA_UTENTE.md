@@ -2020,9 +2020,9 @@ correnti.
 Kira controlla gli aggiornamenti all'avvio e ogni giorno; con il pacchetto o da
 un checkout dei sorgenti può anche installarli. **Aggiorna a <versione>** nella
 barra laterale (o il pulsante omonimo in **Impostazioni → Dati locali**) apre
-**Aggiornamento di Kira** con le novità. **Aggiorna ora** fa un backup coerente
-del database, scarica e verifica la firma del pacchetto (o controlla i
-sorgenti), ferma il servizio solo se non ha lavoro in corso, installa e riavvia
+**Aggiornamento di Kira** con le novità. **Aggiorna ora** scarica e verifica la
+firma del pacchetto (o controlla i sorgenti), fa un backup coerente del
+database, ferma il servizio solo se non ha lavoro in corso, installa e riavvia
 Kira; se c'è lavoro attivo non cambia nulla. Se Kira non può chiedere la
 password (per esempio in WSL) ti mostra il comando `sudo apt install` da copiare
 nel terminale, poi **Riavvia Kira**. **Salta questa versione** la nasconde ai
