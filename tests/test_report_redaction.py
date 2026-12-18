@@ -45,6 +45,64 @@ def test_technical_blocks_lose_emails_but_user_text_keeps_them():
     assert "abcdefghijklmnop" not in written and "sk-abc" not in written
 
 
+# Invented values with the shape of real tokens (A6, controllo del 17/12): each
+# known prefix is hidden in technical blocks and in text a person writes.
+KNOWN_TOKEN_CASES = [
+    ("kira_usr_", "kira_usr_" + "0123456789abcdef" * 3),
+    ("ghp_", "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"),
+    ("gho_", "gho_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"),
+    ("ghu_", "ghu_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"),
+    ("ghs_", "ghs_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"),
+    ("ghr_", "ghr_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"),
+    ("github_pat_", "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyzABCDEFGHIJ"),
+    ("glpat-", "glpat-" + "x1Y2z3A4b5C6d7E8f9G0"),
+    ("AIza", "AIza" + "SyA1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q"),
+    ("ya29.", "ya29." + "a0AfH6SMB1c2D3e4F5g6H7i8J9k0L1m2N3o4P5q6R7s8"),
+    ("AKIA", "AKIA" + "ABCDEFGHIJKLMNOP"),
+    ("ASIA", "ASIA" + "QRSTUVWXYZ234567"),
+    ("xoxb-", "xoxb-" + "123456789012-1234567890123-AbCdEfGhIjKlMnOpQrStUvWx"),
+    ("xoxp-", "xoxp-" + "123456789012-1234567890123-AbCdEfGhIjKlMnOpQrStUvWx"),
+    ("xoxa-", "xoxa-" + "2-123456789012-AbCdEfGhIjKlMnOp"),
+    ("xoxr-", "xoxr-" + "123456789012-AbCdEfGhIjKlMnOpQr"),
+    ("xoxs-", "xoxs-" + "123456789012-AbCdEfGhIjKlMnOpQr"),
+]
+
+
+@pytest.mark.parametrize(("prefix", "token"), KNOWN_TOKEN_CASES, ids=[case[0] for case in KNOWN_TOKEN_CASES])
+def test_tokens_with_a_known_prefix_are_hidden(prefix, token):
+    for text in (f"curl -H x {token} fallito", f"https://example.invalid/?k={token}&x=1", f"{token}\n"):
+        for redact in (redact_report_text, redact_user_text):
+            cleaned = redact(text)
+            assert token not in cleaned, (prefix, cleaned)
+            assert token[len(prefix):][-12:] not in cleaned, (prefix, cleaned)
+            assert "[REDACTED]" in cleaned
+
+
+@pytest.mark.parametrize("text", [
+    "Token Kira Desktop dalla Console (kira_usr_…)",
+    "I gettoni di GitHub iniziano con ghp_ o github_pat_, quelli di GitLab con glpat-.",
+    "AIza e ya29. sono prefissi di Google; AKIA e ASIA di AWS; xoxb- di Slack.",
+    "ASIAN food, AKIAB, ghp_short",
+])
+def test_the_bare_prefixes_in_prose_stay_readable(text):
+    assert redact_report_text(text) == text
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("mario@pc-di-mario:~/progetto$ ls", "[USER]@[HOST]:~/progetto$ ls"),
+    ("root@kira-box:/# whoami", "[USER]@[HOST]:/# whoami"),
+    ("(venv) anna.b@WORKSTATION-7:~$ kira", "(venv) [USER]@[HOST]:~$ kira"),
+    ("riga 1\nmario@pc:~/x$ make\nriga 3", "riga 1\n[USER]@[HOST]:~/x$ make\nriga 3"),
+])
+def test_shell_prompts_lose_user_and_machine(raw, expected):
+    assert redact_report_text(raw) == expected
+    assert redact_user_text(raw) == expected
+
+
+def test_an_email_followed_by_a_colon_is_not_a_prompt():
+    assert redact_user_text("Scrivimi: mario@example.com: grazie") == "Scrivimi: mario@example.com: grazie"
+
+
 def report(handler, tmp_path):
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         return releases_module.submit_diagnostic_report(

@@ -292,9 +292,27 @@ _USER_PATH_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     # /home/<name> (Linux, also /var/home and \\wsl$\Ubuntu\home\<name>)
     (re.compile(r"([\\/])home([\\/]+)(?:\\u[0-9A-Fa-f]{4}|[^\\/\s\"'<>|:*?])+"), r"\1home\2[USER]"),
 )
+# Tokens with a known prefix need a long enough body, so a bare prefix in prose
+# ("kira_usr_…", "ghp_ or github_pat_") stays readable.
 _SECRET_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]{8,}", re.IGNORECASE), r"\1[REDACTED]"),
     (re.compile(r"\bsk-[A-Za-z0-9_\-]{12,}"), "[REDACTED]"),
+    # Kira Cloud
+    (re.compile(r"\bkira_usr_[A-Za-z0-9]{16,}"), "[REDACTED]"),
+    # GitHub (classic and fine-grained) and GitLab
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"), "[REDACTED]"),
+    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"), "[REDACTED]"),
+    (re.compile(r"\bglpat-[A-Za-z0-9_\-]{20,}"), "[REDACTED]"),
+    # Google API keys and OAuth access tokens
+    (re.compile(r"\bAIza[A-Za-z0-9_\-]{30,}"), "[REDACTED]"),
+    (re.compile(r"\bya29\.[A-Za-z0-9_\-.]{20,}"), "[REDACTED]"),
+    # AWS access key ids (long-term and temporary)
+    (re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"), "[REDACTED]"),
+    # Slack
+    (re.compile(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}"), "[REDACTED]"),
+    # A shell prompt names the user and the machine: mario@pc-di-mario:~/progetto$
+    (re.compile(r"(?<![A-Za-z0-9_.@\-])[A-Za-z_][A-Za-z0-9_.\-]*@[A-Za-z0-9][A-Za-z0-9.\-]*:(?=[~/])"),
+     "[USER]@[HOST]:"),
 )
 # Email addresses in technical blocks (reports, feedback details); never in the
 # text a person writes or in the reply address they choose to give.
