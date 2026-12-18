@@ -1656,7 +1656,7 @@ class Service:
             # without a kind, a manual copy that Kira never removes.
             fields(params, {"kind"})
             kind = params.get("kind", "manual")
-            if kind not in {"manual", "update"}:
+            if not isinstance(kind, str) or kind not in {"manual", "update"}:
                 raise KiraError("INVALID_ARGUMENT", "kind must be manual or update")
             return {"path": str(self.store.backup(kind=kind))}
         if method == "service.activity":

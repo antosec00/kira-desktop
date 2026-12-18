@@ -51,6 +51,16 @@ def test_the_packages_of_this_version_and_the_earlier_ones_go(tmp_path):
     assert sorted(path.name for path in folder.iterdir()) == sorted(kept)
 
 
+def test_a_name_with_a_line_break_is_not_a_package(tmp_path):
+    """The name must be a package name and nothing else ($ also accepted a final line break)."""
+    paths = profile(tmp_path)
+    folder = paths.data / "updates"
+    odd = ["kira-desktop_0.47.0_ubuntu24.04_amd64.deb\n", "kira-desktop_0.47.0_ubuntu24.04_amd64.deb\r"]
+    packages(folder, odd)
+    assert updating.prune_packages(paths, "0.48.0") == []
+    assert sorted(path.name for path in folder.iterdir()) == sorted(odd)
+
+
 def test_nothing_goes_while_an_update_is_running(tmp_path):
     paths = profile(tmp_path)
     folder = paths.data / "updates"
@@ -138,6 +148,13 @@ def test_the_service_cleans_up_once_it_has_started_and_backs_up_by_kind(folder):
             automatic = await service._dispatch("database.backup", {"kind": "update"})
             assert Path(automatic["path"]).name.startswith("kira-backup-update-")
             assert not Path(manual["path"]).name.startswith("kira-backup-update-")
+            # A kind that is not a word is a wrong argument, not an internal error (revisione).
+            from kira.domain.contracts import KiraError
+
+            for wrong in (["update"], {"x": 1}, 3, None, "weekly"):
+                with pytest.raises(KiraError) as raised:
+                    await service._dispatch("database.backup", {"kind": wrong})
+                assert raised.value.code == "INVALID_ARGUMENT", wrong
         finally:
             await service.close()
 

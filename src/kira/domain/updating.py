@@ -149,7 +149,7 @@ def refuse_while_updating(paths: Paths) -> None:
 
 #: A package downloaded by an update (``kira update`` or the window), or its partial file.
 _PACKAGE = re.compile(r"^\.?(?:kira-desktop|kira-terminal)_(\d+)\.(\d+)\.(\d+)_"
-                      r"(?:ubuntu[0-9.]+_amd64\.deb|windows_amd64_setup\.exe)(?:\.[0-9a-f]{32}\.part)?$")
+                      r"(?:ubuntu[0-9.]+_amd64\.deb|windows_amd64_setup\.exe)(?:\.[0-9a-f]{32}\.part)?\Z")  # \Z: no final line break
 
 
 def _version(text: str) -> tuple[int, int, int] | None:
