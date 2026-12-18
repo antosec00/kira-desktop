@@ -874,8 +874,9 @@ download non riuscito non crea copie e non fa sparire quelle vecchie. Se riprovi
 lo stesso aggiornamento (per esempio perché il servizio aveva lavoro in corso),
 la copia nuova prende il posto di quella del tentativo prima, così restano le
 copie degli aggiornamenti precedenti. Anche `kira update` fa questa copia, ma
-solo se il servizio di Kira è acceso: a servizio spento aggiorna senza. In ogni
-caso, se la versione nuova cambia la struttura del database, al primo avvio
+solo se il servizio di Kira è acceso e della stessa versione del comando `kira`:
+a servizio spento, o acceso ma di un'altra versione (per esempio dopo un
+aggiornamento del pacchetto fatto a mano), aggiorna senza. In ogni caso, se la versione nuova cambia la struttura del database, al primo avvio
 Kira ne fa prima una copia accanto al database
 (`kira.sqlite3.pre-v<N>-<identificativo>.bak`). Quando la versione nuova è partita, toglie da `updates/` nella
 cartella dati i pacchetti scaricati di quella versione e delle precedenti.

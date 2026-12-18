@@ -169,8 +169,11 @@ def test_the_words_follow_the_order_and_say_when_kira_update_makes_the_copy():
     guide = " ".join((root / "docs" / "en" / "INSTALLATION.md").read_text(encoding="utf-8").split())
     assert "(dalla finestra o con `kira update`)" not in italian
     assert "(from the window or with `kira update`)" not in guide
-    assert "Anche `kira update` fa questa copia, ma solo se il servizio di Kira è acceso" in italian
-    assert "`kira update` makes this copy too, but only when Kira's service is running" in guide
+    # Terza revisione, minore 4: the copy needs a service of the same version too (update.py, «same»).
+    assert ("Anche `kira update` fa questa copia, ma solo se il servizio di Kira è acceso e della stessa "
+            "versione del comando `kira`") in italian
+    assert ("`kira update` makes this copy too, but only when Kira's service is running and of the same "
+            "version as the `kira` command") in guide
     assert "(o controllato i sorgenti)" in italian and "(or the sources checked)" in guide
 
 
@@ -211,3 +214,14 @@ def test_the_service_cleans_up_once_it_has_started_and_backs_up_by_kind(folder):
             await service.close()
 
     asyncio.run(scenario())
+
+
+def test_the_contract_says_a_second_update_copy_replaces_the_first():
+    """Terza revisione, minore 5: the contract of database.backup tells clients about the replacement."""
+    root = Path(__file__).resolve().parents[1] / "docs"
+    italian = (root / "it" / "CONTRATTI.md").read_text(encoding="utf-8")
+    english = (root / "en" / "CONTRACTS.md").read_text(encoding="utf-8")
+    row_it = next(line for line in italian.splitlines() if line.startswith("| `database.backup`"))
+    row_en = next(line for line in english.splitlines() if line.startswith("| `database.backup`"))
+    assert "Una seconda copia `update` chiesta allo stesso servizio prende il posto della prima" in row_it
+    assert "A second `update` copy asked of the same service takes the place of the first" in row_en

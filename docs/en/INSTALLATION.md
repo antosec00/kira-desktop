@@ -872,7 +872,9 @@ failed download makes no copy and removes none of the old ones. If you retry
 the same update (for example because the service had work in progress), the
 new copy takes the place of the previous try's, so the copies of the earlier
 updates stay. `kira update` makes this copy too, but only when Kira's service
-is running: with the service stopped it updates without it. In any case, if the
+is running and of the same version as the `kira` command: with the service
+stopped, or running but of another version (for example after updating the
+package by hand), it updates without it. In any case, if the
 new version changes the structure of the database, at its first start Kira
 first makes a copy next to the database
 (`kira.sqlite3.pre-v<N>-<identifier>.bak`). Once the new version has started, it removes from `updates/` in the
