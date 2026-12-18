@@ -1,8 +1,10 @@
 """Single-writer SQLite store with transactional run events and consistent backups."""
 
+import contextlib
 import json
 import os
 import sqlite3
+import stat
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +28,9 @@ from kira.service.schema13 import AUTONOMOUS_GOALS_SCHEMA
 from kira.service.schema14 import SOULS_SCHEMA
 from kira.service.schema15 import STUDIO_SCHEMA
 from kira.service.schema16 import STUDIO_AGENT_SCHEMA
+
+#: Copies of the database made before an update that stay; the manual ones always stay.
+AUTOMATIC_BACKUPS = 3
 
 
 def now() -> str:
@@ -531,8 +536,17 @@ class Store:
                         "WHERE status='pending'", (now(),))
         return events
 
-    def backup(self, destination: Path | None = None) -> Path:
-        destination = destination or self.path.with_name(f"kira-backup-{uuid.uuid4().hex}.sqlite3")
+    def backup(self, destination: Path | None = None, *, kind: str = "manual") -> Path:
+        """A consistent copy of the database next to it.
+
+        ``kind`` "manual" (the menu, ``database.backup`` without a kind) is never removed by
+        Kira. "update", the copy made before an update, has a name of its own and only the
+        last AUTOMATIC_BACKUPS stay.
+        """
+        if kind not in {"manual", "update"}:
+            raise ValueError(f"Unknown backup kind: {kind}")
+        prefix = "kira-backup-update-" if kind == "update" else "kira-backup-"
+        destination = destination or self.path.with_name(f"{prefix}{uuid.uuid4().hex}.sqlite3")
         if destination.exists() or destination.is_symlink():
             raise KiraError("CONFLICT", "Backup target already exists")
         descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
@@ -554,7 +568,22 @@ class Store:
         except BaseException:
             destination.unlink(missing_ok=True)
             raise
+        if kind == "update":
+            self._prune_update_backups(keep=destination)
         return destination
+
+    def _prune_update_backups(self, keep: Path) -> None:
+        """Only the newest AUTOMATIC_BACKUPS copies made before an update stay (never a manual one)."""
+        found = []
+        for path in self.path.parent.glob("kira-backup-update-*.sqlite3"):
+            with contextlib.suppress(OSError):
+                info = path.lstat()
+                if stat.S_ISREG(info.st_mode):
+                    found.append((path == keep, info.st_mtime, path))
+        found.sort(reverse=True)
+        for _keep, _mtime, path in found[AUTOMATIC_BACKUPS:]:
+            with contextlib.suppress(OSError):
+                path.unlink()
 
     def delete_project(self, project_id: str) -> bool:
         """Delete a project's Kira metadata without touching its folder on disk.

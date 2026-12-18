@@ -864,7 +864,13 @@ coerente, che passa dall'API di backup di SQLite:
 
 In entrambi i casi la copia viene scritta accanto al database, con nome
 `kira-backup-<identificativo>.sqlite3`, e il percorso ti viene mostrato. Spostala
-poi in un luogo sicuro fuori dalla cartella dati e fuori dal checkout.
+poi in un luogo sicuro fuori dalla cartella dati e fuori dal checkout. Kira non
+cancella mai queste copie fatte da te.
+
+Prima di ogni aggiornamento (dalla finestra o con `kira update`) Kira fa da sola
+una copia con nome `kira-backup-update-<identificativo>.sqlite3` e tiene solo le
+ultime tre. Quando la versione nuova è partita, toglie da `updates/` nella
+cartella dati i pacchetti scaricati di quella versione e delle precedenti.
 
 ### Perché il database da solo non basta
 

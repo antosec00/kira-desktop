@@ -1,0 +1,144 @@
+"""Downloaded packages and automatic backups do not pile up (A5, controllo del 17/12/2026).
+
+- Once a version has really started, the packages of that version and of the earlier
+  ones go from data/updates; a newer one (an update not installed yet) stays.
+- The backup made before an update has a name of its own and only the last three stay.
+- A backup made by hand is never touched.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import tempfile
+import time
+from pathlib import Path
+
+import pytest
+
+from kira import __version__
+from kira.domain import updating
+from kira.domain.paths import Paths
+from kira.service.server import Service
+from kira.service.storage import Store
+
+UUID = "0123456789abcdef0123456789abcdef"
+
+
+def profile(root: Path) -> Paths:
+    paths = Paths(*(root / part for part in ("config", "data", "state", "runtime")))
+    paths.ensure()
+    return paths
+
+
+def packages(folder: Path, names: list[str]) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (folder / name).write_bytes(b"x")
+
+
+def test_the_packages_of_this_version_and_the_earlier_ones_go(tmp_path):
+    paths = profile(tmp_path)
+    folder = paths.data / "updates"
+    old = ["kira-desktop_0.47.0_ubuntu24.04_amd64.deb", "kira-terminal_0.48.0_ubuntu26.04_amd64.deb",
+           "kira-desktop_0.48.0_windows_amd64_setup.exe", f".kira-desktop_0.46.0_ubuntu24.04_amd64.deb.{UUID}.part",
+           "kira-desktop_0.9.9_ubuntu24.04_amd64.deb"]
+    kept = ["kira-desktop_0.49.0_ubuntu24.04_amd64.deb", f".kira-terminal_1.0.0_windows_amd64_setup.exe.{UUID}.part",
+            "notes.txt", "kira-desktop_latest.deb"]
+    packages(folder, old + kept)
+    removed = updating.prune_packages(paths, "0.48.0")
+    assert sorted(removed) == sorted(old)
+    assert sorted(path.name for path in folder.iterdir()) == sorted(kept)
+
+
+def test_nothing_goes_while_an_update_is_running(tmp_path):
+    paths = profile(tmp_path)
+    folder = paths.data / "updates"
+    packages(folder, ["kira-desktop_0.47.0_ubuntu24.04_amd64.deb"])
+    updating.begin(paths)
+    try:
+        assert updating.prune_packages(paths, "0.48.0") == []
+    finally:
+        updating.end(paths)
+    assert (folder / "kira-desktop_0.47.0_ubuntu24.04_amd64.deb").exists()
+
+
+def test_a_link_is_never_followed(tmp_path):
+    paths = profile(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    packages(elsewhere, ["kira-desktop_0.47.0_ubuntu24.04_amd64.deb"])
+    paths.data.mkdir(parents=True, exist_ok=True)
+    (paths.data / "updates").symlink_to(elsewhere)
+    assert updating.prune_packages(paths, "0.48.0") == []
+    assert (elsewhere / "kira-desktop_0.47.0_ubuntu24.04_amd64.deb").exists()
+    os.unlink(paths.data / "updates")
+    packages(paths.data / "updates", [])
+    (paths.data / "updates" / "kira-desktop_0.47.0_ubuntu24.04_amd64.deb").symlink_to(
+        elsewhere / "kira-desktop_0.47.0_ubuntu24.04_amd64.deb")
+    assert updating.prune_packages(paths, "0.48.0") == []
+
+
+def test_automatic_backups_keep_the_last_three_and_never_touch_the_manual_ones(tmp_path):
+    store = Store(tmp_path / "kira.sqlite3")
+    try:
+        manual = [store.backup() for _ in range(2)]
+        automatic = []
+        for index in range(5):
+            automatic.append(store.backup(kind="update"))
+            # Distinct modification times, oldest first.
+            stamp = time.time() - 100 + index
+            os.utime(automatic[-1], (stamp, stamp))
+            os.utime(automatic[-1], (stamp, stamp))
+        assert all(path.name.startswith("kira-backup-update-") for path in automatic)
+        assert all(not path.name.startswith("kira-backup-update-") for path in manual)
+        store.backup(kind="update")
+        left = sorted(path.name for path in tmp_path.glob("kira-backup-update-*.sqlite3"))
+        assert len(left) == 3
+        assert all(path.exists() for path in manual)
+        assert not automatic[0].exists() and not automatic[1].exists() and not automatic[2].exists()
+        assert automatic[3].exists() and automatic[4].exists()
+    finally:
+        store.close()
+
+
+def test_a_manual_backup_is_never_counted(tmp_path):
+    store = Store(tmp_path / "kira.sqlite3")
+    try:
+        manual = [store.backup() for _ in range(6)]
+        assert all(path.exists() for path in manual)
+        with pytest.raises(ValueError):
+            store.backup(kind="other")
+    finally:
+        store.close()
+
+
+@pytest.fixture
+def folder():
+    # Short paths: the service socket has a length limit.
+    with tempfile.TemporaryDirectory(prefix="kuc-") as directory:
+        yield Path(directory)
+
+
+def test_the_service_cleans_up_once_it_has_started_and_backs_up_by_kind(folder):
+    paths = profile(folder)
+    current = tuple(int(part) for part in __version__.split("."))
+    older = ".".join(map(str, (current[0], current[1], max(0, current[2] - 1)))) if current[2] else "0.0.1"
+    newer = ".".join(map(str, (current[0], current[1] + 1, 0)))
+    packages(paths.data / "updates", [f"kira-desktop_{older}_ubuntu24.04_amd64.deb",
+                                      f"kira-desktop_{__version__}_ubuntu24.04_amd64.deb",
+                                      f"kira-desktop_{newer}_ubuntu24.04_amd64.deb"])
+
+    async def scenario():
+        service = Service(paths)
+        await service.start()
+        try:
+            left = sorted(path.name for path in (paths.data / "updates").iterdir())
+            assert left == [f"kira-desktop_{newer}_ubuntu24.04_amd64.deb"]
+            manual = await service._dispatch("database.backup", {})
+            automatic = await service._dispatch("database.backup", {"kind": "update"})
+            assert Path(automatic["path"]).name.startswith("kira-backup-update-")
+            assert not Path(manual["path"]).name.startswith("kira-backup-update-")
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())

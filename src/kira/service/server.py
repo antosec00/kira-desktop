@@ -43,6 +43,7 @@ from kira.domain.loop_errors import install_quiet_pipe_resets
 from kira.domain import studio as studio_domain
 from kira.domain import provider_choice
 from kira.domain import service_stop
+from kira.domain import updating
 from kira.domain.provider_choice import SETUP_KEY
 from kira.domain.providers import IN_PROCESS_BACKENDS, LOCAL_MODEL_BACKENDS, PROVIDER_SWITCHES
 from kira.service.provider_switches import (LOCAL_WHILE_OFF, OFF_MESSAGE as PROVIDER_OFF_MESSAGE,
@@ -504,6 +505,9 @@ class Service:
                 os.chmod(self.paths.socket, 0o600)
             self.store.db.execute("INSERT INTO runtime_metadata VALUES ('service_boot_id',?) "
                                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (boot_id(),))
+            # This version has really started: the packages that brought it (and older ones) go.
+            with contextlib.suppress(OSError):
+                await asyncio.to_thread(updating.prune_packages, self.paths, __version__)
             self._started = True
             self._closing = False
             self.stopping.clear()
@@ -1648,8 +1652,13 @@ class Service:
                 os.fsync(stream.fileno())
             return {"path": str(path), "format": "json", "bytes": len(data)}
         if method == "database.backup":
-            fields(params, set())
-            return {"path": str(self.store.backup())}
+            # "update": the copy made before an update (only the last three stay);
+            # without a kind, a manual copy that Kira never removes.
+            fields(params, {"kind"})
+            kind = params.get("kind", "manual")
+            if kind not in {"manual", "update"}:
+                raise KiraError("INVALID_ARGUMENT", "kind must be manual or update")
+            return {"path": str(self.store.backup(kind=kind))}
         if method == "service.activity":
             fields(params, set())
             return self._activity()

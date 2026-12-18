@@ -302,7 +302,7 @@ async def _stop_service(paths: Paths) -> str:
         hello = await client.request("hello")
         same = hello.get("app_version") == __version__
         if same:
-            await client.request("database.backup", {}, timeout=300)
+            await client.request("database.backup", {"kind": "update"}, timeout=300)
         # A service of another version may not know the field that names who asked. With it,
         # the service refuses while a window of Kira Desktop is connected (WINDOW_OPEN).
         await client.request("service.shutdown", {"origin": "update"} if same else {}, timeout=30)

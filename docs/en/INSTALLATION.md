@@ -862,7 +862,13 @@ copy instead, which goes through SQLite's backup API:
 
 In both cases the copy is written next to the database, with the name
 `kira-backup-<identifier>.sqlite3`, and the path is shown to you. Then move
-it to a safe place outside the data folder and outside the checkout.
+it to a safe place outside the data folder and outside the checkout. Kira never
+deletes these copies you make.
+
+Before every update (from the window or with `kira update`) Kira makes a copy
+of its own named `kira-backup-update-<identifier>.sqlite3` and keeps only the
+last three. Once the new version has started, it removes from `updates/` in the
+data folder the downloaded packages of that version and of the earlier ones.
 
 ### Why the database alone is not enough
 

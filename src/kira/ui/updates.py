@@ -271,7 +271,7 @@ class Updates(QObject):
         self._steps = {"backup": "running"}
         self._set(state="updating", message="")
         self._workspace.flushDrafts()
-        self._workspace.client.request("database.backup", {}, self._backed_up, self._backup_failed)
+        self._workspace.client.request("database.backup", {"kind": "update"}, self._backed_up, self._backup_failed)
 
     def _backup_failed(self, error: Json) -> None:
         self._fail("backup", tr("Backup non riuscito: {error}", error=str(error.get("message", ""))))
