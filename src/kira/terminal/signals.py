@@ -76,10 +76,6 @@ class TabSignals:
         if self.ring:
             self._write("\x1b]9;4;3;0\x07" if state == BUSY else "\x1b]9;4;0;0\x07")
 
-    def clear_ring(self) -> None:
-        if self.ring and self.state == BUSY:
-            self._write("\x1b]9;4;0;0\x07")
-
     def bell(self) -> None:
         if self.enabled:
             self._write("\a")

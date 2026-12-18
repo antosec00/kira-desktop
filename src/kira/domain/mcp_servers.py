@@ -19,7 +19,6 @@ MCP_ACTIONS = frozenset({"list_servers", "list_tools", "describe", "call"})
 SERVER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
 HEADER_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
-SENSITIVE_ENV_RE = re.compile(r"(?:token|password|secret|api[_-]?key|authorization|cookie|pat|cred)", re.I)
 
 
 def _text(value: Any, name: str, maximum: int = 256, *, empty: bool = False) -> str:
@@ -40,10 +39,6 @@ def slugify_server_id(name: str) -> str:
     if not slug[0].isalnum():
         slug = "s-" + slug
     return slug[:63]
-
-
-def is_sensitive_key(key: str) -> bool:
-    return bool(SENSITIVE_ENV_RE.search(key))
 
 
 def validate_server_config(raw: Any, *, existing_env: dict[str, str] | None = None,

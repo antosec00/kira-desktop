@@ -192,10 +192,6 @@ class AssistantFollowups:
         return [row[0] for row in self.store.db.execute("SELECT team_id FROM assistant_followups "
             "WHERE project_id=? AND state='pending' ORDER BY created_at,team_id", (project_id,))]
 
-    def pending_for_session(self, session_id: str) -> list[str]:
-        return [row[0] for row in self.store.db.execute("SELECT team_id FROM assistant_followups "
-            "WHERE session_id=? AND state='pending' ORDER BY created_at,team_id", (session_id,))]
-
     def is_followup(self, run_id: str) -> bool:
         return self.store.db.execute("SELECT 1 FROM assistant_followups WHERE run_id=?", (run_id,)).fetchone() is not None
 

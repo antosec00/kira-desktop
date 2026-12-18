@@ -108,10 +108,6 @@ def tool_path(arguments: str) -> str:
     return path if len(path) <= MAX_PATH_CHARS else "…" + path[-(MAX_PATH_CHARS - 1):]
 
 
-def _minutes(seconds: float) -> int:
-    return max(1, int(seconds // MINUTE)) if seconds >= MINUTE else 0
-
-
 class LocalSilence(Exception):
     """The local server sent nothing for longer than the configured limit."""
 

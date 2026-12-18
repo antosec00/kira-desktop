@@ -23,13 +23,12 @@ from kira.domain.contracts import TERMINAL_STATES, KiraError
 from kira.domain.edition import window_available
 from kira.domain.mentions import extract_inline_mentions, format_prompt_with_mentions
 from kira.domain.provider_choice import SETUP_KEY, SETUP_NEW, setup_state
-from kira.domain.providers import LOCAL_MODEL_BACKENDS, PROVIDERS
+from kira.domain.providers import PROVIDERS
 from kira.domain.surfaces import SURFACE_TERMINAL
 from kira.terminal import render as rd
 from kira.terminal.chat import Turn
 from kira.terminal.connection import Connection, error_text
 from kira.terminal.texts import TOOL_BACKENDS, backend_label, qt_args
-from kira.ui.model_catalog import kind as model_kind
 from kira.ui.preferences import read_preferences
 from kira.ui.text import tr
 from kira.ui.run_errors import run_error_presentation
@@ -599,9 +598,6 @@ class Workspace:
                       model=self.model_label())
         return ""
 
-    def local_model(self) -> bool:
-        return self.backend in LOCAL_MODEL_BACKENDS
-
     async def refresh_kira_cloud(self) -> Json:
         if "kira_cloud" not in self.enabled:
             self.kira_cloud = {}
@@ -622,6 +618,3 @@ class Workspace:
         part = self.quota().get("month")
         value = part.get("used_pct") if isinstance(part, dict) else None
         return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-
-    def text_models(self, backend: str) -> list[Json]:
-        return [row for row in self.models.get(backend, []) if model_kind(row) == "text"]

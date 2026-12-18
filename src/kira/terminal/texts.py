@@ -67,14 +67,6 @@ def permission_label(permission: str) -> str:
             "full_access": tr("Accesso completo")}.get(permission, permission)
 
 
-def permission_status(permission: str) -> str:
-    """The permission as the window's status line says it."""
-    return {"full_access": tr("Accesso completo · file oltre il progetto e comandi come il tuo utente"),
-            "trusted_host": tr("Host fidato · file nel progetto, comandi come il tuo utente"),
-            "project_write": tr("Scrittura nel progetto · comandi Kira non autorizzati")}.get(
-                permission, tr("Sola lettura"))
-
-
 def permission_description(permission: str) -> str:
     """What the permission allows: the window's description under the choice."""
     return {

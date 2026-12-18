@@ -941,12 +941,6 @@ def _commit_alternatives(layout: ModelLayout, hardware: HardwareProfile, chosen:
     return found
 
 
-def plan_for_model(headers: Sequence[GgufHeader], model_path: Path, hardware: HardwareProfile,
-                   requested_context: int | None = None, **options: Any) -> LoadPlan:
-    """Convenience: ``headers`` are all pieces of the model, ``model_path`` the first piece."""
-    return plan_launch(layout_from_headers(headers), model_path, hardware, requested_context, **options)
-
-
 def with_overrides(plan: LoadPlan, layout: ModelLayout, hardware: HardwareProfile, *,
                    n_cpu_moe: int | None = None, ubatch: int | None = None,
                    projector_in_ram: bool | None = None) -> tuple[Estimate, ModelLaunch]:

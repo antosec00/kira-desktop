@@ -79,13 +79,6 @@ INSTRUCTIONS = (
 )
 
 
-def _function(name: str, description: str, properties: Json,
-              required: list[str]) -> Json:
-    return {"type": "function", "name": name, "description": description,
-            "parameters": {"type": "object", "properties": properties,
-                           "required": required, "additionalProperties": False}, "strict": False}
-
-
 def _input_messages(ctx: RunContext) -> list[Json]:
     """Attach imported images to their exact user turn, never to prompt paths."""
     images = ctx.image_inputs

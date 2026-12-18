@@ -1192,14 +1192,6 @@ class CodexBackend:
             raise ProtocolError("Codex native-agent settings exceed the verification page bound")
         raise ProtocolError("Codex question features exceed the verification page bound")
 
-    async def _verify_native_agents_disabled(self, rpc: AppServer, thread_id: str) -> None:
-        """Require the effective thread configuration, never just the requested overlay."""
-        await self._verify_thread_features(rpc, thread_id, disable_native_agents=True)
-
-    async def _verify_question_features(self, rpc: AppServer, thread_id: str) -> None:
-        """Question tools must actually exist in this thread, including resumed threads."""
-        await self._verify_thread_features(rpc, thread_id, require_questions=True)
-
     async def _question(self, rpc: AppServer, ctx: RunContext, event: Json) -> Json:
         params = event["params"]
         if ctx.request_input is None or ctx.read_input is None:

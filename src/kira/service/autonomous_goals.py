@@ -68,9 +68,6 @@ class AutonomousGoals:
                                     (run_id,)).fetchone()
         return {"source": "goal_continuation", **dict(row)} if row else {}
 
-    def is_goal_run(self, run_id: str) -> bool:
-        return bool(self.metadata(run_id))
-
     def _public(self, row: Json) -> Json:
         value = {key: row.get(key) for key in ("id", "project_id", "session_id", "objective", "status",
             "cycle_count", "max_cycles", "summary", "next_step", "error", "last_run_id", "waiting_reason",

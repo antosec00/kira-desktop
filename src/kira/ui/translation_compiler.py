@@ -90,11 +90,6 @@ def _application_messages(qml: Path, python: Path) -> tuple[
     return contexts, frozenset(messages)
 
 
-def translation_contexts() -> list[str]:
-    qml, _python = _application_messages(UI_ROOT / "qml", UI_ROOT)
-    return sorted(FULL_CONTEXTS | QT_CONTEXTS | set(qml))
-
-
 def context_messages(catalog: dict[str, str], native: Collection[str] = ()) -> dict[str, str | list[str]]:
     """Map each context to the catalog sources it can look up; ALL_MESSAGES selects all.
 
