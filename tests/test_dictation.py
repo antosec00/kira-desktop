@@ -34,10 +34,17 @@ def audio(tmp_path):
 @pytest.fixture
 def whisper_model(tmp_path, monkeypatch):
     """whisper.cpp works only with a model named in KIRA_WHISPER_MODEL."""
-    model = tmp_path / "ggml-base.bin"
-    model.write_bytes(b"model")
+    model = make_model(tmp_path / "ggml-base.bin")
     monkeypatch.setenv("KIRA_WHISPER_MODEL", str(model))
     return model
+
+
+def make_model(path: Path) -> Path:
+    """A file the size of a small model (sparse: no disk used); whisper.cpp models have tens of MB."""
+    with path.open("wb") as handle:
+        handle.write(b"lmgg")
+        handle.truncate(2 << 20)
+    return path
 
 
 def no_network(*args, **kwargs):
@@ -95,12 +102,12 @@ def test_the_local_engine_receives_the_language(audio, whisper_model, monkeypatc
 
 
 def test_a_failing_engine_and_a_short_recording_have_their_own_codes(audio, whisper_model, tmp_path, monkeypatch):
-    class Failed:
-        returncode = 1
+    class Silent:
+        returncode = 0
         stdout = ""
 
     monkeypatch.setattr(ambient, "detect_local_whisper", lambda *_: ENGINE)
-    monkeypatch.setattr(ambient.subprocess, "run", lambda *args, **kwargs: Failed())
+    monkeypatch.setattr(ambient.subprocess, "run", lambda *args, **kwargs: Silent())
     with pytest.raises(VoiceError) as raised:
         transcribe_audio_file(audio, language="it")
     assert raised.value.code == "engine_failed"
@@ -220,8 +227,7 @@ def test_whisper_cpp_without_a_model_is_not_an_engine(monkeypatch, tmp_path):
 
 def test_whisper_cpp_with_a_model_is_offered_in_both_languages(monkeypatch, tmp_path):
     _only_whisper_cpp_on_path(monkeypatch)
-    model = tmp_path / "ggml-base.bin"
-    model.write_bytes(b"model")
+    model = make_model(tmp_path / "ggml-base.bin")
     monkeypatch.setenv("KIRA_WHISPER_MODEL", str(model))
     monkeypatch.setattr(ambient, "detect_audio_recorder", lambda: RECORDER)
     for language in ("it", "en"):
@@ -232,8 +238,7 @@ def test_whisper_cpp_with_a_model_is_offered_in_both_languages(monkeypatch, tmp_
 @pytest.mark.parametrize("name", ["ggml-base.en.bin", "ggml-tiny.en-q5_1.bin", "GGML-SMALL.EN.BIN"])
 def test_an_english_only_model_is_offered_only_in_english(monkeypatch, tmp_path, name):
     _only_whisper_cpp_on_path(monkeypatch)
-    model = tmp_path / name
-    model.write_bytes(b"model")
+    model = make_model(tmp_path / name)
     monkeypatch.setenv("KIRA_WHISPER_MODEL", str(model))
     assert ambient.detect_local_whisper("it") is None
     assert ambient.detect_local_whisper("en") == ("whisper-cli", "/usr/bin/whisper-cli")
@@ -241,8 +246,7 @@ def test_an_english_only_model_is_offered_only_in_english(monkeypatch, tmp_path,
 
 def test_whisper_cpp_receives_the_model(audio, monkeypatch, tmp_path):
     _only_whisper_cpp_on_path(monkeypatch)
-    model = tmp_path / "ggml-small.bin"
-    model.write_bytes(b"model")
+    model = make_model(tmp_path / "ggml-small.bin")
     monkeypatch.setenv("KIRA_WHISPER_MODEL", str(model))
     seen = []
 
@@ -266,3 +270,90 @@ def test_the_guides_say_how_whisper_cpp_gets_its_model_and_who_downloads_models(
     for path in (root / "it" / "PERMESSI_E_SICUREZZA.md", root / "en" / "PERMISSIONS_AND_SECURITY.md"):
         text = " ".join(path.read_text(encoding="utf-8").split())
         assert "Hugging Face" in text and "faster-whisper" in text, path.name
+
+
+# --- seconda revisione: minori 1, 2 e 3 -------------------------------------------------
+
+def test_an_unreadable_or_tiny_model_is_not_an_engine_and_the_hint_says_so(monkeypatch, tmp_path):
+    """Minore 1: a model Kira cannot read gives no microphone and a hint about the file."""
+    _only_whisper_cpp_on_path(monkeypatch)
+    monkeypatch.setattr(ambient, "detect_audio_recorder", lambda: RECORDER)
+    empty = tmp_path / "ggml-base.bin"
+    empty.write_bytes(b"")
+    monkeypatch.setenv("KIRA_WHISPER_MODEL", str(empty))
+    assert ambient.detect_local_whisper("it") is None
+    found = probe_voice_capabilities(language="it")
+    assert found["available"] is False and found["whisper_model_issue"] == "unreadable"
+    if hasattr(ambient.os, "geteuid") and ambient.os.geteuid() != 0:  # root reads everything
+        locked = make_model(tmp_path / "ggml-small.bin")
+        locked.chmod(0)
+        try:
+            monkeypatch.setenv("KIRA_WHISPER_MODEL", str(locked))
+            assert ambient.detect_local_whisper("it") is None
+            assert probe_voice_capabilities(language="it")["whisper_model_issue"] == "unreadable"
+        finally:
+            locked.chmod(0o600)
+    monkeypatch.setenv("KIRA_WHISPER_MODEL", str(tmp_path / "missing.bin"))
+    assert probe_voice_capabilities(language="it")["whisper_model_issue"] == "missing"
+    monkeypatch.delenv("KIRA_WHISPER_MODEL")
+    assert probe_voice_capabilities(language="it")["whisper_model_issue"] == ""
+
+
+@pytest.mark.parametrize("name", ["ggml-distil-large-v3.bin", "ggml-distil-medium.en.bin", "Distil-Small.bin"])
+def test_distil_models_are_english_only(monkeypatch, tmp_path, name):
+    """Minore 2: the distil models understand only English, like the «.en» ones."""
+    _only_whisper_cpp_on_path(monkeypatch)
+    monkeypatch.setenv("KIRA_WHISPER_MODEL", str(make_model(tmp_path / name)))
+    assert ambient.detect_local_whisper("it") is None
+    assert ambient.detect_local_whisper("en") == ("whisper-cli", "/usr/bin/whisper-cli")
+    monkeypatch.setattr(ambient, "detect_audio_recorder", lambda: RECORDER)
+    assert probe_voice_capabilities(language="it")["whisper_model_issue"] == "english_only"
+    assert probe_voice_capabilities(language="en")["whisper_model_issue"] == ""
+
+
+def test_a_multilingual_model_with_a_name_like_distil_is_not_mistaken(monkeypatch, tmp_path):
+    _only_whisper_cpp_on_path(monkeypatch)
+    monkeypatch.setenv("KIRA_WHISPER_MODEL", str(make_model(tmp_path / "ggml-large-v3-turbo.bin")))
+    assert ambient.detect_local_whisper("it") == ("whisper-cli", "/usr/bin/whisper-cli")
+
+
+@pytest.mark.parametrize(("issue", "words"), [
+    ("english_only", ("solo l'inglese", "ggml-base.bin", "interfaccia in inglese")),
+    ("unreadable", ("KIRA_WHISPER_MODEL", "leggere")),
+    ("missing", ("KIRA_WHISPER_MODEL", "non c'è")),
+])
+def test_the_hint_names_the_problem_of_the_model(workspace, monkeypatch, issue, words):
+    """Minori 1 e 2: the variable is already set, so the hint speaks of the model."""
+    voice = workspace.ambient
+    monkeypatch.setattr(controller_module, "probe_voice_capabilities",
+                        lambda **_: {"available": False, "missing": ["engine"], "platform_supported": True,
+                                     "whisper_model_issue": issue})
+    voice.refreshDictation()
+    assert voice.dictationAvailable is False
+    for word in words:
+        assert word in voice.dictationHint, voice.dictationHint
+    assert voice.dictationShortHint == "Dettatura non disponibile"
+
+
+def test_a_recorder_missing_too_keeps_the_general_hint(workspace, monkeypatch):
+    voice = workspace.ambient
+    monkeypatch.setattr(controller_module, "probe_voice_capabilities",
+                        lambda **_: {"available": False, "missing": ["recorder", "engine"],
+                                     "platform_supported": True, "whisper_model_issue": "english_only"})
+    voice.refreshDictation()
+    assert "registratore" in voice.dictationHint
+
+
+def test_whisper_cpp_stopping_with_an_error_points_at_the_model(audio, whisper_model, workspace, monkeypatch):
+    """Minore 1: a file that is not a model makes whisper-cli fail, not «speak closer»."""
+    class Failed:
+        returncode = 3
+        stdout = ""
+
+    monkeypatch.setattr(ambient, "detect_local_whisper", lambda *_: ENGINE)
+    monkeypatch.setattr(ambient.subprocess, "run", lambda *args, **kwargs: Failed())
+    with pytest.raises(VoiceError) as raised:
+        transcribe_audio_file(audio, language="it")
+    assert raised.value.code == "model_failed"
+    text = workspace.ambient._voice_error_text(raised.value)
+    assert "KIRA_WHISPER_MODEL" in text and "più vicino" not in text

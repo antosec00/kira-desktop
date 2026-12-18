@@ -505,10 +505,11 @@ leaves the computer. whisper.cpp has no model of its own: download one (for
 example `ggml-base.bin`, which also understands Italian) and put the path of
 the file in the `KIRA_WHISPER_MODEL` variable, for example with
 `export KIRA_WHISPER_MODEL="$HOME/whisper/ggml-base.bin"` in `~/.profile`,
-then log out and back in. Models with `.en` in their name understand only
-English: Kira uses them only with the English interface. If something is
-missing, **Dictation unavailable** takes the microphone's place, with the list
-of what to install when you hover over it. While work is in progress **Queue** appears, which adds a
+then log out and back in. Models with `.en` in their name and the distil
+models (for example `ggml-distil-large-v3.bin`) understand only English: Kira
+uses them only with the English interface. If something is missing, or if Kira
+cannot read the model, **Dictation unavailable** takes the microphone's place,
+with what to do when you hover over it. While work is in progress **Queue** appears, which adds a
 separate request, and **Send** becomes **Send guidance**.
 
 Some chips appear next to the model only when they need attention:

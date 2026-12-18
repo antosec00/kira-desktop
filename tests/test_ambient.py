@@ -81,7 +81,8 @@ def test_local_whisper_transcription_and_no_cloud_fallback(tmp_path, monkeypatch
 
     # 1. Local whisper-cli available, with the model it needs
     model = tmp_path / "ggml-base.bin"
-    model.write_bytes(b"model")
+    with model.open("wb") as handle:  # a model has at least 1 MiB (sparse, no disk used)
+        handle.truncate(2 << 20)
     monkeypatch.setenv("KIRA_WHISPER_MODEL", str(model))
     monkeypatch.setattr(
         "kira.domain.ambient.detect_local_whisper",

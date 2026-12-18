@@ -524,10 +524,11 @@ computer. whisper.cpp non ha un modello suo: scaricane uno (per esempio
 `ggml-base.bin`, che capisce anche l'italiano) e indica il percorso del file
 nella variabile `KIRA_WHISPER_MODEL`, per esempio con
 `export KIRA_WHISPER_MODEL="$HOME/whisper/ggml-base.bin"` in `~/.profile`,
-poi esci dalla sessione e rientra. I modelli con `.en` nel nome capiscono solo
-l'inglese: Kira li usa solo con l'interfaccia in inglese. Se manca qualcosa, al
-posto del microfono compare **Dettatura non disponibile**, con l'elenco di cosa
-installare quando ci passi sopra. Mentre c'è lavoro in corso compare **Accoda**, che
+poi esci dalla sessione e rientra. I modelli con `.en` nel nome e i modelli
+distil (per esempio `ggml-distil-large-v3.bin`) capiscono solo l'inglese: Kira
+li usa solo con l'interfaccia in inglese. Se manca qualcosa, o se Kira non
+riesce a leggere il modello, al posto del microfono compare **Dettatura non
+disponibile**, con cosa fare quando ci passi sopra. Mentre c'è lavoro in corso compare **Accoda**, che
 aggiunge una richiesta separata, e **Invia** diventa **Invia indicazioni**.
 
 Alcuni chip compaiono accanto al modello solo quando chiedono attenzione:

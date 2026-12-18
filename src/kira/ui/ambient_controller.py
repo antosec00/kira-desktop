@@ -160,16 +160,28 @@ class AmbientController(QObject):
         if self._voice.get("available") or not self._voice.get("platform_supported"):
             return ""
         missing = set(self._voice.get("missing") or ())
+        issue = str(self._voice.get("whisper_model_issue") or "")
+        if missing == {"engine"} and issue == "english_only":
+            return tr("Dettatura vocale: il modello in KIRA_WHISPER_MODEL capisce solo l'inglese. Usa un modello "
+                      "multilingue (per esempio ggml-base.bin) oppure passa all'interfaccia in inglese.")
+        if missing == {"engine"} and issue == "unreadable":
+            return tr("Dettatura vocale: Kira non riesce a leggere il modello in KIRA_WHISPER_MODEL, oppure il file "
+                      "è troppo piccolo per essere un modello di whisper.cpp. Controlla il file e i suoi permessi, "
+                      "poi riavvia Kira.")
+        if missing == {"engine"} and issue == "missing":
+            return tr("Dettatura vocale: il file indicato in KIRA_WHISPER_MODEL non c'è. Correggi il percorso "
+                      "(se è in ~/.profile, poi esci dalla sessione e rientra).")
         if missing == {"recorder"}:
             return tr("Dettatura vocale: manca un registratore audio. Installa PipeWire (pw-record), "
                       "pulseaudio-utils (parecord), alsa-utils (arecord) o ffmpeg, poi riavvia Kira.")
         if missing == {"engine"}:
             return tr("Dettatura vocale: manca un motore di trascrizione sul computer. Installa il programma "
-                      "Whisper (whisper), oppure whisper.cpp (whisper-cli) con il percorso del suo modello in "
-                      "KIRA_WHISPER_MODEL, poi riavvia Kira. L'audio resta sul computer.")
+                      "Whisper (whisper) e riavvia Kira, oppure whisper.cpp (whisper-cli) con il percorso del suo "
+                      "modello in KIRA_WHISPER_MODEL: dopo aver cambiato ~/.profile, esci dalla sessione e rientra. "
+                      "L'audio resta sul computer.")
         return tr("Dettatura vocale: servono un registratore audio (per esempio pw-record di PipeWire o arecord) "
-                  "e un motore di trascrizione sul computer (Whisper, oppure whisper.cpp con KIRA_WHISPER_MODEL), "
-                  "poi riavvia Kira. "
+                  "e un motore di trascrizione sul computer (Whisper, oppure whisper.cpp con KIRA_WHISPER_MODEL, "
+                  "come spiega la guida utente), poi riavvia Kira. "
                   "L'audio resta sul computer.")
 
     @qt_property(str, notify=changed)
@@ -188,9 +200,12 @@ class AmbientController(QObject):
         if code == "too_short":
             return tr("Registrazione vuota o troppo breve: parla un po' più a lungo e riprova.")
         if code == "no_engine":
-            return tr("Nessun motore di trascrizione sul computer: installa Whisper, oppure whisper.cpp "
-                      "(whisper-cli) con il percorso del suo modello in KIRA_WHISPER_MODEL, poi riavvia Kira. "
-                      "L'audio non è stato inviato a nessuno.")
+            return tr("Nessun motore di trascrizione sul computer: installa Whisper e riavvia Kira, oppure "
+                      "whisper.cpp (whisper-cli) con il percorso del suo modello in KIRA_WHISPER_MODEL, come spiega "
+                      "la guida utente. L'audio non è stato inviato a nessuno.")
+        if code == "model_failed":
+            return tr("whisper.cpp si è fermato con un errore: controlla che KIRA_WHISPER_MODEL indichi un modello "
+                      "di whisper.cpp (per esempio ggml-base.bin). L'audio non è stato inviato a nessuno.")
         if code == "engine_failed":
             return tr("Il motore di trascrizione non ha restituito testo. Riprova parlando più vicino al microfono.")
         return tr("La trascrizione non è riuscita.")

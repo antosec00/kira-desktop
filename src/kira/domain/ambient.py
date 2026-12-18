@@ -186,7 +186,8 @@ class VoiceError(ValueError):
 
     Codes: ``too_short`` (empty or too short a recording), ``no_engine`` (no
     transcription engine on this computer), ``engine_failed`` (the engine ran and
-    gave no text).
+    gave no text), ``model_failed`` (whisper.cpp stopped with an error, usually
+    because the file in KIRA_WHISPER_MODEL is not one of its models).
     """
 
     def __init__(self, code: str) -> None:
@@ -218,28 +219,58 @@ def detect_audio_recorder() -> tuple[str, list[str]] | None:
 
 # whisper.cpp has no model of its own: Kira uses it only with the model file named here.
 WHISPER_MODEL_ENV = "KIRA_WHISPER_MODEL"
-_ENGLISH_ONLY_MODEL = re.compile(r"\.en(?:[-_.]|$)", re.IGNORECASE)
+# English-only models ignore «-l» and always write English: «.en» in the name, and the
+# distil models (distil-large-v3, distil-medium.en, …).
+_ENGLISH_ONLY_MODEL = re.compile(r"\.en(?:[-_.]|$)|distil", re.IGNORECASE)
+# The smallest whisper.cpp models (tiny, quantized) weigh about 30 MB: a file under 1 MiB
+# is an empty file or something else.
+_WHISPER_MODEL_MIN_BYTES = 1 << 20
+
+
+def whisper_cpp_model_issue(language: str = "") -> str:
+    """Why the model in ``KIRA_WHISPER_MODEL`` cannot be used in ``language``, or "".
+
+    "" (no variable, or a usable model), "missing" (no file there), "unreadable" (Kira
+    cannot read it, or it is too small to be a model), "english_only" (an English-only
+    model with another interface language).
+    """
+    raw = os.environ.get(WHISPER_MODEL_ENV, "").strip()
+    if not raw:
+        return ""
+    path = Path(raw).expanduser()
+    try:
+        if not path.is_file():
+            return "missing"
+        if path.stat().st_size < _WHISPER_MODEL_MIN_BYTES:
+            return "unreadable"
+        with path.open("rb") as handle:
+            handle.read(4)
+    except OSError:
+        return "unreadable"
+    if _ENGLISH_ONLY_MODEL.search(path.name) and not (language or "").strip().lower().startswith("en"):
+        return "english_only"
+    return ""
 
 
 def whisper_cpp_model(language: str = "") -> Path | None:
     """The whisper.cpp model file from ``KIRA_WHISPER_MODEL``, if it suits ``language``.
 
     Without it ``whisper-cli`` looks for ``models/ggml-base.en.bin`` next to the current
-    folder and dictation would never return text. An English-only model (``*.en*``)
-    ignores ``-l`` and always writes English, so it counts only for an English interface.
+    folder and dictation would never return text. A file Kira cannot read does not count,
+    and an English-only model counts only for an English interface.
     """
     raw = os.environ.get(WHISPER_MODEL_ENV, "").strip()
-    if not raw:
+    if not raw or whisper_cpp_model_issue(language):
         return None
-    path = Path(raw).expanduser()
-    try:
-        if not path.is_file():
-            return None
-    except OSError:
-        return None
-    if _ENGLISH_ONLY_MODEL.search(path.name) and not (language or "").strip().lower().startswith("en"):
-        return None
-    return path
+    return Path(raw).expanduser()
+
+
+def _whisper_cpp_binary() -> tuple[str, str] | None:
+    for binary in ("whisper-cli", "whisper-cpp"):
+        resolved = shutil.which(binary)
+        if resolved:
+            return (binary, resolved)
+    return None
 
 
 def detect_local_whisper(language: str = "") -> tuple[str, str] | None:
@@ -249,10 +280,9 @@ def detect_local_whisper(language: str = "") -> tuple[str, str] | None:
     ``KIRA_WHISPER_MODEL``; then the Whisper program (`whisper`) and `faster_whisper`.
     """
     if whisper_cpp_model(language) is not None:
-        for binary in ("whisper-cli", "whisper-cpp"):
-            resolved = shutil.which(binary)
-            if resolved:
-                return (binary, resolved)
+        found = _whisper_cpp_binary()
+        if found is not None:
+            return found
     resolved = shutil.which("whisper")
     if resolved:
         return ("whisper", resolved)
@@ -274,12 +304,15 @@ def probe_voice_capabilities(language: str = "") -> Json:
     rec = detect_audio_recorder()
     local_stt = detect_local_whisper(language)
     missing = [part for part, found in (("recorder", rec), ("engine", local_stt)) if found is None]
+    # With whisper.cpp installed and the variable set, the hint speaks of the model.
+    model_issue = whisper_cpp_model_issue(language) if local_stt is None and _whisper_cpp_binary() else ""
     return {
         "audio_recorder": rec[0] if rec else None,
         "local_stt": local_stt[0] if local_stt else None,
         "available": not missing,
         "missing": missing,
         "platform_supported": sys.platform.startswith("linux"),
+        "whisper_model_issue": model_issue,
     }
 
 
@@ -311,6 +344,7 @@ def transcribe_audio_file(wav_path: Path, *, language: str = "it") -> Json:
         model = whisper_cpp_model(code)
         if model is None:  # the model went away after the check
             raise VoiceError("no_engine")
+        proc: subprocess.CompletedProcess[str] | None = None
         try:
             proc = subprocess.run(
                 [binary, "-m", str(model), "-f", str(wav_path), "-l", code, "-nt"],
@@ -323,6 +357,9 @@ def transcribe_audio_file(wav_path: Path, *, language: str = "it") -> Json:
                 return {"text": proc.stdout.strip(), "engine": kind}
         except Exception:
             pass
+        if proc is not None and proc.returncode != 0:
+            # whisper-cli stops with an error when the file is not a whisper.cpp model.
+            raise VoiceError("model_failed")
     elif kind == "whisper":
         try:
             out_dir = wav_path.parent
