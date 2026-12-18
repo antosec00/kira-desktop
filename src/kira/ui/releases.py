@@ -293,30 +293,41 @@ _USER_PATH_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"([\\/])home([\\/]+)(?:\\u[0-9A-Fa-f]{4}|[^\\/\s\"'<>|:*?])+"), r"\1home\2[USER]"),
 )
 # Tokens with a known prefix need a long enough body, so a bare prefix in prose
-# ("kira_usr_…", "ghp_ or github_pat_") stays readable.
+# ("kira_usr_…", "ghp_ or github_pat_") stays readable. A prefix may follow a "_"
+# ("GH_TOKEN_ghp_…", "x_kira_usr_…"), where \b would not see a word boundary.
+_START = r"(?<![A-Za-z0-9])"
 _SECRET_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]{8,}", re.IGNORECASE), r"\1[REDACTED]"),
-    (re.compile(r"\bsk-[A-Za-z0-9_\-]{12,}"), "[REDACTED]"),
+    (re.compile(_START + r"sk-[A-Za-z0-9_\-]{12,}"), "[REDACTED]"),
     # Kira Cloud
-    (re.compile(r"\bkira_usr_[A-Za-z0-9]{16,}"), "[REDACTED]"),
+    (re.compile(_START + r"kira_usr_[A-Za-z0-9]{16,}"), "[REDACTED]"),
     # GitHub (classic and fine-grained) and GitLab
-    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"), "[REDACTED]"),
-    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"), "[REDACTED]"),
-    (re.compile(r"\bglpat-[A-Za-z0-9_\-]{20,}"), "[REDACTED]"),
+    (re.compile(_START + r"gh[pousr]_[A-Za-z0-9]{20,}"), "[REDACTED]"),
+    (re.compile(_START + r"github_pat_[A-Za-z0-9_]{20,}"), "[REDACTED]"),
+    (re.compile(_START + r"glpat-[A-Za-z0-9_\-]{20,}"), "[REDACTED]"),
     # Google API keys and OAuth access tokens
-    (re.compile(r"\bAIza[A-Za-z0-9_\-]{30,}"), "[REDACTED]"),
-    (re.compile(r"\bya29\.[A-Za-z0-9_\-.]{20,}"), "[REDACTED]"),
+    (re.compile(_START + r"AIza[A-Za-z0-9_\-]{30,}"), "[REDACTED]"),
+    (re.compile(_START + r"ya29\.[A-Za-z0-9_\-.]{20,}"), "[REDACTED]"),
     # AWS access key ids (long-term and temporary)
-    (re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"), "[REDACTED]"),
-    # Slack
-    (re.compile(r"\bxox[abprs]-[A-Za-z0-9\-]{10,}"), "[REDACTED]"),
-    # A shell prompt names the user and the machine: mario@pc-di-mario:~/progetto$
-    (re.compile(r"(?<![A-Za-z0-9_.@\-])[A-Za-z_][A-Za-z0-9_.\-]*@[A-Za-z0-9][A-Za-z0-9.\-]*:(?=[~/])"),
+    (re.compile(_START + r"(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])"), "[REDACTED]"),
+    # Slack (bot, user and other tokens, and app-level tokens)
+    (re.compile(_START + r"xox[abprs]-[A-Za-z0-9\-]{10,}"), "[REDACTED]"),
+    (re.compile(_START + r"xapp-[A-Za-z0-9\-]{10,}"), "[REDACTED]"),
+    # A shell prompt names the user and the machine: mario@pc-di-mario:~/progetto$. Not a
+    # package with its version («@types/node@20:/x»): the user follows no «/».
+    (re.compile(r"(?<![A-Za-z0-9_.@/\-])[A-Za-z_][A-Za-z0-9_.\-]*@[A-Za-z0-9][A-Za-z0-9.\-]*:(?=[~/])"),
      "[USER]@[HOST]:"),
+    # The Fedora and Red Hat prompt: [mario@fedora ~]$
+    (re.compile(r"(?<=\[)[A-Za-z_][A-Za-z0-9_.\-]*@[A-Za-z0-9][A-Za-z0-9.\-]*(?= [^\]\s]*\][$#])"),
+     "[USER]@[HOST]"),
 )
 # Email addresses in technical blocks (reports, feedback details); never in the
-# text a person writes or in the reply address they choose to give.
-_EMAIL_RULE = (re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}"), "[EMAIL]")
+# text a person writes or in the reply address they choose to give. The parts have a
+# length limit (64 for the name, 63 for each part of the domain, as in RFC 5321):
+# without it the rule went back over the whole text at every letter, and a long text
+# without «@» took tens of seconds.
+_EMAIL_RULE = (re.compile(r"[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9\-]{1,63}(?:\.[A-Za-z0-9\-]{1,63})*\.[A-Za-z]{2,63}"),
+               "[EMAIL]")
 
 
 def _apply_rules(text: str, rules: tuple[tuple[re.Pattern[str], str], ...]) -> str:

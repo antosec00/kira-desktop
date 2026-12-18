@@ -103,6 +103,70 @@ def test_an_email_followed_by_a_colon_is_not_a_prompt():
     assert redact_user_text("Scrivimi: mario@example.com: grazie") == "Scrivimi: mario@example.com: grazie"
 
 
+# Revisione indipendente (A6): the small gaps that were left, and the email rule that
+# was slow on long texts.
+@pytest.mark.parametrize("text", [
+    "TOKEN_ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8",
+    "x_kira_usr_" + "0123456789abcdef" * 3,
+    "GH_TOKEN=github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyzABCDEFGHIJ",
+    "AWS_KEY_AKIAABCDEFGHIJKLMNOP",
+    "SLACK_APP_TOKEN=xapp-1-A0123456789-1234567890123-abcdef0123456789abcdef",
+    "app di Slack xapp-1-A0123456789-1234567890123-abcdef0123456789abcdef fallita",
+])
+def test_tokens_glued_to_a_name_and_slack_app_tokens_are_hidden(text):
+    body = text.split("_", 1)[-1] if text.startswith(("TOKEN_", "x_", "AWS_KEY_")) else text
+    body = body.removesuffix(" fallita")
+    for redact in (redact_report_text, redact_user_text):
+        cleaned = redact(text)
+        assert "[REDACTED]" in cleaned, cleaned
+        assert body[-12:] not in cleaned, cleaned
+
+
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("[mario@fedora ~]$ ls", "[[USER]@[HOST] ~]$ ls"),
+    ("[root@srv-01 progetto]# make", "[[USER]@[HOST] progetto]# make"),
+    ("riga\n[anna.b@WORK-7 x]$ kira", "riga\n[[USER]@[HOST] x]$ kira"),
+])
+def test_fedora_style_prompts_lose_user_and_machine(raw, expected):
+    assert redact_report_text(raw) == expected
+    assert redact_user_text(raw) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "pkg @types/node@20:/x",
+    "npm i lodash@4.17.21 e @scope/pkg@1.2.3:/dist",
+    "[nota: mario@example.com scrive]",
+])
+def test_package_names_and_notes_are_not_prompts(text):
+    assert redact_user_text(text) == text
+
+
+def test_a_long_text_is_cleaned_quickly():
+    """At least 200,000 characters, the shapes that made the old email rule quadratic."""
+    import time
+
+    size = 200_000
+    texts = {
+        "letters": "a" * size,
+        "dashes": "a-" * (size // 2),
+        "after an at": "u@" + "h" * size,
+        "dots": "a" + ".a" * (size // 2) + "@",
+        "log": ("riga /home/fixture/x token Bearer abcdefghijkl mario@example.com ok\n" * 3000)[:size],
+    }
+    for name, text in texts.items():
+        assert len(text) >= size
+        started = time.perf_counter()
+        redact_report_text(text)
+        elapsed = time.perf_counter() - started
+        assert elapsed < 3.0, f"{name}: {elapsed:.1f} s"
+
+
+def test_long_addresses_are_still_hidden():
+    local = "nome.cognome+etichetta-" * 4  # longer than any real local part
+    cleaned = redact_report_text(f"scrivi a {local}x@posta.example.com subito")
+    assert "posta.example.com" not in cleaned and "[EMAIL]" in cleaned
+
+
 def report(handler, tmp_path):
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         return releases_module.submit_diagnostic_report(
