@@ -10,22 +10,26 @@ permissions are in the [Contracts](CONTRACTS.md) reference.
 
 ## Process boundaries
 
-Kira consists of a native Qt interface, an independent user service and one
-adapter per provider, all running in the user's session.
+Kira consists of a native Qt interface, Kira Terminal, an independent user
+service and one adapter per provider, all running in the user's session.
 
 ```mermaid
 flowchart LR
   GUI[Qt Quick interface] -->|local IPC: Unix socket, authenticated TCP on 127.0.0.1 on Windows| Service[asyncio service]
+  Terminal[Kira Terminal: the kira command, no Qt] -->|same local IPC| Service
   GUI --> Composer[Composer drafts and history]
   Service --> DB[(SQLite in WAL mode)]
   Service --> Artifacts[Artifacts, attachments and private captures]
-  Service --> Ollama[Ollama: native API] & OpenAI[Direct OpenAI: Responses HTTP/SSE]
-  Service --> DSAccount[DeepSeek Account: account sign-in] & DSWeb[DeepSeek Web: web session]
-  Service --> GCloud[Google Cloud: Vertex AI / Gemini API] & OpenRouter[OpenRouter: multi-provider gateway]
   Service --> KiraCloud[Kira Cloud: models included in the Kira plan]
+  Service --> Ollama[Ollama: the server's native interface] & OpenAI[Direct OpenAI: Responses HTTP/SSE]
+  Service --> DSAccount[DeepSeek Account: account sign-in] & DSWeb[DeepSeek Web: web session]
+  Service --> GCloud[Google Cloud: Vertex AI / Gemini]
+  Service --> Endpoint[OpenAI-compatible endpoint: a local server already running] & ClaudeApi[Claude API: the anthropic library]
+  Service --> KiraLocal[Kira Local preview: llama-server managed by Kira on 127.0.0.1]
+  Service --> OpenRouter[OpenRouter with your own key]
   Service --> Codex[Managed Codex App Server] & Claude[Claude Code via Agent SDK]
   Service --> Browser[Browser worker: Chromium on a private Xvfb display, windowless on Windows]
-  Ollama & OpenAI & DSAccount & DSWeb & GCloud & OpenRouter & KiraCloud -->|validated requests| Tools[Kira tools: files, commands, browser, Computer]
+  KiraCloud & Ollama & OpenAI & DSAccount & DSWeb & GCloud & Endpoint & ClaudeApi & KiraLocal & OpenRouter -->|validated requests| Tools[Kira tools: files, commands, browser, Computer]
   Codex -->|temporary MCP bridge| KiraMcp[kira tools via MCP]
   Claude -->|internal MCP server| KiraMcp
   Codex --> NativeTools[Codex native tools]
@@ -49,10 +53,22 @@ file and reads no command from a connection that does not present it first:
 the isolation between users, which on Linux comes from the socket's
 permissions, there comes from the confidentiality of that file.
 
+**Kira Terminal** (the `kira/terminal/` package, the `kira` command) is a
+second client of the same service: it imports neither Qt nor the window, uses
+prompt_toolkit and Rich and talks to the service through the same local IPC,
+with the same chats, projects and accounts. Kira Desktop brings the window and
+Kira Terminal; the Kira Terminal alone edition is installed without the
+window's libraries (Qt) and the browser's (playwright) and starts the service
+itself. The edition is written in the `edition` file next to the launcher
+(`kira/domain/edition.py`); the features that exist only in the window answer
+with one clear sentence instead of an error (`kira/terminal/desktop_only.py`).
+
 Providers fall into two families:
 
-- **Ollama, Direct OpenAI, DeepSeek Account, DeepSeek Web, Google Cloud,
-  Kira Cloud and OpenRouter with your own key** perform inference while Kira runs a small tool loop of its own:
+- **Kira Cloud, Ollama, Direct OpenAI, DeepSeek Account, DeepSeek Web, Google
+  Cloud, the OpenAI-compatible endpoint, Claude API, Kira Local (preview) and
+  OpenRouter with your own key** perform inference while Kira runs a small
+  tool loop of its own:
   the model asks for a tool, the service validates the request, executes it and
   returns the result. Direct OpenAI uses an OAuth manager in the service and a
   Responses HTTP/SSE transport without going through Codex App Server; DeepSeek
@@ -73,7 +89,21 @@ Providers fall into two families:
   Kira adds up for the chat and uses to update the line under the composer.
   Quota refusals (`quota_exhausted`, `eco_daily_exhausted`,
   `quota_daily_protection`) reach the interface in `outcome.error_code` and
-  open the matching notice. Credential files are private configuration and never enter exports.
+  open the matching notice. The OpenAI-compatible endpoint
+  (`backends/openai_endpoint.py`) speaks Chat Completions with a local server
+  you have already started (llama-server, LM Studio, Jan, vLLM): Kira reads the
+  models from `/v1/models` and the context window from `/props` or
+  `max_model_len`. Claude API (`backends/claude_api.py`) uses the `anthropic`
+  library, loaded only when needed, with the key saved in Kira or else
+  `ANTHROPIC_API_KEY` or `ant auth login`, and keeps the chat history in
+  Claude's own block form, append-only (`backends/claude_history.py`). Kira
+  Local (preview) (`backends/kira_local.py`, engine in `kira/local_engine/`)
+  downloads the pinned llama.cpp build into the Kira profile, checks its
+  SHA-256 checksums before the first start and owns at most one llama-server
+  process on `127.0.0.1`, with a fresh key at every start and bound to the
+  service's lifetime; it uses the models Ollama keeps on disk, and Kira Tune
+  chooses their split between GPU and RAM. Credential files are private
+  configuration and never enter exports.
 - **Codex and Claude Code** own their native tools. Kira observes their
   notifications (exactly once: an observed notification is never re-executed by
   Kira) and additionally offers its own `kira` tools through MCP.
