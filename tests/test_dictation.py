@@ -31,6 +31,15 @@ def audio(tmp_path):
     return path
 
 
+@pytest.fixture
+def whisper_model(tmp_path, monkeypatch):
+    """whisper.cpp works only with a model named in KIRA_WHISPER_MODEL."""
+    model = tmp_path / "ggml-base.bin"
+    model.write_bytes(b"model")
+    monkeypatch.setenv("KIRA_WHISPER_MODEL", str(model))
+    return model
+
+
 def no_network(*args, **kwargs):
     raise AssertionError("dictation must never send audio over the network")
 
@@ -45,7 +54,7 @@ def test_dictation_is_available_only_with_a_recorder_and_an_engine(monkeypatch, 
                                                                    missing):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-" + "x" * 24)  # never a reason to offer dictation
     monkeypatch.setattr(ambient, "detect_audio_recorder", lambda: recorder)
-    monkeypatch.setattr(ambient, "detect_local_whisper", lambda: engine)
+    monkeypatch.setattr(ambient, "detect_local_whisper", lambda *_: engine)
     found = probe_voice_capabilities()
     assert found["available"] is available
     assert found["missing"] == missing
@@ -61,7 +70,7 @@ def test_windows_has_no_recorder(monkeypatch):
 
 def test_no_audio_goes_to_openai_without_a_local_engine(audio, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "sk-" + "x" * 24)
-    monkeypatch.setattr(ambient, "detect_local_whisper", lambda: None)
+    monkeypatch.setattr(ambient, "detect_local_whisper", lambda *_: None)
     monkeypatch.setattr(ambient.subprocess, "run", no_network)
     import httpx
     monkeypatch.setattr(httpx, "post", no_network)
@@ -72,25 +81,25 @@ def test_no_audio_goes_to_openai_without_a_local_engine(audio, monkeypatch):
 
 
 @pytest.mark.parametrize("language", ["it", "en"])
-def test_the_local_engine_receives_the_language(audio, monkeypatch, language):
+def test_the_local_engine_receives_the_language(audio, whisper_model, monkeypatch, language):
     seen = []
 
     class Done:
         returncode = 0
         stdout = "ciao\n"
 
-    monkeypatch.setattr(ambient, "detect_local_whisper", lambda: ENGINE)
+    monkeypatch.setattr(ambient, "detect_local_whisper", lambda *_: ENGINE)
     monkeypatch.setattr(ambient.subprocess, "run", lambda command, **kwargs: seen.append(command) or Done())
     assert transcribe_audio_file(audio, language=language)["text"] == "ciao"
     assert seen[0][seen[0].index("-l") + 1] == language
 
 
-def test_a_failing_engine_and_a_short_recording_have_their_own_codes(audio, tmp_path, monkeypatch):
+def test_a_failing_engine_and_a_short_recording_have_their_own_codes(audio, whisper_model, tmp_path, monkeypatch):
     class Failed:
         returncode = 1
         stdout = ""
 
-    monkeypatch.setattr(ambient, "detect_local_whisper", lambda: ENGINE)
+    monkeypatch.setattr(ambient, "detect_local_whisper", lambda *_: ENGINE)
     monkeypatch.setattr(ambient.subprocess, "run", lambda *args, **kwargs: Failed())
     with pytest.raises(VoiceError) as raised:
         transcribe_audio_file(audio, language="it")
@@ -147,7 +156,7 @@ def test_the_window_transcribes_in_the_interface_language_and_translates_errors(
 def test_the_button_follows_the_probe(workspace, monkeypatch):
     voice = workspace.ambient
     monkeypatch.setattr(controller_module, "probe_voice_capabilities",
-                        lambda: {"available": False, "missing": ["engine"], "platform_supported": True})
+                        lambda **_: {"available": False, "missing": ["engine"], "platform_supported": True})
     voice.refreshDictation()
     assert voice.dictationAvailable is False
     assert "whisper" in voice.dictationHint.lower()
@@ -156,12 +165,12 @@ def test_the_button_follows_the_probe(workspace, monkeypatch):
     voice.startDictation("composer")
     assert started == [] and voice.recording is False
     monkeypatch.setattr(controller_module, "probe_voice_capabilities",
-                        lambda: {"available": True, "missing": [], "platform_supported": True})
+                        lambda **_: {"available": True, "missing": [], "platform_supported": True})
     voice.refreshDictation()
     assert voice.dictationAvailable is True and voice.dictationHint == ""
     # Windows: nothing to install yet, so no line either.
     monkeypatch.setattr(controller_module, "probe_voice_capabilities",
-                        lambda: {"available": False, "missing": ["recorder", "engine"], "platform_supported": False})
+                        lambda **_: {"available": False, "missing": ["recorder", "engine"], "platform_supported": False})
     voice.refreshDictation()
     assert voice.dictationAvailable is False and voice.dictationHint == ""
 
@@ -181,9 +190,79 @@ def test_the_guide_lists_no_network_contact_for_dictation():
     root = Path(__file__).resolve().parents[1] / "docs"
     italian = (root / "it" / "PERMESSI_E_SICUREZZA.md").read_text(encoding="utf-8")
     english = (root / "en" / "PERMISSIONS_AND_SECURITY.md").read_text(encoding="utf-8")
-    assert "La dettatura vocale non contatta nessuno" in italian and "l'audio non esce dal computer" in italian
-    assert "Voice dictation contacts no one" in english and "the audio never leaves\nthe computer" in english
+    assert "La dettatura vocale non invia l'audio a nessuno" in italian and "l'audio non esce dal computer" in italian
+    assert "Voice dictation sends the audio to no one" in english and "the audio never leaves the computer" in english
 
 
 def test_sys_is_imported_for_the_platform_check():
     assert ambient.sys is sys
+
+
+# --- whisper.cpp needs its model (revisione indipendente, importante 1) ---------------
+
+def _only_whisper_cpp_on_path(monkeypatch):
+    monkeypatch.setattr(ambient.shutil, "which", lambda name: "/usr/bin/whisper-cli" if name == "whisper-cli" else None)
+    monkeypatch.setattr("importlib.util.find_spec", lambda name, *a, **k: None)
+
+
+def test_whisper_cpp_without_a_model_is_not_an_engine(monkeypatch, tmp_path):
+    _only_whisper_cpp_on_path(monkeypatch)
+    monkeypatch.delenv("KIRA_WHISPER_MODEL", raising=False)
+    assert ambient.detect_local_whisper("it") is None
+    monkeypatch.setenv("KIRA_WHISPER_MODEL", str(tmp_path / "missing.bin"))
+    assert ambient.detect_local_whisper("it") is None
+    monkeypatch.setenv("KIRA_WHISPER_MODEL", str(tmp_path))  # a folder is not a model
+    assert ambient.detect_local_whisper("it") is None
+    monkeypatch.setattr(ambient, "detect_audio_recorder", lambda: RECORDER)
+    found = probe_voice_capabilities(language="it")
+    assert found["available"] is False and found["missing"] == ["engine"]
+
+
+def test_whisper_cpp_with_a_model_is_offered_in_both_languages(monkeypatch, tmp_path):
+    _only_whisper_cpp_on_path(monkeypatch)
+    model = tmp_path / "ggml-base.bin"
+    model.write_bytes(b"model")
+    monkeypatch.setenv("KIRA_WHISPER_MODEL", str(model))
+    monkeypatch.setattr(ambient, "detect_audio_recorder", lambda: RECORDER)
+    for language in ("it", "en"):
+        assert ambient.detect_local_whisper(language) == ("whisper-cli", "/usr/bin/whisper-cli")
+        assert probe_voice_capabilities(language=language)["available"] is True
+
+
+@pytest.mark.parametrize("name", ["ggml-base.en.bin", "ggml-tiny.en-q5_1.bin", "GGML-SMALL.EN.BIN"])
+def test_an_english_only_model_is_offered_only_in_english(monkeypatch, tmp_path, name):
+    _only_whisper_cpp_on_path(monkeypatch)
+    model = tmp_path / name
+    model.write_bytes(b"model")
+    monkeypatch.setenv("KIRA_WHISPER_MODEL", str(model))
+    assert ambient.detect_local_whisper("it") is None
+    assert ambient.detect_local_whisper("en") == ("whisper-cli", "/usr/bin/whisper-cli")
+
+
+def test_whisper_cpp_receives_the_model(audio, monkeypatch, tmp_path):
+    _only_whisper_cpp_on_path(monkeypatch)
+    model = tmp_path / "ggml-small.bin"
+    model.write_bytes(b"model")
+    monkeypatch.setenv("KIRA_WHISPER_MODEL", str(model))
+    seen = []
+
+    class Done:
+        returncode = 0
+        stdout = "ciao\n"
+
+    monkeypatch.setattr(ambient.subprocess, "run", lambda command, **kwargs: seen.append(command) or Done())
+    assert transcribe_audio_file(audio, language="it") == {"text": "ciao", "engine": "whisper-cli"}
+    assert seen[0][seen[0].index("-m") + 1] == str(model)
+    assert seen[0][seen[0].index("-l") + 1] == "it"
+
+
+def test_the_guides_say_how_whisper_cpp_gets_its_model_and_who_downloads_models():
+    root = Path(__file__).resolve().parents[1] / "docs"
+    for path in (root / "it" / "PERMESSI_E_SICUREZZA.md", root / "en" / "PERMISSIONS_AND_SECURITY.md",
+                 root / "it" / "GUIDA_UTENTE.md", root / "en" / "USER_GUIDE.md"):
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        assert "KIRA_WHISPER_MODEL" in text, path.name
+        assert "il modello che gli hai dato tu" not in text and "the model you gave it" not in text, path.name
+    for path in (root / "it" / "PERMESSI_E_SICUREZZA.md", root / "en" / "PERMISSIONS_AND_SECURITY.md"):
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        assert "Hugging Face" in text and "faster-whisper" in text, path.name

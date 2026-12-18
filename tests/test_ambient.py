@@ -79,10 +79,13 @@ def test_local_whisper_transcription_and_no_cloud_fallback(tmp_path, monkeypatch
     audio = tmp_path / "sample.wav"
     audio.write_bytes(b"RIFF" + b"\x00" * 200)
 
-    # 1. Local whisper-cli available
+    # 1. Local whisper-cli available, with the model it needs
+    model = tmp_path / "ggml-base.bin"
+    model.write_bytes(b"model")
+    monkeypatch.setenv("KIRA_WHISPER_MODEL", str(model))
     monkeypatch.setattr(
         "kira.domain.ambient.detect_local_whisper",
-        lambda: ("whisper-cli", "/usr/bin/whisper-cli"),
+        lambda *_: ("whisper-cli", "/usr/bin/whisper-cli"),
     )
     monkeypatch.setattr(
         "kira.domain.ambient.subprocess.run",
@@ -92,7 +95,7 @@ def test_local_whisper_transcription_and_no_cloud_fallback(tmp_path, monkeypatch
     assert res_local == {"text": "Trascrizione locale completata", "engine": "whisper-cli"}
 
     # 2. No local engine: an OpenAI key in the environment is never used (A4, 17/12).
-    monkeypatch.setattr("kira.domain.ambient.detect_local_whisper", lambda: None)
+    monkeypatch.setattr("kira.domain.ambient.detect_local_whisper", lambda *_: None)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-123")
     with pytest.raises(VoiceError) as raised:
         transcribe_audio_file(audio, language="it")

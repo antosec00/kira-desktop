@@ -214,7 +214,7 @@ def test_footer_actions_and_status_fit_even_next_to_browser(clean_ui, qtbot, mon
     # Where dictation works the microphone is in the row; on Linux without a recorder or an
     # engine «Dettatura non disponibile» takes its place, and it must fit as well.
     voice = {"available": dictation, "platform_supported": True, "missing": [] if dictation else ["engine"]}
-    monkeypatch.setattr("kira.ui.ambient_controller.probe_voice_capabilities", lambda: dict(voice))
+    monkeypatch.setattr("kira.ui.ambient_controller.probe_voice_capabilities", lambda **_: dict(voice))
     workspace.ambient.refreshDictation()
     voice_control = "voiceDictationButton" if dictation else "voiceDictationHint"
     assert not visual_item(window.contentItem(), "voiceDictationHint" if dictation else "voiceDictationButton").isVisible()

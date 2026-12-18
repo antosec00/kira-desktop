@@ -518,10 +518,16 @@ al rosso vicino al limite, il suggerimento riporta contesto usato, token e
 costo, e un clic apre **Uso**. Poi il **microfono** per la dettatura e
 **Invia** (**Ctrl+Invio**). La dettatura c'è solo su Linux, quando sul computer
 ci sono un registratore audio (`pw-record`, `parecord`, `arecord` o `ffmpeg`) e
-un motore di trascrizione (whisper.cpp con `whisper-cli`, oppure Whisper):
-trascrive nella lingua dell'interfaccia e l'audio non esce dal computer. Se
-manca qualcosa, al posto del microfono compare **Dettatura non disponibile**,
-con l'elenco di cosa installare quando ci passi sopra. Mentre c'è lavoro in corso compare **Accoda**, che
+un motore di trascrizione (il programma Whisper, oppure whisper.cpp con
+`whisper-cli`): trascrive nella lingua dell'interfaccia e l'audio non esce dal
+computer. whisper.cpp non ha un modello suo: scaricane uno (per esempio
+`ggml-base.bin`, che capisce anche l'italiano) e indica il percorso del file
+nella variabile `KIRA_WHISPER_MODEL`, per esempio con
+`export KIRA_WHISPER_MODEL="$HOME/whisper/ggml-base.bin"` in `~/.profile`,
+poi esci dalla sessione e rientra. I modelli con `.en` nel nome capiscono solo
+l'inglese: Kira li usa solo con l'interfaccia in inglese. Se manca qualcosa, al
+posto del microfono compare **Dettatura non disponibile**, con l'elenco di cosa
+installare quando ci passi sopra. Mentre c'è lavoro in corso compare **Accoda**, che
 aggiunge una richiesta separata, e **Invia** diventa **Invia indicazioni**.
 
 Alcuni chip compaiono accanto al modello solo quando chiedono attenzione:

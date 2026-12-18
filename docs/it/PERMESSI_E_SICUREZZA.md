@@ -379,11 +379,15 @@ le ricerche Google di `browser.search`), al controllo degli aggiornamenti (con
 l'unico conteggio anonimo di versione descritto sotto), alle segnalazioni
 diagnostiche redatte e ai feedback quando premi tu il pulsante per inviarli e,
 quando lo esegui tu, al download del motore con `kira-desktop browser-install`.
-La dettatura vocale non contatta nessuno: trascrive sul computer con un motore
-Whisper che installi tu (whisper.cpp o Whisper) e l'audio non esce dal computer;
-senza un motore sul computer il microfono non compare. Il programma Whisper
-scarica da sé il suo modello la prima volta che lo usa; whisper.cpp usa il
-modello che gli hai dato tu.
+La dettatura vocale non invia l'audio a nessuno: trascrive sul computer con un
+motore Whisper che installi tu e l'audio non esce dal computer; senza un motore
+sul computer il microfono non compare. Solo il primo uso può scaricare il
+modello, mai l'audio: il programma Whisper (`whisper`) lo scarica da sé dai
+server di OpenAI; faster-whisper, che Kira usa solo se è installato nel suo
+ambiente Python (di fatto solo dai sorgenti), lo scarica da Hugging Face dentro
+il processo di Kira. whisper.cpp (`whisper-cli`) non scarica nulla: Kira lo usa
+solo con il file del modello indicato in `KIRA_WHISPER_MODEL` (vedi la
+[Guida utente](GUIDA_UTENTE.md)).
 
 Il controllo degli aggiornamenti (8 secondi dopo l'avvio e ogni 24 ore, da
 disattivare in **Impostazioni → Dati locali → Aggiornamenti**) chiede a

@@ -499,10 +499,16 @@ limit, its tooltip gives the context used, tokens and cost, and a click opens
 **Usage**. Then the **microphone** for dictation and **Send**
 (**Ctrl+Enter**). Dictation is available only on Linux, when the computer has
 an audio recorder (`pw-record`, `parecord`, `arecord` or `ffmpeg`) and a
-transcription engine (whisper.cpp with `whisper-cli`, or Whisper): it
-transcribes in the interface language and the audio never leaves the computer.
-If something is missing, **Dictation unavailable** takes the microphone's
-place, with the list of what to install when you hover over it. While work is in progress **Queue** appears, which adds a
+transcription engine (the Whisper program, or whisper.cpp with
+`whisper-cli`): it transcribes in the interface language and the audio never
+leaves the computer. whisper.cpp has no model of its own: download one (for
+example `ggml-base.bin`, which also understands Italian) and put the path of
+the file in the `KIRA_WHISPER_MODEL` variable, for example with
+`export KIRA_WHISPER_MODEL="$HOME/whisper/ggml-base.bin"` in `~/.profile`,
+then log out and back in. Models with `.en` in their name understand only
+English: Kira uses them only with the English interface. If something is
+missing, **Dictation unavailable** takes the microphone's place, with the list
+of what to install when you hover over it. While work is in progress **Queue** appears, which adds a
 separate request, and **Send** becomes **Send guidance**.
 
 Some chips appear next to the model only when they need attention:

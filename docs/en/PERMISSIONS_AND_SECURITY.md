@@ -367,11 +367,16 @@ Google searches of `browser.search`), to the update check (with the single
 anonymous version count described below), to redacted diagnostic reports and
 feedback when you explicitly press the button to submit them and, when you run
 it yourself, to the engine download of `kira-desktop browser-install`.
-Voice dictation contacts no one: it transcribes on the computer with a Whisper
-engine you install yourself (whisper.cpp or Whisper) and the audio never leaves
-the computer; without an engine on the computer the microphone does not appear.
-The Whisper program downloads its model by itself the first time it is used;
-whisper.cpp uses the model you gave it.
+Voice dictation sends the audio to no one: it transcribes on the computer with
+a Whisper engine you install yourself and the audio never leaves the computer;
+without an engine on the computer the microphone does not appear. Only the
+first use may download the model, never the audio: the Whisper program
+(`whisper`) downloads it by itself from OpenAI's servers; faster-whisper, which
+Kira uses only when it is installed in Kira's own Python environment (in
+practice only from source), downloads it from Hugging Face inside Kira's
+process. whisper.cpp (`whisper-cli`) downloads nothing: Kira uses it only with
+the model file named in `KIRA_WHISPER_MODEL` (see the
+[User guide](USER_GUIDE.md)).
 
 The update check (8 seconds after startup and every 24 hours, which you can turn
 off in **Settings → Local data → Updates**) asks `api.github.com` for the latest

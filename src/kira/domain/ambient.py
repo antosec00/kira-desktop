@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -215,12 +216,46 @@ def detect_audio_recorder() -> tuple[str, list[str]] | None:
     return None
 
 
-def detect_local_whisper() -> tuple[str, str] | None:
-    """Detect a local Whisper STT binary or Python module (`whisper-cli`, `whisper-cpp`, `whisper`, `faster_whisper`)."""
-    for binary in ("whisper-cli", "whisper-cpp", "whisper"):
-        resolved = shutil.which(binary)
-        if resolved:
-            return (binary, resolved)
+# whisper.cpp has no model of its own: Kira uses it only with the model file named here.
+WHISPER_MODEL_ENV = "KIRA_WHISPER_MODEL"
+_ENGLISH_ONLY_MODEL = re.compile(r"\.en(?:[-_.]|$)", re.IGNORECASE)
+
+
+def whisper_cpp_model(language: str = "") -> Path | None:
+    """The whisper.cpp model file from ``KIRA_WHISPER_MODEL``, if it suits ``language``.
+
+    Without it ``whisper-cli`` looks for ``models/ggml-base.en.bin`` next to the current
+    folder and dictation would never return text. An English-only model (``*.en*``)
+    ignores ``-l`` and always writes English, so it counts only for an English interface.
+    """
+    raw = os.environ.get(WHISPER_MODEL_ENV, "").strip()
+    if not raw:
+        return None
+    path = Path(raw).expanduser()
+    try:
+        if not path.is_file():
+            return None
+    except OSError:
+        return None
+    if _ENGLISH_ONLY_MODEL.search(path.name) and not (language or "").strip().lower().startswith("en"):
+        return None
+    return path
+
+
+def detect_local_whisper(language: str = "") -> tuple[str, str] | None:
+    """Detect a local Whisper engine that can transcribe ``language``.
+
+    whisper.cpp (`whisper-cli`, `whisper-cpp`) counts only with a model from
+    ``KIRA_WHISPER_MODEL``; then the Whisper program (`whisper`) and `faster_whisper`.
+    """
+    if whisper_cpp_model(language) is not None:
+        for binary in ("whisper-cli", "whisper-cpp"):
+            resolved = shutil.which(binary)
+            if resolved:
+                return (binary, resolved)
+    resolved = shutil.which("whisper")
+    if resolved:
+        return ("whisper", resolved)
     try:
         import importlib.util
 
@@ -231,13 +266,13 @@ def detect_local_whisper() -> tuple[str, str] | None:
     return None
 
 
-def probe_voice_capabilities() -> Json:
-    """Whether dictation works on this computer: a recorder and a local transcription engine.
+def probe_voice_capabilities(language: str = "") -> Json:
+    """Whether dictation works on this computer, in ``language``: a recorder and a local engine.
 
     Nothing is sent over the network: without a local engine there is no dictation.
     """
     rec = detect_audio_recorder()
-    local_stt = detect_local_whisper()
+    local_stt = detect_local_whisper(language)
     missing = [part for part, found in (("recorder", rec), ("engine", local_stt)) if found is None]
     return {
         "audio_recorder": rec[0] if rec else None,
@@ -257,7 +292,7 @@ def transcribe_audio_file(wav_path: Path, *, language: str = "it") -> Json:
         raise VoiceError("too_short")
     code = (language or "").strip().lower()[:2] or "auto"
 
-    local = detect_local_whisper()
+    local = detect_local_whisper(code)
     if local is None:
         raise VoiceError("no_engine")
     kind, binary = local
@@ -273,9 +308,12 @@ def transcribe_audio_file(wav_path: Path, *, language: str = "it") -> Json:
         except Exception:
             pass
     elif kind in {"whisper-cli", "whisper-cpp"}:
+        model = whisper_cpp_model(code)
+        if model is None:  # the model went away after the check
+            raise VoiceError("no_engine")
         try:
             proc = subprocess.run(
-                [binary, "-f", str(wav_path), "-l", code, "-nt"],
+                [binary, "-m", str(model), "-f", str(wav_path), "-l", code, "-nt"],
                 capture_output=True,
                 text=True,
                 timeout=30,

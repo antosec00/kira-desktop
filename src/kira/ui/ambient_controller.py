@@ -54,8 +54,9 @@ class AmbientController(QObject):
         self._auto_send_voice = False
         self._voice_error = ""
         self._last_engine = ""
-        # Dictation is offered only where it works: a recorder and a local engine.
-        self._voice: Json = probe_voice_capabilities()
+        # Dictation is offered only where it works: a recorder and a local engine
+        # that can listen in the interface language.
+        self._voice: Json = probe_voice_capabilities(language=current_language())
 
         self._record_timer = QTimer(self)
         self._record_timer.setInterval(500)
@@ -67,6 +68,8 @@ class AmbientController(QObject):
         workspace.transcript.dataChanged.connect(lambda *_: self.changed.emit())
 
     def retranslate(self) -> None:
+        # An English-only whisper.cpp model works only with the English interface.
+        self._voice = probe_voice_capabilities(language=current_language())
         self.changed.emit()
 
     @Slot(dict)
@@ -161,10 +164,12 @@ class AmbientController(QObject):
             return tr("Dettatura vocale: manca un registratore audio. Installa PipeWire (pw-record), "
                       "pulseaudio-utils (parecord), alsa-utils (arecord) o ffmpeg, poi riavvia Kira.")
         if missing == {"engine"}:
-            return tr("Dettatura vocale: manca un motore di trascrizione sul computer. Installa whisper.cpp "
-                      "(whisper-cli) o il programma Whisper (whisper), poi riavvia Kira. L'audio resta sul computer.")
+            return tr("Dettatura vocale: manca un motore di trascrizione sul computer. Installa il programma "
+                      "Whisper (whisper), oppure whisper.cpp (whisper-cli) con il percorso del suo modello in "
+                      "KIRA_WHISPER_MODEL, poi riavvia Kira. L'audio resta sul computer.")
         return tr("Dettatura vocale: servono un registratore audio (per esempio pw-record di PipeWire o arecord) "
-                  "e un motore di trascrizione sul computer (whisper.cpp o Whisper), poi riavvia Kira. "
+                  "e un motore di trascrizione sul computer (Whisper, oppure whisper.cpp con KIRA_WHISPER_MODEL), "
+                  "poi riavvia Kira. "
                   "L'audio resta sul computer.")
 
     @qt_property(str, notify=changed)
@@ -174,7 +179,7 @@ class AmbientController(QObject):
 
     @Slot()
     def refreshDictation(self) -> None:
-        self._voice = probe_voice_capabilities()
+        self._voice = probe_voice_capabilities(language=current_language())
         self.changed.emit()
 
     @staticmethod
@@ -183,8 +188,9 @@ class AmbientController(QObject):
         if code == "too_short":
             return tr("Registrazione vuota o troppo breve: parla un po' più a lungo e riprova.")
         if code == "no_engine":
-            return tr("Nessun motore di trascrizione sul computer: installa whisper.cpp (whisper-cli) o Whisper, "
-                      "poi riavvia Kira. L'audio non è stato inviato a nessuno.")
+            return tr("Nessun motore di trascrizione sul computer: installa Whisper, oppure whisper.cpp "
+                      "(whisper-cli) con il percorso del suo modello in KIRA_WHISPER_MODEL, poi riavvia Kira. "
+                      "L'audio non è stato inviato a nessuno.")
         if code == "engine_failed":
             return tr("Il motore di trascrizione non ha restituito testo. Riprova parlando più vicino al microfono.")
         return tr("La trascrizione non è riuscita.")
