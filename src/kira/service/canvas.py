@@ -532,6 +532,16 @@ def find_chromium_executable(data_dir: Path | None = None) -> Path | None:
     return None
 
 
+def chromium_sandbox_failed(exc: BaseException) -> bool:
+    """Whether Chromium did not start because its sandbox could not start.
+
+    The same test as the integrated browser's launch_failure
+    (tools/browser_worker.py); Playwright's text itself never reaches the user.
+    """
+    detail = str(exc).casefold()
+    return "sandbox" in detail or "new namespace" in detail
+
+
 def render_html_with_chromium_sync(
     html_file: Path,
     png_file: Path,
@@ -539,7 +549,12 @@ def render_html_with_chromium_sync(
     width: int = 680,
     height: int = 440,
 ) -> bool:
-    """Render a sandboxed HTML/Canvas/JS artifact to a PNG via Kira's local Chromium engine."""
+    """Render a sandboxed HTML/Canvas/JS artifact to a PNG via Kira's local Chromium engine.
+
+    The HTML is written by the model, so Chromium always starts with its own
+    sandbox, like the integrated browser. If the sandbox cannot start there is
+    no image: the static preview stays (render_html_preview_svg).
+    """
     exe = find_chromium_executable(data_dir)
     if exe is None or not html_file.is_file():
         return False
@@ -548,51 +563,50 @@ def render_html_with_chromium_sync(
     except ImportError:
         return False
 
-    for use_sandbox in (True, False):
-        try:
-            with sync_playwright() as p:
-                browser = p.chromium.launch(
-                    executable_path=str(exe),
-                    headless=True,
-                    chromium_sandbox=use_sandbox,
-                    args=[
-                        "--disable-background-networking",
-                        "--disable-extensions",
-                        "--disable-sync",
-                        "--hide-scrollbars",
-                        "--host-resolver-rules=MAP * ~NOTFOUND",
-                    ],
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(
+                executable_path=str(exe),
+                headless=True,
+                chromium_sandbox=True,
+                args=[
+                    "--disable-background-networking",
+                    "--disable-extensions",
+                    "--disable-sync",
+                    "--hide-scrollbars",
+                    "--host-resolver-rules=MAP * ~NOTFOUND",
+                ],
+            )
+            try:
+                context = browser.new_context(
+                    viewport={"width": width, "height": height},
+                    device_scale_factor=1,
+                    java_script_enabled=True,
+                    offline=True,
+                    permissions=[],
+                    service_workers="block",
                 )
-                try:
-                    context = browser.new_context(
-                        viewport={"width": width, "height": height},
-                        device_scale_factor=1,
-                        java_script_enabled=True,
-                        offline=True,
-                        permissions=[],
-                        service_workers="block",
-                    )
-                    page = context.new_page()
-                    page.route(
-                        "**/*",
-                        lambda route: (
-                            route.continue_()
-                            if route.request.url.startswith(("file://", "data:", "blob:", "about:"))
-                            else route.abort()
-                        ),
-                    )
-                    page.goto(html_file.as_uri(), wait_until="load", timeout=6000)
-                    page.mouse.move(int(width * 0.6), int(height * 0.43))
-                    page.wait_for_timeout(65)
-                    page.screenshot(path=str(png_file), type="png")
-                finally:
-                    browser.close()
-            if png_file.is_file() and png_file.stat().st_size > 0:
-                with contextlib.suppress(OSError):
-                    os.chmod(png_file, 0o600)
-                return True
-        except Exception:
-            continue
+                page = context.new_page()
+                page.route(
+                    "**/*",
+                    lambda route: (
+                        route.continue_()
+                        if route.request.url.startswith(("file://", "data:", "blob:", "about:"))
+                        else route.abort()
+                    ),
+                )
+                page.goto(html_file.as_uri(), wait_until="load", timeout=6000)
+                page.mouse.move(int(width * 0.6), int(height * 0.43))
+                page.wait_for_timeout(65)
+                page.screenshot(path=str(png_file), type="png")
+            finally:
+                browser.close()
+    except Exception:
+        return False
+    if png_file.is_file() and png_file.stat().st_size > 0:
+        with contextlib.suppress(OSError):
+            os.chmod(png_file, 0o600)
+        return True
     return False
 
 

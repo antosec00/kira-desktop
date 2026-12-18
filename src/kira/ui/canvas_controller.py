@@ -23,11 +23,11 @@ from PySide6.QtGui import (
     QTextCharFormat,
 )
 
-from kira.service.canvas import compute_hunks, find_chromium_executable
+from kira.service.canvas import chromium_sandbox_failed, compute_hunks, find_chromium_executable
 from kira.ui.browser_frames import BrowserFrameStore
 from kira.ui.presentation import refresh_ui, tr
 from kira.ui.qt_properties import qt_property
-from kira.ui.service_errors import service_error_text
+from kira.ui.service_errors import browser_error_summary, service_error_text
 
 if TYPE_CHECKING:
     from kira.ui.controller import Workspace
@@ -58,6 +58,9 @@ class _LiveCanvasStream:
         self._height = 480
         self._seq = 0
         self._pending_move: tuple[float, float, int] | None = None
+        # Set once Chromium could not start its sandbox: Kira never starts it
+        # without, and does not try again on every change of the pane.
+        self._sandbox_unavailable = False
 
     def _ensure_thread(self) -> None:
         with self._lock:
@@ -69,7 +72,7 @@ class _LiveCanvasStream:
             self._thread.start()
 
     def start_or_update(self, html_path: str, width: int, height: int) -> None:
-        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen" or self._sandbox_unavailable:
             return
         w = max(240, min(2560, int(width or 720)))
         h = max(180, min(1600, int(height or 480)))
@@ -137,25 +140,27 @@ class _LiveCanvasStream:
             return
 
         async with async_playwright() as p:
-            browser = None
-            for use_sandbox in (True, False):
-                try:
-                    browser = await p.chromium.launch(
-                        executable_path=str(exe),
-                        headless=True,
-                        chromium_sandbox=use_sandbox,
-                        args=[
-                            "--disable-background-networking",
-                            "--disable-extensions",
-                            "--disable-sync",
-                            "--hide-scrollbars",
-                            "--host-resolver-rules=MAP * ~NOTFOUND",
-                        ],
-                    )
-                    break
-                except Exception:
-                    continue
-            if browser is None:
+            # The HTML is written by the model: Chromium always starts with its
+            # sandbox, like the integrated browser. Without it the static
+            # preview stays and the pane says why.
+            try:
+                browser = await p.chromium.launch(
+                    executable_path=str(exe),
+                    headless=True,
+                    chromium_sandbox=True,
+                    args=[
+                        "--disable-background-networking",
+                        "--disable-extensions",
+                        "--disable-sync",
+                        "--hide-scrollbars",
+                        "--host-resolver-rules=MAP * ~NOTFOUND",
+                    ],
+                )
+            except Exception as exc:
+                if chromium_sandbox_failed(exc):
+                    self._sandbox_unavailable = True
+                    self._active_html = ""
+                    self._controller.liveUnavailable.emit("browser_sandbox_unavailable")
                 return
 
             try:
@@ -581,6 +586,8 @@ class CanvasController(QObject):
     changed = Signal()
     liveFrameChanged = Signal()
     liveFramePushed = Signal(str)
+    # A browser result code from the live preview thread (queued to the GUI thread).
+    liveUnavailable = Signal(str)
 
     def __init__(self, workspace: Workspace) -> None:
         super().__init__(workspace)
@@ -610,6 +617,7 @@ class CanvasController(QObject):
         self._word_wrap = True
         self._highlighter: KiraSyntaxHighlighter | None = None
         self.liveFramePushed.connect(self._onLiveFramePushed)
+        self.liveUnavailable.connect(self._onLiveUnavailable)
         self.changed.connect(self._syncLiveStream)
         workspace.projectOpened.connect(self.syncProject)
         workspace.eventApplied.connect(self._onRunEvent)
@@ -677,6 +685,13 @@ class CanvasController(QObject):
             self._live_frame_url = url
             self.liveFrameChanged.emit()
 
+    @Slot(str)
+    def _onLiveUnavailable(self, code: str) -> None:
+        message = browser_error_summary(code)
+        if message and self._error != message:
+            self._error = message
+            self.changed.emit()
+
     @Slot()
     def _syncLiveStream(self) -> None:
         if self._highlighter is not None:
@@ -694,6 +709,12 @@ class CanvasController(QObject):
             and html_path
             and Path(html_path).is_file()
         ):
+            if self._live._sandbox_unavailable:
+                # The message comes back while an HTML preview is shown, also
+                # after another action cleared it; another error stays first.
+                if not self._error:
+                    self._onLiveUnavailable("browser_sandbox_unavailable")
+                return
             self._live.start_or_update(html_path, self._viewport_width, self._viewport_height)
         else:
             self._live.stop()
