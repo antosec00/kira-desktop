@@ -868,7 +868,10 @@ deletes these copies you make.
 Before every update (from the window or with `kira update`), after the package
 has been downloaded and verified, Kira makes a copy of its own named
 `kira-backup-update-<identifier>.sqlite3` and keeps only the last three: a
-failed download makes no copy and removes none of the old ones. Once the new version has started, it removes from `updates/` in the
+failed download makes no copy and removes none of the old ones. If you retry
+the same update (for example because the service had work in progress), the
+new copy takes the place of the previous try's, so the copies of the earlier
+updates stay. Once the new version has started, it removes from `updates/` in the
 data folder the downloaded packages of that version and of the earlier ones.
 
 ### Why the database alone is not enough

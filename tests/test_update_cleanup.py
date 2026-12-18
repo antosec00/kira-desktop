@@ -88,27 +88,57 @@ def test_a_link_is_never_followed(tmp_path):
     assert updating.prune_packages(paths, "0.48.0") == []
 
 
+def backup_of_an_earlier_version(database: Path, index: int) -> Path:
+    """The copy made before an update that really happened: a service that then restarted."""
+    store = Store(database)
+    try:
+        path = store.backup(kind="update")
+    finally:
+        store.close()
+    stamp = time.time() - 100 + index  # distinct modification times, oldest first
+    os.utime(path, (stamp, stamp))
+    return path
+
+
 def test_automatic_backups_keep_the_last_three_and_never_touch_the_manual_ones(tmp_path):
     store = Store(tmp_path / "kira.sqlite3")
     try:
         manual = [store.backup() for _ in range(2)]
-        automatic = []
-        for index in range(5):
-            automatic.append(store.backup(kind="update"))
-            # Distinct modification times, oldest first.
-            stamp = time.time() - 100 + index
-            os.utime(automatic[-1], (stamp, stamp))
-            os.utime(automatic[-1], (stamp, stamp))
-        assert all(path.name.startswith("kira-backup-update-") for path in automatic)
-        assert all(not path.name.startswith("kira-backup-update-") for path in manual)
-        store.backup(kind="update")
-        left = sorted(path.name for path in tmp_path.glob("kira-backup-update-*.sqlite3"))
-        assert len(left) == 3
-        assert all(path.exists() for path in manual)
-        assert not automatic[0].exists() and not automatic[1].exists() and not automatic[2].exists()
-        assert automatic[3].exists() and automatic[4].exists()
     finally:
         store.close()
+    automatic = [backup_of_an_earlier_version(tmp_path / "kira.sqlite3", index) for index in range(5)]
+    assert all(path.name.startswith("kira-backup-update-") for path in automatic)
+    assert all(not path.name.startswith("kira-backup-update-") for path in manual)
+    store = Store(tmp_path / "kira.sqlite3")
+    try:
+        store.backup(kind="update")
+    finally:
+        store.close()
+    left = sorted(path.name for path in tmp_path.glob("kira-backup-update-*.sqlite3"))
+    assert len(left) == 3
+    assert all(path.exists() for path in manual)
+    assert not automatic[0].exists() and not automatic[1].exists() and not automatic[2].exists()
+    assert automatic[3].exists() and automatic[4].exists()
+
+
+def test_retrying_an_update_replaces_its_own_backup_and_keeps_the_older_ones(tmp_path):
+    """Seconda revisione, minore 5: «Aggiorna ora» pressed again while the service is busy.
+
+    The same service makes a new copy at each try: it replaces the copy of the previous
+    try, so the copies of the earlier updates stay.
+    """
+    database = tmp_path / "kira.sqlite3"
+    earlier = [backup_of_an_earlier_version(database, index) for index in range(2)]
+    store = Store(database)
+    try:
+        manual = store.backup()
+        tries = [store.backup(kind="update") for _ in range(4)]
+    finally:
+        store.close()
+    assert all(path.exists() for path in earlier)
+    assert manual.exists()
+    assert [path.exists() for path in tries] == [False, False, False, True]
+    assert len(list(tmp_path.glob("kira-backup-update-*.sqlite3"))) == 3
 
 
 def test_a_manual_backup_is_never_counted(tmp_path):

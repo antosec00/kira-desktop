@@ -48,6 +48,9 @@ def encode(value: Any) -> str:
 class Store:
     def __init__(self, path: Path) -> None:
         self.path = path
+        # The copy this service made before an update. A successful update restarts the
+        # service, so a second one from the same service is a retry of the same update.
+        self._update_backup: Path | None = None
         if path.is_symlink():
             raise KiraError("UNSAFE_PATH", "Database must not be a symlink")
         self.db = sqlite3.connect(path, isolation_level=None)
@@ -541,7 +544,9 @@ class Store:
 
         ``kind`` "manual" (the menu, ``database.backup`` without a kind) is never removed by
         Kira. "update", the copy made before an update, has a name of its own and only the
-        last AUTOMATIC_BACKUPS stay.
+        last AUTOMATIC_BACKUPS stay. A retry of the same update (the same service, which an
+        update that really happened would have restarted) replaces the copy of the previous
+        try, so retries never push out the copies of the earlier updates.
         """
         if kind not in {"manual", "update"}:
             raise ValueError(f"Unknown backup kind: {kind}")
@@ -569,6 +574,11 @@ class Store:
             destination.unlink(missing_ok=True)
             raise
         if kind == "update":
+            previous, self._update_backup = self._update_backup, destination
+            if previous is not None and previous != destination:
+                with contextlib.suppress(OSError):
+                    if stat.S_ISREG(previous.lstat().st_mode):
+                        previous.unlink()
             self._prune_update_backups(keep=destination)
         return destination
 
