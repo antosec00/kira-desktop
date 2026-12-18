@@ -1,7 +1,7 @@
 """Settings → Connections: the Kira Local (preview) switch, its idle time, its engine and Kira Tune.
 
 The service sends Kira Tune's plan as stable codes with numbers (``LoadPlan.to_dict()``);
-the sentences, in the interface language, are written here: the KIRA LOCAL row of a chat
+the sentences, in the interface language, are written here: the KIRA LOCAL (PREVIEW) row of a chat
 (start, warnings, «do not start» with the alternatives) and the Settings panel.
 """
 

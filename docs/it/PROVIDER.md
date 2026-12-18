@@ -1732,7 +1732,7 @@ motore** e la prova **Ottimizza per questo PC** (vedi [Kira Tune](#kira-tune-il-
   GPU NVIDIA e un driver abbastanza recente (Windows, circa 770 MB con le
   librerie CUDA), **Vulkan** con le altre GPU e con NVIDIA su Linux (circa 40
   MB), **solo processore** come ultima risorsa (circa 25 MB).
-- La chat mostra l'avanzamento in una riga **KIRA LOCAL** (MB scaricati, poi
+- La chat mostra l'avanzamento in una riga **KIRA LOCAL (ANTEPRIMA)** (MB scaricati, poi
   estrazione, controllo, avvio). **Ferma** annulla lo scaricamento senza
   lasciare file a metà; il messaggio successivo riparte da capo.
 - Prima di estrarre, Kira controlla dimensione e SHA-256 di ogni archivio, che
@@ -1820,7 +1820,7 @@ avvio, leggendo solo l'intestazione del file GGUF:
 - **Avvisi.** Contesto ridotto, proiettore in RAM, modello solo in parte sulla
   GPU, RAM al limite, cache delle chat ridotta o spenta, file di paging da
   allargare, GPU già occupata da altri programmi, configurazione di Kira Tune in
-  uso: compaiono nella riga **KIRA LOCAL** della chat all'avvio e in
+  uso: compaiono nella riga **KIRA LOCAL (ANTEPRIMA)** della chat all'avvio e in
   **Impostazioni → Connessioni → Kira Local (anteprima)**, con l'ultimo piano (contesto, GB
   di GPU e di RAM, esperti in RAM).
 
@@ -1866,7 +1866,7 @@ ancora:
 - se Kira non sa se il file di paging può crescere, avvia e avvisa;
 - se il file di paging ha una dimensione fissa e non basta, **Kira non avvia il
   modello**: llama-server o altri programmi fallirebbero mentre si riservano
-  memoria. La riga **KIRA LOCAL** dice quanti GB mancano e propone di lasciare a
+  memoria. La riga **KIRA LOCAL (ANTEPRIMA)** dice quanti GB mancano e propone di lasciare a
   Windows la gestione del file di paging (o di allargarlo) o di chiudere
   programmi.
 
@@ -1895,7 +1895,7 @@ modello**: Windows dovrebbe spostare memoria sul disco, e su un SSD economico
 entrano anche le tabelle, Kira avvia il modello e lo dice: le righe che servono
 vengono rilette dal disco, più lentamente, senza scritture e senza blocchi.
 
-La riga **KIRA LOCAL** e la scheda dell'errore (`LOCAL_PLAN_REFUSED`) dicono, in
+La riga **KIRA LOCAL (ANTEPRIMA)** e la scheda dell'errore (`LOCAL_PLAN_REFUSED`) dicono, in
 italiano e in inglese, quanta RAM servirebbe e quanta è disponibile, quanta VRAM
 userebbe il piano, e che cosa si può fare (per il limite di commit, vedi sopra):
 
@@ -1913,7 +1913,7 @@ affidabile.
 Il piano è una stima. In **Impostazioni → Connessioni → Kira Local (anteprima)**, il
 pulsante **Ottimizza per questo PC (circa 2 minuti)** misura davvero l'ultimo
 modello avviato da Kira Local, con il suo contesto. Dopo il primo avvio riuscito
-di un modello, la riga **KIRA LOCAL** lo suggerisce una volta.
+di un modello, la riga **KIRA LOCAL (ANTEPRIMA)** lo suggerisce una volta.
 
 - Kira prova 3-4 configurazioni vicine al piano: il piano stesso, due strati di
   esperti in più o in meno sulla GPU, un altro micro-batch (512 o 1024, poi 256).

@@ -63,3 +63,18 @@ def test_the_english_catalog_says_preview_in_menus():
 ])
 def test_the_guides_use_the_same_names(path, pattern):
     assert not re.search(pattern, (ROOT / path).read_text(encoding="utf-8"))
+
+
+def test_the_chat_row_title_names_the_preview():
+    """The title of Kira Local's row in the chat (revisione indipendente, A10)."""
+    source = (SRC / "ui" / "controller.py").read_text(encoding="utf-8")
+    assert 'title=tr("KIRA LOCAL (ANTEPRIMA)")' in source and 'tr("KIRA LOCAL")' not in source
+    catalog = english()
+    assert catalog["KIRA LOCAL (ANTEPRIMA)"] == "KIRA LOCAL (PREVIEW)" and "KIRA LOCAL" not in catalog
+    errors = (SRC / "ui" / "service_errors.py").read_text(encoding="utf-8")
+    assert "riga KIRA LOCAL (ANTEPRIMA) della chat" in errors
+    assert not [value for value in catalog.values() if re.search(r"KIRA LOCAL(?! \(PREVIEW\))", value)]
+    for path, title in (("docs/it/PROVIDER.md", "**KIRA LOCAL (ANTEPRIMA)**"),
+                        ("docs/en/PROVIDERS.md", "**KIRA LOCAL (PREVIEW)**")):
+        guide = " ".join((ROOT / path).read_text(encoding="utf-8").split())
+        assert title in guide and not re.search(r"\*\*KIRA LOCAL\*\*", guide)

@@ -1658,7 +1658,7 @@ buttons and the **Optimize for this PC** trial (see [Kira Tune](#kira-tune-the-m
   and a recent enough driver (Windows, about 770 MB with the CUDA libraries),
   **Vulkan** with other GPUs and with NVIDIA on Linux (about 40 MB), **processor
   only** as the last resort (about 25 MB).
-- The chat shows the progress in a **KIRA LOCAL** row (MB downloaded, then
+- The chat shows the progress in a **KIRA LOCAL (PREVIEW)** row (MB downloaded, then
   extraction, check, start). **Stop** cancels the download without leaving
   partial files; the next message starts it again from the beginning.
 - Before extracting, Kira checks the size and SHA-256 of every archive, which
@@ -1743,7 +1743,7 @@ reading only the GGUF file's header:
 - **Warnings.** Context reduced, projector in RAM, model only partly on the GPU,
   tight RAM, chat cache reduced or off, page file to be enlarged, GPU already
   used by other programs, Kira Tune's configuration in use: they appear in the
-  chat's **KIRA LOCAL** row at start and in **Settings → Connections → Kira
+  chat's **KIRA LOCAL (PREVIEW)** row at start and in **Settings → Connections → Kira
   Local (preview)**, with the last plan (context, GB of GPU and RAM, experts in RAM).
 
 ### Memory that grows with use
@@ -1789,7 +1789,7 @@ enough:
 - if Kira does not know whether the page file can grow, it starts and warns;
 - if the page file has a fixed size and it is not enough, **Kira does not start
   the model**: llama-server or other programs would fail while reserving memory.
-  The **KIRA LOCAL** row says how many GB are missing and suggests letting
+  The **KIRA LOCAL (PREVIEW)** row says how many GB are missing and suggests letting
   Windows manage the page file (or enlarging it) or closing programs.
 
 On Linux the limit only counts with strict overcommit
@@ -1815,7 +1815,7 @@ without DRAM) the disk saturates and the whole PC freezes. If only the tables
 do not fit as well, Kira starts the model and says so: the rows it needs are
 read again from the disk, more slowly, with no writes and no freeze.
 
-The **KIRA LOCAL** row and the error card (`LOCAL_PLAN_REFUSED`) say, in Italian
+The **KIRA LOCAL (PREVIEW)** row and the error card (`LOCAL_PLAN_REFUSED`) say, in Italian
 and English, how much RAM would be needed and how much is available, how much
 VRAM the plan would use, and what you can do (for the commit limit, see
 above):
@@ -1834,7 +1834,7 @@ be reliable.
 The plan is an estimate. In **Settings → Connections → Kira Local (preview)**, the
 **Optimize for this PC (about 2 minutes)** button really measures the last
 model Kira Local started, with its context. After the first successful start of
-a model, the **KIRA LOCAL** row suggests it once.
+a model, the **KIRA LOCAL (PREVIEW)** row suggests it once.
 
 - Kira tries 3-4 configurations near the plan: the plan itself, two expert
   layers more or fewer on the GPU, another micro-batch (512 or 1024, then 256).

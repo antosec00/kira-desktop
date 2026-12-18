@@ -4597,7 +4597,7 @@ class Workspace(QObject):
             body = kira_local_progress(payload)
             row = self.transcript.find(run_id, "notice", "kira-local-progress")
             if row is None:
-                self.transcript.append(kind="notice", title=tr("KIRA LOCAL"), runId=run_id, body=body,
+                self.transcript.append(kind="notice", title=tr("KIRA LOCAL (ANTEPRIMA)"), runId=run_id, body=body,
                                        toolId="kira-local-progress", raw="")
             else:
                 self.transcript.update(row, body=body)
