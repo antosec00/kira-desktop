@@ -141,6 +141,20 @@ def test_package_names_and_notes_are_not_prompts(text):
     assert redact_user_text(text) == text
 
 
+# Seconda revisione (minore 4): a prompt or a remote path after «/» («ssh://», «./bin/»)
+# still loses user and machine; only a package version («@types/node@20:/x») is left.
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("ssh://mario@pc-di-mario:/srv/x", "ssh://[USER]@[HOST]:/srv/x"),
+    ("sftp://mario@nas-casa:/volume1", "sftp://[USER]@[HOST]:/volume1"),
+    ("./bin/mario@pc-di-mario:~/x", "./bin/[USER]@[HOST]:~/x"),
+    ("scp://anna@192.168.1.10:/backup", "scp://[USER]@[HOST]:/backup"),
+    ("rsync -a x mario@10.0.0.7:/backup", "rsync -a x [USER]@[HOST]:/backup"),
+])
+def test_remote_paths_after_a_slash_lose_user_and_machine(raw, expected):
+    assert redact_report_text(raw) == expected
+    assert redact_user_text(raw) == expected
+
+
 def test_a_long_text_is_cleaned_quickly():
     """At least 200,000 characters, the shapes that made the old email rule quadratic."""
     import time
@@ -151,6 +165,8 @@ def test_a_long_text_is_cleaned_quickly():
         "dashes": "a-" * (size // 2),
         "after an at": "u@" + "h" * size,
         "dots": "a" + ".a" * (size // 2) + "@",
+        "slashes and ats": ("/" + "a" * 63 + "@") * (size // 65 + 1),
+        "remote paths": ("ssh://u@h" * (size // 9 + 1)),
         "log": ("riga /home/fixture/x token Bearer abcdefghijkl mario@example.com ok\n" * 3000)[:size],
     }
     for name, text in texts.items():
