@@ -10,6 +10,7 @@ from PySide6.QtCore import QCoreApplication, QEvent, QObject
 
 from kira.cli import main as cli_main
 from kira.domain.ambient import (
+    VoiceError,
     build_ambient_context,
     format_prompt_with_ambient_context,
     inspect_active_window,
@@ -74,7 +75,7 @@ def test_os_selection_and_window_inspection_helpers(monkeypatch):
     assert win["app_name"] == "org.kde.konsole"
 
 
-def test_hybrid_whisper_transcription_local_and_api_fallback(tmp_path, monkeypatch):
+def test_local_whisper_transcription_and_no_cloud_fallback(tmp_path, monkeypatch):
     audio = tmp_path / "sample.wav"
     audio.write_bytes(b"RIFF" + b"\x00" * 200)
 
@@ -88,27 +89,14 @@ def test_hybrid_whisper_transcription_local_and_api_fallback(tmp_path, monkeypat
         lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="Trascrizione locale completata\n"),
     )
     res_local = transcribe_audio_file(audio, language="it")
-    assert res_local == {"text": "Trascrizione locale completata", "engine": "whisper-cli (locale)"}
+    assert res_local == {"text": "Trascrizione locale completata", "engine": "whisper-cli"}
 
-    # 2. Local whisper unavailable -> fallback to OpenAI Whisper API
+    # 2. No local engine: an OpenAI key in the environment is never used (A4, 17/12).
     monkeypatch.setattr("kira.domain.ambient.detect_local_whisper", lambda: None)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-123")
-
-    class FakeResp:
-        def raise_for_status(self):
-            pass
-
-        def json(self):
-            return {"text": "Trascrizione cloud OpenAI completata"}
-
-    monkeypatch.setattr("kira.domain.ambient.httpx.post", lambda *args, **kwargs: FakeResp())
-    res_api = transcribe_audio_file(audio, language="it")
-    assert res_api == {"text": "Trascrizione cloud OpenAI completata", "engine": "Whisper API"}
-
-    # 3. Neither available -> clear ValueError
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    with pytest.raises(ValueError, match="Nessun motore STT configurato"):
+    with pytest.raises(VoiceError) as raised:
         transcribe_audio_file(audio, language="it")
+    assert raised.value.code == "no_engine"
 
 
 def test_cli_spotlight_flag_dispatches_to_running_service(monkeypatch):

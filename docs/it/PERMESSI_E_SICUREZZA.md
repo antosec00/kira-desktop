@@ -379,6 +379,9 @@ le ricerche Google di `browser.search`), al controllo degli aggiornamenti (con
 l'unico conteggio anonimo di versione descritto sotto), alle segnalazioni
 diagnostiche redatte e ai feedback quando premi tu il pulsante per inviarli e,
 quando lo esegui tu, al download del motore con `kira-desktop browser-install`.
+La dettatura vocale non contatta nessuno: trascrive sul computer con un motore
+Whisper che installi tu (whisper.cpp o Whisper) e l'audio non esce dal computer;
+senza un motore sul computer il microfono non compare.
 
 Il controllo degli aggiornamenti (8 secondi dopo l'avvio e ogni 24 ore, da
 disattivare in **Impostazioni → Dati locali → Aggiornamenti**) chiede a

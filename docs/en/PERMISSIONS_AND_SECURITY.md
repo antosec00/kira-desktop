@@ -367,6 +367,9 @@ Google searches of `browser.search`), to the update check (with the single
 anonymous version count described below), to redacted diagnostic reports and
 feedback when you explicitly press the button to submit them and, when you run
 it yourself, to the engine download of `kira-desktop browser-install`.
+Voice dictation contacts no one: it transcribes on the computer with a Whisper
+engine you install yourself (whisper.cpp or Whisper) and the audio never leaves
+the computer; without an engine on the computer the microphone does not appear.
 
 The update check (8 seconds after startup and every 24 hours, which you can turn
 off in **Settings → Local data → Updates**) asks `api.github.com` for the latest

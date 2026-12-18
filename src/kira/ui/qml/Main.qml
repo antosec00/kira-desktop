@@ -2874,14 +2874,34 @@ ApplicationWindow {
                                         }
                                         KButton {
                                             objectName: "voiceDictationButton"
+                                            // Only where dictation works: a recorder and a Whisper engine on this computer.
+                                            visible: ambient.dictationAvailable
                                             iconName: ambient.recording ? "stop" : "mic"
                                             destructive: ambient.recording; subtle: !ambient.recording
                                             cornerRadius: composerChips.controlHeight / 2
                                             implicitHeight: composerChips.controlHeight; implicitWidth: composerChips.controlHeight + 2
                                             enabled: !ambient.transcribing
                                             Accessible.name: ambient.recording ? qsTr("Ferma dettatura vocale") : qsTr("Avvia dettatura vocale")
-                                            toolTipText: ambient.recording ? qsTr("Ferma e trascrivi con Whisper") : qsTr("Dettatura vocale (Whisper locale / API)")
+                                            toolTipText: ambient.recording ? qsTr("Ferma e trascrivi con Whisper") : qsTr("Dettatura vocale (Whisper sul computer)")
                                             onClicked: ambient.toggleDictation("composer")
+                                        }
+                                        // In the microphone's place, where Kira supports dictation: what to install.
+                                        Text {
+                                            objectName: "voiceDictationHint"
+                                            visible: !ambient.dictationAvailable && ambient.dictationHint.length > 0
+                                            text: ambient.dictationShortHint
+                                            color: appearance.colors.textSecondary
+                                            font.family: appearance.uiFont.family
+                                            font.pixelSize: Math.max(10, appearance.uiFont.pixelSize - 2)
+                                            textFormat: Text.PlainText
+                                            verticalAlignment: Text.AlignVCenter
+                                            Layout.maximumWidth: 200
+                                            elide: Text.ElideRight
+                                            Accessible.name: ambient.dictationHint
+                                            HoverHandler { id: voiceHintHover }
+                                            ToolTip.visible: voiceHintHover.hovered
+                                            ToolTip.text: ambient.dictationHint
+                                            ToolTip.delay: 300
                                         }
                                         KButton {
                                             objectName: "queueComposerButton"; text: qsTr("Accoda")

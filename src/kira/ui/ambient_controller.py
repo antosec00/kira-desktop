@@ -12,14 +12,17 @@ from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QClipboard, QGuiApplication
 
 from kira.domain.ambient import (
+    VoiceError,
     build_ambient_context,
     detect_audio_recorder,
     format_prompt_with_ambient_context,
     inspect_active_window,
+    probe_voice_capabilities,
     read_os_primary_selection,
     transcribe_audio_file,
 )
 from kira.ui.presentation import tr
+from kira.ui.text import current_language
 from kira.ui.qt_properties import qt_property
 
 if TYPE_CHECKING:
@@ -51,6 +54,8 @@ class AmbientController(QObject):
         self._auto_send_voice = False
         self._voice_error = ""
         self._last_engine = ""
+        # Dictation is offered only where it works: a recorder and a local engine.
+        self._voice: Json = probe_voice_capabilities()
 
         self._record_timer = QTimer(self)
         self._record_timer.setInterval(500)
@@ -141,6 +146,48 @@ class AmbientController(QObject):
     @qt_property(bool, notify=changed)
     def autoSendVoice(self) -> bool:
         return self._auto_send_voice
+
+    @qt_property(bool, notify=changed)
+    def dictationAvailable(self) -> bool:
+        return bool(self._voice.get("available"))
+
+    @qt_property(str, notify=changed)
+    def dictationHint(self) -> str:
+        """What to install for dictation, where Kira supports it (Linux); empty otherwise."""
+        if self._voice.get("available") or not self._voice.get("platform_supported"):
+            return ""
+        missing = set(self._voice.get("missing") or ())
+        if missing == {"recorder"}:
+            return tr("Dettatura vocale: manca un registratore audio. Installa PipeWire (pw-record), "
+                      "pulseaudio-utils (parecord), alsa-utils (arecord) o ffmpeg, poi riavvia Kira.")
+        if missing == {"engine"}:
+            return tr("Dettatura vocale: manca un motore di trascrizione sul computer. Installa whisper.cpp "
+                      "(whisper-cli) o il programma Whisper (whisper), poi riavvia Kira. L'audio resta sul computer.")
+        return tr("Dettatura vocale: servono un registratore audio (per esempio pw-record di PipeWire o arecord) "
+                  "e un motore di trascrizione sul computer (whisper.cpp o Whisper), poi riavvia Kira. "
+                  "L'audio resta sul computer.")
+
+    @qt_property(str, notify=changed)
+    def dictationShortHint(self) -> str:
+        """The few words that take the microphone's place in the composer."""
+        return tr("Dettatura non disponibile") if self.dictationHint else ""
+
+    @Slot()
+    def refreshDictation(self) -> None:
+        self._voice = probe_voice_capabilities()
+        self.changed.emit()
+
+    @staticmethod
+    def _voice_error_text(error: BaseException) -> str:
+        code = error.code if isinstance(error, VoiceError) else ""
+        if code == "too_short":
+            return tr("Registrazione vuota o troppo breve: parla un po' più a lungo e riprova.")
+        if code == "no_engine":
+            return tr("Nessun motore di trascrizione sul computer: installa whisper.cpp (whisper-cli) o Whisper, "
+                      "poi riavvia Kira. L'audio non è stato inviato a nessuno.")
+        if code == "engine_failed":
+            return tr("Il motore di trascrizione non ha restituito testo. Riprova parlando più vicino al microfono.")
+        return tr("La trascrizione non è riuscita.")
 
     @qt_property(str, notify=changed)
     def voiceStatusLabel(self) -> str:
@@ -260,7 +307,7 @@ class AmbientController(QObject):
 
     @Slot(str)
     def startDictation(self, target: str = "composer") -> None:
-        if self._recording or self._transcribing:
+        if self._recording or self._transcribing or not self.dictationAvailable:
             return
         self._voice_error = ""
         self._record_target = target or "composer"
@@ -319,7 +366,8 @@ class AmbientController(QObject):
         self._transcribing = True
         self.changed.emit()
 
-        lang = "it"
+        # Whisper listens for the interface language.
+        lang = current_language()
 
         def work_func() -> Any:
             try:
@@ -331,7 +379,7 @@ class AmbientController(QObject):
             self._transcribing = False
             wav_path.unlink(missing_ok=True)
             if isinstance(result, Exception):
-                self._voice_error = str(result)
+                self._voice_error = self._voice_error_text(result)
                 self.changed.emit()
                 return
             text = str((result or {}).get("text") or "").strip()

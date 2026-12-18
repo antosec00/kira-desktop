@@ -1,4 +1,4 @@
-"""Ambient AI domain: Active Window & Selection inspection, Audio capture & Hybrid Whisper STT."""
+"""Ambient AI domain: Active Window & Selection inspection, Audio capture & local Whisper STT."""
 
 from __future__ import annotations
 
@@ -6,9 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-from typing import Any
-
-import httpx
+import sys
 
 from kira.domain.contracts import Json
 
@@ -182,8 +180,27 @@ def format_prompt_with_ambient_context(prompt: str, context: Json | None) -> str
     return f"{block}\n\n{clean_prompt}"
 
 
+class VoiceError(ValueError):
+    """Why dictation could not produce text; ``code`` is translated by the window.
+
+    Codes: ``too_short`` (empty or too short a recording), ``no_engine`` (no
+    transcription engine on this computer), ``engine_failed`` (the engine ran and
+    gave no text).
+    """
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
 def detect_audio_recorder() -> tuple[str, list[str]] | None:
-    """Return (backend_name, command_prefix_without_output_path) for native 16kHz mono WAV capture."""
+    """Return (backend_name, command_prefix_without_output_path) for native 16kHz mono WAV capture.
+
+    Only the Linux sound servers are supported: on Windows (and macOS) there is no
+    recorder Kira knows how to drive, so dictation is not offered there.
+    """
+    if not sys.platform.startswith("linux"):
+        return None
     if shutil.which("pw-record"):
         return ("pw-record", ["pw-record", "--rate=16000", "--channels=1", "--format=s16"])
     if shutil.which("parecord"):
@@ -215,111 +232,73 @@ def detect_local_whisper() -> tuple[str, str] | None:
 
 
 def probe_voice_capabilities() -> Json:
-    """Report available audio recording and STT transcription backends."""
+    """Whether dictation works on this computer: a recorder and a local transcription engine.
+
+    Nothing is sent over the network: without a local engine there is no dictation.
+    """
     rec = detect_audio_recorder()
     local_stt = detect_local_whisper()
-    has_openai_key = bool(os.environ.get("OPENAI_API_KEY", "").strip())
+    missing = [part for part, found in (("recorder", rec), ("engine", local_stt)) if found is None]
     return {
         "audio_recorder": rec[0] if rec else None,
         "local_stt": local_stt[0] if local_stt else None,
-        "cloud_stt_configured": has_openai_key,
-        "available": rec is not None,
-        "mode": "local" if local_stt else ("cloud" if has_openai_key else "hybrid"),
+        "available": not missing,
+        "missing": missing,
+        "platform_supported": sys.platform.startswith("linux"),
     }
 
 
-def transcribe_audio_file(
-    wav_path: Path,
-    *,
-    language: str = "it",
-    api_key: str = "",
-    api_url: str = "https://api.openai.com/v1/audio/transcriptions",
-    model: str = "whisper-1",
-) -> Json:
-    """Hybrid STT transcription: tries local Whisper first, then falls back to OpenAI-compatible Whisper API."""
+def transcribe_audio_file(wav_path: Path, *, language: str = "it") -> Json:
+    """Transcribe with the local Whisper engine, in ``language`` (the interface language).
+
+    The audio never leaves the computer; without a local engine VoiceError("no_engine").
+    """
     if not wav_path.is_file() or wav_path.stat().st_size < 100:
-        raise ValueError("Registrazione audio vuota o troppo breve.")
+        raise VoiceError("too_short")
+    code = (language or "").strip().lower()[:2] or "auto"
 
-    # 1. Try local Whisper CLI / faster-whisper if installed
     local = detect_local_whisper()
-    if local is not None:
-        kind, binary = local
-        if kind == "faster_whisper":
-            try:
-                from faster_whisper import WhisperModel  # type: ignore[import-not-found]
+    if local is None:
+        raise VoiceError("no_engine")
+    kind, binary = local
+    if kind == "faster_whisper":
+        try:
+            from faster_whisper import WhisperModel  # type: ignore[import-not-found]
 
-                wmodel = WhisperModel("base", device="cpu", compute_type="int8")
-                segments, _ = wmodel.transcribe(str(wav_path), language=language or None)
-                text = " ".join(seg.text.strip() for seg in segments).strip()
-                if text:
-                    return {"text": text, "engine": "faster-whisper (locale)"}
-            except Exception:
-                pass
-        elif kind in {"whisper-cli", "whisper-cpp"}:
-            try:
-                proc = subprocess.run(
-                    [binary, "-f", str(wav_path), "-l", language or "auto", "-nt"],
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                    check=False,
-                )
-                if proc.returncode == 0 and proc.stdout.strip():
-                    return {"text": proc.stdout.strip(), "engine": f"{kind} (locale)"}
-            except Exception:
-                pass
-        elif kind == "whisper":
-            try:
-                out_dir = wav_path.parent
-                proc = subprocess.run(
-                    [
-                        binary,
-                        str(wav_path),
-                        "--model",
-                        "base",
-                        "--language",
-                        language or "Italian",
-                        "--output_format",
-                        "txt",
-                        "--output_dir",
-                        str(out_dir),
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=45,
-                    check=False,
-                )
-                txt_file = wav_path.with_suffix(".txt")
-                if proc.returncode == 0 and txt_file.is_file():
-                    text = txt_file.read_text(encoding="utf-8", errors="ignore").strip()
-                    txt_file.unlink(missing_ok=True)
-                    if text:
-                        return {"text": text, "engine": "whisper (locale)"}
-            except Exception:
-                pass
-
-    # 2. Fallback to OpenAI-compatible Whisper API
-    resolved_key = (api_key or os.environ.get("OPENAI_API_KEY") or "").strip()
-    if resolved_key:
-        with wav_path.open("rb") as audio_fp:
-            files = {"file": (wav_path.name, audio_fp, "audio/wav")}
-            data: dict[str, Any] = {"model": model or "whisper-1"}
-            if language:
-                data["language"] = language[:2]
-            resp = httpx.post(
-                api_url,
-                headers={"Authorization": f"Bearer {resolved_key}"},
-                data=data,
-                files=files,
-                timeout=30.0,
-            )
-            resp.raise_for_status()
-            payload = resp.json()
-            text = str(payload.get("text") or "").strip()
+            wmodel = WhisperModel("base", device="cpu", compute_type="int8")
+            segments, _ = wmodel.transcribe(str(wav_path), language=None if code == "auto" else code)
+            text = " ".join(seg.text.strip() for seg in segments).strip()
             if text:
-                return {"text": text, "engine": "Whisper API"}
-
-    raise ValueError(
-        "Nessun motore STT configurato: installa 'whisper-cli' / 'faster-whisper' in locale "
-        "oppure imposta OPENAI_API_KEY per il fallback Whisper API."
-    )
+                return {"text": text, "engine": "faster-whisper"}
+        except Exception:
+            pass
+    elif kind in {"whisper-cli", "whisper-cpp"}:
+        try:
+            proc = subprocess.run(
+                [binary, "-f", str(wav_path), "-l", code, "-nt"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return {"text": proc.stdout.strip(), "engine": kind}
+        except Exception:
+            pass
+    elif kind == "whisper":
+        try:
+            out_dir = wav_path.parent
+            command = [binary, str(wav_path), "--model", "base", "--output_format", "txt",
+                       "--output_dir", str(out_dir)]
+            if code != "auto":
+                command += ["--language", code]
+            proc = subprocess.run(command, capture_output=True, text=True, timeout=45, check=False)
+            txt_file = wav_path.with_suffix(".txt")
+            if proc.returncode == 0 and txt_file.is_file():
+                text = txt_file.read_text(encoding="utf-8", errors="ignore").strip()
+                txt_file.unlink(missing_ok=True)
+                if text:
+                    return {"text": text, "engine": "whisper"}
+        except Exception:
+            pass
+    raise VoiceError("engine_failed")

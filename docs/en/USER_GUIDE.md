@@ -497,7 +497,12 @@ On the right you find the **context ring**, which fills as the chat takes up
 the model's context window: its colour turns orange and then red near the
 limit, its tooltip gives the context used, tokens and cost, and a click opens
 **Usage**. Then the **microphone** for dictation and **Send**
-(**Ctrl+Enter**). While work is in progress **Queue** appears, which adds a
+(**Ctrl+Enter**). Dictation is available only on Linux, when the computer has
+an audio recorder (`pw-record`, `parecord`, `arecord` or `ffmpeg`) and a
+transcription engine (whisper.cpp with `whisper-cli`, or Whisper): it
+transcribes in the interface language and the audio never leaves the computer.
+If something is missing, **Dictation unavailable** takes the microphone's
+place, with the list of what to install when you hover over it. While work is in progress **Queue** appears, which adds a
 separate request, and **Send** becomes **Send guidance**.
 
 Some chips appear next to the model only when they need attention:

@@ -185,6 +185,7 @@ Dialog {
 
             KButton {
                 objectName: "spotlightVoiceButton"
+                visible: ambient.dictationAvailable
                 iconName: ambient.recording ? "stop" : "mic"
                 destructive: ambient.recording
                 subtle: !ambient.recording
@@ -192,7 +193,7 @@ Dialog {
                 implicitHeight: 36
                 enabled: !ambient.transcribing
                 Accessible.name: ambient.recording ? qsTr("Ferma dettatura vocale") : qsTr("Avvia dettatura vocale")
-                toolTipText: ambient.recording ? qsTr("Ferma e trascrivi con Whisper") : qsTr("Dettatura vocale (Whisper locale / API)")
+                toolTipText: ambient.recording ? qsTr("Ferma e trascrivi con Whisper") : qsTr("Dettatura vocale (Whisper sul computer)")
                 onClicked: ambient.toggleDictation("spotlight")
             }
 
@@ -214,8 +215,10 @@ Dialog {
             spacing: 8
             Text {
                 objectName: "spotlightVoiceStatus"
-                visible: ambient.voiceStatusLabel.length > 0
-                text: ambient.voiceStatusLabel
+                // Without dictation, where Kira supports it, the line says what to install.
+                visible: ambient.voiceStatusLabel.length > 0 || ambient.dictationHint.length > 0
+                text: ambient.voiceStatusLabel.length > 0 ? ambient.voiceStatusLabel : ambient.dictationHint
+                wrapMode: Text.Wrap; maximumLineCount: 3
                 font.family: appearance.uiFont.family
                 font.pixelSize: Math.max(10, appearance.uiFont.pixelSize - 2)
                 color: ambient.recording ? appearance.colors.danger : appearance.colors.accent
@@ -224,11 +227,12 @@ Dialog {
                 Layout.fillWidth: true
             }
             Item {
-                visible: ambient.voiceStatusLabel.length === 0
+                visible: ambient.voiceStatusLabel.length === 0 && ambient.dictationHint.length === 0
                 Layout.fillWidth: true
             }
             CheckBox {
                 objectName: "spotlightAutoSendSwitch"
+                visible: ambient.dictationAvailable
                 checked: ambient.autoSendVoice
                 text: qsTr("Invio vocale automatico")
                 font.family: appearance.uiFont.family

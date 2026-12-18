@@ -516,7 +516,12 @@ A destra trovi il **cerchio del contesto**, che si riempie man mano che la
 chat occupa la finestra di contesto del modello: il colore passa all'arancio e
 al rosso vicino al limite, il suggerimento riporta contesto usato, token e
 costo, e un clic apre **Uso**. Poi il **microfono** per la dettatura e
-**Invia** (**Ctrl+Invio**). Mentre c'è lavoro in corso compare **Accoda**, che
+**Invia** (**Ctrl+Invio**). La dettatura c'è solo su Linux, quando sul computer
+ci sono un registratore audio (`pw-record`, `parecord`, `arecord` o `ffmpeg`) e
+un motore di trascrizione (whisper.cpp con `whisper-cli`, oppure Whisper):
+trascrive nella lingua dell'interfaccia e l'audio non esce dal computer. Se
+manca qualcosa, al posto del microfono compare **Dettatura non disponibile**,
+con l'elenco di cosa installare quando ci passi sopra. Mentre c'è lavoro in corso compare **Accoda**, che
 aggiunge una richiesta separata, e **Invia** diventa **Invia indicazioni**.
 
 Alcuni chip compaiono accanto al modello solo quando chiedono attenzione:
