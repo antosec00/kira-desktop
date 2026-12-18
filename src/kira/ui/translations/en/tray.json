@@ -36,7 +36,7 @@
   "Si chiude appena finisce": "Closes as soon as it is done",
   "Si chiudono anche Kira Local (anteprima), il browser di Kira e gli strumenti collegati.": "Kira Local (preview), Kira's browser and connected tools close too.",
   "Si può attivare solo con Kira installata dal programma di installazione o dal pacchetto .deb.": "Available only when Kira is installed with the installer or the .deb package.",
-  "Spegni Kira Local": "Turn off Kira Local",
+  "Spegni Kira Local (anteprima)": "Turn off Kira Local (preview)",
   "Su questo desktop non c'è l'area di notifica: chiudere la finestra chiude Kira del tutto, con la stessa domanda se sta ancora lavorando. Su KDE, o su GNOME con l'estensione delle icone di stato, Kira può restare vicino all'orologio.": "This desktop has no notification area: closing the window quits Kira completely, with the same question if it is still working. On KDE, or on GNOME with the status icons extension, Kira can stay by the clock.",
   "Un Team sta lavorando.": "A Team is working.",
   "Un obiettivo autonomo è attivo.": "An autonomous goal is active.",

@@ -1726,7 +1726,7 @@ class Workspace(QObject):
                 "openrouter": tr("OpenRouter"), "kira_cloud": tr("Kira Cloud"),
                 "openai_compatible": tr("Endpoint OpenAI"),
                 "claude_api": "Claude API",
-                "kira_local": tr("Kira Local")}.get(self._backend, self._backend)
+                "kira_local": tr("Kira Local (anteprima)")}.get(self._backend, self._backend)
 
     def _switch_on(self, backend: str) -> bool:
         """A provider is on only once the service's own setting says so."""

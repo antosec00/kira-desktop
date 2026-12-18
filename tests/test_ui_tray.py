@@ -343,6 +343,8 @@ def test_kira_local_in_the_menu_only_while_it_runs(shell, monkeypatch):
     desktop._receive_activity({"working": [], "kira_local": {"running": True}})
     entries = {entry["id"]: entry for entry in icon.entries()}
     assert entries["kira-local"]["label"] == "Kira Local (anteprima) acceso" and not entries["kira-local"]["enabled"]
+    # A menu item names the preview too (A10, controllo del 17/12).
+    assert entries["stop-kira-local"]["label"] == "Spegni Kira Local (anteprima)"
     entries["stop-kira-local"]["action"]()
     assert stopped == [True]
     icon.close()

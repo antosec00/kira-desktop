@@ -1914,7 +1914,7 @@ freccia **^** accanto all'orologio: puoi trascinarla sulla barra.
   c'è una sola Kira aperta.
 - **Il menu dell'icona** (clic destro) dice in una riga grigia cosa sta facendo
   Kira: **Pronta**, oppure per esempio **Al lavoro in 2 chat · 3 in coda** o
-  **Aspetta te in 1 chat**. Seguono **Apri Kira**, **Spegni Kira Local** (solo
+  **Aspetta te in 1 chat**. Seguono **Apri Kira**, **Spegni Kira Local (anteprima)** (solo
   mentre Kira Local, in anteprima, è acceso: libera la scheda video) ed **Esci
   da Kira**. Il testo sopra l'icona dice lo stesso.
 - **Il pallino arancione** sull'icona vuol dire che Kira sta lavorando: una

@@ -24,7 +24,7 @@ def local_engine_error_summary(code: Any) -> str | None:
         return None
     known = {
         "LOCAL_DISABLED": tr("Kira Local (anteprima) è spento: accendilo in Impostazioni → Connessioni."),
-        "LOCAL_ENGINE_MODIFIED": tr("I file del motore di Kira Local sono cambiati dopo l’installazione, quindi Kira non lo avvia. Reinstallalo da Impostazioni → Connessioni → Kira Local: il prossimo messaggio lo scarica di nuovo da GitHub."),
+        "LOCAL_ENGINE_MODIFIED": tr("I file del motore di Kira Local sono cambiati dopo l’installazione, quindi Kira non lo avvia. Reinstallalo da Impostazioni → Connessioni → Kira Local (anteprima): il prossimo messaggio lo scarica di nuovo da GitHub."),
         "LOCAL_ENGINE_CANCELLED": tr("Download del motore di Kira Local annullato. Riprenderà dall’inizio al prossimo messaggio."),
         "LOCAL_ENGINE_DOWNLOAD": tr("Il download del motore di Kira Local da GitHub non è riuscito. Controlla la connessione e riprova."),
         "LOCAL_ENGINE_CHECKSUM": tr("Il motore scaricato non corrisponde a quello previsto da Kira ed è stato scartato. Riprova più tardi."),
@@ -37,7 +37,7 @@ def local_engine_error_summary(code: Any) -> str | None:
         "LOCAL_ENGINE_START_TIMEOUT": tr("llama-server non è stato pronto in tempo. Il modello potrebbe essere troppo grande per questo computer."),
         "LOCAL_ENGINE_NOT_RUNNING": tr("Kira Local non è in esecuzione."),
         "LOCAL_PLAN_REFUSED": tr("Kira Local non ha avviato il modello perché la memoria non basta (la RAM, o la RAM più il file di paging): avviarlo potrebbe bloccare il PC o farlo fallire. La riga KIRA LOCAL della chat mostra i numeri e le alternative."),
-        "LOCAL_TUNE_RUNNING": tr("Kira Tune sta misurando questo PC con Kira Local: riprova quando ha finito, oppure annulla la prova in Impostazioni → Connessioni → Kira Local."),
+        "LOCAL_TUNE_RUNNING": tr("Kira Tune sta misurando questo PC con Kira Local: riprova quando ha finito, oppure annulla la prova in Impostazioni → Connessioni → Kira Local (anteprima)."),
         "LOCAL_TUNE_NO_MODEL": tr("Avvia prima un modello di Kira Local in una chat: Kira Tune ottimizza l’ultimo modello avviato."),
         "LOCAL_TUNE_FAILED": tr("Kira Tune non è riuscito a misurare nessuna configurazione. Il registro della prova è kira-tune.log nel profilo di Kira."),
         "LOCAL_MODEL_MISSING": tr("Il file del modello non c’è più. Scaricalo di nuovo con Ollama."),

@@ -238,7 +238,7 @@ def progress_text(payload: Json) -> str:
     if phase == "ready":
         parts = [tr("Kira Local: {model} è pronto.", model=model)] + plan_warnings_text(payload.get("warnings"))
         if payload.get("tune_hint"):
-            parts.append(tr("Suggerimento: in Impostazioni → Connessioni → Kira Local, «Ottimizza per questo PC» prova "
+            parts.append(tr("Suggerimento: in Impostazioni → Connessioni → Kira Local (anteprima), «Ottimizza per questo PC» prova "
                             "alcune configurazioni in circa 2 minuti e ricorda la più veloce."))
         return join_ui(parts, " ")
     if phase == "refused":

@@ -1821,7 +1821,7 @@ avvio, leggendo solo l'intestazione del file GGUF:
   GPU, RAM al limite, cache delle chat ridotta o spenta, file di paging da
   allargare, GPU già occupata da altri programmi, configurazione di Kira Tune in
   uso: compaiono nella riga **KIRA LOCAL** della chat all'avvio e in
-  **Impostazioni → Connessioni → Kira Local**, con l'ultimo piano (contesto, GB
+  **Impostazioni → Connessioni → Kira Local (anteprima)**, con l'ultimo piano (contesto, GB
   di GPU e di RAM, esperti in RAM).
 
 ### La memoria che cresce con l'uso
@@ -1910,7 +1910,7 @@ affidabile.
 
 ### Ottimizza per questo PC (la prova di Kira Tune)
 
-Il piano è una stima. In **Impostazioni → Connessioni → Kira Local**, il
+Il piano è una stima. In **Impostazioni → Connessioni → Kira Local (anteprima)**, il
 pulsante **Ottimizza per questo PC (circa 2 minuti)** misura davvero l'ultimo
 modello avviato da Kira Local, con il suo contesto. Dopo il primo avvio riuscito
 di un modello, la riga **KIRA LOCAL** lo suggerisce una volta.

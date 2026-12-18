@@ -127,7 +127,7 @@ class TrayIcon(QObject):
             {"id": "separator-status", "separator": True},
             {"id": "open", "label": str(tr("Apri Kira")), "enabled": True, "default": True,
              "action": self.shell.showWindow},
-            *([{"id": "stop-kira-local", "label": str(tr("Spegni Kira Local")), "enabled": True,
+            *([{"id": "stop-kira-local", "label": str(tr("Spegni Kira Local (anteprima)")), "enabled": True,
                 "action": self.shell.stopKiraLocal}] if local_on else []),
             {"id": "separator-quit", "separator": True},
             {"id": "quit", "label": str(tr("Esci da Kira")), "enabled": True,

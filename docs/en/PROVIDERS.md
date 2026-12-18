@@ -1744,7 +1744,7 @@ reading only the GGUF file's header:
   tight RAM, chat cache reduced or off, page file to be enlarged, GPU already
   used by other programs, Kira Tune's configuration in use: they appear in the
   chat's **KIRA LOCAL** row at start and in **Settings → Connections → Kira
-  Local**, with the last plan (context, GB of GPU and RAM, experts in RAM).
+  Local (preview)**, with the last plan (context, GB of GPU and RAM, experts in RAM).
 
 ### Memory that grows with use
 
@@ -1831,7 +1831,7 @@ be reliable.
 
 ### Optimize for this PC (Kira Tune's trial)
 
-The plan is an estimate. In **Settings → Connections → Kira Local**, the
+The plan is an estimate. In **Settings → Connections → Kira Local (preview)**, the
 **Optimize for this PC (about 2 minutes)** button really measures the last
 model Kira Local started, with its context. After the first successful start of
 a model, the **KIRA LOCAL** row suggests it once.

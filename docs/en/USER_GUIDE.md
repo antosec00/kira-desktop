@@ -1862,7 +1862,7 @@ taskbar.
   is one open Kira per profile.
 - **The icon's menu** (right click) says in a grey row what Kira is doing:
   **Ready**, or for example **Working in 2 chats · 3 queued** or **Waiting for
-  you in 1 chat**. Then come **Open Kira**, **Turn off Kira Local** (only while
+  you in 1 chat**. Then come **Open Kira**, **Turn off Kira Local (preview)** (only while
   Kira Local, a preview, is on: it frees the graphics card) and **Quit Kira**.
   The text over the icon says the same.
 - **The orange dot** on the icon means Kira is working: an answer, a queued
