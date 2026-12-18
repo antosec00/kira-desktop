@@ -333,7 +333,12 @@ def transcribe_audio_file(wav_path: Path, *, language: str = "it") -> Json:
         try:
             from faster_whisper import WhisperModel  # type: ignore[import-not-found]
 
-            wmodel = WhisperModel("base", device="cpu", compute_type="int8")
+            # With the model already in the cache, no request to Hugging Face (not even to
+            # check for a newer revision); online only to download a missing model.
+            try:
+                wmodel = WhisperModel("base", device="cpu", compute_type="int8", local_files_only=True)
+            except Exception:
+                wmodel = WhisperModel("base", device="cpu", compute_type="int8")
             segments, _ = wmodel.transcribe(str(wav_path), language=None if code == "auto" else code)
             text = " ".join(seg.text.strip() for seg in segments).strip()
             if text:

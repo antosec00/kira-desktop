@@ -357,3 +357,54 @@ def test_whisper_cpp_stopping_with_an_error_points_at_the_model(audio, whisper_m
     assert raised.value.code == "model_failed"
     text = workspace.ambient._voice_error_text(raised.value)
     assert "KIRA_WHISPER_MODEL" in text and "più vicino" not in text
+
+
+class _FakeFasterWhisper:
+    """faster_whisper.WhisperModel that remembers how it was built; ``cached`` = model on disk."""
+
+    cached = True
+    calls: list[dict] = []
+
+    def __init__(self, name, **kwargs):
+        type(self).calls.append(dict(kwargs))
+        if kwargs.get("local_files_only") and not type(self).cached:
+            raise FileNotFoundError("not in the cache")
+
+    def transcribe(self, path, language=None):
+        return [type("Segment", (), {"text": " ciao "})()], None
+
+
+@pytest.fixture
+def faster_whisper(monkeypatch):
+    import types
+
+    module = types.ModuleType("faster_whisper")
+    module.WhisperModel = _FakeFasterWhisper
+    _FakeFasterWhisper.calls = []
+    _FakeFasterWhisper.cached = True
+    monkeypatch.setitem(sys.modules, "faster_whisper", module)
+    monkeypatch.setattr(ambient, "detect_local_whisper", lambda *_: ("faster_whisper", "python:faster_whisper"))
+    return _FakeFasterWhisper
+
+
+def test_faster_whisper_with_the_model_on_disk_does_not_go_online(audio, faster_whisper):
+    """Minore 3: with the model in the cache, no request to Hugging Face."""
+    assert transcribe_audio_file(audio, language="it") == {"text": "ciao", "engine": "faster-whisper"}
+    assert faster_whisper.calls == [{"device": "cpu", "compute_type": "int8", "local_files_only": True}]
+
+
+def test_faster_whisper_downloads_the_model_only_when_it_is_missing(audio, faster_whisper):
+    faster_whisper.cached = False
+    assert transcribe_audio_file(audio, language="it")["text"] == "ciao"
+    assert [call.get("local_files_only") for call in faster_whisper.calls] == [True, None]
+
+
+def test_the_guides_say_when_dictation_connects():
+    """Minore 3: only to download a missing model; with the model on disk, nothing."""
+    root = Path(__file__).resolve().parents[1] / "docs"
+    italian = " ".join((root / "it" / "PERMESSI_E_SICUREZZA.md").read_text(encoding="utf-8").split())
+    english = " ".join((root / "en" / "PERMISSIONS_AND_SECURITY.md").read_text(encoding="utf-8").split())
+    assert "Quando il modello è già sul computer, la dettatura non si collega a nessuno" in italian
+    assert "When the model is already on the computer, dictation connects to no one" in english
+    for path in (root / "it" / "GUIDA_UTENTE.md", root / "en" / "USER_GUIDE.md"):
+        assert "distil" in path.read_text(encoding="utf-8"), path.name
