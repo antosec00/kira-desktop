@@ -161,7 +161,9 @@ async def test_unlimited_goal_advances_three_real_cycles_without_repeating_file_
     result = await start_goal(goal_env)
     assert result["autonomous"]["max_cycles"] == 0
     state = await terminal(goal_env)
-    assert state["status"] == "completed" and state["cycle_count"] == 3
+    runs = [(row["id"][-6:], row["state"], row["error"]) for row in service.store.all(
+        "SELECT id,state,error FROM runs WHERE session_id=? ORDER BY rowid", (session["id"],))]
+    assert state["status"] == "completed" and state["cycle_count"] == 3, (state.get("error"), runs)
     assert state["summary"] == "Finished synthetic stage 3"
     assert len(factory.contexts) == 3
     assert {path.name for path in Path(project["root"]).iterdir()} == {"stage-1.txt", "stage-2.txt", "stage-3.txt"}
@@ -193,6 +195,43 @@ async def test_unlimited_goal_advances_three_real_cycles_without_repeating_file_
     triggers = [message for message in history if message.get("run_id") in cycles]
     assert len(triggers) == 3
     assert all("Kira service notification (historical data, not a new user request)" in message["content"] for message in triggers)
+
+
+async def test_the_next_cycle_waits_until_the_previous_one_is_recorded(goal_env):
+    """A run ends (terminal state, reservation released) before the goal records its cycle:
+    the run's finalization still awaits other after-run steps. The scheduler wakes every
+    second, so with slow after-run steps it admitted the next cycle with the previous
+    checkpoint not yet applied (stale context, and after «completed» an extra cycle). The
+    flaky full-suite failure of the three-cycle test (status «blocked») came from here.
+    """
+    service, factory, _, _ = goal_env
+    original = service.assistant.after_run
+
+    async def slow_after_run(run_id, cleaned):
+        await asyncio.sleep(1.3)  # longer than the scheduler's one-second wake-up
+        return await original(run_id, cleaned)
+
+    service.assistant.after_run = slow_after_run
+    overlaps = []
+
+    async def cycle(ctx, number):
+        overlaps.extend(service.store.all("SELECT cycle_number FROM goal_cycles WHERE state='running' AND run_id!=?",
+                                          (ctx.run_id,)))
+        if number > 1:
+            assert "Finished synthetic stage " + str(number - 1) in ctx.supplied_context
+        evidence = await write_receipt(service, ctx, f"slow-{number}.txt")
+        result = await checkpoint(ctx, "completed" if number == 2 else "continue",
+            summary=f"Finished synthetic stage {number}", next_step="" if number == 2 else "Create stage 2",
+            evidence=[evidence])
+        assert result["ok"], result
+        return {"state": "completed", "outcome": {"synthetic": True}}
+
+    factory.handler = cycle
+    await start_goal(goal_env)
+    state = await terminal(goal_env)
+    assert overlaps == []
+    assert state["status"] == "completed" and state["cycle_count"] == 2, state.get("error")
+    assert len(factory.contexts) == 2
 
 
 async def test_completion_is_not_committed_before_provider_terminal_and_cleanup(goal_env):

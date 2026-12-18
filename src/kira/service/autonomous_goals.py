@@ -308,6 +308,12 @@ class AutonomousGoals:
             f"WHERE s.project_id=? AND r.state NOT IN {_TERMINAL_SQL} LIMIT 1", (project_id,)).fetchone()
         if active:
             return "cycle_running" if active[0] == row.get("last_run_id") else "conversation_active"
+        # The run of the last cycle can be over (terminal state, reservation released) while its
+        # finalization still awaits other steps before after_run records the cycle and its
+        # checkpoint: the next cycle waits for that, or it would start from a stale checkpoint.
+        if self.store.db.execute("SELECT 1 FROM goal_cycles WHERE goal_id=? AND state='running' LIMIT 1",
+                                 (row["id"],)).fetchone():
+            return "cycle_running"
         if self.store.db.execute("SELECT 1 FROM project_reservations WHERE project_id=? LIMIT 1",
                                  (project_id,)).fetchone():
             return "project_busy"
