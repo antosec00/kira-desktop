@@ -30,6 +30,10 @@ ADDRESS = re.compile(r"(?<![A-Za-z0-9._%+\-])([A-Za-z0-9._%+\-]{1,64})@"
 # Domains that cannot be anybody's mailbox (RFC 2606 and 6761, mDNS for .local).
 INVENTED = re.compile(r"(?:^|\.)(?:example\.(?:com|org|net)|[a-z0-9\-]+\.(?:test|invalid|example|localhost|local)"
                       r"|localhost)$")
+# The user part of a URL right before the «@»: «://user» or «://user:password», without
+# the quotes, commas, semicolons, brackets and spaces that end a URL in JSON, TOML or text
+# («"url":"https://…","email":"…@…"» is an address after a URL, not a URL).
+URL_USER = re.compile(r"://[^\s/@:\"'<>,;()\[\]]*(?::[^\s/@:\"'<>,;()\[\]]*)?$")
 # Shapes written on purpose to test the address check of the feedback form.
 INVENTED_SHAPES = {"tests/test_feedback.py": {"b.it", "c.it"}}
 # Files that are not text: checked by extension, so no text file is skipped in silence.
@@ -43,7 +47,7 @@ def unexpected_addresses(name: str, text: str) -> list[str]:
     for match in ADDRESS.finditer(text):
         local, domain = match.group(1).lower(), match.group(2).lower()
         before = text[max(0, match.start() - 80):match.start()]
-        if re.search(r"://[^\s/@]*$", before):
+        if URL_USER.search(before):
             continue  # the user part of a URL («https://user:pw@host»), not a mailbox
         if local == "git" and text[match.end():match.end() + 1] == ":":
             continue  # an SSH address of a git server («git@host:owner/repo»)
@@ -119,6 +123,13 @@ AT = "@"
     (f"https://user:pw{AT}kiradesktop.com e https://user{AT}auth.openai.com/authorize", []),
     (f"git clone git{AT}github.com:owner/repo.git", []),
     (f"git{AT}github.com scrive", ["github.com"]),
+    # Terza revisione, minore 3: an address right after a URL, without spaces, is an address.
+    (f'{{"url":"https://kiradesktop.com","email":"mario.rossi{AT}azienda-vera.it"}}', ["azienda-vera.it"]),
+    (f'homepage="https://kiradesktop.com";maintainer="mario{AT}azienda-vera.it"', ["azienda-vera.it"]),
+    (f"<https://kiradesktop.com>,mario{AT}azienda-vera.it", ["azienda-vera.it"]),
+    (f"[sito](https://kiradesktop.com),mario{AT}azienda-vera.it", ["azienda-vera.it"]),
+    (f"https://kiradesktop.com:8080,mario{AT}azienda-vera.it", ["azienda-vera.it"]),
+    (f"ssh://deploy{AT}server.example.org:22/x, sftp://anna:segreta{AT}nas.azienda-vera.it/", []),
 ])
 def test_the_address_check_allows_only_invented_and_public_addresses(text, expected):
     assert unexpected_addresses("docs/x.md", text) == expected
