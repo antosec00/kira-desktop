@@ -2895,7 +2895,11 @@ ApplicationWindow {
                                             font.pixelSize: Math.max(10, appearance.uiFont.pixelSize - 2)
                                             textFormat: Text.PlainText
                                             verticalAlignment: Text.AlignVCenter
-                                            Layout.maximumWidth: 200
+                                            // It gives way to the other controls in a narrow row (then elided).
+                                            Layout.fillWidth: true
+                                            Layout.minimumWidth: 24
+                                            Layout.preferredWidth: Math.min(implicitWidth, 200)
+                                            Layout.maximumWidth: Math.min(implicitWidth, 200)
                                             elide: Text.ElideRight
                                             Accessible.name: ambient.dictationHint
                                             HoverHandler { id: voiceHintHover }

@@ -203,12 +203,21 @@ def test_elapsed_clock_pauses_when_hidden_and_catches_up_without_service_calls(c
     assert not calls
 
 
+@pytest.mark.parametrize("dictation", [True, False], ids=["dictation", "no-dictation"])
 @pytest.mark.parametrize("size,browser,font_size", [
     ((880, 620), False, 13), ((1380, 900), False, 18),
     ((1380, 900), True, 13), ((1380, 900), True, 18),
 ])
-def test_footer_actions_and_status_fit_even_next_to_browser(clean_ui, qtbot, size, browser, font_size):
+def test_footer_actions_and_status_fit_even_next_to_browser(clean_ui, qtbot, monkeypatch, size, browser, font_size,
+                                                             dictation):
     workspace, window, engine, _, _ = clean_ui
+    # Where dictation works the microphone is in the row; on Linux without a recorder or an
+    # engine «Dettatura non disponibile» takes its place, and it must fit as well.
+    voice = {"available": dictation, "platform_supported": True, "missing": [] if dictation else ["engine"]}
+    monkeypatch.setattr("kira.ui.ambient_controller.probe_voice_capabilities", lambda: dict(voice))
+    workspace.ambient.refreshDictation()
+    voice_control = "voiceDictationButton" if dictation else "voiceDictationHint"
+    assert not visual_item(window.contentItem(), "voiceDictationHint" if dictation else "voiceDictationButton").isVisible()
     window.resize(*size)
     engine.rootContext().contextProperty("appearance").setOption("ui_size", font_size)
     workspace.setUiPreference("resume_hint_visible", False)
@@ -222,7 +231,7 @@ def test_footer_actions_and_status_fit_even_next_to_browser(clean_ui, qtbot, siz
     # One command row in the composer; the tools live in its "+" menu.
     controls = [visual_item(root, name) for name in (
         "composerPlusButton", "composerModeChoice", "modelControlsToggle", "contextWindowGauge",
-        "voiceDictationButton", "queueComposerButton", "stopRunButton", "activityDetailsButton",
+        voice_control, "queueComposerButton", "stopRunButton", "activityDetailsButton",
         "chatPermissionSummary", "chatGPTPlanUsage", "prompt", "sendButton")]
     for control in controls:
         assert control.isVisible(), control.objectName()
@@ -239,7 +248,7 @@ def test_footer_actions_and_status_fit_even_next_to_browser(clean_ui, qtbot, siz
     assert visual_item(root, "conversation").height() > 120
     composer_bounds = bounds(visual_item(root, "composerCard"))
     for name in ("composerPlusButton", "composerModeChoice", "modelControlsToggle", "contextWindowGauge",
-                 "voiceDictationButton", "queueComposerButton", "sendButton"):
+                 voice_control, "queueComposerButton", "sendButton"):
         rect = bounds(visual_item(root, name))
         assert composer_bounds.contains(rect), name
     # Every tool of the old rows is in the "+" menu, and the menu fits in the window.
