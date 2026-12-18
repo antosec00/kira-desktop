@@ -24,7 +24,7 @@ flowchart LR
   Service --> Ollama[Ollama: the server's native interface] & OpenAI[Direct OpenAI: Responses HTTP/SSE]
   Service --> DSAccount[DeepSeek Account: account sign-in] & DSWeb[DeepSeek Web: web session]
   Service --> GCloud[Google Cloud: Vertex AI / Gemini]
-  Service --> Endpoint[OpenAI-compatible endpoint: a local server already running] & ClaudeApi[Claude API: the anthropic library]
+  Service --> Endpoint[OpenAI-compatible endpoint: a server already running, local, on the network or remote] & ClaudeApi[Claude API: the anthropic library]
   Service --> KiraLocal[Kira Local preview: llama-server managed by Kira on 127.0.0.1]
   Service --> OpenRouter[OpenRouter with your own key]
   Service --> Codex[Managed Codex App Server] & Claude[Claude Code via Agent SDK]
@@ -90,8 +90,10 @@ Providers fall into two families:
   Quota refusals (`quota_exhausted`, `eco_daily_exhausted`,
   `quota_daily_protection`) reach the interface in `outcome.error_code` and
   open the matching notice. The OpenAI-compatible endpoint
-  (`backends/openai_endpoint.py`) speaks Chat Completions with a local server
-  you have already started (llama-server, LM Studio, Jan, vLLM): Kira reads the
+  (`backends/openai_endpoint.py`) speaks Chat Completions with a server already
+  running (local, on the network or remote: llama-server, LM Studio, Jan,
+  vLLM), with `http://` only on this computer and on private networks and
+  `https://` elsewhere: Kira reads the
   models from `/v1/models` and the context window from `/props` or
   `max_model_len`. Claude API (`backends/claude_api.py`) uses the `anthropic`
   library, loaded only when needed, with the key saved in Kira or else

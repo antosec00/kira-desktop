@@ -105,7 +105,9 @@ python3 scripts/check_translations.py             # voci inglesi complete, coere
 python3 scripts/check_public_tree.py              # niente percorsi personali né binari non revisionati
 ```
 
-Tutti e cinque devono passare prima di una pull request; la CI li esegue e
+Tutti e cinque devono passare prima di una pull request: lanciali sul tuo
+computer, perché la CI non parte sulle pull request. La CI li esegue sui push a
+`main` e `release/**` e quando chi mantiene il progetto la avvia a mano, e
 verifica anche che `uv.lock` e `packaging/requirements.lock.txt` siano
 aggiornati (`uv lock --check` e il confronto con `uv export`).
 `check_public_tree.py` rifiuta percorsi come `/home/<nome>` e `C:\Users\<nome>`

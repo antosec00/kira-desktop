@@ -107,7 +107,9 @@ python3 scripts/check_translations.py             # English entries complete, co
 python3 scripts/check_public_tree.py              # no personal paths or unreviewed binaries
 ```
 
-All five must pass before a pull request; CI runs them and also checks that
+All five must pass before a pull request: run them on your computer, because
+CI does not run on pull requests. CI runs them on pushes to `main` and
+`release/**` and when the maintainers start it by hand, and also checks that
 `uv.lock` and `packaging/requirements.lock.txt` are current (`uv lock --check`
 and the comparison with `uv export`). `check_public_tree.py` rejects paths such
 as `/home/<name>` and `C:\Users\<name>` in tracked files and compares the hash

@@ -51,3 +51,33 @@ def test_the_diagram_has_the_new_pieces_and_openrouter_last(language):
     tools = next(line for line in graph.splitlines() if "-->|" in line and "Tools[" in line)
     names = tools.split("-->|", 1)[0].split("&")
     assert names[0].strip() == "KiraCloud" and names[-1].strip() == "OpenRouter"
+
+
+@pytest.mark.parametrize(("path", "node", "server"), [
+    ("docs/it/ARCHITETTURA.md", "server già avviato, locale, in rete o remoto]",
+     "server già avviato (locale, in rete o remoto"),
+    ("docs/en/ARCHITECTURE.md", "server already running, local, on the network or remote]",
+     "server already running (local, on the network or remote"),
+])
+def test_the_endpoint_is_any_server_already_running(path, node, server):
+    """The endpoint takes http on this computer and private networks, https anywhere (revisione, A8)."""
+    text = (ROOT / path).read_text(encoding="utf-8")
+    graph = diagram(text)
+    assert node in graph
+    assert "(" not in graph.split("Endpoint[", 1)[1].split("]", 1)[0]  # Mermaid reads ( as a shape
+    flat = " ".join(text.split())
+    assert server in flat
+    assert "con un server locale già avviato" not in flat and "with a local server you have" not in flat
+    assert "https://" in flat
+
+
+@pytest.mark.parametrize(("path", "phrase"), [
+    ("docs/it/SVILUPPO.md", "la CI non parte sulle pull request"),
+    ("docs/en/DEVELOPMENT.md", "CI does not run on pull requests"),
+])
+def test_the_development_guide_says_when_ci_runs(path, phrase):
+    """ci.yml runs on pushes to main and release/** and by hand, not on pull requests."""
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "pull_request" not in workflow
+    flat = " ".join((ROOT / path).read_text(encoding="utf-8").split())
+    assert phrase in flat

@@ -23,7 +23,7 @@ flowchart LR
   Service --> Ollama[Ollama: interfaccia nativa del server] & OpenAI[OpenAI diretto: Responses HTTP/SSE]
   Service --> DSAccount[DeepSeek Account: accesso con l'account] & DSWeb[DeepSeek Web: sessione web]
   Service --> GCloud[Google Cloud: Vertex AI / Gemini]
-  Service --> Endpoint[Endpoint compatibile OpenAI: server locale già avviato] & ClaudeApi[Claude API: libreria anthropic]
+  Service --> Endpoint[Endpoint compatibile OpenAI: server già avviato, locale, in rete o remoto] & ClaudeApi[Claude API: libreria anthropic]
   Service --> KiraLocal[Kira Local anteprima: llama-server gestito da Kira su 127.0.0.1]
   Service --> OpenRouter[OpenRouter con chiave propria]
   Service --> Codex[Codex App Server gestito] & Claude[Claude Code via Agent SDK]
@@ -91,9 +91,10 @@ I provider si dividono in due famiglie:
   campo. I rifiuti della quota (`quota_exhausted`, `eco_daily_exhausted`,
   `quota_daily_protection`) arrivano all'interfaccia in `outcome.error_code`
   e aprono l'avviso corrispondente. L'endpoint compatibile OpenAI
-  (`backends/openai_endpoint.py`) parla Chat Completions con un server locale
-  già avviato da te (llama-server, LM Studio, Jan, vLLM): Kira legge i modelli
-  da `/v1/models` e la finestra di contesto da `/props` o `max_model_len`.
+  (`backends/openai_endpoint.py`) parla Chat Completions con un server già
+  avviato (locale, in rete o remoto: llama-server, LM Studio, Jan, vLLM), con
+  `http://` solo sul computer e nelle reti private e `https://` altrove: Kira
+  legge i modelli da `/v1/models` e la finestra di contesto da `/props` o `max_model_len`.
   Claude API (`backends/claude_api.py`) usa la libreria `anthropic`, caricata
   solo quando serve, con la chiave salvata in Kira oppure `ANTHROPIC_API_KEY` o
   `ant auth login`, e tiene la cronologia della chat nella forma a blocchi di
