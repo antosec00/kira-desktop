@@ -49,7 +49,7 @@ riavvierebbe).
 ## Controlli prima di una pull request
 
 ```sh
-QT_QPA_PLATFORM=offscreen uv run pytest tests        # ~20 minuti, Qt offscreen
+QT_QPA_PLATFORM=offscreen uv run pytest tests        # circa 40–60 minuti, Qt offscreen
 uv run ruff check src tests scripts packaging
 uv run mypy src
 python3 scripts/check_translations.py

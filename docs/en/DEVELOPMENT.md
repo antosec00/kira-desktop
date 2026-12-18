@@ -100,7 +100,7 @@ Never copy credentials or personal content into test fixtures.
 ## Checks
 
 ```sh
-QT_QPA_PLATFORM=offscreen uv run pytest tests     # whole synthetic suite (~20 minutes)
+QT_QPA_PLATFORM=offscreen uv run pytest tests     # whole synthetic suite (about 40–60 minutes)
 uv run ruff check src tests scripts packaging
 uv run mypy src
 python3 scripts/check_translations.py             # English entries complete, consistent and used

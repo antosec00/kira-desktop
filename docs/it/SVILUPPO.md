@@ -98,7 +98,7 @@ Non copiare mai credenziali o contenuti personali nei fixture dei test.
 ## Controlli
 
 ```sh
-QT_QPA_PLATFORM=offscreen uv run pytest tests     # intera suite sintetica (~20 minuti)
+QT_QPA_PLATFORM=offscreen uv run pytest tests     # intera suite sintetica (circa 40–60 minuti)
 uv run ruff check src tests scripts packaging
 uv run mypy src
 python3 scripts/check_translations.py             # voci inglesi complete, coerenti e usate

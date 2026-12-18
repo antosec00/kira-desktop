@@ -5,6 +5,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  # uv-0.13.13-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl, from PyPI.
+  UV_LINUX_WHEEL_SHA256: 282acd989aab172885143c209d8ecf3b5cce1d38a8756f243567853039f26dde
+  # Only the system's Python: uv never downloads one.
+  UV_PYTHON_DOWNLOADS: never
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -12,21 +17,21 @@ jobs:
   static:
     name: Static and publication checks
     if: github.repository_owner == 'antosec00' && (!github.event.repository.private || github.event_name == 'workflow_dispatch')
-    runs-on: [self-hosted, Linux, X64, kira-wsl2]
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Prepare isolated build tools
+        # uv only with the checksum of its Linux wheel on PyPI (as the Windows build pins its
+        # archive): pip refuses any other file. Ubuntu 24.04's Python 3.12 runs everything.
         run: |
-          if [ -x "$HOME/.local/bin/uv" ]; then
-            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          else
-            python3 -m venv "$RUNNER_TEMP/build-env"
-            "$RUNNER_TEMP/build-env/bin/pip" install uv==0.13.13
-            echo "$RUNNER_TEMP/build-env/bin" >> "$GITHUB_PATH"
-          fi
+          python3 -m venv "$RUNNER_TEMP/build-env"
+          echo "uv==0.13.13 --hash=sha256:${UV_LINUX_WHEEL_SHA256}" > "$RUNNER_TEMP/uv-requirements.txt"
+          "$RUNNER_TEMP/build-env/bin/pip" install --require-hashes --only-binary :all: --no-deps \
+            -r "$RUNNER_TEMP/uv-requirements.txt"
+          echo "$RUNNER_TEMP/build-env/bin" >> "$GITHUB_PATH"
       - name: Install locked dependencies
         run: uv sync --frozen --extra claude-code
       - name: Lock files are current
@@ -46,8 +51,9 @@ jobs:
   tests:
     name: Synthetic test suite (offscreen Qt)
     if: github.repository_owner == 'antosec00' && (!github.event.repository.private || github.event_name == 'workflow_dispatch')
-    runs-on: [self-hosted, Linux, X64, kira-wsl2]
-    timeout-minutes: 60
+    runs-on: ubuntu-24.04
+    # The whole suite takes about 40–60 minutes.
+    timeout-minutes: 90
     env:
       QT_QPA_PLATFORM: offscreen
       QT_QUICK_BACKEND: software
@@ -58,21 +64,19 @@ jobs:
         with:
           persist-credentials: false
       - name: Prepare isolated build tools
+        # uv only with the checksum of its Linux wheel on PyPI (as the Windows build pins its
+        # archive): pip refuses any other file. Ubuntu 24.04's Python 3.12 runs everything.
         run: |
-          if [ -x "$HOME/.local/bin/uv" ]; then
-            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          else
-            python3 -m venv "$RUNNER_TEMP/build-env"
-            "$RUNNER_TEMP/build-env/bin/pip" install uv==0.13.13
-            echo "$RUNNER_TEMP/build-env/bin" >> "$GITHUB_PATH"
-          fi
+          python3 -m venv "$RUNNER_TEMP/build-env"
+          echo "uv==0.13.13 --hash=sha256:${UV_LINUX_WHEEL_SHA256}" > "$RUNNER_TEMP/uv-requirements.txt"
+          "$RUNNER_TEMP/build-env/bin/pip" install --require-hashes --only-binary :all: --no-deps \
+            -r "$RUNNER_TEMP/uv-requirements.txt"
+          echo "$RUNNER_TEMP/build-env/bin" >> "$GITHUB_PATH"
       - name: Install headless Qt system libraries
+        # Always: a fresh machine has none of them.
         run: |
-          if dpkg -s libegl1 libgl1 libxkbcommon0 libdbus-1-3 >/dev/null 2>&1; then
-            echo "Headless Qt system libraries already installed on host."
-          else
-            sudo apt-get update -qq && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 fonts-noto-core
-          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libopengl0 libxkbcommon0 libxkbcommon-x11-0 libfontconfig1 libdbus-1-3 libglib2.0-0t64 fonts-noto-core
       - name: Install locked dependencies
         run: uv sync --frozen --extra claude-code
       - name: Run the suite
