@@ -468,7 +468,7 @@ async def test_google_cloud_auto_enable_vertex_api_and_argon_global_fallback(
     account.accounts = {
         "kira-test": {
             "id": "kira-test",
-            "email": "desecurity00@gmail.com",
+            "email": "account-kira@example.com",
             "client_id": "cid",
             "client_secret": "csec",
             "refresh_token": "rtok",
@@ -517,7 +517,7 @@ async def test_google_cloud_isolated_multi_account_login_switch_and_system_prote
     configs_dir = gcloud_dir / "configurations"
     configs_dir.mkdir(parents=True)
     (configs_dir / "config_default").write_text(
-        "[core]\naccount = paultesla5@gmail.com\nproject = wsl2-system-proj\n",
+        "[core]\naccount = account-sistema@example.com\nproject = wsl2-system-proj\n",
         encoding="utf-8",
     )
     adc_file = gcloud_dir / "application_default_credentials.json"
@@ -535,7 +535,7 @@ async def test_google_cloud_isolated_multi_account_login_switch_and_system_prote
 
     jwt_header = base64.urlsafe_b64encode(b'{"alg":"RS256","typ":"JWT"}').decode("ascii").rstrip("=")
     jwt_payload = (
-        base64.urlsafe_b64encode(json.dumps({"email": "altroaccount@gmail.com"}).encode("utf-8"))
+        base64.urlsafe_b64encode(json.dumps({"email": "account-gettone@example.com"}).encode("utf-8"))
         .decode("ascii")
         .rstrip("=")
     )
@@ -585,7 +585,7 @@ async def test_google_cloud_isolated_multi_account_login_switch_and_system_prote
         assert st0["connected"] is True
         assert st0["active_account_id"] == "system"
         assert st0["active_account_is_system"] is True
-        assert st0["account_email"] == "paultesla5@gmail.com"
+        assert st0["account_email"] == "account-sistema@example.com"
         assert st0["project_id"] == "wsl2-system-proj"
         assert len(st0["accounts"]) == 1
         assert st0["accounts"][0]["id"] == "system"
@@ -624,7 +624,7 @@ async def test_google_cloud_isolated_multi_account_login_switch_and_system_prote
         assert st1["active_account_is_system"] is False
         iso_id = st1["active_account_id"]
         assert iso_id.startswith("kira-")
-        assert st1["account_email"] == "altroaccount@gmail.com"
+        assert st1["account_email"] == "account-gettone@example.com"
         assert st1["project_id"] == "isolated-kira-gcp-proj"
         assert len(st1["accounts"]) == 2
         assert await account.resolve_token() == "ya29.isolated-kira-token"
@@ -633,7 +633,7 @@ async def test_google_cloud_isolated_multi_account_login_switch_and_system_prote
         st2 = account.select("system")
         assert st2["active_account_id"] == "system"
         assert st2["active_account_is_system"] is True
-        assert st2["account_email"] == "paultesla5@gmail.com"
+        assert st2["account_email"] == "account-sistema@example.com"
         assert st2["project_id"] == "wsl2-system-proj"
         assert await account.resolve_token() == "ya29.system-wsl2-token"
 
@@ -642,7 +642,7 @@ async def test_google_cloud_isolated_multi_account_login_switch_and_system_prote
         st3 = await account.logout(iso_id)
         assert st3["active_account_id"] == "system"
         assert st3["active_account_is_system"] is True
-        assert st3["account_email"] == "paultesla5@gmail.com"
+        assert st3["account_email"] == "account-sistema@example.com"
         assert len(st3["accounts"]) == 1
         assert adc_file.read_text("utf-8") == original_adc_content
     finally:
@@ -689,7 +689,7 @@ async def test_google_cloud_retries_transient_429_resource_exhausted(
     account.accounts = {
         "kira-test": {
             "id": "kira-test",
-            "email": "desecurity00@gmail.com",
+            "email": "account-kira@example.com",
             "client_id": "cid",
             "client_secret": "csec",
             "refresh_token": "rtok",
@@ -797,7 +797,7 @@ async def test_google_cloud_context_compaction_and_quota_pool_fallback_on_persis
     account.accounts = {
         "kira-test": {
             "id": "kira-test",
-            "email": "desecurity00@gmail.com",
+            "email": "account-kira@example.com",
             "client_id": "cid",
             "client_secret": "csec",
             "refresh_token": "rtok",
@@ -887,7 +887,7 @@ async def test_google_cloud_intercepts_canned_security_refusal_and_strips_prior_
     account.accounts = {
         "kira-test": {
             "id": "kira-test",
-            "email": "desecurity00@gmail.com",
+            "email": "account-kira@example.com",
             "client_id": "cid",
             "client_secret": "csec",
             "refresh_token": "rtok",
@@ -1024,7 +1024,7 @@ async def test_google_cloud_exclude_and_reenable_system_account_without_touching
     configs_dir = gcloud_dir / "configurations"
     configs_dir.mkdir(parents=True)
     (configs_dir / "config_default").write_text(
-        "[core]\naccount = paultesla5@gmail.com\nproject = wsl2-system-proj\n",
+        "[core]\naccount = account-sistema@example.com\nproject = wsl2-system-proj\n",
         encoding="utf-8",
     )
     adc_file = gcloud_dir / "application_default_credentials.json"
@@ -1045,7 +1045,7 @@ async def test_google_cloud_exclude_and_reenable_system_account_without_touching
     account.accounts = {
         "kira-iso1": {
             "id": "kira-iso1",
-            "email": "desecurity00@gmail.com",
+            "email": "account-kira@example.com",
             "client_id": "cid",
             "client_secret": "csec",
             "refresh_token": "rtok-iso1",
@@ -1058,7 +1058,7 @@ async def test_google_cloud_exclude_and_reenable_system_account_without_touching
     try:
         assert account.candidate_account_ids() == ["system", "kira-iso1"]
 
-        # Exclude system account (paultesla5@gmail.com) from Kira's pool
+        # Exclude system account (account-sistema@example.com) from Kira's pool
         st_excl = account.set_account_enabled("system", False)
         assert "system" in st_excl["disabled_accounts"]
         assert st_excl["active_account_id"] == "kira-iso1"
