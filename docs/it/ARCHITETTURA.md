@@ -51,7 +51,7 @@ file.
 I provider si dividono in due famiglie:
 
 - **Ollama, OpenAI diretto, DeepSeek Account, DeepSeek Web, Google Cloud,
-  OpenRouter e Kira Cloud** fanno inferenza mentre Kira gestisce un piccolo ciclo di
+  Kira Cloud e OpenRouter con chiave propria** fanno inferenza mentre Kira gestisce un piccolo ciclo di
   strumenti proprio: il modello chiede uno strumento, il servizio valida la
   richiesta, la esegue e restituisce il risultato. OpenAI diretto usa un gestore
   OAuth del servizio e un trasporto Responses HTTP/SSE senza passare da Codex

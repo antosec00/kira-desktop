@@ -39,8 +39,8 @@ reminds the model of the current request and the saved goal, if any; a
 historical request never becomes a permanent goal, and a later correction of
 yours prevails.
 
-With the providers that keep no thread of their own (Kira Cloud, OpenRouter,
-Google Cloud · Vertex AI, Ollama) every request puts first what stays the same
+With the providers that keep no thread of their own (Kira Cloud, Google Cloud
+· Vertex AI, Ollama, OpenRouter with your own key) every request puts first what stays the same
 and then what changes:
 
 1. the tool definitions and Kira's instructions;
@@ -69,7 +69,7 @@ Kira** (in the work panel, **Session** tab, or with **Supplied context** in
 non-observable context, and this view does not expose the model's private
 reasoning. With the providers without a thread the view also shows the
 make-up of the last request to the model. When the provider counted the input
-tokens of that same request (Kira Cloud, OpenRouter, Google Cloud), the total
+tokens of that same request (Kira Cloud, Google Cloud, OpenRouter with your own key), the total
 is the provider's and Kira splits it between the parts in proportion to its
 own estimate, in a line such as "Last request to the model: 13,000 tokens
 counted by the provider; estimated split: tools 5,100, Kira instructions
@@ -311,9 +311,9 @@ provider change the first turn receives Kira's portable context. In **Usage
 and resources** you find, for every turn, the turn's tokens, those of the last
 request and the **context window occupancy** reported by Claude Code.
 
-### Google Cloud · Vertex AI, Kira Cloud and OpenRouter
+### Google Cloud · Vertex AI, Kira Cloud and OpenRouter with your own key
 
-With **Google Cloud · Vertex AI**, **Kira Cloud** and **OpenRouter** no context
+With **Google Cloud · Vertex AI**, **Kira Cloud** and **OpenRouter with your own key** no context
 is saved between one request and the next. On every request Kira rebuilds the
 recent conversation from the recorded history (at most the last 30 runs within
 200,000 bytes) and, if it does not fit the window declared by the model (for

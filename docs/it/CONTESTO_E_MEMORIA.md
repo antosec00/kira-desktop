@@ -38,8 +38,8 @@ modello la richiesta corrente e l'eventuale obiettivo salvato; una richiesta
 storica non diventa mai un obiettivo permanente, e una tua correzione successiva
 prevale.
 
-Con i provider che non mantengono un proprio thread (Kira Cloud, OpenRouter,
-Google Cloud · Vertex AI, Ollama) ogni richiesta mette prima ciò che resta
+Con i provider che non mantengono un proprio thread (Kira Cloud, Google Cloud
+· Vertex AI, Ollama, OpenRouter con chiave propria) ogni richiesta mette prima ciò che resta
 uguale e poi ciò che cambia:
 
 1. le definizioni degli strumenti e le istruzioni di Kira;
@@ -70,7 +70,7 @@ interno del provider può contenere altro contesto non osservabile e questa
 vista non espone il ragionamento privato del modello. Con i provider senza
 thread la vista riporta anche la composizione dell'ultima richiesta al
 modello. Quando il provider ha contato i token in ingresso di quella stessa
-richiesta (Kira Cloud, OpenRouter, Google Cloud), il totale è il suo e Kira lo
+richiesta (Kira Cloud, Google Cloud, OpenRouter con chiave propria), il totale è il suo e Kira lo
 ripartisce tra le parti in proporzione alla propria stima, in una riga come
 «Ultima richiesta al modello: 13.000 token contati dal fornitore; ripartizione
 stimata: strumenti 5.100, istruzioni di Kira 1.000, … cronologia 5.700
@@ -318,9 +318,9 @@ portabile di Kira. In **Uso e risorse** trovi, per ogni turno, i token del
 turno, quelli dell'ultima richiesta e l'**occupazione della finestra di
 contesto** riportata da Claude Code.
 
-### Google Cloud · Vertex AI, Kira Cloud e OpenRouter
+### Google Cloud · Vertex AI, Kira Cloud e OpenRouter con chiave propria
 
-Con **Google Cloud · Vertex AI**, **Kira Cloud** e **OpenRouter** non c'è un
+Con **Google Cloud · Vertex AI**, **Kira Cloud** e **OpenRouter con chiave propria** non c'è un
 contesto salvato tra una richiesta e l'altra. A ogni richiesta Kira ricostruisce
 la conversazione recente dalla cronologia registrata (al massimo le ultime 30
 esecuzioni entro 200.000 byte) e, se non entra nella finestra dichiarata dal

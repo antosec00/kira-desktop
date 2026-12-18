@@ -174,7 +174,7 @@ possono contenere identificatori dell'account e percorsi personali.
 
 `scripts/request_bench.py` è invece un banco di prova senza spese: fa girare
 conversazioni dimostrative in un servizio usa-e-getta con Kira Cloud,
-OpenRouter, Google Cloud e Ollama simulati, e mostra la composizione stimata
+Google Cloud, Ollama e OpenRouter con chiave propria simulati, e mostra la composizione stimata
 delle richieste, come cresce l'ingresso con la chat e con i giri di strumenti e
 quanta parte di ogni richiesta resta identica alla precedente, tra due messaggi
 e tra due giri. Scrive in `build/request-bench/`.

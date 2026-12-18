@@ -6,7 +6,8 @@ Rectangle {
     id: card
     objectName: "accountUsageCard"
     readonly property var report: { localization.revision; return accountUsage.report }
-    readonly property var providers: ["codex", "openai_chatgpt", "ollama", "claude_code", "google_cloud", "deepseek_account", "kira_cloud", "openrouter"]
+    // Kira Cloud first and OpenRouter (with the person's own key) last, as on the Models page.
+    readonly property var providers: ["kira_cloud", "codex", "openai_chatgpt", "ollama", "claude_code", "google_cloud", "deepseek_account", "openrouter"]
     readonly property bool chatgptLinks: accountUsage.backend === "codex" || accountUsage.backend === "openai_chatgpt"
     readonly property bool claudeLinks: accountUsage.backend === "claude_code"
     implicitHeight: column.implicitHeight + 28
@@ -29,7 +30,7 @@ Rectangle {
             KComboBox {
                 objectName: "usageProviderChoice"
                 Layout.fillWidth: true
-                model: ["Codex", qsTr("OpenAI diretto · ChatGPT"), "Ollama", qsTr("Claude Code"), qsTr("Google Cloud · Vertex AI"), qsTr("DeepSeek Account"), qsTr("Kira Cloud"), qsTr("OpenRouter")]
+                model: [qsTr("Kira Cloud"), "Codex", qsTr("OpenAI diretto · ChatGPT"), "Ollama", qsTr("Claude Code"), qsTr("Google Cloud · Vertex AI"), qsTr("DeepSeek Account"), qsTr("OpenRouter con chiave propria")]
                 currentIndex: card.providers.indexOf(accountUsage.backend)
                 Accessible.name: qsTr("Provider di cui mostrare l'utilizzo")
                 onActivated: accountUsage.setBackend(card.providers[currentIndex])

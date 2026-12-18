@@ -2967,7 +2967,7 @@ ApplicationWindow {
                                                     workspace.disabledBackends
                                                     const enabled = workspace.enabledBackends || []
                                                     // Only providers that are on; an open chat's own provider stays named even when off.
-                                                    const all = ["kira_cloud", "ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter", "openai_compatible", "claude_api", "kira_local"]
+                                                    const all = ["kira_cloud", "ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openai_compatible", "claude_api", "kira_local", "openrouter"]
                                                     const list = all.filter(function(b) { return enabled.indexOf(b) >= 0 })
                                                     if (workspace.sessionId.length > 0 && workspace.backend && list.indexOf(workspace.backend) < 0) list.push(workspace.backend)
                                                     return list
@@ -3386,7 +3386,7 @@ ApplicationWindow {
                             KButton { objectName: "kiraLocalBackendButton"; text: qsTr("Kira Local (anteprima)") + (modelsPage.providerEnabled("kira_local") ? "" : " · Off"); opacity: modelsPage.providerEnabled("kira_local") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "kira_local"; onClicked: modelsPage.show("kira_local") }
                             KButton { objectName: "endpointBackendButton"; text: qsTr("Endpoint compatibile OpenAI") + (modelsPage.providerEnabled("openai_compatible") ? "" : " · Off"); opacity: modelsPage.providerEnabled("openai_compatible") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "openai_compatible"; onClicked: modelsPage.show("openai_compatible") }
                             KButton { objectName: "claudeApiBackendButton"; text: "Claude API" + (modelsPage.providerEnabled("claude_api") ? "" : " · Off"); opacity: modelsPage.providerEnabled("claude_api") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "claude_api"; onClicked: modelsPage.show("claude_api") }
-                            KButton { objectName: "openrouterBackendButton"; text: qsTr("OpenRouter") + (modelsPage.providerEnabled("openrouter") ? "" : " · Off"); opacity: modelsPage.providerEnabled("openrouter") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "openrouter"; onClicked: modelsPage.show("openrouter") }
+                            KButton { objectName: "openrouterBackendButton"; text: qsTr("OpenRouter con chiave propria") + (modelsPage.providerEnabled("openrouter") ? "" : " · Off"); opacity: modelsPage.providerEnabled("openrouter") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "openrouter"; onClicked: modelsPage.show("openrouter") }
                         }
                         // One status line: what the provider reported and the actions that follow.
                         Rectangle {

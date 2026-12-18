@@ -675,7 +675,7 @@ mancano, i percorsi standard sotto la tua cartella personale:
 | Database `kira.sqlite3`, allegati, artefatti, catture, browser | `$XDG_DATA_HOME/kira/` | `$HOME/.local/share/kira/` |
 | Preferenze dell'interfaccia | `$XDG_CONFIG_HOME/kira/ui.json` | `$HOME/.config/kira/ui.json` |
 | Bozze della chat e cronologia riutilizzabile | `$XDG_CONFIG_HOME/kira/composer.json` | `$HOME/.config/kira/composer.json` |
-| Accessi ai provider gestiti da Kira (OpenAI diretto, Google Cloud, Kira Cloud, OpenRouter, DeepSeek Account, DeepSeek Web) | `$XDG_CONFIG_HOME/kira/` (`openai-chatgpt/`, `google-cloud/`, `kira_cloud/`, `openrouter/`, `deepseek-account/`, `deepseek-web/`) | `$HOME/.config/kira/` (stesse cartelle) |
+| Accessi ai provider gestiti da Kira (OpenAI diretto, Google Cloud, Kira Cloud, DeepSeek Account, DeepSeek Web, OpenRouter con chiave propria) | `$XDG_CONFIG_HOME/kira/` (`openai-chatgpt/`, `google-cloud/`, `kira_cloud/`, `deepseek-account/`, `deepseek-web/`, `openrouter/`) | `$HOME/.config/kira/` (stesse cartelle) |
 | Bozze e identità in sospeso di Anima, Ricerca e strumenti di progetto | `$XDG_STATE_HOME/kira/` (`souls-ui/`, `research-ui/`, `knowledge-ui/`, ognuna con `composer.json`) | `$HOME/.local/state/kira/` (stesse cartelle) |
 | Stato e log del servizio avviato in background | `$XDG_STATE_HOME/kira/` | `$HOME/.local/state/kira/` |
 | Socket di comunicazione fra interfaccia e servizio | `$XDG_RUNTIME_DIR/kira/service.sock` | `runtime/service.sock` dentro la cartella di stato |

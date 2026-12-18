@@ -236,7 +236,7 @@ la voce e mette la coda in pausa.
 
 - **Codex** usa il proprio invio al turno attivo, quando il turno lo consente.
 - **OpenAI diretto · ChatGPT**, **DeepSeek Account**, **Google Cloud · Vertex
-  AI**, **Kira Cloud**, **OpenRouter** e **Ollama** le ricevono alla **richiesta successiva** al
+  AI**, **Kira Cloud**, **Ollama** e **OpenRouter con chiave propria** le ricevono alla **richiesta successiva** al
   modello: la risposta o lo strumento già in corso finisce normalmente, poi il
   testo in attesa viene aggiunto in ordine. Gli strumenti di un gruppo non
   ancora avviati possono essere rinviati con esito
@@ -471,11 +471,11 @@ approvano comandi e non avviano o riprendono lavoro.
 | **OpenAI diretto · ChatGPT** | Sì |
 | **Google Cloud · Vertex AI** | Sì |
 | **Kira Cloud** | Sì, con i modelli che nel catalogo dichiarano di accettare immagini |
-| **OpenRouter** | Sì, con i modelli che nel catalogo dichiarano visione (`image` in `architecture.input_modalities`) |
 | **DeepSeek Account** (sperimentale) | Sì, solo con i modelli che nel catalogo indicano il supporto alle immagini |
 | **DeepSeek Web** (sperimentale) | Sì, con DeepSeek V4 Flash (web) e DeepSeek Reasoner (web) |
 | **Claude Code · uso personale** (sperimentale) | Sì, fino a 4 PNG |
 | **Ollama** | No: l'allegato diventa un riferimento al percorso, come testo |
+| **OpenRouter con chiave propria** | Sì, con i modelli che nel catalogo dichiarano visione (`image` in `architecture.input_modalities`) |
 
 Un rifiuto del modello viene mostrato come errore: Kira non cambia modello da
 sola, salvo le due eccezioni dichiarate in
@@ -782,7 +782,7 @@ e non toccano permessi dei progetti, modelli o credenziali.
 | **Mostra riepiloghi del ragionamento** | sì / no | Mostra o nasconde la riga **Ragionamento** nelle risposte di Kira (e il riepilogo in arrivo sopra il campo) senza interrompere il lavoro. |
 
 Il **Riepilogo del ragionamento** è il riassunto pubblico che alcuni provider
-(Codex, OpenAI diretto, Google Cloud, Kira Cloud, OpenRouter) forniscono durante
+(Codex, OpenAI diretto, Google Cloud, Kira Cloud, OpenRouter con chiave propria) forniscono durante
 l'elaborazione, o il ragionamento che DeepSeek Web mostra sul proprio sito con
 DeepSeek Reasoner; non certifica che un'operazione sia avvenuta e non è la
 risposta finale; con Ollama, DeepSeek Account e Claude Code non è disponibile.

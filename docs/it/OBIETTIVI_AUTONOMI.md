@@ -140,15 +140,15 @@ Un comando ripetuto non crea un secondo obiettivo né un ciclo duplicato.
 | **OpenAI diretto · ChatGPT** | Sì |
 | **Google Cloud · Vertex AI** | Sì |
 | **Kira Cloud** | Sì |
-| **OpenRouter** | Sì |
 | **Ollama** | Sì |
 | **DeepSeek Account** (sperimentale) | Sì (i punti di controllo usano gli strumenti gestiti da Kira) |
 | **Claude Code · uso personale** (sperimentale) | Sì |
 | **DeepSeek Web** (sperimentale) | No |
+| **OpenRouter con chiave propria** | Sì |
 
 Una vecchia preferenza che disattiva gli strumenti di Ollama non disattiva gli
 strumenti gestiti da Kira usati da DeepSeek Account, Google Cloud, Kira Cloud
-o OpenRouter.
+o OpenRouter con chiave propria.
 
 ## Consigli per obiettivi di ricerca continua
 

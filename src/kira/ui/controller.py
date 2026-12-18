@@ -1707,7 +1707,7 @@ class Workspace(QObject):
                 "deepseek_web": tr("DeepSeek Web · sperimentale"),
                 "claude_code": tr("Claude Code · uso personale"),
                 "google_cloud": tr("Google Cloud · Vertex AI"),
-                "openrouter": tr("OpenRouter"),
+                "openrouter": tr("OpenRouter con chiave propria"),
                 "kira_cloud": tr("Kira Cloud"),
                 "openai_compatible": tr("Endpoint compatibile OpenAI"),
                 "claude_api": "Claude API",

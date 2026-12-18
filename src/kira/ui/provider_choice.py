@@ -357,8 +357,9 @@ class ProviderChoice(QObject):
             "deepseek_web": tr("Sessione del sito DeepSeek"),
             "openai_compatible": tr("Un server tuo, con il suo indirizzo"),
         }
-        order = ("openai_chatgpt", "codex", "claude_code", "google_cloud", "claude_api", "openrouter",
-                 "deepseek_account", "deepseek_web", "openai_compatible", "kira_cloud", "ollama", "kira_local")
+        order = ("openai_chatgpt", "codex", "claude_code", "google_cloud", "claude_api",
+                 "deepseek_account", "deepseek_web", "openai_compatible", "kira_cloud", "ollama", "kira_local",
+                 "openrouter")
         assert set(order) == set(PROVIDERS)
         return [{"id": name, "name": self.workspace._backend_label_for(name), "need": needs[name],
                  "on": self.workspace.isProviderEnabled(name)} for name in order if name not in shown]

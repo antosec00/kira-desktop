@@ -43,7 +43,7 @@ always see what really happened.
   screenshots and attachments live in a SQLite database and in private folders
   of your profile. Kira never reads cookies or other applications' credentials;
   the tokens and API keys of the sign-ins it manages (ChatGPT, Google Cloud,
-  OpenRouter, DeepSeek, Claude API) stay in private files of your profile (`0600`), outside the
+  DeepSeek, Claude API, OpenRouter with your own key) stay in private files of your profile (`0600`), outside the
   database, exports and diagnostics. The only external signal is an optional
   anonymous version count during update checks — a random local UUIDv4, the Kira
   version, the operating system (`windows`, `linux`, `wsl2`) and the install kind,
@@ -52,10 +52,10 @@ always see what really happened.
   or personal data.
 - **Bring your own model.** Ollama on your computer, OpenAI Codex, your ChatGPT
   plan, Google Cloud · Vertex AI (with your GCP credits or balance and isolated
-  multi-account switching), OpenRouter (300+ models with automatic context
-  adaptation and `:free` model fallback), DeepSeek, the Claude API with your
-  Anthropic key, Kira Local (preview: llama.cpp started by Kira with your Ollama
-  models) or any OpenAI-compatible local server: pick the
+  multi-account switching), DeepSeek, the Claude API with your Anthropic key,
+  Kira Local (preview: llama.cpp started by Kira with your Ollama models),
+  any OpenAI-compatible local server or OpenRouter with your own key (300+ models with
+  automatic context adaptation and `:free` model fallback): pick the
   provider per chat, enable or disable the services you use in **Models**, and
   switch providers without losing the conversation. In a new installation they
   are all off and Kira contacts none of them until you turn them on: at first
@@ -125,9 +125,9 @@ always see what really happened.
 | **Google Cloud · Vertex AI** | Isolated multi-account OAuth2 PKCE in Kira, read-only system `gcloud` ADC, or API Key | Kira; native Google models (`gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.1-pro-preview`) and Vertex AI Partner Claude models, vision, and public reasoning summaries |
 | **Claude API** | Your Anthropic API key (stored in your local `0600` profile), `ANTHROPIC_API_KEY` or `ant auth login`; pay as you go with the Console's API credits; off by default | Kira; adaptive thinking with summaries, prompt caching, append-only history, images |
 | **Kira Cloud** | Kira account with an active plan; sign-in confirmed in the browser, no API keys | Kira; ready-to-use models, image creation and editing (your photos too) in the picture editor, data retention shown for every model |
-| **OpenRouter** | OpenRouter API key (`sk-or-v1-...` stored in your local `0600` profile or `OPENROUTER_API_KEY` env var) | Kira; dynamic catalog (`/api/v1/models`), automatic adaptation to context window, `max_tokens`, `reasoning`/`thinking`, prompt caching (Claude/Gemini), multimodal vision, and anti-stall fallback for `:free` models |
 | **DeepSeek API** | DeepSeek account sign-in or DeeperSeeker proxy | Kira |
 | **DeepSeek Web** | Session token from the website | Kira, with a text protocol for the tools |
+| **OpenRouter with your own key** | OpenRouter API key (`sk-or-v1-...` stored in your local `0600` profile or `OPENROUTER_API_KEY` env var) | Kira; dynamic catalog (`/api/v1/models`), automatic adaptation to context window, `max_tokens`, `reasoning`/`thinking`, prompt caching (Claude/Gemini), multimodal vision, and anti-stall fallback for `:free` models |
 
 The provider is chosen per chat in **Models** (*Provider and Model Hub*), where you can also enable or disable each service to keep quick selectors clean. [Providers](docs/en/PROVIDERS.md)
 describes every connection, its capabilities and known limits.

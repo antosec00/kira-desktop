@@ -175,8 +175,8 @@ authorized work and must be run only with a throwaway profile under `build/`
 contain account identifiers and personal paths.
 
 `scripts/request_bench.py` is instead a free test bench: it runs demonstrative
-conversations in a throwaway service with stand-in Kira Cloud, OpenRouter,
-Google Cloud and Ollama providers, and shows the estimated make-up of the
+conversations in a throwaway service with stand-in Kira Cloud, Google Cloud,
+Ollama and OpenRouter with your own key providers, and shows the estimated make-up of the
 requests, how the input grows with the chat and with tool rounds and how much of
 each request stays identical to the previous one, between two messages and
 between two rounds. It writes to `build/request-bench/`.

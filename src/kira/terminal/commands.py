@@ -576,8 +576,9 @@ async def providers(ui: TerminalUI) -> None:
     while True:
         on = set(workspace.enabled)
         items = []
-        order = ("kira_cloud", "kira_local", "ollama", "openai_compatible", "claude_api", "openrouter",
-                 "deepseek_account", "openai_chatgpt", "codex", "claude_code", "google_cloud", "deepseek_web")
+        order = ("kira_cloud", "kira_local", "ollama", "openai_compatible", "claude_api",
+                 "deepseek_account", "openai_chatgpt", "codex", "claude_code", "google_cloud", "deepseek_web",
+                 "openrouter")
         assert set(order) == set(PROVIDERS)
         for name in order:
             state = tr("acceso") if name in on else tr("spento")

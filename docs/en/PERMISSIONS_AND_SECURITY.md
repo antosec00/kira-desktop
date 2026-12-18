@@ -72,8 +72,8 @@ Some important clarifications:
   difference between the two applies to the file tools and commands managed by
   Kira.
 - With **Direct OpenAI · ChatGPT**, **Google Cloud · Vertex AI**,
-  **Kira Cloud**, **OpenRouter**, **Ollama**, **DeepSeek** and **Claude Code**
-  the model only receives the tools the permission allows: in read only it does
+  **Kira Cloud**, **Ollama**, **DeepSeek**, **Claude Code** and **OpenRouter with
+  your own key** the model only receives the tools the permission allows: in read only it does
   not even see the definition of the write tool.
 - Changing the permission does not change the model, account, reasoning level
   or project folder. A change requested while there is active work is refused:
@@ -90,7 +90,7 @@ permission to use the computer, not as a fence around the project folder. What
 is restricted depends on who runs the command and on the system Kira runs on.
 
 **Commands run by Kira.** With Ollama, Direct OpenAI · ChatGPT, Google Cloud ·
-Vertex AI, Kira Cloud, OpenRouter, DeepSeek Account and DeepSeek Web it is
+Vertex AI, Kira Cloud, DeepSeek Account, DeepSeek Web and OpenRouter with your own key it is
 Kira's service that launches commands (`run_command`) and the Python workers of
 project tools. Only for these processes does Kira try to add a block on writes:
 
@@ -421,11 +421,6 @@ Each provider handles its own credentials with the official flow:
   `kira_cloud/account.json` under Kira's configuration, with 0600 permissions.
   The account password is entered in the browser, on the Kira website, never
   in the application.
-- **OpenRouter** keeps the API key (`sk-or-v1-...`) and configuration in the
-  private file `openrouter/account.json` under Kira's configuration, with 0600
-  permissions (or reads `OPENROUTER_API_KEY` from the environment without saving
-  it to disk); the key never appears in the database, events, exports or
-  diagnostics.
 - **DeepSeek Account** and **DeepSeek Web** keep their respective tokens in the
   private folders `deepseek-account/` (together with the DeeperSeeker key) and
   `deepseek-web/` under Kira's configuration; they appear neither in the state
@@ -435,6 +430,11 @@ Each provider handles its own credentials with the official flow:
   button of its own.
 - **Ollama** has no credentials; an endpoint with credentials embedded in the
   address is refused.
+- **OpenRouter with your own key** keeps the API key (`sk-or-v1-...`) and configuration in the
+  private file `openrouter/account.json` under Kira's configuration, with 0600
+  permissions (or reads `OPENROUTER_API_KEY` from the environment without saving
+  it to disk); the key never appears in the database, events, exports or
+  diagnostics.
 
 Do not copy these folders into a repository, a shared export or a public
 backup.

@@ -41,7 +41,7 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
   esecuzioni, screenshot e allegati stanno in un database SQLite e in cartelle
   private del tuo profilo. Kira non legge cookie né credenziali di altre
   applicazioni; i token e le chiavi degli accessi che gestisce (ChatGPT, Google
-  Cloud, OpenRouter, DeepSeek, Claude API) restano in file privati del profilo (`0600`), fuori da
+  Cloud, DeepSeek, Claude API, OpenRouter con chiave propria) restano in file privati del profilo (`0600`), fuori da
   database, esportazioni e diagnostica. L'unico segnale esterno è un conteggio
   anonimo e facoltativo delle versioni durante il controllo degli aggiornamenti —
   un UUIDv4 casuale locale, la versione di Kira, il sistema operativo (`windows`,
@@ -51,10 +51,10 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
   percorsi o dati personali.
 - **Porta il tuo modello.** Ollama sul tuo computer, OpenAI Codex, il tuo piano
   ChatGPT, Google Cloud · Vertex AI (con i tuoi crediti o saldo GCP e multi-account
-  isolato), OpenRouter (oltre 300 modelli con adattamento automatico al contesto e
-  fallback per i modelli `:free`), DeepSeek, la Claude API con la tua chiave di
-  Anthropic, Kira Local (anteprima: llama.cpp avviato da Kira con i tuoi modelli
-  Ollama) o un server locale compatibile OpenAI: scegli il provider per ogni chat, abilita o disattiva i servizi che usi in **Modelli** e puoi cambiarlo senza perdere la conversazione.
+  isolato), DeepSeek, la Claude API con la tua chiave di Anthropic, Kira Local (anteprima:
+  llama.cpp avviato da Kira con i tuoi modelli Ollama), un server locale
+  compatibile OpenAI o OpenRouter con chiave propria (oltre 300 modelli con adattamento
+  automatico al contesto e fallback per i modelli `:free`): scegli il provider per ogni chat, abilita o disattiva i servizi che usi in **Modelli** e puoi cambiarlo senza perdere la conversazione.
   In un'installazione nuova sono tutti spenti e Kira non ne contatta nessuno
   finché non li accendi: al primo avvio **Benvenuto in Kira** ti consiglia
   quelli adatti al tuo computer.
@@ -125,9 +125,9 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
 | **Google Cloud · Vertex AI** | Multi-account OAuth2 PKCE isolato in Kira, `gcloud` ADC di sistema (in sola lettura) o API Key | Kira; modelli nativi Google (`gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.1-pro-preview`) e modelli Partner Claude su Vertex AI, visione e riepiloghi del ragionamento |
 | **Claude API** | La tua chiave API di Anthropic (nel profilo locale `0600`), `ANTHROPIC_API_KEY` o `ant auth login`; a consumo con i crediti API della Console; spento di serie | Kira; ragionamento adattivo con riassunti, cache dei prompt, storia solo in coda, immagini |
 | **Kira Cloud** | Account Kira con un piano attivo; accesso confermato nel browser, senza chiavi API | Kira; modelli già pronti, creazione e modifica di immagini (anche delle tue foto) con l'editor, conservazione dei dati indicata per ogni modello |
-| **OpenRouter** | Chiave API OpenRouter (`sk-or-v1-...` nel profilo locale `0600` o variabile `OPENROUTER_API_KEY`) | Kira; catalogo dinamico (`/api/v1/models`), adattamento automatico a contesto, `max_tokens`, `reasoning`/`thinking`, prompt caching (Claude/Gemini), visione multimodale e fallback anti-stallo per modelli `:free` |
 | **DeepSeek API** | Accesso account DeepSeek o proxy DeeperSeeker | Kira |
 | **DeepSeek Web** | Token di sessione del sito | Kira, con un protocollo testuale per gli strumenti |
+| **OpenRouter con chiave propria** | Chiave API OpenRouter (`sk-or-v1-...` nel profilo locale `0600` o variabile `OPENROUTER_API_KEY`) | Kira; catalogo dinamico (`/api/v1/models`), adattamento automatico a contesto, `max_tokens`, `reasoning`/`thinking`, prompt caching (Claude/Gemini), visione multimodale e fallback anti-stallo per modelli `:free` |
 
 Il provider si sceglie per ogni chat in **Modelli** (*Hub Provider e Modelli*), dove puoi anche abilitare o disattivare ciascun servizio per snellire i selettori rapidi. [Provider](docs/it/PROVIDER.md)
 descrive ogni collegamento, le sue capacità e i limiti noti.

@@ -24,10 +24,11 @@ TEAM_BACKENDS = frozenset({"codex", "openai_chatgpt", "ollama", "deepseek_accoun
 #: (backends/local_context), with the threshold of Settings → Connections.
 LOCAL_MODEL_BACKENDS = frozenset({"ollama", "openai_compatible", "kira_local"})
 
-#: Every provider, in the order the interface lists them.
+#: Every provider, in the order the interface lists them. OpenRouter (with the
+#: person's own key) is always last, never next to Kira Cloud.
 PROVIDERS: tuple[str, ...] = ("ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
-                              "claude_code", "google_cloud", "openrouter", "kira_cloud", "openai_compatible",
-                              "kira_local", "claude_api")
+                              "claude_code", "google_cloud", "kira_cloud", "openai_compatible",
+                              "kira_local", "claude_api", "openrouter")
 
 #: The service setting that says whether each provider is on. It is the only source of
 #: truth: a provider that is off is never contacted, started or admitted by the service.

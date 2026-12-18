@@ -17,7 +17,7 @@ QtObject {
         case "deepseek_web": return qsTr("DeepSeek Web · sperimentale")
         case "claude_code": return qsTr("Claude Code · uso personale")
         case "google_cloud": return qsTr("Google Cloud · Vertex AI")
-        case "openrouter": return qsTr("OpenRouter")
+        case "openrouter": return qsTr("OpenRouter con chiave propria")
         case "kira_cloud": return qsTr("Kira Cloud")
         case "openai_compatible": return qsTr("Endpoint compatibile OpenAI")
         case "claude_api": return "Claude API"

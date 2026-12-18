@@ -18,17 +18,17 @@ behind every answer.
 | **Direct OpenAI · ChatGPT** | **Continue with ChatGPT** in **Models → OpenAI · ChatGPT** | Kira | Yes | Yes (up to 4 PNG/JPEG/WebP/static GIF) | Yes | Yes | Yes | Yes |
 | **Google Cloud · Vertex AI** | **Models → Google Cloud → Add / Switch Google account** (isolated OAuth2 PKCE), read-only system `gcloud` ADC, or API Key | Kira | Yes | Yes (PNG/JPEG/WebP/GIF) | Yes | Yes | Yes | Yes |
 | **Kira Cloud** | **Models → Kira Cloud → Sign in or sign up in the browser**: sign-in is confirmed in the browser, with no API keys | Kira | Yes (Computer with vision for models that accept images) | Yes, with models that accept images | Yes | Yes | Yes | Yes (for reasoning models) |
-| **OpenRouter** | **Models → OpenRouter → OpenRouter API key** (`sk-or-v1-...` stored in your local `0600` profile) or `OPENROUTER_API_KEY` env var | Kira | Yes (Computer with vision for multimodal models) | Yes, with models declaring `image` input in `/api/v1/models` | Yes | Yes | Yes | Yes (for models with `reasoning` / `thinking`) |
 | **OpenAI-compatible endpoint** | A local server already running (llama-server, LM Studio, Jan, vLLM); address and optional key in **Settings → Connections → OpenAI-compatible endpoint** | Kira | Yes (tools verified on first use; Computer only when the server declares vision) | No | No | Yes | Yes | Yes (when the server sends `reasoning_content`) |
 | **Claude API** | Off by default: **Settings → Connections → Claude API**. API key saved in Kira (`0600`), or `ANTHROPIC_API_KEY` or `ant auth login` | Kira | Yes (Computer with vision) | Yes, with models that accept images | No | Yes | Yes | Yes |
 | **Kira Local** (preview) | Off by default: **Settings → Connections → Kira Local (preview)**. Uses the models already downloaded with Ollama; Kira downloads the llama.cpp engine on the first message | Kira | Yes (tools verified on first use) | Only if the model has an image projector | No | Yes | Yes | Yes (if the model sends `reasoning_content`) |
 | **DeepSeek Account** (experimental) | **Models → DeepSeek API → Sign in with DeepSeek**, or **Use DeeperSeeker** | Kira | Yes | Yes, vision models only | Yes | Yes | Yes | No |
 | **DeepSeek Web** (experimental) | The web session's `userToken` pasted into the **DeepSeek Web · direct access** panel | Kira (text protocol) | Browser yes, Computer no | Yes (DeepSeek V4 Flash web, DeepSeek Reasoner web) | No | No | Yes | Yes, with DeepSeek Reasoner (web) |
 | **Claude Code · personal use** (experimental) | `claude-code` extra from source; sign-in already done in Claude Code | The provider (Claude Code built-in tools) plus the Kira tools via MCP | Yes | Yes (up to 4 PNG) | No | Yes | Yes | No |
+| **OpenRouter with your own key** | **Models → OpenRouter with your own key → OpenRouter API key** (`sk-or-v1-...` stored in your local `0600` profile) or `OPENROUTER_API_KEY` env var | Kira | Yes (Computer with vision for multimodal models) | Yes, with models declaring `image` input in `/api/v1/models` | Yes | Yes | Yes | Yes (for models with `reasoning` / `thinking`) |
 
 The "Who executes the tools" column is the most important difference between
 providers. With Ollama, the OpenAI-compatible endpoint, Kira Local, Direct OpenAI, Google
-Cloud · Vertex AI, Kira Cloud, OpenRouter, Claude API and DeepSeek the model *asks* Kira to
+Cloud · Vertex AI, Kira Cloud, Claude API, DeepSeek and OpenRouter with your own key the model *asks* Kira to
 read a file, run a command or open a page, and Kira performs the operation
 applying the project's permissions, modes and approvals. With Codex and Claude
 Code, file operations and commands are executed by the provider's runtime; Kira
@@ -113,8 +113,8 @@ the model selected for the chat:
 browser cookies, does not import authentication files from other applications
 and does not copy tokens into the database, the events, the exports or the
 diagnostics. When Kira manages a sign-in (ChatGPT, Google Cloud, Kira Cloud,
-OpenRouter, DeepSeek Account, DeepSeek Web, the optional key of the
-OpenAI-compatible endpoint), the credentials live in private files of the Kira
+DeepSeek Account, DeepSeek Web, the optional key of the OpenAI-compatible
+endpoint, OpenRouter with your own key), the credentials live in private files of the Kira
 profile (`0600`), separate from the conversation data.
 
 
@@ -1398,82 +1398,6 @@ generate the answer, and the interface language.
 Your project files, memory and settings stay on your computer. The full
 policy is at [kiradesktop.com/en/privacy](https://kiradesktop.com/en/privacy).
 
-## OpenRouter
-
-The **OpenRouter** (`openrouter`) provider connects Kira to the unified
-[OpenRouter](https://openrouter.ai) API (`https://openrouter.ai/api/v1`),
-letting you run more than 450 models (Anthropic Claude, OpenAI GPT and o-series, Google
-Gemini, DeepSeek V4, Qwen, Meta Llama, Moonshot Kimi, Mistral, xAI Grok) with
-a single API key and all of Kira's native tools.
-
-### Configuration and API key
-
-In **Models → OpenRouter**, enter your OpenRouter API key (`sk-or-v1-...`) and
-press **Save OpenRouter configuration**:
-- The key is verified via `GET /api/v1/key` and saved in Kira's private local
-  profile (`$XDG_CONFIG_HOME/kira/openrouter/account.json`) with `0600`
-  permissions, redacted in logs and never exposed in plain text.
-- Alternatively, you can export `OPENROUTER_API_KEY` in your environment: Kira
-  detects it automatically without writing it to disk.
-- The panel shows the key's label, total and daily usage, remaining budget (if
-  configured on the key), and *Free tier* status in real time.
-- In **Pinned or custom OpenRouter models**, you can list comma-separated model
-  IDs (e.g. `anthropic/claude-sonnet-5.5, deepseek/deepseek-v4.1-flash, openai/gpt-5.4`)
-  to always highlight at the top of the catalog.
-
-### Dynamic catalog and context-aware model adaptation
-
-Kira queries `GET /api/v1/models` and automatically adapts every
-`POST /api/v1/chat/completions` request to the actual capabilities declared by
-OpenRouter for the selected model:
-- **Context window and `max_tokens`**: reads `context_length` and
-  `top_provider.max_completion_tokens`, automatically sizing the portable
-  history budget and completion token limit.
-- **Kira native tools**: all project tools (`fs.*`, `shell.run`,
-  `kira_browser__*`, `kira_computer__*`, `kira.team_*`, `kira.research_*`,
-  `kira.help_*`, `kira_studio__*`, `canvas.*`) are exposed in OpenAI
-  function-calling format (`tools`) and executed locally by Kira under the
-  project's permissions. If a specific model or upstream endpoint rejects the
-  `tools` parameter, Kira automatically retries the turn without tools rather
-  than failing the conversation.
-- **Vision and isolated Computer**: for every model declaring `"image"` in
-  `architecture.input_modalities`, Kira enables attached image inputs and visual
-  screenshots from the isolated Browser and Computer (`data:image/png;base64,...`).
-- **Extended reasoning (`reasoning` / `thinking`)**: for models declaring
-  `reasoning` or `include_reasoning` in `supported_parameters`, Kira exposes
-  the effort levels the catalog's `reasoning` object lists for the model
-  (`supported_efforts`; **off** only when reasoning is not `mandatory`, a saved
-  level the model does not accept runs at the nearest one), sends the unified
-  `reasoning: {"effort": ...}` parameter, and streams reasoning deltas
-  (`delta.reasoning` / `delta.reasoning_details`) into the **Reasoning summary**
-  panel.
-- **Automatic prompt caching**: when the selected model belongs to the Anthropic
-  Claude (`anthropic/*`) or Google Gemini (`google/*`) families, Kira
-  automatically attaches `cache_control: {"type": "ephemeral"}` breakpoints to
-  the system prompt and recent large user turns to lower latency and token cost.
-- **Cost telemetry and `:free` models**: per-token input, output, and cache
-  rates are populated dynamically from the OpenRouter catalog's `pricing` object
-  (including `$0` `:free` models).
-
-### Anti-stall protection and automatic fallback for `:free` models
-
-OpenRouter's free models (`...:free` and `openrouter/free`) share public queues
-on upstream providers that occasionally emit SSE keep-alive comments
-(`: OPENROUTER PROCESSING`) indefinitely without producing payload tokens:
-- Kira distinguishes SSE keep-alive comments from real `data:` chunks and
-  enforces a dedicated first-event timeout (15 seconds) on `:free` models so
-  stalled upstream queues never hang the turn indefinitely.
-- When the selected model is a free model and the upstream stalls before the
-  first token or returns `404`, `408`, `429`, `500`, `502`, `503` or `504`,
-  Kira automatically tries a chain of other free models, starting with
-  `openrouter/free`. With attached images the chain only includes the free
-  models that accept them. A **NOTICE** in the chat states which free model
-  took over the request.
-- The change applies to that request: the chat keeps the model you selected and
-  the next request starts from it again. This is one of the two exceptions to
-  the rule that Kira does not change model on its own; OpenRouter's paid models
-  are never replaced.
-
 ## OpenAI-compatible endpoint
 
 The **OpenAI-compatible endpoint** provider (`openai_compatible`) connects Kira
@@ -1977,6 +1901,82 @@ shows the numbers and the alternatives. If llama-server does not start, the
 message carries the last lines of its log: often the model does not fit in
 memory, and a smaller context helps.
 
+## OpenRouter with your own key
+
+The **OpenRouter** (`openrouter`) provider connects Kira to the unified
+[OpenRouter](https://openrouter.ai) API (`https://openrouter.ai/api/v1`),
+letting you run more than 450 models (Anthropic Claude, OpenAI GPT and o-series, Google
+Gemini, DeepSeek V4, Qwen, Meta Llama, Moonshot Kimi, Mistral, xAI Grok) with
+a single API key and all of Kira's native tools.
+
+### Configuration and API key
+
+In **Models → OpenRouter with your own key**, enter your OpenRouter API key (`sk-or-v1-...`) and
+press **Save OpenRouter configuration**:
+- The key is verified via `GET /api/v1/key` and saved in Kira's private local
+  profile (`$XDG_CONFIG_HOME/kira/openrouter/account.json`) with `0600`
+  permissions, redacted in logs and never exposed in plain text.
+- Alternatively, you can export `OPENROUTER_API_KEY` in your environment: Kira
+  detects it automatically without writing it to disk.
+- The panel shows the key's label, total and daily usage, remaining budget (if
+  configured on the key), and *Free tier* status in real time.
+- In **Pinned or custom OpenRouter models**, you can list comma-separated model
+  IDs (e.g. `anthropic/claude-sonnet-5.5, deepseek/deepseek-v4.1-flash, openai/gpt-5.4`)
+  to always highlight at the top of the catalog.
+
+### Dynamic catalog and context-aware model adaptation
+
+Kira queries `GET /api/v1/models` and automatically adapts every
+`POST /api/v1/chat/completions` request to the actual capabilities declared by
+OpenRouter for the selected model:
+- **Context window and `max_tokens`**: reads `context_length` and
+  `top_provider.max_completion_tokens`, automatically sizing the portable
+  history budget and completion token limit.
+- **Kira native tools**: all project tools (`fs.*`, `shell.run`,
+  `kira_browser__*`, `kira_computer__*`, `kira.team_*`, `kira.research_*`,
+  `kira.help_*`, `kira_studio__*`, `canvas.*`) are exposed in OpenAI
+  function-calling format (`tools`) and executed locally by Kira under the
+  project's permissions. If a specific model or upstream endpoint rejects the
+  `tools` parameter, Kira automatically retries the turn without tools rather
+  than failing the conversation.
+- **Vision and isolated Computer**: for every model declaring `"image"` in
+  `architecture.input_modalities`, Kira enables attached image inputs and visual
+  screenshots from the isolated Browser and Computer (`data:image/png;base64,...`).
+- **Extended reasoning (`reasoning` / `thinking`)**: for models declaring
+  `reasoning` or `include_reasoning` in `supported_parameters`, Kira exposes
+  the effort levels the catalog's `reasoning` object lists for the model
+  (`supported_efforts`; **off** only when reasoning is not `mandatory`, a saved
+  level the model does not accept runs at the nearest one), sends the unified
+  `reasoning: {"effort": ...}` parameter, and streams reasoning deltas
+  (`delta.reasoning` / `delta.reasoning_details`) into the **Reasoning summary**
+  panel.
+- **Automatic prompt caching**: when the selected model belongs to the Anthropic
+  Claude (`anthropic/*`) or Google Gemini (`google/*`) families, Kira
+  automatically attaches `cache_control: {"type": "ephemeral"}` breakpoints to
+  the system prompt and recent large user turns to lower latency and token cost.
+- **Cost telemetry and `:free` models**: per-token input, output, and cache
+  rates are populated dynamically from the OpenRouter catalog's `pricing` object
+  (including `$0` `:free` models).
+
+### Anti-stall protection and automatic fallback for `:free` models
+
+OpenRouter's free models (`...:free` and `openrouter/free`) share public queues
+on upstream providers that occasionally emit SSE keep-alive comments
+(`: OPENROUTER PROCESSING`) indefinitely without producing payload tokens:
+- Kira distinguishes SSE keep-alive comments from real `data:` chunks and
+  enforces a dedicated first-event timeout (15 seconds) on `:free` models so
+  stalled upstream queues never hang the turn indefinitely.
+- When the selected model is a free model and the upstream stalls before the
+  first token or returns `404`, `408`, `429`, `500`, `502`, `503` or `504`,
+  Kira automatically tries a chain of other free models, starting with
+  `openrouter/free`. With attached images the chain only includes the free
+  models that accept them. A **NOTICE** in the chat states which free model
+  took over the request.
+- The change applies to that request: the chat keeps the model you selected and
+  the next request starts from it again. This is one of the two exceptions to
+  the rule that Kira does not change model on its own; OpenRouter's paid models
+  are never replaced.
+
 ## Switching provider or model within the same chat
 
 You can change model and reasoning level from the model chip without creating
@@ -1995,7 +1995,7 @@ you will be able to send it only to a model that supports vision.
 **What is not transferred:** the provider's internal state, private reasoning,
 encrypted native state and provider-specific capabilities. Kira passes the new
 provider a portable context within declared limits: with Codex, Ollama,
-Google Cloud, Kira Cloud, OpenRouter, DeepSeek Web and Claude Code an excerpt
+Google Cloud, Kira Cloud, DeepSeek Web, Claude Code and OpenRouter with your own key an excerpt
 of the conversation and of the tool outcomes; with Direct OpenAI and DeepSeek
 Account the whole paginated archive in their persistent context. Project instructions, important notes and goal are supplied
 separately. Previous tool calls are historical data: they are never re-run
@@ -2050,12 +2050,12 @@ it does not change the chat's provider.
 | Direct OpenAI | The chat's account and the **Plan usage ↗** link; no quota exposed | Tokens recorded in the last seven days for this profile |
 | Google Cloud · Vertex AI | Active account (isolated or WSL2 system), `project_id` and region (`global`) | Input/cached/output tokens and estimated API cost telemetry on Vertex AI rates |
 | Kira Cloud | Account and plan, **Monthly quota** (percentage available and used, renewal date) and **Kira Eco today**, read from your Kira account (**Refresh**); with a service that still counts in credit, **Monthly plan credit** and **Extra credits** with the remaining and total amounts and the renewal date. The plan's request limits are in **Models → Kira Cloud** | Tokens recorded over the last seven days for this profile; no cost derived from list prices, because what counts is the monthly quota (or the credit) |
-| OpenRouter | API key label, total/daily usage, remaining budget and *Free tier* status from `/api/v1/key` | Input/cached/output tokens and real or estimated cost from the OpenRouter catalog's dynamic pricing |
 | Ollama | No account | Tokens, durations and context loaded from the last response; model RAM/VRAM if Ollama reports them |
 | Kira Local | No account | Tokens reported by llama-server in its answers |
 | DeepSeek Account | No quota exposed | Tokens reported by the responses |
 | DeepSeek Web | No quota exposed | None: the site reports no token counts |
 | Claude Code | 5-hour and weekly windows reported by Claude Code, extra usage | Turn and last-request tokens, model window |
+| OpenRouter with your own key | API key label, total/daily usage, remaining budget and *Free tier* status from `/api/v1/key` | Input/cached/output tokens and real or estimated cost from the OpenRouter catalog's dynamic pricing |
 
 The summary always distinguishes **last request**, **conversation totals** and
 **context capacity**. The capacity is the model's window (from the catalog or
@@ -2107,11 +2107,11 @@ runs of the same chat.
 | Direct OpenAI · ChatGPT | Yes |
 | Google Cloud · Vertex AI | Yes (`includeThoughts` on Gemini 3.x / 4 and `thinking` blocks on Vertex Claude) |
 | Kira Cloud | Yes, with models that expose reasoning |
-| OpenRouter | Yes (`reasoning` / `reasoning_details` deltas on models with extended reasoning) |
 | Ollama | No (the raw internal reasoning stays excluded) |
 | DeepSeek Account | No |
 | DeepSeek Web | Yes, with DeepSeek Reasoner (web): the reasoning that the site shows |
 | Claude Code · personal use | No |
+| OpenRouter with your own key | Yes (`reasoning` / `reasoning_details` deltas on models with extended reasoning) |
 
 The summary is the public text that the provider decides to share (for DeepSeek
 Web, the reasoning that `chat.deepseek.com` shows on its own page); it is not

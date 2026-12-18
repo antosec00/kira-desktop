@@ -48,7 +48,7 @@ service. The service runs one autonomous job at a time for each project.
 ### The model reasons, Kira executes
 
 The model (the one you choose among the connected **providers**: Ollama, Codex,
-Direct OpenAI, Google Cloud, Kira Cloud, OpenRouter, DeepSeek, Claude Code)
+Direct OpenAI, Google Cloud, Kira Cloud, DeepSeek, Claude Code, OpenRouter with your own key)
 decides what to
 do and writes the responses. Kira provides the tools — reading and writing
 files, commands, browser, memory, teams — and runs them within the permissions
@@ -381,7 +381,7 @@ Open **Models** in the sidebar. The providers are a row of buttons: **Kira
 Cloud**, **Ollama**, **Codex**, **OpenAI · ChatGPT**, **DeepSeek API**,
 **DeepSeek Web**, **Claude Code**, **Google Cloud · Vertex AI**, **Kira Local
 (preview)**, **OpenAI-compatible endpoint**, **Claude API** and
-**OpenRouter**. The buttons use short names: in the rest of the app and in this
+**OpenRouter with your own key**. The buttons use short names: in the rest of the app and in this
 guide the same providers are called **Direct OpenAI · ChatGPT**, **DeepSeek
 Account**, **DeepSeek Web · experimental** and **Claude Code · personal use**.
 Below, a line reports the provider status with a
@@ -743,7 +743,7 @@ context compaction (see [Context and memory](#context-and-memory)).
   **Send guidance**: the text is added to the work in progress without
   stopping the tool already started. Guidance is text only, up to 32,000
   bytes; attachments require a separate request. With Direct OpenAI, Google
-  Cloud, Kira Cloud, OpenRouter, DeepSeek Account and Ollama the guidance enters the next
+  Cloud, Kira Cloud, DeepSeek Account, Ollama and OpenRouter with your own key the guidance enters the next
   call to the model, after the current response or tool; with Codex Kira uses
   its own delivery to the active turn, when available. With DeepSeek Web and
   Claude Code guidance is not available: use **Queue**. Operations of a group
@@ -798,11 +798,11 @@ together with the message. You can also send images alone, or queue them with
 the text.
 
 Images reach the model as **visual content** with **Codex** (up to four PNGs),
-**Direct OpenAI · ChatGPT**, **Google Cloud · Vertex AI**, **Kira Cloud** and
-**OpenRouter** (only with the models that declare in the catalog that they
-accept images), **DeepSeek Account** (only with the models that declare image
-support in the catalog), **DeepSeek Web** (with both of its models) and
-**Claude Code · personal use** (up to four PNGs). With **Ollama**, **Attach**
+**Direct OpenAI · ChatGPT**, **Google Cloud · Vertex AI**, **Kira Cloud** (only
+with the models that declare in the catalog that they accept images), **DeepSeek
+Account** (only with the models that declare image support in the catalog),
+**DeepSeek Web** (with both of its models), **Claude Code · personal
+use** (up to four PNGs) and **OpenRouter with your own key** (only with the models that declare in the catalog that they accept images). With **Ollama**, **Attach**
 and paste insert the local path of the file into the message, even for images:
 the model receives text, not pixels.
 
@@ -1023,8 +1023,8 @@ policy](https://kiradesktop.com/en/privacy#app-feedback).
 ### The reasoning summary
 
 When the provider supplies it (Codex, Direct OpenAI, Google Cloud · Vertex AI,
-Kira Cloud and OpenRouter with reasoning models and DeepSeek Web with DeepSeek
-Reasoner),
+Kira Cloud with reasoning models, DeepSeek Web with DeepSeek Reasoner and the
+reasoning models of OpenRouter with your own key),
 Kira's response shows, under its header, the closed line **› Reasoning** with
 the title of the step or the status; a click opens it and shows the summary,
 which you can select, with the indication of the provider and of any
@@ -1188,7 +1188,7 @@ window, calibrates it with the tokens reported by the provider, keeps the
 recent exchanges and uses the selected model to summarize the earlier ones,
 without tools. The summary consumes account quota.
 
-With **Google Cloud · Vertex AI**, **Kira Cloud** and **OpenRouter** no context
+With **Google Cloud · Vertex AI**, **Kira Cloud** and **OpenRouter with your own key** no context
 is saved between one request and the next: on every request Kira rebuilds the
 recent conversation from the recorded history and, if it does not fit the
 model's window, shortens tool results and the oldest messages, leaving the
@@ -1259,10 +1259,10 @@ duration.
 | **Direct OpenAI · ChatGPT** | Yes | Yes (up to 4) | Yes | Yes | Yes |
 | **Google Cloud · Vertex AI** | Yes | Yes (up to 4) | Yes | Yes | Yes |
 | **Kira Cloud** | Yes (screenshots and Computer with models that accept images) | Yes, only models that accept images (up to 4) | Yes | Yes | Yes, with models that expose reasoning |
-| **OpenRouter** | Yes (screenshots and Computer with models that accept images) | Yes, vision models only (up to 4) | Yes | Yes | Yes, with models that expose reasoning |
 | **DeepSeek Account** (experimental) | Yes | Yes, vision models only | Yes | Yes | No |
 | **DeepSeek Web** (experimental) | Browser yes, Computer no | Yes | No | No | Yes, with DeepSeek Reasoner |
 | **Claude Code · personal use** (experimental) | Yes | Yes (up to 4 PNGs) | No | Yes | No |
+| **OpenRouter with your own key** | Yes (screenshots and Computer with models that accept images) | Yes, vision models only (up to 4) | Yes | Yes | Yes, with models that expose reasoning |
 
 Record proposals for the Research registry are available with all providers,
 with tools enabled. The complete details are in [Providers](PROVIDERS.md).
@@ -1340,7 +1340,7 @@ of the file on your computer. Details in
 [Providers](PROVIDERS.md#kira-cloud) and
 [The picture editor](PROVIDERS.md#the-picture-editor).
 
-**OpenRouter.** In **Models → OpenRouter**
+**OpenRouter with your own key.** In **Models → OpenRouter with your own key**
 paste your OpenRouter API key (`sk-or-v1-...`, or set `OPENROUTER_API_KEY`).
 Kira stores it privately in `$XDG_CONFIG_HOME/kira/openrouter/account.json`
 (`0600` permissions), checks key status and credit usage through `/api/v1/key`,
@@ -1551,7 +1551,7 @@ page changes while the model decides, the action on the old screenshot is
 refused and the model must observe again; unconfirmed operations are not
 repeated. Each request has at most 32 visual cycles; the original images
 remain in the private artifacts and the model keeps the two most recent ones.
-With Kira Cloud, OpenRouter and Ollama a model that accepts images is needed;
+With Kira Cloud, Ollama and OpenRouter with your own key a model that accepts images is needed;
 with DeepSeek Web the Computer is not available.
 
 ## Agent teams
@@ -1562,7 +1562,7 @@ box managed by Kira. Independent analyses proceed in parallel; file changes
 are made by one member at a time. Roles indicate responsibilities, but the
 effective permissions remain those of the project and a reader always uses
 read only. It works with Codex, Direct OpenAI, Google Cloud, Kira Cloud,
-OpenRouter, Ollama and DeepSeek Account; the details are in [Teams](TEAMS.md).
+Ollama, DeepSeek Account and OpenRouter with your own key; the details are in [Teams](TEAMS.md).
 
 ### From the Team view
 
@@ -1586,9 +1586,9 @@ without recorded member outcomes is flagged **Conclusion needs review**.
 
 ### From the chat
 
-With Codex, Direct OpenAI, Google Cloud, Kira Cloud, OpenRouter, Ollama or
-DeepSeek Account and tools enabled you can ask for a Team directly in the chat
-(with Kira Cloud, OpenRouter and Ollama the model must support tools), for
+With Codex, Direct OpenAI, Google Cloud, Kira Cloud, Ollama, DeepSeek Account
+or OpenRouter with your own key and tools enabled you can ask for a Team directly in the chat
+(with Kira Cloud, Ollama and OpenRouter with your own key the model must support tools), for
 example: "Organize a team of
 three members: a coordinator, a test analyst and an independent reviewer, read
 only". Claude Code and DeepSeek Web do not run Teams, so their chats cannot
@@ -2040,9 +2040,9 @@ the preview before sending.
 
 **I attached an image but the model does not see it.**
 With Ollama images arrive as a textual path. Images as visual content require
-Codex, Direct OpenAI, Google Cloud · Vertex AI, Kira Cloud or OpenRouter
-(models that accept images), DeepSeek Account (vision models), DeepSeek Web or
-Claude Code, and a model that supports them: Kira warns if the selected model
+Codex, Direct OpenAI, Google Cloud · Vertex AI, Kira Cloud (models that
+accept images), DeepSeek Account (vision models), DeepSeek Web, Claude Code or
+OpenRouter with your own key (models that accept images), and a model that supports them: Kira warns if the selected model
 does not support images.
 
 **The Send button has become "Send guidance".**

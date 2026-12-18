@@ -52,7 +52,7 @@ permissions, there comes from the confidentiality of that file.
 Providers fall into two families:
 
 - **Ollama, Direct OpenAI, DeepSeek Account, DeepSeek Web, Google Cloud,
-  OpenRouter and Kira Cloud** perform inference while Kira runs a small tool loop of its own:
+  Kira Cloud and OpenRouter with your own key** perform inference while Kira runs a small tool loop of its own:
   the model asks for a tool, the service validates the request, executes it and
   returns the result. Direct OpenAI uses an OAuth manager in the service and a
   Responses HTTP/SSE transport without going through Codex App Server; DeepSeek

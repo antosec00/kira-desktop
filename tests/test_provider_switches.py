@@ -347,7 +347,7 @@ async def test_an_upgrade_keeps_what_kira_041_showed_as_on(folder):
         # Regular providers on except the one hidden in the Hub; optional ones as their settings,
         # except Kira Local, which the Hub showed as off.
         assert on == ["ollama", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code",
-                      "google_cloud", "openrouter", "kira_cloud", "claude_api"]
+                      "google_cloud", "kira_cloud", "claude_api", "openrouter"]
     finally:
         await service.close()
 
