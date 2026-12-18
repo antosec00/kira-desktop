@@ -867,13 +867,17 @@ In entrambi i casi la copia viene scritta accanto al database, con nome
 poi in un luogo sicuro fuori dalla cartella dati e fuori dal checkout. Kira non
 cancella mai queste copie fatte da te.
 
-Prima di ogni aggiornamento (dalla finestra o con `kira update`), dopo aver
-scaricato e verificato il pacchetto, Kira fa da sola una copia con nome
+Prima di ogni aggiornamento dalla finestra, dopo aver scaricato e verificato il
+pacchetto (o controllato i sorgenti), Kira fa da sola una copia con nome
 `kira-backup-update-<identificativo>.sqlite3` e tiene solo le ultime tre: un
 download non riuscito non crea copie e non fa sparire quelle vecchie. Se riprovi
 lo stesso aggiornamento (per esempio perché il servizio aveva lavoro in corso),
 la copia nuova prende il posto di quella del tentativo prima, così restano le
-copie degli aggiornamenti precedenti. Quando la versione nuova è partita, toglie da `updates/` nella
+copie degli aggiornamenti precedenti. Anche `kira update` fa questa copia, ma
+solo se il servizio di Kira è acceso: a servizio spento aggiorna senza. In ogni
+caso, se la versione nuova cambia la struttura del database, al primo avvio
+Kira ne fa prima una copia accanto al database
+(`kira.sqlite3.pre-v<N>-<identificativo>.bak`). Quando la versione nuova è partita, toglie da `updates/` nella
 cartella dati i pacchetti scaricati di quella versione e delle precedenti.
 
 ### Perché il database da solo non basta

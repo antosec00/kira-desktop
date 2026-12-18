@@ -865,13 +865,17 @@ In both cases the copy is written next to the database, with the name
 it to a safe place outside the data folder and outside the checkout. Kira never
 deletes these copies you make.
 
-Before every update (from the window or with `kira update`), after the package
-has been downloaded and verified, Kira makes a copy of its own named
+Before every update from the window, after the package has been downloaded and
+verified (or the sources checked), Kira makes a copy of its own named
 `kira-backup-update-<identifier>.sqlite3` and keeps only the last three: a
 failed download makes no copy and removes none of the old ones. If you retry
 the same update (for example because the service had work in progress), the
 new copy takes the place of the previous try's, so the copies of the earlier
-updates stay. Once the new version has started, it removes from `updates/` in the
+updates stay. `kira update` makes this copy too, but only when Kira's service
+is running: with the service stopped it updates without it. In any case, if the
+new version changes the structure of the database, at its first start Kira
+first makes a copy next to the database
+(`kira.sqlite3.pre-v<N>-<identifier>.bak`). Once the new version has started, it removes from `updates/` in the
 data folder the downloaded packages of that version and of the earlier ones.
 
 ### Why the database alone is not enough

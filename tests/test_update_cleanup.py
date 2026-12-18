@@ -152,6 +152,28 @@ def test_a_manual_backup_is_never_counted(tmp_path):
         store.close()
 
 
+def test_the_words_follow_the_order_and_say_when_kira_update_makes_the_copy():
+    """Seconda revisione, minore 6: the download comes first; «kira update» needs the service."""
+    import json
+
+    root = Path(__file__).resolve().parents[1]
+    dialog = (root / "src" / "kira" / "ui" / "qml" / "UpdateDialog.qml").read_text(encoding="utf-8")
+    english = json.loads((root / "src" / "kira" / "ui" / "translations" / "en" / "updates.json")
+                         .read_text(encoding="utf-8"))
+    assert "Kira fa prima un backup" not in dialog
+    sentence = ("Prima di aggiornare, Kira fa un backup coerente del database e aggiorna solo quando il servizio "
+                "non ha lavoro in corso. Progetti, chat e impostazioni restano dove sono.")
+    assert sentence in dialog
+    assert english[sentence].startswith("Before updating, Kira makes a consistent database backup")
+    italian = " ".join((root / "docs" / "it" / "INSTALLAZIONE.md").read_text(encoding="utf-8").split())
+    guide = " ".join((root / "docs" / "en" / "INSTALLATION.md").read_text(encoding="utf-8").split())
+    assert "(dalla finestra o con `kira update`)" not in italian
+    assert "(from the window or with `kira update`)" not in guide
+    assert "Anche `kira update` fa questa copia, ma solo se il servizio di Kira è acceso" in italian
+    assert "`kira update` makes this copy too, but only when Kira's service is running" in guide
+    assert "(o controllato i sorgenti)" in italian and "(or the sources checked)" in guide
+
+
 @pytest.fixture
 def folder():
     # Short paths: the service socket has a length limit.

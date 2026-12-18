@@ -100,7 +100,7 @@ KiraPanel {
                 textFormat: Text.PlainText; wrapMode: Text.Wrap
                 color: appearance.colors.textSecondary; font: appearance.uiFont
                 lineHeight: 1.2
-                text: qsTr("Kira fa prima un backup coerente del database e aggiorna solo quando il servizio non ha lavoro in corso. Progetti, chat e impostazioni restano dove sono.")
+                text: qsTr("Prima di aggiornare, Kira fa un backup coerente del database e aggiorna solo quando il servizio non ha lavoro in corso. Progetti, chat e impostazioni restano dove sono.")
             }
 
             // What changes.
