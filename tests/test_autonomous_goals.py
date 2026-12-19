@@ -197,7 +197,8 @@ async def test_unlimited_goal_advances_three_real_cycles_without_repeating_file_
     assert all("Kira service notification (historical data, not a new user request)" in message["content"] for message in triggers)
 
 
-async def test_the_next_cycle_waits_until_the_previous_one_is_recorded(goal_env):
+@pytest.mark.parametrize("limit", [{}, {"max_cycles": 2}], ids=["unlimited", "last-allowed-cycle"])
+async def test_the_next_cycle_waits_until_the_previous_one_is_recorded(goal_env, limit):
     """A run ends (terminal state, reservation released) before the goal records its cycle:
     the run's finalization still awaits other after-run steps. The scheduler wakes every
     second, so with slow after-run steps it admitted the next cycle with the previous
@@ -227,9 +228,11 @@ async def test_the_next_cycle_waits_until_the_previous_one_is_recorded(goal_env)
         return {"state": "completed", "outcome": {"synthetic": True}}
 
     factory.handler = cycle
-    await start_goal(goal_env)
+    await start_goal(goal_env, **limit)
     state = await terminal(goal_env)
     assert overlaps == []
+    if limit:
+        assert state["max_cycles"] == limit["max_cycles"]
     assert state["status"] == "completed" and state["cycle_count"] == 2, state.get("error")
     assert len(factory.contexts) == 2
 
