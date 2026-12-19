@@ -1,14 +1,22 @@
-## Novità in Kira Desktop 0.48.0
+## Novità in Kira Desktop 0.49.0
 
-- **Installare Kira con un solo comando**, su Ubuntu 24.04 e 26.04 (anche in WSL2) e su Windows 10 e 11: `curl -fsSL https://kiradesktop.com/install.sh | sh` oppure, in PowerShell, `irm https://kiradesktop.com/install.ps1 | iex`. Se Kira non è installata chiede quale edizione vuoi, Kira Terminal o Kira Desktop (`--terminal`, `--desktop` e `--yes` evitano le domande; su Windows `-Terminal`, `-Desktop` e `-Yes`). Scarica i file di questa release, ne verifica l'impronta (su Ubuntu anche la firma di `SHA256SUMS`) e installa per il tuo utente su Windows, con `sudo apt` su Ubuntu dopo averti mostrato il comando. Con Kira già installata tiene la tua edizione e la aggiorna: in un terminale passa a `kira update`, senza terminale, con `--yes`/`-Yes` o da root (anche `curl … | sudo sh`) la aggiorna lui, con le stesse verifiche. Un Ctrl+C mentre `apt` lavora non lo ferma a metà. Gli script `install.sh` e `install.ps1` sono file della release, firmati con gli altri in `SHA256SUMS`: puoi leggerli prima di eseguirli. Non inviano dati.
-- **`kira stop-service --update`** ferma il servizio come `kira update`: rifiuta finché Kira Desktop è aperta. Lo usa il comando di installazione prima di sostituire Kira.
+- **Dettatura locale su Linux.** Kira trascrive nella lingua dell’interfaccia e non invia l’audio a servizi esterni. Se manca un registratore o un motore compatibile, Kira indica cosa installare. Per whisper.cpp, imposta `KIRA_WHISPER_MODEL` sul file del modello. Per dettare in italiano serve un modello multilingue.
+- **Canvas.** Le anteprime interattive usano Chromium con la sandbox attiva. Se il sistema non lo consente, Kira mostra un’anteprima statica e spiega il motivo.
+- **Obiettivi autonomi.** Ogni ciclo attende il salvataggio dei progressi del precedente. Se l’obiettivo viene raggiunto nell’ultimo ciclo consentito, Kira lo segna come completato.
+- **Aggiornamenti.** Kira verifica il pacchetto scaricato prima di creare il backup. Conserva gli ultimi tre backup automatici e lascia intatte le copie manuali. Un nuovo tentativo dello stesso aggiornamento sostituisce solo la copia di quel tentativo. Kira elimina i vecchi pacchetti di installazione che non servono più.
+- **Diagnostica.** I rapporti oscurano anche i token con prefissi riconosciuti e i nomi utente e computer nei prompt del terminale.
+- **Modelli.** Nei menu e nelle impostazioni trovi «Kira Local (anteprima)» e «OpenRouter con chiave propria».
 
 ---
 
-## What's New in Kira Desktop 0.48.0
+## What's New in Kira Desktop 0.49.0
 
-- **Install Kira with one command**, on Ubuntu 24.04 and 26.04 (also in WSL2) and on Windows 10 and 11: `curl -fsSL https://kiradesktop.com/install.sh | sh` or, in PowerShell, `irm https://kiradesktop.com/install.ps1 | iex`. When Kira is not installed it asks which edition you want, Kira Terminal or Kira Desktop (`--terminal`, `--desktop` and `--yes` skip the questions; on Windows `-Terminal`, `-Desktop` and `-Yes`). It downloads this release's files, verifies their checksum (on Ubuntu also the signature of `SHA256SUMS`) and installs for your user on Windows, with `sudo apt` on Ubuntu after showing you the command. With Kira already installed it keeps your edition and updates it: in a terminal it passes to `kira update`, without a terminal, with `--yes`/`-Yes` or as root (also `curl … | sudo sh`) it updates it itself, with the same verification. A Ctrl+C while `apt` works does not stop it halfway. The `install.sh` and `install.ps1` scripts are release files, signed with the others in `SHA256SUMS`: you can read them before running them. They send no data.
-- **`kira stop-service --update`** stops the service as `kira update` does: refused while Kira Desktop is open. The installation command uses it before it replaces Kira.
+- **Local dictation on Linux.** Kira transcribes in the interface language and never sends audio to external services. If a recorder or compatible engine is missing, Kira tells you what to install. For whisper.cpp, set `KIRA_WHISPER_MODEL` to the model file. Italian dictation requires a multilingual model.
+- **Canvas.** Interactive previews run in sandboxed Chromium. If the system cannot run the sandbox, Kira shows a static preview and explains why.
+- **Autonomous goals.** Each cycle waits for the previous cycle’s progress to be saved. If a goal is reached on the last allowed cycle, Kira marks it as completed.
+- **Updates.** Kira verifies the downloaded package before creating a backup. It keeps the last three automatic backups and leaves manual backups untouched. Retrying an update replaces only the backup for that attempt. Kira also removes obsolete installer packages.
+- **Diagnostics.** Reports now redact tokens with recognized prefixes as well as user and computer names in shell prompts.
+- **Models.** Look for “Kira Local (preview)” and “OpenRouter with your own key” in menus and settings.
 
 ---
 
