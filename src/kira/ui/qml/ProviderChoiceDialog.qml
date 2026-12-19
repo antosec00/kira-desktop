@@ -173,13 +173,16 @@ Dialog {
                                 anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
                                 anchors.margins: 17; spacing: 10
                                 RowLayout {
+                                    id: headingRow
                                     spacing: 8; Layout.fillWidth: true
                                     Text {
                                         text: card.modelData.name; textFormat: Text.PlainText; color: appearance.colors.textStrong
                                         font.family: appearance.uiFont.family; font.bold: true; font.pixelSize: appearance.uiFont.pixelSize + 3
-                                        elide: Text.ElideRight; Layout.maximumWidth: card.width - 140
+                                        wrapMode: Text.Wrap
+                                        Layout.maximumWidth: Math.max(0, cardColumn.width - (badge.visible ? badge.implicitWidth + headingRow.spacing : 0))
                                     }
                                     Rectangle {
+                                        id: badge
                                         visible: card.modelData.badge.length > 0
                                         radius: height / 2; implicitHeight: badgeText.implicitHeight + 4; implicitWidth: badgeText.implicitWidth + 16
                                         color: card.modelData.id === "kira_cloud" ? appearance.colors.accentSoft : "transparent"

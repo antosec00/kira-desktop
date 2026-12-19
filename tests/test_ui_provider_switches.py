@@ -12,6 +12,7 @@ from kira.domain.paths import Paths
 from kira.domain.providers import PROVIDER_SWITCHES, PROVIDERS
 from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
+from kira.ui.provider_choice import Machine
 
 ALL_OFF = {flag: False for flag in PROVIDER_SWITCHES.values()}
 pytestmark = pytest.mark.fresh_profile
@@ -234,6 +235,36 @@ def window(workspace):
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
+def items(item):
+    yield item
+    for child in item.childItems():
+        yield from items(child)
+
+
+@pytest.mark.parametrize("language", ["it", "en"])
+def test_recommended_names_fit_with_and_without_a_badge(window, qtbot, monkeypatch, language):
+    instance, _, root = window
+    instance._preferences["language"] = language
+    instance.preferencesChanged.emit()
+    monkeypatch.setattr(instance.providerChoice, "_probe", lambda: Machine(ollama_installed=True))
+    instance._connected_value = True
+    instance._receive_settings({"settings": {**ALL_OFF, "provider_setup": "new"}})
+    dialog = find(root, "providerChoiceDialog")
+    qtbot.waitUntil(lambda: dialog.property("opened") and bool(instance.providerChoice.recommended))
+    for width in (1380, 892, 880):
+        root.resize(width, 760)
+        QTest.qWait(100)
+        cards = {item.objectName(): item for item in items(dialog.property("contentItem"))}
+        for provider in ("openai_chatgpt", "kira_cloud", "ollama"):
+            card = cards["recommended_" + provider]
+            name = instance._backend_label_for(provider)
+            label = next(item for item in items(card) if item.property("text") == name)
+            assert not label.property("truncated"), (name, width)
+            assert label.property("contentWidth") <= label.width() + 1
+            assert label.property("contentHeight") <= label.height() + 1
+            assert label.mapToItem(card, label.width(), label.height()).x() <= card.width()
+
+
 def test_the_choice_opens_by_itself_only_on_a_new_profile(window, qtbot, qtlog):
     instance, requests, root = window
     dialog = find(root, "providerChoiceDialog")
@@ -288,11 +319,6 @@ def test_the_choice_works_from_the_keyboard_and_names_its_controls(window, qtbot
     QTest.qWait(50)
     # Nothing is on: focus starts on «Salta per ora», never on a disabled «Inizia».
     assert find(root, "providerChoiceSkip").property("activeFocus") is True
-    def items(item):
-        yield item
-        for child in item.childItems():
-            yield from items(child)
-
     cloud = next(item for item in items(dialog.property("contentItem"))
                  if item.objectName() == "recommendedToggle_kira_cloud")
     # Tab reaches the cards: walk until Kira Cloud's «Accendi» has the focus, then Enter.
