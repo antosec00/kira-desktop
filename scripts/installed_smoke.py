@@ -639,7 +639,7 @@ def main():
         assert [row["text"] for row in rows] == [
             "Kira Cloud", "Ollama", "Codex", "OpenAI diretto · ChatGPT", "DeepSeek Account",
             "DeepSeek Web · sperimentale", "Claude Code · uso personale",
-            "Google Cloud · Vertex AI", "OpenRouter"]
+            "Google Cloud · Vertex AI", "OpenRouter con chiave propria"], [row["text"] for row in rows]
 
         assert {row["highlighted"] for row in rows} == {False, True}
         for row in rows:
