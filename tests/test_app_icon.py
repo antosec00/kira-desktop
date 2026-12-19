@@ -64,6 +64,17 @@ def test_the_windows_icon_is_rendered_from_the_picture_the_same_way_every_time(t
     assert (tmp_path / "kira.ico").read_bytes() == first
 
 
+def test_translucent_channels_round_half_up_without_changing_the_source():
+    image = QImage(4, 1, QImage.Format.Format_ARGB32_Premultiplied)
+    original = [0xFC002A00, 0xEE153100, 0x00000000, 0xFF123456]
+    for x, pixel in enumerate(original):
+        image.setPixel(x, 0, pixel)
+    straight = kira_icon._straight_argb(image)
+    assert straight.format() == QImage.Format.Format_ARGB32
+    assert [straight.pixel(x, 0) for x in range(4)] == [0xFC002B00, 0xEE173500, 0x00000000, 0xFF123456]
+    assert [image.pixel(x, 0) for x in range(4)] == original
+
+
 def test_small_frames_are_sharpened_and_large_ones_are_only_scaled():
     picture = kira_icon.load_icon(PICTURE)
     for size in (16, 48, 96):

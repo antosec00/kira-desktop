@@ -55,7 +55,7 @@ REVIEWED_BINARY = {
     "packaging/windows/installer-header.bmp":
         "68e16cbaf04e52207e9b23f221a415b3bf2f3dbdfc3da226d05db1efd5e73146",
     "packaging/windows/kira.ico":
-        "09e3172858d8dda93b560aec31f92cd54991798baf8f2dad7f09fbf108abe296",
+        "46f26a06ac529b1a169a80d677f48a3322993743891e56618cda1e7b8a58363e",
     "packaging/icons/hicolor/16x16/apps/kira-desktop.png":
         "6c3ef88a98cd32c292711e453ef96016167a500cdeedafabbecfc4ad9e773556",
     "packaging/icons/hicolor/24x24/apps/kira-desktop.png":
@@ -63,13 +63,13 @@ REVIEWED_BINARY = {
     "packaging/icons/hicolor/32x32/apps/kira-desktop.png":
         "3da527691cfe27b6de2b19baca2995f9409bdb677a597aa6fb86cf6c0fd52ad1",
     "packaging/icons/hicolor/48x48/apps/kira-desktop.png":
-        "edceb503e135db62d6eb351ef688b01e12703329c2e3142b52165e1e8ddfd001",
+        "6ac13436c57fc9c6a5bf9028f52318b1f362fb95ab94a82f4da11d56cb54ceed",
     "packaging/icons/hicolor/64x64/apps/kira-desktop.png":
         "892eeea9f8f0ee649f2aea189e64d784eee302532ea53fafb247579c2b58def8",
     "packaging/icons/hicolor/128x128/apps/kira-desktop.png":
         "fa15b9b221bdae5f08fa98ece25294e4d60b1bb1e59c2761195d3e12521b1eb9",
     "packaging/icons/hicolor/256x256/apps/kira-desktop.png":
-        "31e8bc78d7885b209567d9e7d08b0b2114f6aeaf010760e4049c3a8a3cc999e5",
+        "2b3b3166f6fb8885275431918543ab8f27adb85e0cb607cce68eb7b7fc26883f",
     # Proof-of-work helper for the DeepSeek Web endpoint: the unmodified v1.0.0
     # release of AmanCode22/deepseek_pow_solver (MIT), a Rust-built module with no
     # imports (pure computation inside wasmtime). See docs/en/THIRD_PARTY_LICENSES.md.
@@ -77,6 +77,12 @@ REVIEWED_BINARY = {
         "fde55b7e43b00ce12ae8c08a272fc2e22a96c057e2f120fd7f4056506c10f144",
 }
 HISTORICAL_REVIEWED_BINARY = {
+    "packaging/icons/hicolor/48x48/apps/kira-desktop.png": {
+        "edceb503e135db62d6eb351ef688b01e12703329c2e3142b52165e1e8ddfd001",
+    },
+    "packaging/icons/hicolor/256x256/apps/kira-desktop.png": {
+        "31e8bc78d7885b209567d9e7d08b0b2114f6aeaf010760e4049c3a8a3cc999e5",
+    },
     "docs/images/chat-dark.png": {
         "04a33083480a04ac7df40d42c5d55a64f0ffc275d50a9500f28e5c6479247e23",
         "0d532259365ba6f5a4e94e2a2419548b31395b80017c4103bdc5dd4d58837c7e",
@@ -148,6 +154,7 @@ HISTORICAL_REVIEWED_BINARY = {
         "8dedefab64bc181eee74e738b5d7094185ede04367c5597e4b2cbfc4ef10bbeb",
     },
     "packaging/windows/kira.ico": {
+        "09e3172858d8dda93b560aec31f92cd54991798baf8f2dad7f09fbf108abe296",
         "356d7063b675911ffd79281764ad444c0c66a0e079d1b0357703fbf884b87ac5",
     },
 }

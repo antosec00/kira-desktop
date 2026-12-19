@@ -42,6 +42,29 @@ def shrink(image: QImage, size: int) -> QImage:
                           Qt.TransformationMode.SmoothTransformation)
 
 
+def _straight_argb(image: QImage) -> QImage:
+    """Undo premultiplication with integer half-up rounding, independent of CPU SIMD.
+
+    Qt can round the same translucent colour either way at an exact half.
+    Doing this before sharpening also keeps neighbouring pixels reproducible.
+    """
+    if image.format() != QImage.Format.Format_ARGB32_Premultiplied:
+        return image.convertToFormat(QImage.Format.Format_ARGB32)
+    result = image.copy()
+    with memoryview(result.bits()).cast("I") as pixels:
+        for i, pixel in enumerate(pixels):
+            alpha = pixel >> 24
+            if 0 < alpha < 255:
+                half = alpha // 2
+                red = (((pixel >> 16) & 255) * 255 + half) // alpha
+                green = (((pixel >> 8) & 255) * 255 + half) // alpha
+                blue = ((pixel & 255) * 255 + half) // alpha
+                pixels[i] = (alpha << 24) | (red << 16) | (green << 8) | blue
+    if not result.reinterpretAsFormat(QImage.Format.Format_ARGB32):
+        raise RuntimeError("Could not set the icon colour format")
+    return result
+
+
 def sharpen(image: QImage, amount: float) -> QImage:
     """A light 3x3 unsharp mask on the colours of the visible pixels; alpha is kept.
 
@@ -51,7 +74,7 @@ def sharpen(image: QImage, amount: float) -> QImage:
     """
     if amount <= 0:
         return image
-    source = image.convertToFormat(QImage.Format.Format_ARGB32)
+    source = _straight_argb(image)
     width, height, stride = source.width(), source.height(), source.bytesPerLine()
     data = bytes(source.constBits())[:stride * height]
     result = bytearray(data)
@@ -99,6 +122,8 @@ def icon_frame(image: QImage, size: int) -> QImage:
 
 
 def png_bytes(image: QImage) -> bytes:
+    if image.format() == QImage.Format.Format_ARGB32_Premultiplied:
+        image = _straight_argb(image)
     data = QByteArray()
     buffer = QBuffer(data)
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
