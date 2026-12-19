@@ -24,7 +24,8 @@ KiraPanel {
         KButton { objectName: "knowledgeClose"; text: qsTr("Chiudi"); onClicked: dialog.close() }
     }
     contentItem: ColumnLayout {
-        spacing: 8
+        // Leave room for results on short displays without shrinking text or controls.
+        spacing: height < 400 ? 4 : 8
         ReadText {
             objectName: "knowledgeIdentity"
             text: qsTr("Kira · assistente del progetto")

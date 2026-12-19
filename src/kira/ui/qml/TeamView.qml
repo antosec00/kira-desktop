@@ -146,8 +146,11 @@ Item {
         }
     }
     ColumnLayout {
-        anchors.fill: parent; anchors.margins: workspace.density === "compact" ? 14 : 22
-        spacing: 10
+        // Preserve the tab content and both continuation controls on short windows with large fonts.
+        readonly property bool shortView: page.height < 34 * appearance.uiFont.pixelSize
+        anchors.fill: parent
+        anchors.margins: shortView || workspace.density === "compact" ? 14 : 22
+        spacing: shortView ? 5 : 10
         RowLayout {
             Layout.fillWidth: true
             KComboBox {
