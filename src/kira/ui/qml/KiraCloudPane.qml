@@ -406,6 +406,14 @@ Rectangle {
                 }
             }
 
+            ReadText {
+                objectName: "kiraCloudStaleCatalog"
+                Layout.fillWidth: true
+                visible: workspace.cloudCatalogStale
+                text: qsTr("Impossibile aggiornare il catalogo. Sono visibili gli ultimi modelli disponibili.")
+                color: appearance.colors.warning
+            }
+
             Flow {
                 Layout.fillWidth: true
                 spacing: 8
@@ -417,7 +425,7 @@ Rectangle {
                     text: kiraCloudAccount.busy ? qsTr("Aggiornamento…") : kiraCloudAccount.quotaActive ? qsTr("Aggiorna i dati") : qsTr("Aggiorna credito")
                     onClicked: {
                         kiraCloudAccount.refresh()
-                        workspace.refreshModels()
+                        workspace.refreshModels("kira_cloud")
                         accountUsage.refresh()
                     }
                 }

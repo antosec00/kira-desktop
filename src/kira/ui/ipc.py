@@ -15,7 +15,8 @@ from kira.ui.service_errors import service_error_text
 
 from kira import __version__
 from kira.domain import ipc
-from kira.domain.contracts import IPC_VERSION, MAX_FRAME_BYTES
+from kira.domain.catalog_pages import CatalogPages
+from kira.domain.contracts import IPC_VERSION, MAX_FRAME_BYTES, KiraError
 
 Json = dict[str, Any]
 Callback = Callable[[Json], None]
@@ -193,7 +194,26 @@ class LocalClient(QObject):
             else:
                 self.problem.emit(error["message"])
             return False
-        self._pending[request_id] = (callback, failed)
+        if method == "backend.discover" and params.get("backend") == "kira_cloud" and "cursor" not in params:
+            pages = CatalogPages()
+
+            def received(page: Json) -> None:
+                try:
+                    cursor = pages.append(page)
+                except KiraError as exc:
+                    if failed:
+                        failed({"code": exc.code, "message": str(exc)})
+                    else:
+                        self.problem.emit(str(exc))
+                    return
+                if cursor is None:
+                    callback(page)
+                else:
+                    self.request(method, {"backend": "kira_cloud", "cursor": cursor}, received, failed)
+
+            self._pending[request_id] = (received, failed)
+        else:
+            self._pending[request_id] = (callback, failed)
         self.socket.write(payload)
         return True
 

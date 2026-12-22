@@ -93,6 +93,18 @@ FEATURED_MODEL_IDS: tuple[str, ...] = (
     "openrouter/free",
     "nvidia/nemotron-3.5-lightning:free",
     "nvidia/nemotron-3.5-super-vl:free",
+    "anthropic/claude-opus-5.6",
+    "anthropic/claude-sonnet-5.6",
+    "google/gemini-helium",
+    "openai/gpt-6.3-astra",
+    "deepseek/deepseek-v4.1-flash-1214",
+    "mistralai/mistral-5-flash",
+    "mistralai/mistral-5-nano",
+    "minimax/minimax-m4",
+    "meta/muse-glimmer-1.5",
+    "meta/muse-ember-1.1",
+    "prime-intellect/intellect-4",
+    "subquadratic/subq-savant-1.5",
     "anthropic/claude-opus-5.5",
     "anthropic/claude-sonnet-5.5",
     "anthropic/claude-haiku-5.5",
@@ -111,7 +123,7 @@ FEATURED_MODEL_IDS: tuple[str, ...] = (
 )
 
 # Offline fallback when the live catalog cannot be read. Prices, limits and reasoning levels
-# copied from https://openrouter.ai/api/v1/models on 2026-12-04.
+# from https://openrouter.ai/api/v1/models (base rates, last additions 2026-12-22).
 BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
     {
         "id": "openrouter/auto",
@@ -150,6 +162,126 @@ BUILTIN_MODEL_CATALOG: tuple[Json, ...] = (
         "supported_parameters": ["tools", "tool_choice", "reasoning", "temperature", "max_tokens"],
         "pricing": {"prompt": "0", "completion": "0"},
         "reasoning": {"mandatory": False},
+    },
+    {
+        "id": "anthropic/claude-opus-5.6",
+        "name": "Anthropic: Claude Opus 5.6",
+        "context_length": 1_000_000,
+        "top_provider": {"context_length": 1000000, "max_completion_tokens": 128000},
+        "architecture": {"input_modalities": ["text", "image"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "max_tokens"],
+        "pricing": {"prompt": "0.000004", "completion": "0.00002", "input_cache_read": "0.0000002", "input_cache_write": "0.000005"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["max", "xhigh", "high", "medium", "low"], "default_effort": "medium"},
+    },
+    {
+        "id": "anthropic/claude-sonnet-5.6",
+        "name": "Anthropic: Claude Sonnet 5.6",
+        "context_length": 1_000_000,
+        "top_provider": {"context_length": 1000000, "max_completion_tokens": 128000},
+        "architecture": {"input_modalities": ["text", "image"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "max_tokens"],
+        "pricing": {"prompt": "0.000002", "completion": "0.00001", "input_cache_read": "0.0000001", "input_cache_write": "0.0000025"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["max", "xhigh", "high", "medium", "low"], "default_effort": "medium"},
+    },
+    {
+        "id": "google/gemini-helium",
+        "name": "Google: Gemini Helium",
+        "context_length": 1_048_576,
+        "top_provider": {"context_length": 1048576, "max_completion_tokens": 65536},
+        "architecture": {"input_modalities": ["image", "text"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
+        "pricing": {"prompt": "0.0000015", "completion": "0.0000075", "input_cache_read": "0.000000075"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["xhigh", "high", "medium", "low", "minimal"], "default_effort": "medium"},
+    },
+    {
+        "id": "openai/gpt-6.3-astra",
+        "name": "OpenAI: GPT-6.3 Astra",
+        "context_length": 1_050_000,
+        "top_provider": {"context_length": 1050000, "max_completion_tokens": 128000},
+        "architecture": {"input_modalities": ["image", "text"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "max_tokens"],
+        "pricing": {"prompt": "0.000008", "completion": "0.00004", "input_cache_read": "0.0000004", "input_cache_write": "0.00001"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["max", "xhigh", "high", "medium", "low"], "default_effort": "medium"},
+    },
+    {
+        "id": "deepseek/deepseek-v4.1-flash-1214",
+        "name": "DeepSeek: DeepSeek V4.1 Flash 1214",
+        "context_length": 1_048_576,
+        "top_provider": {"context_length": 1048576, "max_completion_tokens": 943718},
+        "architecture": {"input_modalities": ["text", "image"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
+        "pricing": {"prompt": "0.000000034", "completion": "0.00000046", "input_cache_read": "0.000000009"},
+        "reasoning": {"mandatory": False, "supported_efforts": ["max", "high", "low", "none"], "default_effort": "high"},
+    },
+    {
+        "id": "mistralai/mistral-5-flash",
+        "name": "Mistral: Mistral 5 Flash",
+        "context_length": 1_048_576,
+        "top_provider": {"context_length": 1048576, "max_completion_tokens": 262144},
+        "architecture": {"input_modalities": ["text", "image"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "max_tokens"],
+        "pricing": {"prompt": "0.000000084", "completion": "0.00000024", "input_cache_read": "0.00000001"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["max", "high", "low"], "default_effort": "high"},
+    },
+    {
+        "id": "mistralai/mistral-5-nano",
+        "name": "Mistral: Mistral 5 Nano",
+        "context_length": 1_048_576,
+        "top_provider": {"context_length": 1048576, "max_completion_tokens": 262144},
+        "architecture": {"input_modalities": ["text", "image"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "max_tokens"],
+        "pricing": {"prompt": "0.000000042", "completion": "0.00000012", "input_cache_read": "0.000000005"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["max", "high", "low"], "default_effort": "high"},
+    },
+    {
+        "id": "minimax/minimax-m4",
+        "name": "MiniMax: MiniMax M4",
+        "context_length": 1_048_576,
+        "top_provider": {"context_length": 1048576, "max_completion_tokens": 943718},
+        "architecture": {"input_modalities": ["text", "image"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
+        "pricing": {"prompt": "0.0000008", "completion": "0.0000031", "input_cache_read": "0.00000005"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["max", "xhigh", "high", "medium", "low"], "default_effort": "max"},
+    },
+    {
+        "id": "meta/muse-glimmer-1.5",
+        "name": "Meta: Muse Glimmer 1.5",
+        "context_length": 1_048_576,
+        "top_provider": {"context_length": 1048576, "max_completion_tokens": 943718},
+        "architecture": {"input_modalities": ["text", "image"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
+        "pricing": {"prompt": "0.0000003", "completion": "0.0000012", "input_cache_read": "0.00000004"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["xhigh", "high", "medium", "low"], "default_effort": "medium"},
+    },
+    {
+        "id": "meta/muse-ember-1.1",
+        "name": "Meta: Muse Ember 1.1",
+        "context_length": 1_048_576,
+        "top_provider": {"context_length": 1048576, "max_completion_tokens": 943718},
+        "architecture": {"input_modalities": ["text", "image"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
+        "pricing": {"prompt": "0.00000007", "completion": "0.00000035", "input_cache_read": "0.000000002"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["max", "xhigh", "high", "medium", "low", "minimal"], "default_effort": "max"},
+    },
+    {
+        "id": "prime-intellect/intellect-4",
+        "name": "Prime Intellect: INTELLECT-4",
+        "context_length": 1_048_576,
+        "top_provider": {"context_length": 1048576, "max_completion_tokens": 131072},
+        "architecture": {"input_modalities": ["text"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "temperature", "max_tokens"],
+        "pricing": {"prompt": "0.0000001", "completion": "0.0000004", "input_cache_read": "0.00000001"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["max", "high", "low"], "default_effort": "max"},
+    },
+    {
+        "id": "subquadratic/subq-savant-1.5",
+        "name": "Subquadratic: SubQ Savant 1.5",
+        "context_length": 4_194_304,
+        "top_provider": {"context_length": 4194304, "max_completion_tokens": 32768},
+        "architecture": {"input_modalities": ["text", "image"]},
+        "supported_parameters": ["tools", "tool_choice", "reasoning", "reasoning_effort", "max_tokens"],
+        "pricing": {"prompt": "0.00000005", "completion": "0.00000025", "input_cache_read": "0.000000005"},
+        "reasoning": {"mandatory": True, "supported_efforts": ["max", "xhigh", "high", "medium", "low", "minimal"], "default_effort": "high"},
     },
     {
         "id": "anthropic/claude-opus-5.5",
@@ -684,13 +816,13 @@ def _model_detail_from_row(row: Json, *, fallback: bool = False) -> Json:
     supported_params: set[str] = (
         {str(p) for p in supported_params_raw if isinstance(p, str)}
         if isinstance(supported_params_raw, list)
-        else {"tools", "tool_choice", "temperature", "max_tokens"}
+        else set()
     )
-    supports_tools = "tools" in supported_params or not supported_params_raw
+    supports_tools = "tools" in supported_params
     supports_reasoning = any(
         p in supported_params for p in ("reasoning", "reasoning_effort", "include_reasoning")
     )
-    supports_temperature = "temperature" in supported_params or not supported_params_raw
+    supports_temperature = "temperature" in supported_params
     raw_pricing = row.get("pricing")
     pricing: Json = raw_pricing if isinstance(raw_pricing, dict) else {}
     in_per_m = _parse_price_per_m(pricing.get("prompt"), 1.0)
@@ -817,6 +949,8 @@ class OpenRouterBackend(OllamaBackend):
         return "tools" in detail.get("capabilities", [])
 
     def _probe_outcome(self, provider: str, model: str, detail: Json) -> str:
+        if detail.get("catalog_fallback"):
+            return "not_run"
         return "passed" if "tools" in detail.get("capabilities", []) else "not_run"
 
     async def _show(self, model: str, *, refresh: bool = False) -> Json:
@@ -958,6 +1092,7 @@ class OpenRouterBackend(OllamaBackend):
                 detail = self._details[model_id]
                 caps = detail.get("capabilities", [])
                 has_tools = "tools" in caps
+                probe = self._probe_outcome(BACKEND, model_id, detail)
                 has_vision = "vision" in caps
                 has_reasoning = bool(detail.get("supports_reasoning"))
                 models.append(
@@ -971,8 +1106,8 @@ class OpenRouterBackend(OllamaBackend):
                             "reasoning": has_reasoning,
                         },
                         "tools_metadata": has_tools,
-                        "tools_verified": has_tools,
-                        "tool_probe": "passed" if has_tools else "not_run",
+                        "tools_verified": probe == "passed",
+                        "tool_probe": probe,
                         "context_window": detail.get("context_window"),
                         "max_output_tokens": detail.get("max_output_tokens"),
                         "supported_reasoning_efforts": list(detail.get("supported_reasoning_efforts", [])),

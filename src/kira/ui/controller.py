@@ -691,6 +691,7 @@ class Workspace(QObject):
         self._direct_catalogs: dict[str, Json] = {}
         self._catalog_pending: set[tuple[str, str]] = set()
         self._catalog_generation = 0
+        self._cloud_refresh_queued = False
         # Which providers are on is known once the service answers (settings.get); until then
         # none is ready and this name is only a placeholder that nothing is sent to.
         self._backend = KNOWN_BACKENDS[0]
@@ -1602,6 +1603,17 @@ class Workspace(QObject):
     @Slot(str)
     def setDraftText(self, text: str) -> None:
         key = (str(self._project.get("id", "")), self.sessionId)
+        self._set_draft_text(key, text)
+
+    def append_dictation(self, key: tuple[str, str], text: str) -> str:
+        """Append to the latest draft in the chat where recording began."""
+        existing = self._drafts.get(key, "")
+        separator = " " if existing and not existing[-1].isspace() else ""
+        combined = existing + separator + text
+        self._set_draft_text(key, combined)
+        return combined
+
+    def _set_draft_text(self, key: tuple[str, str], text: str) -> None:
         if not key[0] or self._drafts.get(key, "") == text:
             return
         if text:
@@ -2855,6 +2867,7 @@ class Workspace(QObject):
         self._session_cache.clear()
         self._subscribe_pending.clear()
         self._catalog_pending.clear()
+        self._cloud_refresh_queued = False
         self._catalog_generation += 1
         self._creating_session = False
         self._configuring_session = False
@@ -2962,6 +2975,7 @@ class Workspace(QObject):
             return
 
         def done(_result: Json) -> None:
+            self._ambient.discard_dictation_for(project_id)
             self._projects = [p for p in self._projects if p.get("id") != project_id]
             stale_drafts = [key for key in self._drafts if key[0] == project_id]
             stale_images = [key for key in self._draft_images if key[0] == project_id]
@@ -3548,6 +3562,9 @@ class Workspace(QObject):
         self.changed.emit()
 
         def done(_result: Json) -> None:
+            self._ambient.discard_dictation_for(str(project_id), session_id)
+            # A transcription may have finished while the deletion was in flight.
+            self._set_draft_text((str(project_id), session_id), "")
             if project_id != self._project.get("id"):
                 return
             self._sessions = [s for s in self._sessions if s.get("id") != session_id]
@@ -3905,6 +3922,18 @@ class Workspace(QObject):
         self._discover_backend(backend, self.direct_account_id() if backend == "openai_chatgpt" else "")
 
     @Slot(str)
+    def refreshModels(self, backend: str) -> None:
+        """Explicit refreshes bypass Kira Cloud's discovery cache."""
+        if backend == "kira_cloud":
+            self._discover_backend(backend, "", force=True)
+        else:
+            self.discover(backend)
+
+    @qt_property(bool, notify=changed)
+    def cloudCatalogStale(self) -> bool:
+        return (self._catalogs.get("kira_cloud") or {}).get("catalog_stale") is True
+
+    @Slot(str)
     def discoverForTeam(self, backend: str) -> None:
         self._discover_backend(backend, self.directAccount.activeAccountId if backend == "openai_chatgpt" else "")
 
@@ -3929,9 +3958,11 @@ class Workspace(QObject):
             return catalog
         return {**catalog, "error": text, "error_translated": True}
 
-    def _discover_backend(self, backend: str, account_id: str) -> None:
+    def _discover_backend(self, backend: str, account_id: str, *, force: bool = False) -> None:
         key = (backend, account_id)
         if key in self._catalog_pending:
+            if backend == "kira_cloud" and force:
+                self._cloud_refresh_queued = True
             return
         self._catalog_pending.add(key)
         generation = self._catalog_generation
@@ -3940,6 +3971,11 @@ class Workspace(QObject):
             if generation != self._catalog_generation:
                 return
             self._catalog_pending.discard(key)
+            if backend == "kira_cloud" and self._cloud_refresh_queued:
+                self._cloud_refresh_queued = False
+                if not force:
+                    self._discover_backend(backend, account_id, force=True)
+                    return
             catalog = self._translated_catalog(backend, catalog)
             if backend == "claude_code" and catalog.get("error_code") == "CLAUDE_CODE_MISSING":
                 # The optional extra is not part of the packages or the Windows installer.
@@ -3972,12 +4008,14 @@ class Workspace(QObject):
             received({"available": False, "models": [], "error_code": error.get("code", "REQUEST_FAILED"),
                       "error": error.get("message", tr("Errore"))})
 
-        params = {"backend": backend}
+        params: Json = {"backend": backend}
         if backend == "openai_chatgpt" and account_id:
             params["account_id"] = account_id
         if backend == "kira_cloud":
             # Catalog texts and the default voice follow the interface language.
             params["language"] = current_language()
+            if force:
+                params["force"] = True
         self.client.request("backend.discover", params, received, failed)
 
     @Slot()

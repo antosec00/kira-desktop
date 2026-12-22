@@ -509,7 +509,13 @@ then log out and back in. Models with `.en` in their name and the distil
 models (for example `ggml-distil-large-v3.bin`) understand only English: Kira
 uses them only with the English interface. If something is missing, or if Kira
 cannot read the model, **Dictation unavailable** takes the microphone's place,
-with what to do when you hover over it. While work is in progress **Queue** appears, which adds a
+with what to do when you hover over it.
+
+If you switch chats or projects while recording or transcribing, Kira saves
+the text in the original chat’s draft and skips automatic sending for that
+dictation. Deleting the chat or project cancels the dictation.
+
+While work is in progress **Queue** appears, which adds a
 separate request, and **Send** becomes **Send guidance**.
 
 Some chips appear next to the model only when they need attention:
@@ -564,6 +570,10 @@ always stays listed, even when the filters would hide it. On the
 **Models** page the cards are grouped by maker, or shown as a single ranking
 when you choose an order by price or capability. The aids do not appear for
 short lists.
+
+The page shows up to 40 cards at a time. Select **Show more models** to
+display the next group. Search and filters apply to the entire available
+catalog, including cards you haven't opened yet.
 
 ![The Provider, model and reasoning window open above the composer](../images/model-popover-en.png)
 

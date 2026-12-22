@@ -47,6 +47,8 @@ class AmbientController(QObject):
         self._recording = False
         self._transcribing = False
         self._record_target = "composer"
+        self._record_origin: tuple[str, str] | None = None
+        self._record_generation = 0
         self._record_proc: subprocess.Popen[bytes] | None = None
         self._record_path: Path | None = None
         self._record_started_at = 0.0
@@ -360,6 +362,8 @@ class AmbientController(QObject):
             self.changed.emit()
             return
         self._record_path = wav_path
+        self._record_origin = self._draft_key()
+        self._record_generation = self.workspace._chat_generation
         self._recording = True
         self._record_started_at = time.monotonic()
         self._record_elapsed_sec = 0
@@ -415,24 +419,39 @@ class AmbientController(QObject):
                 self._voice_error = tr("Nessun parlato rilevato nella registrazione.")
                 self.changed.emit()
                 return
-            self._apply_transcribed_text(target, text)
+            origin = self._record_origin
+            if origin is None:
+                self._voice_error = tr("Dettatura annullata perché la chat o il progetto è stato eliminato.")
+            elif origin != self._draft_key():
+                self.workspace.append_dictation(origin, text)
+                self._voice_error = tr("Dettatura salvata nella bozza della chat di partenza.")
+            else:
+                self._apply_transcribed_text(target, text, allow_send=self._record_generation == self.workspace._chat_generation)
             self.changed.emit()
 
         self.workspace._background(work_func, _done)
 
-    def _apply_transcribed_text(self, target: str, text: str) -> None:
+    def _draft_key(self) -> tuple[str, str]:
+        return str(self.workspace.project.get("id", "")), self.workspace.sessionId
+
+    def discard_dictation_for(self, project: str, session: str | None = None) -> None:
+        origin = self._record_origin
+        if origin and origin[0] == project and (session is None or session == origin[1]):
+            self._record_origin = None
+
+    def _apply_transcribed_text(self, target: str, text: str, *, allow_send: bool = True) -> None:
         clean = text.strip()
         if not clean:
             return
-        self.dictationTextReady.emit(target, clean)
-        if target == "composer":
-            existing = (self.workspace.draftText or "").strip()
-            combined = f"{existing} {clean}".strip() if existing else clean
-            self.workspace.setDraftText(combined)
-            if self._auto_send_voice and self.workspace.workbench.canSubmit:
+        if target == "composer" or not allow_send:
+            combined = self.workspace.append_dictation(self._draft_key(), clean)
+            self.dictationTextReady.emit("composer", clean)
+            if allow_send and self._auto_send_voice and self.workspace.workbench.canSubmit:
                 self.workspace.workbench.submit(combined)
-        elif target == "spotlight" and self._auto_send_voice:
-            self.submitSpotlight(clean)
+        elif target == "spotlight":
+            self.dictationTextReady.emit(target, clean)
+            if self._auto_send_voice:
+                self.submitSpotlight(clean)
 
     def close(self) -> None:
         self._record_timer.stop()

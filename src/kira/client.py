@@ -14,6 +14,7 @@ from typing import Any
 
 from kira import __version__
 from kira.domain import ipc
+from kira.domain.catalog_pages import CatalogPages
 from kira.domain.contracts import IPC_VERSION, MAX_FRAME_BYTES, KiraError
 from kira.domain.edition import EDITION_FILE, SYSTEMD_UNIT, installation, read_edition_file
 from kira.domain.paths import Paths
@@ -141,6 +142,18 @@ class Client:
                 self.writer.close()
 
     async def request(self, method: str, params: dict | None = None, timeout: float = 45) -> Any:
+        if method != "backend.discover" or not params or params.get("backend") != "kira_cloud" or "cursor" in params:
+            return await self._request_one(method, params, timeout)
+        pages = CatalogPages()
+        async with asyncio.timeout(timeout):
+            while True:
+                result = await self._request_one(method, params, timeout)
+                cursor = pages.append(result)
+                if cursor is None:
+                    return result
+                params = {"backend": "kira_cloud", "cursor": cursor}
+
+    async def _request_one(self, method: str, params: dict | None, timeout: float) -> Any:
         if self.writer is None or self.writer.is_closing():
             raise ConnectionError("Not connected to Kira service")
         request_id = str(uuid.uuid4())

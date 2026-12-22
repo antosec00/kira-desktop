@@ -1114,8 +1114,9 @@ how much you have used.
 The **Kira Cloud** panel (**Kira Cloud · Account and monthly quota**) shows
 the active plan, the **monthly quota** (how much you have used and the renewal
 date), **Kira Eco today** and the plan limits, that is how many requests you
-can have in progress at once and how many per minute. **Refresh** reads the
-account again; **Manage your plan in the Console** takes you to your account
+can have in progress at once and how many per minute. **Refresh** updates the
+account, usage and model catalog. If the catalog is unavailable, a warning
+tells you when Kira is showing cached models. **Manage your plan in the Console** takes you to your account
 page through a single-use link, without asking for your password again. The
 account card at the bottom of the sidebar shows plan and quota (for example
 **Kira Start · quota 37%**); a click on the card opens this panel.
@@ -1907,7 +1908,9 @@ The **OpenRouter** (`openrouter`) provider connects Kira to the unified
 [OpenRouter](https://openrouter.ai) API (`https://openrouter.ai/api/v1`),
 letting you run more than 450 models (Anthropic Claude, OpenAI GPT and o-series, Google
 Gemini, DeepSeek V4, Qwen, Meta Llama, Moonshot Kimi, Mistral, xAI Grok) with
-a single API key and all of Kira's native tools.
+a single API key. Kira lists up to 128 OpenRouter models, prioritizing your
+favorites. Tool support depends on the model. When the live catalog reports
+an empty parameter list, Kira offers chat only.
 
 ### Configuration and API key
 

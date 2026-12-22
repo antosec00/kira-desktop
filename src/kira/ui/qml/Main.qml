@@ -391,7 +391,7 @@ ApplicationWindow {
             prompt.forceActiveFocus()
         }
         function onDictationTextReady(target, text) {
-            if (target === "composer" && !ambient.autoSendVoice) {
+            if (target === "composer") {
                 prompt.text = workspace.draftText
                 prompt.cursorPosition = prompt.text.length
                 prompt.forceActiveFocus()
@@ -2979,7 +2979,7 @@ ApplicationWindow {
                                         RowLayout {
                                             Layout.fillWidth: true; spacing: 8
                                             Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Provider, modello e ragionamento"); color: appearance.colors.text; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                                            KButton { iconName: "refresh"; subtle: true; implicitWidth: 32; implicitHeight: 30; onClicked: workspace.discover(workspace.backend); Accessible.name: qsTr("Aggiorna modelli"); toolTipText: qsTr("Aggiorna modelli") }
+                                            KButton { iconName: "refresh"; subtle: true; implicitWidth: 32; implicitHeight: 30; onClicked: workspace.refreshModels(workspace.backend); Accessible.name: qsTr("Aggiorna modelli"); toolTipText: qsTr("Aggiorna modelli") }
                                             KButton { objectName: "modelPopoverClose"; iconName: "close"; subtle: true; implicitWidth: 32; implicitHeight: 30; onClicked: modelPopover.close(); Accessible.name: qsTr("Chiudi le opzioni del modello"); toolTipText: Accessible.name }
                                         }
                                         RowLayout {
@@ -3365,6 +3365,24 @@ ApplicationWindow {
                         readonly property var shownRows: !shownProviderEnabled ? [] : foreign ? (viewedCatalog.models || []) : workspace.models
                         readonly property var shownView: { workspace.modelView; return workspace.modelViewFor(shownRows) }
                         readonly property var shownSections: { workspace.modelView; return workspace.modelSections(shownRows) }
+                        // Filter the full catalog, but only create the cards the user has asked to see.
+                        readonly property int batchSize: 40
+                        property int cardLimit: batchSize
+                        readonly property string filterKey: JSON.stringify([shownBackend, shownView.query, shownView.kind,
+                            shownView.group, shownView.sort, shownView.zero_only])
+                        onFilterKeyChanged: cardLimit = batchSize
+                        readonly property int matchCount: shownSections.reduce((n, section) => n + section.models.length, 0)
+                        readonly property var cardSections: {
+                            if (matchCount <= cardLimit) return shownSections
+                            const result = []
+                            let remaining = cardLimit
+                            for (const section of shownSections) {
+                                if (remaining <= 0) break
+                                result.push({id: section.id, total: section.models.length, models: section.models.slice(0, remaining)})
+                                remaining -= section.models.length
+                            }
+                            return result
+                        }
                         function providerEnabled(backend) {
                             const disabled = workspace.disabledBackends || []
                             return disabled.indexOf(backend) < 0
@@ -3394,7 +3412,7 @@ ApplicationWindow {
                                 Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Hub Provider e Modelli"); color: appearance.colors.text; font.pixelSize: appearance.uiFont.pixelSize + 11; font.weight: Font.DemiBold; font.letterSpacing: -0.2; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                                 Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; font.pixelSize: appearance.uiFont.pixelSize; textFormat: Text.PlainText; text: qsTr("Gestisci i provider locali e cloud integrati in Kira, abilita o disattiva ciascun servizio e scegli il modello attivo per chat, agenti e team."); color: appearance.colors.textSecondary; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                             }
-                            KButton { objectName: "modelsRefreshButton"; text: qsTr("Aggiorna"); iconName: "refresh"; enabled: modelsPage.shownProviderEnabled; onClicked: workspace.discover(modelsPage.shownBackend); toolTipText: qsTr("Aggiorna il catalogo del provider selezionato") }
+                            KButton { objectName: "modelsRefreshButton"; text: qsTr("Aggiorna"); iconName: "refresh"; enabled: modelsPage.shownProviderEnabled; onClicked: workspace.refreshModels(modelsPage.shownBackend); toolTipText: qsTr("Aggiorna il catalogo del provider selezionato") }
                         }
                         // Providers are a segmented row; the selected one carries the page.
                         Flow {
@@ -3488,7 +3506,7 @@ ApplicationWindow {
                             KButton { text: qsTr("Mostra tutti"); onClicked: workspace.resetModelView() }
                         }
                         Repeater {
-                          model: modelsPage.shownSections
+                          model: modelsPage.cardSections
                           delegate: ColumnLayout {
                             id: modelSection
                             required property var modelData
@@ -3500,7 +3518,7 @@ ApplicationWindow {
                                 visible: String(modelSection.modelData.id || "").length > 0
                                 font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic
                                 textFormat: Text.PlainText
-                                text: kformat.modelGroupLabel(modelSection.modelData.id) + "  ·  " + modelSection.modelData.models.length
+                                text: kformat.modelGroupLabel(modelSection.modelData.id) + "  ·  " + (modelSection.modelData.total || modelSection.modelData.models.length)
                                 color: appearance.colors.textSecondary
                                 font.pixelSize: appearance.uiFont.pixelSize + 1; font.weight: Font.DemiBold
                                 Layout.fillWidth: true; elide: Text.ElideRight
@@ -3538,7 +3556,7 @@ ApplicationWindow {
                                         }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelMaker_" + modelCard.modelData.id; text: modelsPage.shownView.sort !== "recommended" && modelCard.modelData.group !== "__quick__" ? kformat.modelGroupLabel(modelCard.modelData.group) : ""; visible: text.length > 0; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); Layout.fillWidth: true; elide: Text.ElideRight }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelDescription_" + modelCard.modelData.id; text: String(modelCard.modelData.description || ""); visible: text.length > 0; color: appearance.colors.text; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }
-                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelCapability_" + modelCard.modelData.id; text: modelsPage.shownBackend === "claude_code" ? qsTr("Agente Claude Code · azioni native osservate da Kira") : modelsPage.shownBackend === "deepseek_web" ? qsTr("Strumenti mediati da Kira · protocollo sperimentale") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.audio_generation === true ? qsTr("Legge ad alta voce il testo del messaggio · nessuno strumento, nessuna cronologia inviata") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.image_generation === true ? (modelCard.modelData.capabilities.images === true ? qsTr("Crea e modifica immagini · descrivi l'immagine o allegane una da modificare") : qsTr("Crea immagini da una descrizione")) : modelCard.modelData.tools_verified ? qsTr("Strumenti verificati") : modelCard.modelData.tools_metadata ? qsTr("Supporto strumenti dichiarato · verifica al primo uso") : modelsPage.shownBackend === "codex" ? qsTr("Agente Codex · l'accesso va confermato con un turno reale") : ["kira_cloud", "openai_chatgpt", "deepseek_account", "google_cloud", "openrouter"].indexOf(modelsPage.shownBackend) >= 0 ? qsTr("Strumenti gestiti da Kira · verifica al primo uso") : qsTr("Conversazione"); color: appearance.colors.textSecondary; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }
+                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelCapability_" + modelCard.modelData.id; text: modelsPage.shownBackend === "claude_code" ? qsTr("Agente Claude Code · azioni native osservate da Kira") : modelsPage.shownBackend === "deepseek_web" ? qsTr("Strumenti mediati da Kira · protocollo sperimentale") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.audio_generation === true ? qsTr("Legge ad alta voce il testo del messaggio · nessuno strumento, nessuna cronologia inviata") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.image_generation === true ? (modelCard.modelData.capabilities.images === true ? qsTr("Crea e modifica immagini · descrivi l'immagine o allegane una da modificare") : qsTr("Crea immagini da una descrizione")) : modelCard.modelData.tools_verified ? qsTr("Strumenti verificati") : modelCard.modelData.tools_metadata ? qsTr("Supporto strumenti dichiarato · verifica al primo uso") : modelsPage.shownBackend === "codex" ? qsTr("Agente Codex · l'accesso va confermato con un turno reale") : (["kira_cloud", "openai_chatgpt", "deepseek_account", "google_cloud"].indexOf(modelsPage.shownBackend) >= 0 || (modelsPage.shownBackend === "openrouter" && modelCard.modelData.capabilities && modelCard.modelData.capabilities.tools === true)) ? qsTr("Strumenti gestiti da Kira · verifica al primo uso") : qsTr("Conversazione"); color: appearance.colors.textSecondary; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelSize_" + modelCard.modelData.id; visible: !!modelCard.modelData.size_bytes || modelsPage.shownBackend === "ollama"; text: modelCard.modelData.size_bytes ? qsTr("Dimensione modello: %1 GiB").arg(Number(modelCard.modelData.size_bytes / 1073741824).toLocaleString(Qt.locale(localization.language), "f", 2)) : qsTr("Dimensione / VRAM: consulta i dati disponibili sotto"); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true; wrapMode: Text.Wrap }
                                         // Kira Cloud's quota: how much of it the model uses, in place of its price.
                                         ColumnLayout {
@@ -3590,6 +3608,13 @@ ApplicationWindow {
                             }
                         }
                           }
+                        }
+                        KButton {
+                            objectName: "showMoreModels"
+                            Layout.alignment: Qt.AlignHCenter
+                            visible: modelsPage.matchCount > modelsPage.cardLimit
+                            text: qsTr("Mostra altri modelli (%1 di %2)").arg(modelsPage.cardLimit).arg(modelsPage.matchCount)
+                            onClicked: modelsPage.cardLimit += modelsPage.batchSize
                         }
                         // Raw provider data stay available, folded by default.
                         Rectangle {

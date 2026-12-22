@@ -1388,9 +1388,11 @@ class Service:
                 allowed |= {"model", "num_ctx"}  # Kira Tune: which model, which context
             if params.get("backend") == KIRA_CLOUD_BACKEND:
                 # The interface language (catalog texts, default voice) and the voice estimate.
-                allowed |= {"language"} if method == "backend.discover" else (
+                allowed |= {"language", "force", "cursor"} if method == "backend.discover" else (
                     {"model", "text", "voice"} if method == "backend.account" else set())
             fields(params, allowed)
+            if "force" in params and not isinstance(params["force"], bool):
+                raise KiraError("INVALID_ARGUMENT", "force must be a boolean")
             name = string(params, "backend", maximum=32)
             if name not in PROVIDER_SETTINGS:
                 raise KiraError("INVALID_ARGUMENT", "Unsupported backend operation")
@@ -1480,6 +1482,10 @@ class Service:
                     if provider is None:
                         provider = self._backend(name)
                         self._control_backends[name] = provider
+                    if isinstance(provider, KiraCloudBackend):
+                        cursor = string(params, "cursor", maximum=64) if "cursor" in params else ""
+                        catalog = await provider.discover(force=params.get("force", False), cursor=cursor)
+                        return dict(self.redactor.clean(catalog))
                     return dict(self.redactor.clean(await provider.discover()))
                 action = "login" if method == "backend.login" else string(params, "action", maximum=30)
                 if action == "voice_estimate":

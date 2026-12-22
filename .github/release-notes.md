@@ -1,22 +1,18 @@
-## Novità in Kira Desktop 0.49.0
+## Novità in Kira Desktop 0.50.0
 
-- **Dettatura locale su Linux.** Kira trascrive nella lingua dell’interfaccia e non invia l’audio a servizi esterni. Se manca un registratore o un motore compatibile, Kira indica cosa installare. Per whisper.cpp, imposta `KIRA_WHISPER_MODEL` sul file del modello. Per dettare in italiano serve un modello multilingue.
-- **Canvas.** Le anteprime interattive usano Chromium con la sandbox attiva. Se il sistema non lo consente, Kira mostra un’anteprima statica e spiega il motivo.
-- **Obiettivi autonomi.** Ogni ciclo attende il salvataggio dei progressi del precedente. Se l’obiettivo viene raggiunto nell’ultimo ciclo consentito, Kira lo segna come completato.
-- **Aggiornamenti.** Kira verifica il pacchetto scaricato prima di creare il backup. Conserva gli ultimi tre backup automatici e lascia intatte le copie manuali. Un nuovo tentativo dello stesso aggiornamento sostituisce solo la copia di quel tentativo. Kira elimina i vecchi pacchetti di installazione che non servono più.
-- **Diagnostica.** I rapporti oscurano anche i token con prefissi riconosciuti e i nomi utente e computer nei prompt del terminale.
-- **Modelli.** Nei menu e nelle impostazioni trovi «Kira Local (anteprima)» e «OpenRouter con chiave propria».
+- **Dettatura su Linux.** Il testo trascritto appare subito nel campo di scrittura. Se cambi chat o progetto durante la dettatura, il testo resta nella bozza di partenza e Kira sospende l’invio automatico per quella registrazione. Se elimini la chat o il progetto, la dettatura viene annullata.
+- **Kira Cloud.** Il catalogo può superare le 128 voci. Il pulsante “Aggiorna i dati” richiede subito il catalogo aggiornato. Se il servizio non risponde e sono disponibili dati precedenti, Kira li mostra con un avviso.
+- **Pagina Modelli.** Le schede appaiono a gruppi di 40. Premi “Mostra altri modelli” per continuare oppure usa la ricerca e i filtri su tutto l’elenco.
+- **OpenRouter con chiave propria.** Tra i 12 modelli aggiunti in evidenza trovi Claude Opus e Sonnet 5.6, Gemini Helium e Mistral 5 Nano e Flash. I preferiti restano in cima. Quando il catalogo non dichiara il supporto degli strumenti, Kira evita di mostrarli come verificati.
 
 ---
 
-## What's New in Kira Desktop 0.49.0
+## What's New in Kira Desktop 0.50.0
 
-- **Local dictation on Linux.** Kira transcribes in the interface language and never sends audio to external services. If a recorder or compatible engine is missing, Kira tells you what to install. For whisper.cpp, set `KIRA_WHISPER_MODEL` to the model file. Italian dictation requires a multilingual model.
-- **Canvas.** Interactive previews run in sandboxed Chromium. If the system cannot run the sandbox, Kira shows a static preview and explains why.
-- **Autonomous goals.** Each cycle waits for the previous cycle’s progress to be saved. If a goal is reached on the last allowed cycle, Kira marks it as completed.
-- **Updates.** Kira verifies the downloaded package before creating a backup. It keeps the last three automatic backups and leaves manual backups untouched. Retrying an update replaces only the backup for that attempt. Kira also removes obsolete installer packages.
-- **Diagnostics.** Reports now redact tokens with recognized prefixes as well as user and computer names in shell prompts.
-- **Models.** Look for “Kira Local (preview)” and “OpenRouter with your own key” in menus and settings.
+- **Linux dictation.** Transcribed text appears in the composer right away. If you switch chats or projects while recording or transcribing, the text stays in the original draft and Kira skips automatic sending for that recording. Deleting the chat or project cancels dictation.
+- **Kira Cloud.** The catalog can now list more than 128 entries. Select “Refresh” to request the latest catalog immediately. If the service is unreachable, Kira shows the cached list with a warning when available.
+- **Models page.** Cards appear in groups of 40. Select “Show more models” to continue, or search and filter the entire list.
+- **OpenRouter with your own key.** The 12 new featured models include Claude Opus and Sonnet 5.6, Gemini Helium and Mistral 5 Nano and Flash. Your favorites stay at the top. When the catalog does not declare support for tools, Kira no longer labels them as verified.
 
 ---
 

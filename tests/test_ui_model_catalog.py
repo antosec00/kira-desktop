@@ -293,3 +293,26 @@ def test_chat_panel_lists_the_organized_models_and_keeps_the_one_in_use(chooser,
     assert box.property("count") == 3 and box.property("currentIndex") == 0
     assert box.property("displayText") == "Delta-Picture-Max"
     workspace.setModelSort("recommended")
+
+
+def test_large_catalog_searches_hidden_cards_and_keeps_order(chooser, qtbot):
+    workspace, window, _ = chooser
+    expected = [f"example-{i}" for i in range(129)]
+    workspace._catalogs["kira_cloud"]["models"] = [
+        text(name, "A" if i < 30 else "B", 1, 2) for i, name in enumerate(expected)
+    ]
+    workspace.changed.emit()
+    qtbot.waitUntil(lambda: cards(window) == expected[:40], timeout=15000)
+    more = named(window, "showMoreModels")
+    assert more.isVisible()
+    assert QMetaObject.invokeMethod(more, "clicked")
+    qtbot.waitUntil(lambda: cards(window) == expected[:80], timeout=15000)
+    workspace.setModelQuery("example-128")
+    qtbot.waitUntil(lambda: cards(window) == ["example-128"])
+    assert not more.isVisible()
+    workspace.setModelQuery("")
+    qtbot.waitUntil(lambda: len(cards(window)) == 40)
+    for count in (80, 120, 129):
+        assert QMetaObject.invokeMethod(more, "clicked")
+        qtbot.waitUntil(lambda: cards(window) == expected[:count], timeout=15000)
+    assert not more.isVisible()

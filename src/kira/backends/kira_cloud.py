@@ -21,6 +21,7 @@ import os
 import re
 import stat
 import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,7 +35,6 @@ from kira.backends.ollama import (
     CAPABILITIES,
     DISCOVERY_TIMEOUT,
     MAX_DISCOVERY_BYTES,
-    MAX_MODELS,
     OllamaBackend,
     StreamError,
     _json_size,
@@ -43,6 +43,7 @@ from kira.backends.ollama import (
 from kira.backends.reasoning_levels import OFF_VALUES, nearest_effort, ordered_efforts
 from kira.domain import voice
 from kira.domain.audio_files import MAX_AUDIO_BYTES, audio_type
+from kira.domain.catalog_pages import MAX_CLOUD_MODELS
 from kira.domain.contracts import Json, KiraError, RunContext
 from kira.domain.image_edit import TOOLS, available_tools
 from kira.domain.pricing import ModelPricing, register_dynamic_model_pricing
@@ -1253,6 +1254,8 @@ class KiraCloudBackend(OllamaBackend):
         self._details: dict[str, Json] = {}
         self._order: list[str] = []
         self._catalog_loaded_at = 0.0
+        self._catalog_revision = ""
+        self._catalog_stale = False
         self._backoff_delays = backoff_delays
         self._first_token_timeout = first_token_timeout
 
@@ -1293,36 +1296,53 @@ class KiraCloudBackend(OllamaBackend):
             raise StreamError("Kira Cloud model catalog exceeds size limit")
         payload = response.json()
         entries = payload.get("data") if isinstance(payload, dict) else None
-        if not isinstance(entries, list):
+        if not isinstance(entries, list) or len(entries) > MAX_CLOUD_MODELS:
             raise StreamError("Kira Cloud returned an invalid model catalog")
         loaded: dict[str, Json] = {}
         for row in entries:
             if isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"].strip():
                 loaded[row["id"].strip()] = _model_detail(row)
         self._details = loaded
-        self._order = list(loaded)[:MAX_MODELS]
+        self._order = list(loaded)
+        self._catalog_revision = uuid.uuid4().hex
+        self._catalog_stale = False
         self._catalog_loaded_at = time.monotonic()
 
-    async def discover(self, *, force: bool = False) -> Json:
+    async def discover(self, *, force: bool = False, cursor: str = "") -> Json:
         unavailable: Json = {"available": False, "models": [], "capabilities": KIRA_CLOUD_CAPABILITIES}
         if not self.account.connected:
             return {**unavailable, "account": self.account.status(), "error_code": "AUTH_REQUIRED",
                     "error": "Accedi al tuo account Kira Cloud nel pannello Modelli per vedere i modelli."}
+        offset = 0
+        if cursor:
+            revision, _, index = cursor.partition(":")
+            if (force or not self._catalog_loaded_at or revision != self._catalog_revision
+                    or not re.fullmatch(r"[1-9][0-9]{0,3}", index) or int(index) >= len(self._order)):
+                raise KiraError("INVALID_ARGUMENT", "Invalid or expired Kira Cloud catalog cursor")
+            offset = int(index)
         try:
             async with asyncio.timeout(DISCOVERY_TIMEOUT):
-                if force or not self._order or time.monotonic() - self._catalog_loaded_at > CATALOG_TTL:
+                if not cursor and (force or not self._order or time.monotonic() - self._catalog_loaded_at > CATALOG_TTL):
                     await self._load_catalog()
         except KiraCloudAuthError as exc:
             return {**unavailable, "account": self.account.status(), "error_code": "AUTH_REQUIRED", "error": str(exc)}
         except Exception:
+            self._catalog_stale = True
             if not self._order:
                 return {**unavailable, "account": self.account.status(), "error_code": "PROVIDER_UNAVAILABLE",
                         "error": "Kira Cloud non è raggiungibile in questo momento. Riprova tra poco."}
         models: list[Json] = []
+        result: Json = {"available": True, "models": models, "capabilities": KIRA_CLOUD_CAPABILITIES,
+                        "account": self.account.status()}
+        if self._catalog_stale:
+            result["catalog_stale"] = True
+        # Reserve space for the continuation cursor. Keep every page below the discovery
+        # budget, including voice controls, translated descriptions and the account.
+        size = _json_size(result) + 80
         # Prices travel with each row: the UI process shows them on the model cards and
         # uses the USD rates to compute the cost of a turn (it has no access to this catalog).
         currency = "USD" if str(self.account.status().get("currency") or "").upper() == "USD" else "EUR"
-        for model_id in self._order:
+        for model_id in self._order[offset:]:
             detail = self._details[model_id]
             caps = detail.get("capabilities", [])
             has_tools = "tools" in caps
@@ -1368,7 +1388,7 @@ class KiraCloudBackend(OllamaBackend):
                 **({"default_reasoning_effort": detail["reasoning"]["default_effort"]}
                    if isinstance(detail.get("reasoning"), dict) and detail["reasoning"].get("default_effort")
                    else {}),
-                "catalog_fallback": False,
+                "catalog_fallback": self._catalog_stale,
                 "pricing": {
                     "currency": currency,
                     "input_per_1m": prices.get(f"input_per_1m_{suffix}", 0.0),
@@ -1384,10 +1404,13 @@ class KiraCloudBackend(OllamaBackend):
                         "per_second": audio_prices.get("per_second", 0.0)} if detail.get("audio") is not None else {}),
                 },
             })
-        result: Json = {"available": True, "models": models, "capabilities": KIRA_CLOUD_CAPABILITIES,
-                        "account": self.account.status()}
-        if _json_size(result) > MAX_DISCOVERY_BYTES:
-            result["models"] = result["models"][:48]
+            size += _json_size(models[-1]) + 1
+            if size > MAX_DISCOVERY_BYTES:
+                models.pop()
+                if not models:
+                    raise KiraError("OUTPUT_LIMIT", "Kira Cloud model exceeds discovery size limit")
+                result["next_cursor"] = f"{self._catalog_revision}:{offset + len(models)}"
+                break
         return result
 
     async def _stream(

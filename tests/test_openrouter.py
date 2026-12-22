@@ -613,3 +613,62 @@ async def test_openrouter_reasoning_levels_follow_the_catalog(
         assert bodies[-1].get("reasoning") == expected
     finally:
         await backend.close()
+
+
+async def test_openrouter_catalog_does_not_infer_tools_from_unknown_parameters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    rows = [
+        {"id": "test/missing"},
+        {"id": "test/null", "supported_parameters": None},
+        {"id": "test/malformed", "supported_parameters": "tools"},
+        {"id": "test/unrelated", "supported_parameters": [None, "tool_choice"]},
+        {"id": "anthropic/claude-sonnet-5.6", "supported_parameters": []},
+        {"id": "test/real", "supported_parameters": ["tools"]},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": rows if request.url.path.endswith("/models") else {"usage": 0}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        account = OpenRouterAccount(_paths(tmp_path).config / "openrouter", client=client)
+        account.configure(api_key="sk-or-v1-live-catalog-key", custom_models=["test/manual"])
+        backend = OpenRouterBackend(account, client=client)
+        found = (await backend.discover(force=True))["models"]
+        assert found[0]["id"] == "test/manual"
+        assert found[0]["capabilities"]["tools"] and not found[0]["tools_verified"]
+        assert found[0]["tool_probe"] == "not_run"
+        by_id = {m["id"]: m for m in found}
+        assert by_id["test/real"]["tools_verified"] is True
+        for row in rows[:-1]:
+            entry = by_id[row["id"]]
+            assert not entry["capabilities"]["tools"]
+            assert not entry["tools_verified"] and not entry["tools_metadata"]
+            assert entry["tool_probe"] == "not_run"
+            assert not (await backend._show(row["id"]))["supports_temperature"]
+
+
+async def test_openrouter_offline_featured_catalog_and_manual_priority(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+
+    def offline(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("offline", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(offline)) as client:
+        account = OpenRouterAccount(_paths(tmp_path).config / "openrouter", client=client)
+        account.configure(api_key="sk-or-v1-live-catalog-key", custom_models=["google/gemini-helium"])
+        backend = OpenRouterBackend(account, client=client)
+        found = (await backend.discover(force=True))["models"]
+        by_id = {m["id"]: m for m in found}
+        assert len(found) == len(by_id)
+        assert list(by_id)[:3] == ["google/gemini-helium", "openrouter/auto", "openrouter/free"]
+        assert by_id["anthropic/claude-opus-5.6"]["default_reasoning_effort"] == "medium"
+        assert by_id["openai/gpt-6.3-astra"]["context_window"] == 1_050_000
+        assert by_id["mistralai/mistral-5-nano"]["capabilities"]["images"]
+        assert by_id["mistralai/mistral-5-flash"]["catalog_fallback"]
+        assert "off" in by_id["deepseek/deepseek-v4.1-flash-1214"]["supported_reasoning_efforts"]
+        assert "off" not in by_id["anthropic/claude-sonnet-5.6"]["supported_reasoning_efforts"]
+        assert all(not m["tools_verified"] for m in found)

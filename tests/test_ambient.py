@@ -209,10 +209,13 @@ def test_ui_ambient_chip_and_spotlight_overlay(qapp, qtbot, tmp_path, monkeypatc
         assert "2" in workspace.ambient.contextChipLabel
 
         # 2. Voice dictation inserts into draft
-        workspace.setDraftText("Analizza")
+        prompt = _visual_item(root, "prompt")
+        prompt.setProperty("text", "Analizza")
         workspace.ambient._apply_transcribed_text("composer", "questo blocco di codice")
         qtbot.wait(30)
         assert workspace.draftText == "Analizza questo blocco di codice"
+        assert prompt.property("text") == workspace.draftText
+        assert prompt.property("cursorPosition") == len(workspace.draftText)
 
         # 3. Submitting from composer consumes context, prepends it to run.start, and clears draftText
         calls.clear()
@@ -247,6 +250,66 @@ def test_ui_ambient_chip_and_spotlight_overlay(qapp, qtbot, tmp_path, monkeypatc
         window.close()
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        workspace.close()
+        workspace.deleteLater()
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+@pytest.mark.parametrize("change", ["chat", "project", "back", "delete-chat", "delete-project"])
+@pytest.mark.parametrize("target", ["composer", "spotlight"])
+def test_dictation_stays_in_original_draft_during_navigation(qapp, tmp_path, monkeypatch, change, target):
+    from kira.ui import ambient_controller
+
+    workspace = Workspace(Paths(*(tmp_path / part for part in ("config", "data", "state", "runtime"))))
+    workspace._project = {"id": "p"}
+    workspace._session = {"id": "a", "project_id": "p", "backend": "openai_chatgpt", "model": "gpt-5"}
+    workspace._sessions = [workspace._session, dict(workspace._session, id="b")]
+    workspace.inputs._timer.stop()
+    voice = workspace.ambient
+    voice._voice = {"available": True}
+    voice.setAutoSendVoice(True)
+    callbacks = []
+    sent = []
+    monkeypatch.setattr(workspace, "_background", lambda work, done: callbacks.append(done))
+    monkeypatch.setattr(workspace.workbench, "submit", sent.append)
+    monkeypatch.setattr(type(workspace.workbench), "canSubmit", property(lambda self: True))
+    monkeypatch.setattr(ambient_controller, "detect_audio_recorder", lambda: ("fake", ["fake"]))
+    recorder = SimpleNamespace(send_signal=lambda *_: None, wait=lambda **_: None)
+    monkeypatch.setattr(ambient_controller.subprocess, "Popen", lambda *_, **kw: recorder)
+
+    def request(method, params, received=None, failed=None, **kwargs):
+        if method in {"session.delete", "project.delete"}:
+            received({})
+        return True
+
+    monkeypatch.setattr(workspace.client, "request", request)
+    try:
+        voice.startDictation(target)
+        voice._record_path.write_bytes(b"RIFF" + bytes(200))
+        workspace.setDraftText("Prima\n")
+        if change == "chat":
+            workspace.selectSession("b")  # already switched before stopping
+        voice.stopDictation()
+        if change == "project":
+            workspace._project = {"id": "other"}
+        elif change == "back":
+            workspace.selectSession("b")
+            workspace.selectSession("a")
+        elif change == "delete-chat":
+            workspace.deleteSession("a")
+        elif change == "delete-project":
+            workspace.deleteProject("p")
+        if change != "back":
+            workspace.setDraftText("Seconda")
+        callbacks[0]({"text": "dettatura", "engine": "fake"})
+        assert sent == []
+        if change.startswith("delete"):
+            assert ("p", "a") not in workspace._drafts
+        else:
+            assert workspace._drafts["p", "a"] == "Prima\ndettatura"
+        if change in {"chat", "project", "delete-chat"}:
+            assert workspace.draftText == "Seconda"
+    finally:
         workspace.close()
         workspace.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)

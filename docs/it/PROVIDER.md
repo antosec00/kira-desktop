@@ -1164,7 +1164,9 @@ Il pannello **Kira Cloud** (**Kira Cloud · Account e quota del mese**) mostra
 il piano attivo, la **quota del mese** (quanto ne hai usato e la data di
 rinnovo), **Kira Eco oggi** e i limiti del piano, cioè quante richieste puoi
 avere in corso contemporaneamente e quante al minuto. **Aggiorna i dati**
-rilegge l'account; **Gestisci il piano nella Console** porta alla pagina del
+aggiorna l'account, i consumi e il catalogo dei modelli. Se il catalogo non
+risponde, un avviso indica che vedi ancora gli ultimi dati disponibili.
+**Gestisci il piano nella Console** porta alla pagina del
 tuo account con un collegamento monouso, senza chiederti di nuovo la password.
 La scheda dell'account in fondo alla barra laterale riporta piano e quota (per
 esempio **Kira Start · quota 37%**); un clic sulla scheda apre questo pannello.
@@ -1991,7 +1993,10 @@ Il provider **OpenRouter** (`openrouter`) collega Kira all'API unificata di
 [OpenRouter](https://openrouter.ai) (`https://openrouter.ai/api/v1`),
 consentendoti di utilizzare con una sola chiave API oltre 450 modelli (Anthropic
 Claude, OpenAI GPT e o-series, Google Gemini, DeepSeek V4, Qwen, Meta Llama,
-Moonshot Kimi, Mistral, xAI Grok) con tutti gli strumenti nativi di Kira.
+Moonshot Kimi, Mistral, xAI Grok).
+Kira mostra fino a 128 modelli OpenRouter, dando priorità ai tuoi preferiti.
+Il supporto degli strumenti dipende dal modello. Se il catalogo restituisce
+un elenco di parametri vuoto, Kira propone la sola conversazione.
 
 ### Configurazione e chiave API
 

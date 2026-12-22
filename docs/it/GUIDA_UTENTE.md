@@ -528,7 +528,13 @@ poi esci dalla sessione e rientra. I modelli con `.en` nel nome e i modelli
 distil (per esempio `ggml-distil-large-v3.bin`) capiscono solo l'inglese: Kira
 li usa solo con l'interfaccia in inglese. Se manca qualcosa, o se Kira non
 riesce a leggere il modello, al posto del microfono compare **Dettatura non
-disponibile**, con cosa fare quando ci passi sopra. Mentre c'è lavoro in corso compare **Accoda**, che
+disponibile**, con cosa fare quando ci passi sopra.
+
+Se cambi chat o progetto durante la dettatura o la trascrizione, Kira conserva
+il testo nella bozza della chat di partenza e sospende l’invio automatico per
+quella dettatura. Se elimini la chat o il progetto, la dettatura viene annullata.
+
+Mentre c'è lavoro in corso compare **Accoda**, che
 aggiunge una richiesta separata, e **Invia** diventa **Invia indicazioni**.
 
 Alcuni chip compaiono accanto al modello solo quando chiedono attenzione:
@@ -584,6 +590,10 @@ compare la spiegazione. Il modello in uso resta sempre in elenco, anche quando
 i filtri lo nasconderebbero. Nella pagina **Modelli** le schede sono raggruppate per casa
 produttrice, oppure in un'unica classifica quando scegli un ordine per prezzo
 o capacità. Gli aiuti non compaiono per gli elenchi corti.
+
+La pagina mostra fino a 40 schede per volta. Con **Mostra altri modelli**
+puoi aggiungere le successive. La ricerca e i filtri agiscono subito su
+tutto il catalogo disponibile, anche sulle schede che non hai ancora aperto.
 
 ![La finestra Provider, modello e ragionamento aperta sopra il campo di scrittura](../images/model-popover.png)
 
