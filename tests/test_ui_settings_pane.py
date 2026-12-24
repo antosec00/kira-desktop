@@ -27,6 +27,8 @@ def evaluate(obj, expression):
 def settings_ui(qapp, qtbot, tmp_path, monkeypatch):
     paths = Paths(*(tmp_path / key for key in ("config", "data", "state", "runtime")))
     view = Workspace(paths)
+    # Measure only requests triggered by settings controls, even on slow renderers.
+    view._resource_timer.stop()
     view._connected_value = True
     view.desktop.configure(tray_available=True)
     view._project = {"id": "synthetic-project", "name": "Settings fixture", "root": str(tmp_path),
