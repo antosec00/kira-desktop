@@ -408,6 +408,12 @@ rileggere il catalogo, poi
 scegli un modello con **Usa modello** e, quando il modello lo dichiara, un
 livello di ragionamento.
 
+Con **Kira Cloud** attivo e l’account collegato, Kira controlla il catalogo
+ogni 15 minuti e alla ripresa dalla sospensione. Nel pannello **Kira Cloud**
+puoi vedere quando è riuscito l’ultimo aggiornamento. In Kira Terminal usa
+`/modello` per vedere l’orario locale. Se il selettore era già aperto,
+riaprilo per vedere il nuovo elenco.
+
 ![La pagina Modelli con i provider e le schede dei modelli](../images/models.png)
 
 Un modello elencato nel catalogo non prova che tu abbia diritto a usarlo: lo

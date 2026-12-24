@@ -9,6 +9,7 @@ import shlex
 import shutil
 import sys
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from copy import deepcopy
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from PySide6.QtCore import QObject, QProcess, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QDateTime, QLocale, QObject, QProcess, Qt, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
 from kira import __version__
@@ -29,7 +30,7 @@ from kira.domain.pricing import register_catalog_pricing
 from kira.domain.provider_choice import SETUP_KEY, SETUP_NEW, setup_state
 from kira.domain.providers import (LOCAL_MODEL_BACKENDS, PROVIDER_SWITCHES, WEB_BACKENDS,
                                    provider_request_allowed)
-from kira.ui.i18n import current_language
+from kira.ui.i18n import current_language, locale
 from kira.ui.presentation import join_ui, refresh_ui, tr
 from kira.ui.input_controller import InputController
 from kira.ui.assistant_controller import AssistantController, delegation_card, delegation_identity
@@ -562,6 +563,8 @@ class BackgroundJob(QThread):
 
 # The loading screen never outlasts this much time after the service answers.
 STARTUP_SCREEN_LIMIT_MS = 8000
+CLOUD_CATALOG_INTERVAL_SECONDS = 15 * 60
+CLOUD_CATALOG_COALESCE_SECONDS = 30
 
 
 class Workspace(QObject):
@@ -692,6 +695,12 @@ class Workspace(QObject):
         self._catalog_pending: set[tuple[str, str]] = set()
         self._catalog_generation = 0
         self._cloud_refresh_queued = False
+        self._cloud_catalog_generation = 0
+        self._cloud_account_email = ""
+        self._cloud_last_force: float | None = None
+        self._cloud_last_tick = time.time()
+        self._cloud_next_refresh = self._cloud_last_tick + CLOUD_CATALOG_INTERVAL_SECONDS
+        self._cloud_refresh_closed = False
         # Which providers are on is known once the service answers (settings.get); until then
         # none is ready and this name is only a placeholder that nothing is sent to.
         self._backend = KNOWN_BACKENDS[0]
@@ -745,6 +754,12 @@ class Workspace(QObject):
         self._resource_timer = QTimer(self)
         self._resource_timer.setInterval(15000)
         self._resource_timer.timeout.connect(self.refreshResources)
+        # Also notice sleep while the window remains active. A Qt timer alone
+        # can stop counting elapsed time during suspend on Linux.
+        self._resource_timer.timeout.connect(self._cloud_catalog_tick)
+        app = QGuiApplication.instance()
+        if isinstance(app, QGuiApplication):
+            app.applicationStateChanged.connect(self._cloud_application_state)
         self._resource_timer.start()
         self.teams = TeamController(self)
         self.inputs = InputController(self)
@@ -2926,6 +2941,10 @@ class Workspace(QObject):
     def _kira_cloud_account_changed(self) -> None:
         """Drop a stale "sign in to the provider" notice once the Kira Cloud account is connected."""
         connected = self.kiraCloudAccount.connected
+        email = self.kiraCloudAccount.userEmail
+        if self._kira_cloud_was_connected and (not connected or email != self._cloud_account_email):
+            self._invalidate_cloud_catalog()
+        self._cloud_account_email = email
         if connected and not self._kira_cloud_was_connected and self._backend == "kira_cloud" and self._notice:
             self._notice = ""
             self.changed.emit()
@@ -3933,6 +3952,48 @@ class Workspace(QObject):
     def cloudCatalogStale(self) -> bool:
         return (self._catalogs.get("kira_cloud") or {}).get("catalog_stale") is True
 
+    @qt_property(str, notify=changed)
+    def cloudCatalogUpdatedAt(self) -> str:
+        stamp = (self._catalogs.get("kira_cloud") or {}).get("catalog_updated_at")
+        if type(stamp) is not int or not 0 < stamp <= 253402300799:
+            return ""
+        local = QDateTime.fromSecsSinceEpoch(stamp).toLocalTime()
+        return locale().toString(local, QLocale.FormatType.ShortFormat)
+
+    def _invalidate_cloud_catalog(self) -> None:
+        # Late replies (including a queued manual refresh) belong to the
+        # former account, never the newly connected one.
+        self._cloud_catalog_generation += 1
+        self._catalog_pending.discard(("kira_cloud", ""))
+        self._cloud_refresh_queued = False
+        self._cloud_last_force = None
+        self._catalogs.pop("kira_cloud", None)
+        self.changed.emit()
+
+    @Slot(Qt.ApplicationState)
+    def _cloud_application_state(self, state: Qt.ApplicationState) -> None:
+        if state == Qt.ApplicationState.ApplicationActive:
+            self._cloud_catalog_tick(activated=True)
+
+    @Slot()
+    def _cloud_catalog_tick(self, *, activated: bool = False) -> None:
+        now = time.time()
+        elapsed = now - self._cloud_last_tick
+        self._cloud_last_tick = now
+        # Normally the resource timer fires every 15 seconds. A gap of two
+        # ticks, or a clock reset, warrants checking before the next deadline.
+        if not activated and now < self._cloud_next_refresh and 0 <= elapsed < 30:
+            return
+        if (self._cloud_refresh_closed or not self.connected or not self._switch_on("kira_cloud")
+                or not self.kiraCloudAccount.connected or self.kiraCloudAccount.sessionExpired):
+            return
+        if self._cloud_last_force is not None and 0 <= now - self._cloud_last_force < CLOUD_CATALOG_COALESCE_SECONDS:
+            return
+        if self.kiraCloudAccount.busy:
+            self._cloud_next_refresh = now
+            return
+        self.refreshModels("kira_cloud")
+
     @Slot(str)
     def discoverForTeam(self, backend: str) -> None:
         self._discover_backend(backend, self.directAccount.activeAccountId if backend == "openai_chatgpt" else "")
@@ -3966,9 +4027,15 @@ class Workspace(QObject):
             return
         self._catalog_pending.add(key)
         generation = self._catalog_generation
+        cloud_generation = self._cloud_catalog_generation
+        if backend == "kira_cloud" and force:
+            self._cloud_last_force = time.time()
+            self._cloud_next_refresh = self._cloud_last_force + CLOUD_CATALOG_INTERVAL_SECONDS
 
         def received(catalog: Json) -> None:
             if generation != self._catalog_generation:
+                return
+            if backend == "kira_cloud" and cloud_generation != self._cloud_catalog_generation:
                 return
             self._catalog_pending.discard(key)
             if backend == "kira_cloud" and self._cloud_refresh_queued:
@@ -3976,6 +4043,16 @@ class Workspace(QObject):
                 if not force:
                     self._discover_backend(backend, account_id, force=True)
                     return
+            if backend == "kira_cloud" and catalog.get("available") is False:
+                # A failed IPC request or interrupted pagination has no service-side
+                # fallback. Keep only a complete catalog for the current identity.
+                cached = self._catalogs.get(backend)
+                if (cached and cached.get("available") and self._switch_on(backend)
+                        and self.kiraCloudAccount.connected and not self.kiraCloudAccount.sessionExpired
+                        and (catalog.get("account") or {}).get("connected") is not False
+                        and catalog.get("error_code") in {"TIMEOUT", "DISCONNECTED", "PROVIDER_UNAVAILABLE",
+                                                          "REQUEST_FAILED", "INVALID_RESPONSE", "INVALID_ARGUMENT"}):
+                    catalog = {**cached, "catalog_stale": True}
             catalog = self._translated_catalog(backend, catalog)
             if backend == "claude_code" and catalog.get("error_code") == "CLAUDE_CODE_MISSING":
                 # The optional extra is not part of the packages or the Windows installer.
@@ -5030,7 +5107,10 @@ class Workspace(QObject):
         self.client.request("system.resources", {}, received)
 
     def _receive_settings(self, result: Json) -> None:
+        cloud_enabled = self._switch_on("kira_cloud")
         self._settings = result.get("settings", {})
+        if cloud_enabled and not self._switch_on("kira_cloud"):
+            self._invalidate_cloud_catalog()
         if "mcp_servers" in result:
             self.mcpServers._apply_servers({"servers": result["mcp_servers"]})
             self.mcpServers.changed.emit()
@@ -5064,6 +5144,9 @@ class Workspace(QObject):
                             lambda result: self._problem(tr("Backup coerente creato: {path}", path=result["path"])))
 
     def close(self) -> None:
+        self._cloud_refresh_closed = True
+        self._cloud_refresh_queued = False
+        self._resource_timer.stop()
         self._message_link_generation += 1
         self._reasoning._timer.stop()
         self._studio.hideStudio()

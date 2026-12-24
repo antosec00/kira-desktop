@@ -407,6 +407,14 @@ Rectangle {
             }
 
             ReadText {
+                objectName: "kiraCloudCatalogUpdatedAt"
+                Layout.fillWidth: true
+                visible: workspace.cloudCatalogUpdatedAt.length > 0
+                text: qsTr("Ultimo aggiornamento del catalogo: %1").arg(workspace.cloudCatalogUpdatedAt)
+                color: appearance.colors.muted
+            }
+
+            ReadText {
                 objectName: "kiraCloudStaleCatalog"
                 Layout.fillWidth: true
                 visible: workspace.cloudCatalogStale

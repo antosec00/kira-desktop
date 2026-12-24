@@ -1,6 +1,8 @@
 """Kira Cloud catalog size, pagination and last-known results."""
 
+import json
 import tempfile
+import time
 from pathlib import Path
 
 import httpx
@@ -21,27 +23,32 @@ def catalog(count):
 
 
 async def test_catalog_past_128_and_stale_recovery(tmp_path, monkeypatch):
-    data = catalog(129)
+    data = {**catalog(129), "catalog_updated_at": 1_700_000_000}
     backend = await connected_backend(tmp_path, None, monkeypatch, models=data)
     try:
         first = await backend.discover()
+        assert first["catalog_updated_at"] == 1_700_000_000
+        data["catalog_updated_at"] += 60
+        assert (await backend.discover())["catalog_updated_at"] == first["catalog_updated_at"]
         assert [row["id"] for row in first["models"]] == [row["id"] for row in data["data"]]
         with monkeypatch.context() as patch:
             async def fail():
                 raise httpx.ReadTimeout("catalog timeout")
             patch.setattr(backend, "_load_catalog", fail)
             failed = await backend.discover(force=True)
+            assert failed["catalog_updated_at"] == first["catalog_updated_at"]
             assert failed["available"] and failed["catalog_stale"]
             assert len(failed["models"]) == 129 and all(m["catalog_fallback"] for m in failed["models"])
             assert (await backend.discover())["catalog_stale"]
         fresh = await backend.discover(force=True)
+        assert fresh["catalog_updated_at"] == 1_700_000_060
         assert not fresh.get("catalog_stale") and fresh["models"] == first["models"]
     finally:
         await backend.close()
 
 
 async def test_large_catalog_over_real_ipc(tmp_path, monkeypatch):
-    data = catalog(950)
+    data = {**catalog(950), "catalog_updated_at": 1_700_000_000}
     with tempfile.TemporaryDirectory(prefix="kira-pages-") as runtime:
         paths = Paths(tmp_path / "config", tmp_path / "data", tmp_path / "state", Path(runtime))
         service = Service(paths)
@@ -54,12 +61,15 @@ async def test_large_catalog_over_real_ipc(tmp_path, monkeypatch):
             params = {"backend": "kira_cloud"}
             first = await service.dispatch(method, params)
             cursor = first["next_cursor"]
+            follow = await service.dispatch(method, {**params, "cursor": cursor})
+            assert first["catalog_updated_at"] == follow["catalog_updated_at"] == data["catalog_updated_at"]
             assert 0 < len(first["models"]) < len(data["data"])
             assert _json_size(first) <= MAX_DISCOVERY_BYTES
             async with Client(paths) as client:
                 result = await client.request(method, {**params, "force": True})
                 assert [row["id"] for row in result["models"]] == [row["id"] for row in data["data"]]
                 assert "next_cursor" not in result
+                assert result["catalog_updated_at"] == data["catalog_updated_at"]
                 for invalid in [cursor, "bad", 1, None]:
                     with pytest.raises(KiraError) as err:
                         await client.request(method, {**params, "cursor": invalid})
@@ -90,3 +100,41 @@ def test_repeated_cursor_rejected():
     assert pages.append(page) == "rev:1"
     with pytest.raises(KiraError, match="cursor"):
         pages.append(page)
+
+
+@pytest.mark.parametrize("timestamp", [None, True, 0, -1, 1_700_000_000.0, 1_700_000_000_000, "supplier-note",
+                                       {"source": "supplier-note"}, int(time.time()) + 86_400])
+async def test_invalid_or_missing_timestamp_uses_fetch_time(tmp_path, monkeypatch, timestamp):
+    data = {**catalog(1), "metadata": {"source": "supplier-note"}}
+    if timestamp is not None:
+        data["catalog_updated_at"] = timestamp
+    backend = await connected_backend(tmp_path, None, monkeypatch, models=data)
+    try:
+        start = int(time.time())
+        first = await backend.discover()
+        assert type(first["catalog_updated_at"]) is int
+        assert start <= first["catalog_updated_at"] <= int(time.time())
+        assert "supplier-note" not in json.dumps(first)
+        data["data"] = None
+        failed = await backend.discover(force=True)
+        assert failed["catalog_stale"] and failed["catalog_updated_at"] == first["catalog_updated_at"]
+    finally:
+        await backend.close()
+
+
+async def test_stale_pages_after_language_change_keep_timestamp(tmp_path, monkeypatch):
+    data = {**catalog(950), "catalog_updated_at": 1_700_000_000}
+    backend = await connected_backend(tmp_path, None, monkeypatch, models=data)
+    try:
+        first = await backend.discover()
+        backend.account.language = "en"
+        backend._catalog_loaded_at = 0.0  # Invalidated by the service on language change.
+        data["data"] = None
+        stale = await backend.discover()
+        with pytest.raises(KiraError):
+            await backend.discover(cursor=first["next_cursor"])
+        follow = await backend.discover(cursor=stale["next_cursor"])
+        assert stale["catalog_stale"] and follow["catalog_stale"]
+        assert stale["catalog_updated_at"] == follow["catalog_updated_at"] == first["catalog_updated_at"]
+    finally:
+        await backend.close()

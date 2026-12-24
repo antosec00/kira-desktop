@@ -9,6 +9,7 @@ import shutil
 import signal
 import sys
 import textwrap
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -27,6 +28,8 @@ from kira.terminal.workspace import Workspace, project_for, sensitive_folder
 from kira.ui.text import tr
 
 RECONNECT_SECONDS = 2.0
+CLOUD_REFRESH_SECONDS = 15 * 60
+CLOUD_CHECK_SECONDS = 5
 
 
 async def _yes_no(question: str, *, default: bool) -> bool:
@@ -108,6 +111,28 @@ async def keep_connected(ui: TerminalUI) -> None:
             workspace.say(notice, "warning")
 
 
+async def refresh_cloud_catalog(workspace: Workspace) -> None:
+    """Update the next model picker silently. An open picker keeps its snapshot and input."""
+    due = time.monotonic() + CLOUD_REFRESH_SECONDS
+    previous = time.time()
+    while True:
+        await asyncio.sleep(CLOUD_CHECK_SECONDS)
+        # Monotonic time can stop during suspend. Notice a gap even for a short sleep.
+        now = time.time()
+        if now - previous >= 2 * CLOUD_CHECK_SECONDS:
+            due = time.monotonic()  # stay due if the service has yet to reconnect
+        previous = now
+        if time.monotonic() < due:
+            continue
+        if (not workspace.connection.alive or "kira_cloud" not in workspace.enabled
+                or workspace.kira_cloud.get("connected") is not True):
+            continue
+        with contextlib.suppress(KiraError, OSError, ConnectionError, TimeoutError):
+            await workspace.discover("kira_cloud", force=True)
+        previous = time.time()
+        due = time.monotonic() + CLOUD_REFRESH_SECONDS
+
+
 async def run_interactive(*, continue_last: bool) -> int:
     renderer = rd.Renderer(width=80)  # no colors with NO_COLOR or TERM=dumb
     connection = Connection()
@@ -178,6 +203,7 @@ async def run_interactive(*, continue_last: bool) -> int:
             workspace.say(tr("Scegli un modello con /modello prima di scrivere."), "warning")
         elif workspace.account_notice():
             workspace.say(workspace.account_notice(), "warning")
+        workspace.spawn(refresh_cloud_catalog(workspace))
         watcher = asyncio.create_task(keep_connected(ui))
         announcer = asyncio.create_task(announce_update(ui))
         await ui.run()

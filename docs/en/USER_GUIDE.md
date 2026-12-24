@@ -394,6 +394,12 @@ in to your Kira account**, **Sign in with Codex**, **Continue with ChatGPT** or
 **Refresh** to re-read the catalog, then choose a model with **Use model** and,
 when the model declares it, a reasoning level.
 
+With **Kira Cloud** enabled and your account connected, Kira checks the
+catalog every 15 minutes and after your computer wakes from sleep. The
+**Kira Cloud** panel shows when the last update succeeded. In Kira Terminal,
+use `/model` to see the local time. If the picker was already open, reopen
+it to see the updated list.
+
 ![The Models page with the providers and the model cards](../images/models-en.png)
 
 A model listed in the catalog does not prove that you are entitled to use it:

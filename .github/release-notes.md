@@ -1,18 +1,14 @@
-## Novità in Kira Desktop 0.50.0
+## Novità in Kira Desktop 0.51.0
 
-- **Dettatura su Linux.** Il testo trascritto appare subito nel campo di scrittura. Se cambi chat o progetto durante la dettatura, il testo resta nella bozza di partenza e Kira sospende l’invio automatico per quella registrazione. Se elimini la chat o il progetto, la dettatura viene annullata.
-- **Kira Cloud.** Il catalogo può superare le 128 voci. Il pulsante “Aggiorna i dati” richiede subito il catalogo aggiornato. Se il servizio non risponde e sono disponibili dati precedenti, Kira li mostra con un avviso.
-- **Pagina Modelli.** Le schede appaiono a gruppi di 40. Premi “Mostra altri modelli” per continuare oppure usa la ricerca e i filtri su tutto l’elenco.
-- **OpenRouter con chiave propria.** Tra i 12 modelli aggiunti in evidenza trovi Claude Opus e Sonnet 5.6, Gemini Helium e Mistral 5 Nano e Flash. I preferiti restano in cima. Quando il catalogo non dichiara il supporto degli strumenti, Kira evita di mostrarli come verificati.
+- **Catalogo Kira Cloud.** Quando Kira Cloud è attivo e l’account è collegato, Kira Desktop e Kira Terminal controllano il catalogo ogni 15 minuti e alla ripresa dalla sospensione. Puoi ancora aggiornarlo manualmente.
+- **Ultimo aggiornamento.** Nel pannello Kira Cloud e in `/modello` trovi la data e l’ora locale dell’ultimo aggiornamento riuscito. Se il servizio non risponde, puoi riconoscere i dati precedenti dall’avviso e dall’orario. In Kira Terminal riapri il selettore per vedere il nuovo elenco senza interrompere la scelta in corso.
 
 ---
 
-## What's New in Kira Desktop 0.50.0
+## What's New in Kira Desktop 0.51.0
 
-- **Linux dictation.** Transcribed text appears in the composer right away. If you switch chats or projects while recording or transcribing, the text stays in the original draft and Kira skips automatic sending for that recording. Deleting the chat or project cancels dictation.
-- **Kira Cloud.** The catalog can now list more than 128 entries. Select “Refresh” to request the latest catalog immediately. If the service is unreachable, Kira shows the cached list with a warning when available.
-- **Models page.** Cards appear in groups of 40. Select “Show more models” to continue, or search and filter the entire list.
-- **OpenRouter with your own key.** The 12 new featured models include Claude Opus and Sonnet 5.6, Gemini Helium and Mistral 5 Nano and Flash. Your favorites stay at the top. When the catalog does not declare support for tools, Kira no longer labels them as verified.
+- **Kira Cloud catalog.** When Kira Cloud is enabled and your account is connected, Kira Desktop and Kira Terminal check the catalog every 15 minutes and after your computer wakes from sleep. You can still refresh it manually.
+- **Last update.** The Kira Cloud panel and `/model` show the local date and time of the last successful update. If the service is unreachable, a warning and the timestamp help identify cached data. In Kira Terminal, reopen the picker to see the new list without interrupting your current selection.
 
 ---
 

@@ -1121,6 +1121,12 @@ page through a single-use link, without asking for your password again. The
 account card at the bottom of the sidebar shows plan and quota (for example
 **Kira Start · quota 37%**); a click on the card opens this panel.
 
+With Kira Cloud enabled and your account connected, Kira Desktop and Kira
+Terminal check the catalog every 15 minutes and on resume. The Kira Cloud
+panel and the terminal’s `/model` command show the last update in local time.
+If a refresh fails, the previous timestamp remains visible. Reopen the
+terminal picker to see fresh data without interrupting an ongoing selection.
+
 Under the composer, to the right of the permissions line, a line reads
 **Monthly quota 37% · Kira Eco today 12%**: it turns amber from 80% and red
 when the quota is used up. Its tooltip explains what uses more (long texts,

@@ -479,12 +479,14 @@ class KiraCloudAccountController(QObject):
             if state == "approved":
                 self._status = dict(result)
                 self._error = ""
-                self.workspace.discover(BACKEND)
-                self.workspace.accountUsage.refresh()
             else:
                 self._error = tr("Accesso dal browser scaduto. Riprova.")
             self.changed.emit()
             self.workspace.changed.emit()
+            if state == "approved":
+                # The workspace must invalidate the previous account's requests first.
+                self.workspace.discover(BACKEND)
+                self.workspace.accountUsage.refresh()
 
         self.workspace.client.request(
             "backend.account", {"backend": BACKEND, "action": "poll_browser_login", "code": self._login_code},
@@ -551,7 +553,8 @@ class KiraCloudAccountController(QObject):
             self.changed.emit()
             self.workspace.changed.emit()
             if refresh_models:
-                self.workspace.discover(BACKEND)
+                if self.connected:
+                    self.workspace.discover(BACKEND)
                 self.workspace.accountUsage.refresh()
 
         def failed(error: Json) -> None:

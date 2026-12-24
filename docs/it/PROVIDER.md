@@ -1171,6 +1171,13 @@ tuo account con un collegamento monouso, senza chiederti di nuovo la password.
 La scheda dell'account in fondo alla barra laterale riporta piano e quota (per
 esempio **Kira Start · quota 37%**); un clic sulla scheda apre questo pannello.
 
+Con Kira Cloud attivo e l’account collegato, Kira Desktop e Kira Terminal
+controllano il catalogo ogni 15 minuti e alla ripresa dalla sospensione.
+L’orario locale dell’ultimo aggiornamento è nel pannello Kira Cloud e in
+`/modello` nel terminale. Se una lettura fallisce, l’orario resta quello
+dell’ultima lettura riuscita. Riapri il selettore del terminale per vedere
+i dati aggiornati senza interrompere una scelta in corso.
+
 Sotto il campo di scrittura, a destra della riga dei permessi, una riga
 riporta **Quota del mese 37% · Kira Eco oggi 12%**: diventa ambra dall'80% e
 rossa quando la quota è finita. Il suggerimento spiega che cosa consuma di più

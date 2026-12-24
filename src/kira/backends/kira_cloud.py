@@ -1254,6 +1254,8 @@ class KiraCloudBackend(OllamaBackend):
         self._details: dict[str, Json] = {}
         self._order: list[str] = []
         self._catalog_loaded_at = 0.0
+        self._catalog_updated_at = 0
+        self._catalog_page_language = ""
         self._catalog_revision = ""
         self._catalog_stale = False
         self._backoff_delays = backoff_delays
@@ -1304,6 +1306,16 @@ class KiraCloudBackend(OllamaBackend):
                 loaded[row["id"].strip()] = _model_detail(row)
         self._details = loaded
         self._order = list(loaded)
+        # Only expose a validated UTC epoch, never the gateway's raw metadata.
+        # Older gateways have no timestamp. Record that successful fetch once,
+        # independently from the monotonic timer used for cache expiry.
+        # Exclude pre-2000 dates and tolerate five minutes of clock skew.
+        fetched_at = int(time.time())
+        updated_at = payload.get("catalog_updated_at")
+        self._catalog_updated_at = (
+            updated_at if type(updated_at) is int and 946_684_800 <= updated_at <= fetched_at + 300 else fetched_at
+        )
+        self._catalog_page_language = self.account.language
         self._catalog_revision = uuid.uuid4().hex
         self._catalog_stale = False
         self._catalog_loaded_at = time.monotonic()
@@ -1316,24 +1328,30 @@ class KiraCloudBackend(OllamaBackend):
         offset = 0
         if cursor:
             revision, _, index = cursor.partition(":")
-            if (force or not self._catalog_loaded_at or revision != self._catalog_revision
+            if (force or self._catalog_page_language != self.account.language or revision != self._catalog_revision
                     or not re.fullmatch(r"[1-9][0-9]{0,3}", index) or int(index) >= len(self._order)):
                 raise KiraError("INVALID_ARGUMENT", "Invalid or expired Kira Cloud catalog cursor")
             offset = int(index)
         try:
             async with asyncio.timeout(DISCOVERY_TIMEOUT):
-                if not cursor and (force or not self._order or time.monotonic() - self._catalog_loaded_at > CATALOG_TTL):
+                if not cursor and (force or not self._order or not self._catalog_loaded_at
+                                   or time.monotonic() - self._catalog_loaded_at > CATALOG_TTL):
                     await self._load_catalog()
         except KiraCloudAuthError as exc:
             return {**unavailable, "account": self.account.status(), "error_code": "AUTH_REQUIRED", "error": str(exc)}
         except Exception:
+            # A language change invalidates the TTL clock. Give the cached
+            # result a new cursor so its remaining pages can still be read.
+            if self._catalog_page_language != self.account.language:
+                self._catalog_page_language = self.account.language
+                self._catalog_revision = uuid.uuid4().hex
             self._catalog_stale = True
             if not self._order:
                 return {**unavailable, "account": self.account.status(), "error_code": "PROVIDER_UNAVAILABLE",
                         "error": "Kira Cloud non è raggiungibile in questo momento. Riprova tra poco."}
         models: list[Json] = []
         result: Json = {"available": True, "models": models, "capabilities": KIRA_CLOUD_CAPABILITIES,
-                        "account": self.account.status()}
+                        "account": self.account.status(), "catalog_updated_at": self._catalog_updated_at}
         if self._catalog_stale:
             result["catalog_stale"] = True
         # Reserve space for the continuation cursor. Keep every page below the discovery

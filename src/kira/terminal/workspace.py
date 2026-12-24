@@ -30,7 +30,7 @@ from kira.terminal.chat import Turn
 from kira.terminal.connection import Connection, error_text
 from kira.terminal.texts import TOOL_BACKENDS, backend_label, qt_args
 from kira.ui.preferences import read_preferences
-from kira.ui.text import tr
+from kira.ui.text import current_language, tr
 from kira.ui.run_errors import run_error_presentation
 
 Json = dict[str, Any]
@@ -102,6 +102,10 @@ class Workspace:
         self.order: list[str] = []
         self.queue_items: set[str] = set()
         self.kira_cloud: Json = {}
+        self.cloud_catalog_updated_at = 0
+        self.cloud_catalog_stale = False
+        self._cloud_discovery: asyncio.Task[list[Json]] | None = None
+        self._cloud_generation = 0
         self.problem = ""
         self.sending = False
         self._pump: asyncio.Task | None = None
@@ -550,7 +554,65 @@ class Workspace:
         self.commit(self.renderer.notice("\n".join(lines), "error"))
 
     # -- models and accounts ---------------------------------------------------------------
-    async def discover(self, backend: str) -> list[Json]:
+    def clear_cloud(self) -> None:
+        """Invalidate a pending response when signing out or switching the provider off."""
+        self._cloud_generation += 1
+        self._cloud_discovery = None
+        self.kira_cloud = {}
+        self.models.pop("kira_cloud", None)
+        self.accounts.pop("kira_cloud", None)
+        self.cloud_catalog_updated_at = 0
+        self.cloud_catalog_stale = False
+
+    async def _cloud_models(self, force: bool, generation: int) -> list[Json]:
+        if generation != self._cloud_generation:
+            return []
+        params = {"backend": "kira_cloud", "language": current_language(), "force": force}
+        try:
+            result = await self.request("backend.discover", params, timeout=60)
+        except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+            if generation != self._cloud_generation:
+                return []
+            if isinstance(exc, KiraError) and exc.code in {"AUTH_REQUIRED", "PROVIDER_DISABLED"}:
+                self.clear_cloud()
+                return []
+            if not self.models.get("kira_cloud"):
+                raise
+            self.cloud_catalog_stale = True
+            return self.models["kira_cloud"]
+        if generation != self._cloud_generation or "kira_cloud" not in self.enabled:
+            return []
+        account = result.get("account")
+        if (result.get("error_code") in {"AUTH_REQUIRED", "PROVIDER_DISABLED"}
+                or (isinstance(account, dict) and account.get("connected") is False)):
+            self.clear_cloud()
+            return []
+        if isinstance(account, dict):
+            self.accounts["kira_cloud"] = account
+            if account.get("connected") is True and not self.kira_cloud.get("connected"):
+                self.kira_cloud = dict(account)
+        if result.get("available") is False:
+            self.cloud_catalog_stale = True
+            return self.models.get("kira_cloud", [])
+        models = [row for row in result.get("models", []) if isinstance(row, dict)]
+        self.models["kira_cloud"] = models
+        self.cloud_catalog_stale = result.get("catalog_stale") is True
+        stamp = result.get("catalog_updated_at")
+        if type(stamp) is int and stamp > 0:
+            self.cloud_catalog_updated_at = stamp
+        return models
+
+    async def discover(self, backend: str, *, force: bool = False) -> list[Json]:
+        if backend == "kira_cloud":
+            if self._cloud_discovery is not None:
+                return await asyncio.shield(self._cloud_discovery)
+            task = asyncio.create_task(self._cloud_models(force, self._cloud_generation))
+            self._cloud_discovery = task
+            try:
+                return await task
+            finally:
+                if self._cloud_discovery is task:
+                    self._cloud_discovery = None
         result = await self.request("backend.discover", {"backend": backend}, timeout=60)
         models = [row for row in result.get("models", []) if isinstance(row, dict)]
         self.models[backend] = models
@@ -600,13 +662,23 @@ class Workspace:
 
     async def refresh_kira_cloud(self) -> Json:
         if "kira_cloud" not in self.enabled:
-            self.kira_cloud = {}
+            self.clear_cloud()
             return {}
         try:
-            self.kira_cloud = dict(await self.request("backend.account", {"backend": "kira_cloud",
-                                                                          "action": "refresh"}))
-        except (KiraError, OSError, ConnectionError, TimeoutError):
-            self.kira_cloud = {}
+            generation = self._cloud_generation
+            status = await self.request("backend.account", {"backend": "kira_cloud", "action": "refresh"})
+            if generation != self._cloud_generation or "kira_cloud" not in self.enabled:
+                return {}
+            if status.get("connected") is False or (self.kira_cloud.get("email")
+                                                    and status.get("email") != self.kira_cloud["email"]):
+                self.clear_cloud()
+            self.kira_cloud = dict(status)
+        except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+            if generation != self._cloud_generation:
+                return {}
+            # A temporary outage must not disable scheduled catalog checks.
+            if isinstance(exc, KiraError) and exc.code in {"AUTH_REQUIRED", "PROVIDER_DISABLED"}:
+                self.clear_cloud()
         self.changed()
         return self.kira_cloud
 

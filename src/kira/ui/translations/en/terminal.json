@@ -1,4 +1,5 @@
 {
+  "Kira Cloud · Ultimo aggiornamento del catalogo {time}": "Kira Cloud \u00b7 Catalog last updated {time}",
   "  /animazioni: accende o spegne le animazioni; anche con {name}=0 all’avvio.": "  /animations: turns the animations on or off; also with {name}=0 at start.",
   "  /mouse no lascia il mouse sempre al terminale (acceso di serie). Utile anche via ssh su una rete lenta, se un trascinamento arriva spezzato.": "  /mouse no always leaves the mouse to the terminal (on by default). Useful over ssh on a slow network too, if a drag arrives broken.",
   "  /suono: un suono quando, dopo oltre 30 secondi di lavoro, Kira finisce o aspetta una tua decisione; non se la fermi tu (acceso di serie).": "  /sound: a sound when, after more than 30 seconds of work, Kira finishes or waits for your decision; not when you stop it (on by default).",

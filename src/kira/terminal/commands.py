@@ -374,6 +374,17 @@ def model_detail(workspace: Any, backend: str, row: Json) -> tuple[str, str]:
     return "  ".join(words), "\n".join(lines)
 
 
+def _catalog_time(stamp: int) -> str:
+    from datetime import datetime
+
+    try:
+        local = datetime.fromtimestamp(stamp)
+    except (ValueError, OverflowError, OSError):
+        return ""
+    moment = local.strftime("%d/%m/%Y %H:%M" if current_language() == "it" else "%Y-%m-%d %H:%M")
+    return tr("Kira Cloud · Ultimo aggiornamento del catalogo {time}", time=moment)
+
+
 async def model(ui: TerminalUI) -> None:
     workspace = ui.workspace
     if not workspace.enabled:
@@ -383,7 +394,10 @@ async def model(ui: TerminalUI) -> None:
     failures: list[str] = []
     for backend in workspace.enabled:
         try:
-            rows = await workspace.discover(backend)
+            if backend == "kira_cloud":
+                rows = await workspace.discover(backend, force=True)
+            else:
+                rows = await workspace.discover(backend)
         except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
             failures.append(f"{backend_label(backend)}: {error_text(exc, tr('Modelli non disponibili'))}")
             continue
@@ -401,7 +415,12 @@ async def model(ui: TerminalUI) -> None:
             items.append(panels.Item(f"{backend}\0{row['id']}", name + current, detail=detail,
                                      description=description, section=section, data=(backend, row),
                                      words=f"{row['id']} {section}"))
-    info = "\n".join(failures)
+    notes = []
+    if "kira_cloud" in workspace.enabled and workspace.cloud_catalog_updated_at:
+        notes.append(_catalog_time(workspace.cloud_catalog_updated_at))
+        if workspace.cloud_catalog_stale:
+            notes.append(tr("Impossibile aggiornare il catalogo. Sono visibili gli ultimi modelli disponibili."))
+    info = "\n".join([*notes, *failures])
     choice = await panels.choose(tr("Modello"), items, info=info,
                                  selected=f"{workspace.backend}\0{workspace.model}")
     if choice is None:
@@ -607,6 +626,8 @@ async def providers(ui: TerminalUI) -> None:
         except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
             workspace.say(error_text(exc, tr("Operazione non riuscita.")), "error")
             continue
+        if not wanted and item.key == "kira_cloud":
+            workspace.clear_cloud()
         if wanted and item.key in ACCOUNT_PROVIDERS:
             await account(ui, item.key)
         if not workspace.backend or workspace.backend not in workspace.enabled:
@@ -677,6 +698,7 @@ async def kira_cloud_account(ui: TerminalUI) -> None:
             if await panels.confirm(tr("Kira Cloud"), tr("Esci dall’account Kira Cloud su questo computer?"),
                                     yes=tr("Esci dall’account"), no=tr("Annulla")):
                 await workspace.request("backend.account", {"backend": "kira_cloud", "action": "logout"})
+                workspace.clear_cloud()
                 workspace.say(tr("Kira Cloud: non collegato"))
         return
     choice = await panels.choose(tr("Accedi a Kira Cloud"), [
