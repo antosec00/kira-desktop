@@ -55,6 +55,7 @@ class Updates(QObject):
         super().__init__(parent)
         self._workspace = workspace
         self._kind, self._root = kind or releases.install_kind()
+        self._manual_only = releases.macos_package(self._kind)
         self._state = "idle"
         self._latest: Json = {}
         self._message = ""
@@ -112,11 +113,12 @@ class Updates(QObject):
 
     @qt_property(str, notify=changed)
     def kind(self) -> str:
-        return self._kind
+        # Use the existing manual-update hint in Settings for a preview bundle.
+        return "other" if self._manual_only else self._kind
 
     @qt_property(bool, notify=changed)
     def enabled(self) -> bool:
-        return bool(self._workspace.uiPreferences.get("check_updates", True))
+        return not self._manual_only and bool(self._workspace.uiPreferences.get("check_updates", True))
 
     @qt_property(bool, notify=changed)
     def telemetryEnabled(self) -> bool:
@@ -156,7 +158,7 @@ class Updates(QObject):
 
     @qt_property(bool, notify=changed)
     def canInstall(self) -> bool:
-        return self._kind in {"package", "source"} and self._state in {"available", "failed"}
+        return self.kind in {"package", "source"} and self._state in {"available", "failed"}
 
     @qt_property("QVariantList", notify=changed)
     def steps(self) -> list[Json]:
@@ -171,6 +173,8 @@ class Updates(QObject):
 
     def startAutomaticChecks(self) -> None:
         """Called by the application launch only; tests never reach the network."""
+        if self._manual_only:
+            return
         QTimer.singleShot(FIRST_CHECK_DELAY_MS, self._automatic_check)
         self._timer.start()
 
@@ -185,6 +189,9 @@ class Updates(QObject):
             self._check(automatic=False)
 
     def _check(self, *, automatic: bool) -> None:
+        if self._manual_only:
+            self._set(state="error", message=tr("Non c'è un pacchetto di Kira per questo sistema."))
+            return
         self._generation += 1
         self._set(state="checking", message="")
         # KIRA_NETWORK=local (the tests): no ping and no request beyond this computer.
@@ -242,6 +249,9 @@ class Updates(QObject):
 
     @Slot(bool)
     def setEnabled(self, enabled: bool) -> None:
+        if self._manual_only:
+            self.changed.emit()
+            return
         self._workspace.setUiPreference("check_updates", bool(enabled))
 
     @Slot(bool)
@@ -427,6 +437,8 @@ class Updates(QObject):
     @Slot()
     def restart(self) -> None:
         """Start the installed Kira again and leave; the new interface starts the service."""
+        if self._manual_only:
+            return
         self._mark_updating(False)
         if self._kind == "source" and self._root is not None:
             program, arguments, directory = sys.executable, ["-I", "-m", "kira"], str(self._root)

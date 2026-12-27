@@ -44,7 +44,7 @@ PRIVACY_URLS = {
     "it": "https://kiradesktop.com/privacy#feedback-app",
     "en": "https://kiradesktop.com/en/privacy#app-feedback",
 }
-OS_LABELS = {"windows": "Windows", "linux": "Linux", "wsl2": "WSL2"}
+OS_LABELS = {"windows": "Windows", "linux": "Linux", "wsl2": "WSL2", "macos": "macOS"}
 _CONTROL_OR_SPACE = re.compile(r"[\s\x00-\x1f\x7f]")
 
 

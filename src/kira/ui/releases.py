@@ -99,6 +99,11 @@ def install_kind(module_file: Path | None = None) -> tuple[str, Path | None]:
     return "other", None
 
 
+def macos_package(kind: str | None = None) -> bool:
+    """The macOS preview bundle has no automatic update channel. Source checkouts keep git."""
+    return sys.platform == "darwin" and (kind if kind is not None else install_kind()[0]) == "package"
+
+
 def ubuntu_version(os_release: Path = Path("/etc/os-release"),
                    python: tuple[int, int] | None = None) -> str:
     """The key of this system's package in PACKAGE_ASSETS, or a value that names none.
@@ -110,6 +115,9 @@ def ubuntu_version(os_release: Path = Path("/etc/os-release"),
     """
     if sys.platform == "win32":
         return "windows"
+    if sys.platform == "darwin":
+        # A private Python 3.12 or 3.14 does not imply a compatible Ubuntu package.
+        return "macos"
     fields: dict[str, str] = {}
     try:
         for line in os_release.read_text(encoding="utf-8").splitlines():
@@ -221,6 +229,8 @@ def telemetry_base_url() -> str:
 def detect_os_platform(osrelease: Path = Path("/proc/sys/kernel/osrelease")) -> str:
     if sys.platform == "win32":
         return "windows"
+    if sys.platform == "darwin":
+        return "macos"
     if os.environ.get("WSL_DISTRO_NAME"):
         return "wsl2"
     try:

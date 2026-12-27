@@ -57,7 +57,7 @@ def product() -> str:
 # ------------------------------------------------------------------------------ the check
 def automatic_checks(paths: Paths) -> bool:
     """The window's setting; never with KIRA_NETWORK=local (the tests)."""
-    if _releases().local_network_only():
+    if _releases().local_network_only() or _releases().macos_package():
         return False
     try:
         return read_preferences(paths.config).get("check_updates", True) is not False
@@ -131,6 +131,9 @@ def check(paths: Paths, *, force: bool = False, now: float | None = None,
 
     A version the person chose to skip in the window is not announced by the automatic check.
     """
+    if _releases().macos_package():
+        # A profile copied from another system may still have a cached notice.
+        return {}
     now = time.time() if now is None else now
     state = read_state(paths)
     checked = state.get("checked_at")
@@ -210,6 +213,8 @@ def command_text(paths: Paths, argument: str) -> tuple[str, str]:
     """/aggiorna: (text, level). «acceso»/«spento» turn the automatic check on or off."""
     from kira.terminal.settings import OFF_WORDS, ON_WORDS
 
+    if _releases().macos_package():
+        return tr("Non c'è un pacchetto di Kira per questo sistema."), "info"
     word = argument.strip().casefold()
     if word in ON_WORDS | OFF_WORDS:
         enabled = word in ON_WORDS

@@ -1,0 +1,103 @@
+name: macOS preview disk image
+on:
+  workflow_dispatch:
+    inputs:
+      recipient:
+        description: Optional base64-encoded public PEM certificate for encrypted test downloads
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Build and verify / ${{ matrix.os }} / Apple Silicon
+    if: github.repository == 'antosec00/kira-desktop' && !github.event.repository.private && github.ref == 'refs/heads/main'
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    env:
+      UV_MAC_ARM_SHA256: c2fb77e3002ee32e993f964a0f5edb2df289bf4e20ca0cc4f0b82e0668910c02
+      UV_LINK_MODE: copy
+      PYTHONDONTWRITEBYTECODE: "1"
+      KIRA_NETWORK: local
+      QT_QUICK_BACKEND: software
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare isolated arm64 build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          test "$(uname -m)" = arm64
+          python3 -m venv "$RUNNER_TEMP/uv-env"
+          printf 'uv==0.13.13 --hash=sha256:%s\n' "$UV_MAC_ARM_SHA256" > "$RUNNER_TEMP/uv.txt"
+          "$RUNNER_TEMP/uv-env/bin/python" -m pip install --only-binary=:all: --require-hashes --no-deps -r "$RUNNER_TEMP/uv.txt"
+          export PATH="$RUNNER_TEMP/uv-env/bin:$PATH"
+          echo "$RUNNER_TEMP/uv-env/bin" >> "$GITHUB_PATH"
+          uv sync --frozen --python 3.12 --no-build --no-install-project
+          uv pip install --python .venv/bin/python --only-binary=:all: --require-hashes --no-deps -r packaging/macos/build-requirements.txt
+          .venv/bin/python -c 'import platform,sys; assert sys.platform == "darwin" and platform.machine() == "arm64"'
+
+      - name: Test bundle platform and update behavior
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          set -euo pipefail
+          profile="$(mktemp -d /private/tmp/kira.XXXXXX)"
+          export KIRA_HOME="$profile/kira" HOME="$profile" CODEX_HOME="$profile/codex" CLOUDSDK_CONFIG="$profile/gcloud"
+          .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp="$profile/t" tests/test_macos_updates.py tests/test_macos_package.py
+
+      - name: Assemble the relocatable app and ad hoc signed preview
+        run: .venv/bin/python -u scripts/build_macos.py
+
+      - name: Mount, copy, eject, launch twice and verify the installed bundle
+        run: .venv/bin/python -u scripts/check_macos.py dist/*_macos_arm64_preview.dmg
+
+      - name: Record the verified image checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          shasum -a 256 ./*.dmg ./*.json ./*.png > SHA256SUMS
+          cat SHA256SUMS
+          {
+            echo "## Verified Apple Silicon preview"
+            echo "Two isolated launches after ejecting the disk image. Local ad hoc signature only."
+            echo
+            sed 's/^/    /' SHA256SUMS
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Encrypt the verified preview for its recipient
+        if: inputs.recipient != ''
+        shell: bash
+        env:
+          RECIPIENT: ${{ inputs.recipient }}
+        run: |
+          set -euo pipefail
+          openssl="$(brew --prefix openssl@3)/bin/openssl"
+          cert="$RUNNER_TEMP/recipient.pem"
+          printf '%s' "$RECIPIENT" | /usr/bin/base64 -D > "$cert"
+          "$openssl" x509 -in "$cert" -checkend 0 -noout
+          cd dist
+          COPYFILE_DISABLE=1 tar -cf "$RUNNER_TEMP/preview.tar" ./*.dmg ./*.json ./*.png SHA256SUMS
+          "$openssl" cms -encrypt -binary -aes-256-gcm -outform DER -in "$RUNNER_TEMP/preview.tar" -out preview.cms "$cert"
+          shasum -a 256 preview.cms
+
+      - name: Retain only the encrypted download
+        if: inputs.recipient != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kira-preview-${{ matrix.os }}-arm64
+          path: dist/preview.cms
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
