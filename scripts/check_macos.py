@@ -191,6 +191,9 @@ def verify(dmg: Path) -> None:
         for binary in (exe, helper):
             assert subprocess.check_output(["lipo", "-archs", binary], text=True).strip() == "arm64"
         run("codesign", "--verify", "--deep", "--strict", app)
+        assert not (app / "Contents/Resources/python/lib/python3.12/test").exists()
+        assert not any(app.rglob("__pycache__"))
+        assert not any(app.rglob("*.pyc"))
         original = fingerprint(app)
         env = isolated_environment(root)
         for args, product in [([], APP), (["--kira-entry=terminal"], "Kira Terminal")]:

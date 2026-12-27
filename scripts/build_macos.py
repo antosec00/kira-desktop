@@ -69,7 +69,7 @@ def unpack_runtime(archive: Path, work: Path, contents: Path) -> Path:
 
     prefixes = ("python/install/include/python3.12/", "python/install/lib/python3.12/", "python/licenses/")
     ignored = {"site-packages", "ensurepip", "tkinter", "idlelib", "turtledemo",
-               "__pycache__", "config-3.12-darwin"}
+               "test", "__pycache__", "config-3.12-darwin"}
     with archive.open("rb") as source, zstandard.ZstdDecompressor().stream_reader(source) as stream:
         with tarfile.open(fileobj=stream, mode="r|") as files:
             for entry in files:
@@ -135,6 +135,17 @@ def wheels(library: Path) -> None:
     run("uv", "pip", "install", "--no-deps", "--require-hashes", "--only-binary=:all:",
         "--python-version", "3.12", "--python-platform", "aarch64-apple-darwin",
         "--link-mode", "copy", "--target", library, "-r", LOCK)
+    prune_wheels(library)
+    deps = sorted((dist.metadata["Name"], dist.version)
+                  for dist in importlib.metadata.distributions(path=[str(library)]))
+    (library.parent / "dependencies.json").write_text(json.dumps(deps, indent=2) + "\n")
+
+
+def prune_wheels(library: Path) -> None:
+    """Drop wrappers, build outputs and pre-existing caches from the wheels."""
+    for cache in list(library.rglob("__pycache__")):
+        if cache.is_dir():
+            shutil.rmtree(cache)
     # Generated command wrappers contain absolute paths to the build machine.
     if (library / "bin").is_dir():
         shutil.rmtree(library / "bin")
@@ -151,9 +162,6 @@ def wheels(library: Path) -> None:
             shutil.rmtree(path)
     for path in library.rglob("*.a"):
         path.unlink()
-    deps = sorted((dist.metadata["Name"], dist.version)
-                  for dist in importlib.metadata.distributions(path=[str(library)]))
-    (library.parent / "dependencies.json").write_text(json.dumps(deps, indent=2) + "\n")
 
 
 def app_files(resources: Path) -> None:

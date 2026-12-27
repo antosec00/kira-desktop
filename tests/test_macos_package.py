@@ -85,3 +85,16 @@ def test_finder_flags_do_not_change_the_signed_bundle():
     # dmgbuild applies these flags with SetFile after the bundle is signed.
     builder = (ROOT / "scripts/build_macos.py").read_text()
     assert '"hide_extensions"' not in builder and '"hide"' not in builder
+
+
+def test_packaging_removes_other_interpreters_bytecode_and_preserves_sources(tmp_path):
+    module = tmp_path / "shiboken6"
+    cache = module / "__pycache__"
+    cache.mkdir(parents=True)
+    (module / "_config.py").write_text("value = 1")
+    (cache / "_config.cpython-313.pyc").write_bytes(b"fixture")
+    (tmp_path / ".lock").touch()
+    build.prune_wheels(tmp_path)
+    assert not list(tmp_path.rglob("__pycache__"))
+    assert not (tmp_path / ".lock").exists()
+    assert (module / "_config.py").read_text() == "value = 1"
