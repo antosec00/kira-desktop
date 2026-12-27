@@ -27,6 +27,38 @@ def test_read_hash_edit_create_and_conflict(tmp_path):
     assert not list(tmp_path.glob(".kira-*.tmp"))
 
 
+def test_directory_walk_without_search_only_flags(tmp_path, monkeypatch):
+    """Exercise Python 3.12's macOS directory flags even on Linux."""
+    project = tmp_path / "project"
+    project.mkdir()
+    tools = FileTools(project)
+    monkeypatch.delattr(os, "O_PATH", raising=False)
+    monkeypatch.delattr(os, "O_SEARCH", raising=False)
+
+    path = "notes/value.txt"
+    tools.write_file({"path": path, "content": "first"})
+    assert tools.read_file({"path": path})["content"] == "first"
+    previous = tools.hash_file(path)["sha256"]
+    tools.write_file({"path": path, "content": "second", "expected_sha256": previous})
+    assert tools.list_files({"path": "notes"})["entries"][0]["name"] == "value.txt"
+    assert tools.search_files({"query": "second"})["matches"][0]["path"] == path
+
+    outside = tmp_path / "outside.txt"
+    outside.write_text("unchanged")
+    (project / "notes" / "link").symlink_to(tmp_path, target_is_directory=True)
+    (project / "leaf").symlink_to(outside)
+    for name in ("notes/link/outside.txt", "leaf", "../outside.txt"):
+        with pytest.raises(KiraError) as error:
+            tools.read_file({"path": name})
+        assert error.value.code == "PATH_DENIED"
+        with pytest.raises(KiraError) as error:
+            tools.write_file({"path": name, "content": "new"})
+        assert error.value.code == "PATH_DENIED"
+    with pytest.raises(KiraError, match="Git metadata"):
+        tools.write_file({"path": "notes/.git/config", "content": "new"})
+    assert outside.read_text() == "unchanged"
+
+
 @pytest.mark.parametrize("value", ["../outside", "a/../../outside", "/etc/passwd", "nul\0name"])
 def test_path_boundary_rejects_invalid_paths(tmp_path, value):
     with pytest.raises(KiraError):

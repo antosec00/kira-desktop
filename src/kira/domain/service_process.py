@@ -15,6 +15,7 @@ import sys
 import time
 from pathlib import Path
 
+from kira.domain import macos_process
 from kira.domain.compat import windows_process_identity
 
 #: The packaged user unit (packaging/kira-desktop.service).
@@ -30,6 +31,10 @@ def process_started(pid: int) -> str | None:
         if info is None or info.get("state") == "Z":
             return None
         return str(info["start_ticks"])
+    if sys.platform == "darwin":
+        # Propagate inspection errors so an update lock is not mistaken for
+        # a stale one when the operating system cannot answer.
+        return macos_process.process_started(pid) if pid < 2**31 else None
     try:
         # Field 22 of /proc/<pid>/stat, counted after the command name in parentheses.
         parts = (Path("/proc") / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
@@ -42,7 +47,10 @@ def process_started(pid: int) -> str | None:
 
 def same_process(pid: int, started: str) -> bool:
     """Whether the process reported as ``pid`` started at ``started`` is still running."""
-    return bool(started) and process_started(pid) == started
+    try:
+        return bool(started) and process_started(pid) == started
+    except OSError:
+        return False
 
 
 def _systemd_unit(pid: int) -> str:
@@ -80,12 +88,17 @@ def end_service(pid: int, started: str, *, grace: float = 5.0) -> bool:
 
     On Windows the process is terminated. Under Kira's systemd unit, systemd is
     asked to stop the unit (it ends whatever is left after its own time limit).
-    Otherwise the process gets SIGTERM and, ``grace`` seconds later, SIGKILL.
+    On macOS only the normal IPC stop is supported. Otherwise the process
+    gets SIGTERM and, ``grace`` seconds later, SIGKILL.
     """
     if not same_process(pid, started):
         return False
     if sys.platform == "win32":
         return _terminate_windows(pid, started)
+    # On macOS the normal shutdown is via IPC. Never use a bare PID as a
+    # last resort for a service that might have been replaced in the meantime.
+    if sys.platform == "darwin":
+        return False
     unit = _systemd_unit(pid)
     if unit:
         try:

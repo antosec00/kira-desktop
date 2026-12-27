@@ -159,10 +159,10 @@ class FileTools:
                    refuse_git: bool = False) -> Iterator[int]:
         """Yield a descriptor of a directory reached without following symlinks.
 
-        Components are opened with O_PATH, which needs only search permission,
-        so a traverse-only ancestor (for example mode 0711) does not block the
-        tools. The final directory is opened for reading only when ``readable``
-        is true, as listing requires; an O_PATH descriptor serves as ``dir_fd``.
+        O_PATH or O_SEARCH lets us traverse ancestors without read permission.
+        Where neither is exposed (such as Python 3.12 on macOS), traversal
+        also requires read permission. All three modes retain the directory
+        and no-follow checks on each component. Listing needs a readable fd.
         With ``created``, missing directories below the project root (any
         missing directory with full access) are created and recorded there.
         With ``refuse_git``, a directory that is Git metadata under any
@@ -178,13 +178,14 @@ class FileTools:
         confined = not self.allow_external
         prefix = self.root.parts[1:] if confined else ()
         components = (*prefix, *names)
-        descriptor = os.open(anchor, os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW)
+        traverse = getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY))
+        descriptor = os.open(anchor, traverse | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             if refuse_git and not prefix:
                 self._refuse_git_directory(descriptor)
             for index, part in enumerate(components):
                 final = index == len(components) - 1
-                flags = (os.O_RDONLY if readable and final else os.O_PATH) | os.O_DIRECTORY
+                flags = (os.O_RDONLY if readable and final else traverse) | os.O_DIRECTORY
                 if confined and index >= len(prefix):
                     self._refuse_junction(descriptor, part)
                     if refuse_git and self._names_git_metadata(descriptor, part):

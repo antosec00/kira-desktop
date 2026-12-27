@@ -98,10 +98,15 @@ def active(paths: Paths, *, now: float | None = None) -> bool:
     if type(pid) is not int or not isinstance(started, str) or not isinstance(at, (int, float)):
         _clear(paths, record)
         return False
-    if not 0 <= now - at < MAX_SECONDS or not started or process_started(pid) != started:
-        _clear(paths, record)  # its process has ended, or it is too old: nobody holds it
-        return False
-    return True
+    if 0 <= now - at < MAX_SECONDS and started:
+        try:
+            if process_started(pid) == started:
+                return True
+        except OSError:
+            # Unknown is not exited. Keep the existing expiry as an upper bound.
+            return True
+    _clear(paths, record)
+    return False
 
 
 def message() -> str:
