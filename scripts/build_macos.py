@@ -258,7 +258,8 @@ def build() -> Path:
             "symlinks": {"Applications": "/Applications"}, "icon": str(resources / "Kira.icns"),
             "background": str(background), "window_rect": ((120, 120), (660, 354)),
             "icon_locations": {app.name: (167, 209), "Applications": (493, 209)},
-            "icon_size": 108, "text_size": 14, "hide_extensions": [app.name],
+            # Do not let Finder flags modify the signed application on the image.
+            "icon_size": 108, "text_size": 14,
             "shrink": False,
         })
         run("hdiutil", "verify", dmg)

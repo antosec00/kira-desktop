@@ -177,6 +177,7 @@ def verify(dmg: Path) -> None:
         try:
             assert (mount / "Applications").readlink() == Path("/Applications")
             assert (mount / ".DS_Store").is_file() and (mount / ".background.tiff").is_file()
+            run("codesign", "--verify", "--deep", "--strict", mount / app.name)
             run("ditto", mount / app.name, app)
         finally:
             run("hdiutil", "detach", mount)

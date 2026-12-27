@@ -79,3 +79,9 @@ def test_preview_action_is_manual_and_exports_only_ciphertext():
     assert "cms -encrypt" in content and "path: dist/preview.cms" in content
     assert "secrets." not in content
     assert "gh release" not in content
+
+
+def test_finder_flags_do_not_change_the_signed_bundle():
+    # dmgbuild applies these flags with SetFile after the bundle is signed.
+    builder = (ROOT / "scripts/build_macos.py").read_text()
+    assert '"hide_extensions"' not in builder and '"hide"' not in builder
