@@ -38,6 +38,8 @@
   "Nascondi accesso con token": "Hide token sign-in",
   "Nessun credito mensile attivo": "No monthly credit active",
   "Nessun modello Kira Cloud disponibile; verifica il tuo account Kira e aggiorna.": "No Kira Cloud model available; check your Kira account and refresh.",
+  "Kira Cloud è sospeso. Controlla lo stato del rinnovo nella Console.": "Kira Cloud is suspended. Check your renewal status in the Console.",
+  "Piano sospeso": "Plan suspended",
   "Nessun piano attivo": "No active plan",
   "Rinnovo: {date}": "Renews: {date}",
   "Si usano quando il credito mensile è esaurito. Non scadono.": "Used once the monthly credit runs out. They never expire.",

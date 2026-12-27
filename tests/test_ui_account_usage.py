@@ -446,3 +446,13 @@ def test_usage_selector_entry_for_kira_cloud_is_wired_to_the_controller(usage, q
         window.close()
         engine.deleteLater()
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+def test_kira_cloud_payment_hold_and_empty_credit_are_distinct():
+    held = present_account_usage(kira_snapshot(available=False, reason="payment_required", limits=[]), "kira_cloud")
+    assert held["plan"] == "Piano sospeso" and not held["groups"]
+    assert "rinnovo" in held["note"] and held["local_rows"] and not held["account_status"]
+    empty = kira_snapshot()
+    empty["limits"][0].update(status="allowed_warning", credits={"has_credits": False}, windows=[])
+    report = present_account_usage(empty, "kira_cloud")
+    assert report["groups"][0]["status"] == "" and report["plan"] == "Synthetic plan"

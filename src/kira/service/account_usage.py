@@ -231,7 +231,7 @@ class AccountUsage:
                 "plan_type": plan_label,
                 "connected": connected,
             }
-            if not connected:
+            if not connected or status.get("payment_required") is True:
                 return {
                     "available": False,
                     "source": backend,
@@ -239,7 +239,7 @@ class AccountUsage:
                     "observed_at": observed_at,
                     "account": account,
                     "limits": [],
-                    "reason": "not_connected",
+                    "reason": "payment_required" if connected else "not_connected",
                     "local_usage": self.local(backend, None, observed_at),
                 }
             quota = status.get("quota")

@@ -1171,6 +1171,12 @@ tuo account con un collegamento monouso, senza chiederti di nuovo la password.
 La scheda dell'account in fondo alla barra laterale riporta piano e quota (per
 esempio **Kira Start · quota 37%**); un clic sulla scheda apre questo pannello.
 
+Se compare **Piano sospeso**, l’account resta collegato. La quota e il
+credito sono nascosti finché il piano è sospeso. Apri **Gestisci il piano
+nella Console** per verificare il rinnovo. In Kira Terminal puoi aprire la
+Console con **C** da `/quota`. Quando il piano torna attivo, premi **Aggiorna
+i dati** nel pannello Kira Cloud o riapri `/quota` nel terminale.
+
 Con Kira Cloud attivo e l’account collegato, Kira Desktop e Kira Terminal
 controllano il catalogo ogni 15 minuti e alla ripresa dalla sospensione.
 L’orario locale dell’ultimo aggiornamento è nel pannello Kira Cloud e in

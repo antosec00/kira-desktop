@@ -111,6 +111,32 @@ async def test_quota_configuration_is_kept_as_percentages_only(tmp_path: Path,
         await backend.account.close()
 
 
+@pytest.mark.parametrize("active", [False, True])
+async def test_payment_hold_hides_frozen_quota_until_refresh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                             active: bool) -> None:
+    config = {**QUOTA_CONFIG, "balance": {**CONFIG["balance"], "currency": "USD"}}
+    backend = await quota_backend(tmp_path, lambda request: httpx.Response(404), monkeypatch, config=config)
+    try:
+        assert backend.account.allow_eco_overflow()["eco_overflow_until"] == FUTURE
+        # A cached quota, balance or active flag must not override a payment hold.
+        config["plan"] = {**CONFIG["plan"], "active": active, "payment_required": True}
+        status = await backend.account.refresh()
+        assert status["payment_required"] and not status["plan_active"] and status["connected"]
+        assert status["quota"] is None and not status["monthly_period_ends_at"]
+        assert status["currency"] == "USD" and status["total_remaining"] == 0
+        assert not status["eco_overflow_until"] and not backend.account.eco_overflow_active()
+        with pytest.raises(KiraError):
+            backend.account.allow_eco_overflow()
+        config["plan"] = CONFIG["plan"]
+        status = await backend.account.refresh()
+        assert status["plan_active"] and not status["payment_required"]
+        assert status["quota"]["month"]["used_pct"] == 37.2
+        assert not status["eco_overflow_until"]
+    finally:
+        await backend.close()
+        await backend.account.close()
+
+
 @pytest.mark.parametrize("broken", [
     None, [], {"version": 2, "month": {"used_pct": 1}}, {"version": "1", "month": {"used_pct": 1}},
     {"version": 1}, {"version": 1, "month": {"used_pct": "37"}}, {"version": 1, "month": {"used_pct": True}},

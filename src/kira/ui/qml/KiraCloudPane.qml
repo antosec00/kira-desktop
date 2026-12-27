@@ -104,13 +104,14 @@ Rectangle {
                 ReadText {
                     Layout.fillWidth: true
                     objectName: "kiraCloudPaneTitle"
-                    text: kiraCloudAccount.quotaActive ? qsTr("Kira Cloud · Account e quota del mese") : qsTr("Kira Cloud · Account e credito AI")
+                    text: kiraCloudAccount.paymentRequired ? qsTr("Kira Cloud") : kiraCloudAccount.quotaActive ? qsTr("Kira Cloud · Account e quota del mese") : qsTr("Kira Cloud · Account e credito AI")
                     color: appearance.colors.text
                     font.bold: true
                 }
 
                 ReadText {
                     Layout.fillWidth: true
+                    visible: !kiraCloudAccount.paymentRequired
                     text: qsTr("I modelli AI inclusi nel tuo piano Kira, pronti all'uso con tutti gli strumenti di Kira Desktop. Nessuna chiave da configurare.")
                     color: appearance.colors.muted
                 }
@@ -312,13 +313,14 @@ Rectangle {
 
                         ReadText {
                             Layout.fillWidth: true
-                            visible: kiraCloudAccount.limitsText.length > 0
+                            visible: !kiraCloudAccount.paymentRequired && kiraCloudAccount.limitsText.length > 0
                             text: kiraCloudAccount.limitsText
                             color: appearance.colors.muted
                         }
                     }
 
                     ColumnLayout {
+                        visible: !kiraCloudAccount.paymentRequired
                         spacing: 2
                         Layout.alignment: Qt.AlignRight
 
@@ -366,7 +368,7 @@ Rectangle {
 
             GridLayout {
                 Layout.fillWidth: true
-                visible: !kiraCloudAccount.quotaActive
+                visible: !kiraCloudAccount.paymentRequired && !kiraCloudAccount.quotaActive
                 columns: root.compact || !kiraCloudAccount.hasExtraCredits ? 1 : 2
                 rowSpacing: 10
                 columnSpacing: 10
@@ -390,7 +392,7 @@ Rectangle {
 
             Rectangle {
                 Layout.fillWidth: true
-                visible: kiraCloudAccount.totalAvailable <= 0.0 && !kiraCloudAccount.quotaActive
+                visible: kiraCloudAccount.paymentRequired || (kiraCloudAccount.totalAvailable <= 0.0 && !kiraCloudAccount.quotaActive)
                 implicitHeight: zeroWarnText.implicitHeight + 18
                 radius: 8
                 color: Qt.rgba(0.92, 0.62, 0.18, 0.14)
@@ -401,7 +403,7 @@ Rectangle {
                     id: zeroWarnText
                     anchors.fill: parent
                     anchors.margins: 9
-                    text: qsTr("Il tuo account è collegato ma non ha credito AI disponibile. Attiva o rinnova il piano dalla Console per usare i modelli Kira Cloud.")
+                    text: kiraCloudAccount.paymentRequired ? kiraCloudAccount.chatFooterText : qsTr("Il tuo account è collegato ma non ha credito AI disponibile. Attiva o rinnova il piano dalla Console per usare i modelli Kira Cloud.")
                     color: appearance.colors.text
                 }
             }
@@ -430,7 +432,7 @@ Rectangle {
                     objectName: "kiraCloudRefreshBtn"
                     primary: true
                     enabled: !kiraCloudAccount.busy
-                    text: kiraCloudAccount.busy ? qsTr("Aggiornamento…") : kiraCloudAccount.quotaActive ? qsTr("Aggiorna i dati") : qsTr("Aggiorna credito")
+                    text: kiraCloudAccount.busy ? qsTr("Aggiornamento…") : (kiraCloudAccount.quotaActive || kiraCloudAccount.paymentRequired) ? qsTr("Aggiorna i dati") : qsTr("Aggiorna credito")
                     onClicked: {
                         kiraCloudAccount.refresh()
                         workspace.refreshModels("kira_cloud")

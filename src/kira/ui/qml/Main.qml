@@ -1148,6 +1148,7 @@ ApplicationWindow {
                             : qsTr("Accedi a Kira")
                         // Counted by quota: the share of the month used, never an amount.
                         readonly property string detail: !kiraCloudAccount.connected ? workspace.connectionText
+                            : kiraCloudAccount.paymentRequired ? kiraCloudAccount.planName
                             : kiraCloudAccount.quotaActive ? kiraCloudAccount.planName + " · " + qsTr("quota %1%").arg(Math.round(kiraCloudAccount.monthUsedPct))
                             : kiraCloudAccount.planName + " · " + kiraCloudAccount.totalAvailableText
                         readonly property bool lowBalance: kiraCloudAccount.connected
@@ -1162,7 +1163,7 @@ ApplicationWindow {
                             }
                             kiraAccountDialog.open()
                         }
-                        toolTipText: (kiraCloudAccount.connected && kiraCloudAccount.quotaActive
+                        toolTipText: kiraCloudAccount.paymentRequired ? kiraCloudAccount.chatFooterText : (kiraCloudAccount.connected && kiraCloudAccount.quotaActive
                             ? qsTr("Account Kira Cloud (%1) · Quota del mese %2% · Kira Eco oggi %3%").arg(kiraCloudAccount.planName).arg(Math.round(kiraCloudAccount.monthUsedPct)).arg(Math.round(kiraCloudAccount.ecoUsedPct))
                             : kiraCloudAccount.connected
                             ? qsTr("Account Kira Cloud (%1) · Totale residuo %2").arg(kiraCloudAccount.planName).arg(kiraCloudAccount.totalAvailableText)
@@ -3175,6 +3176,7 @@ ApplicationWindow {
                                         Text {
                                             id: chatQuotaLine
                                             objectName: "chatQuotaLine"
+                                            onVisibleChanged: if (!visible && quotaPopover.visible) quotaPopover.close()
                                             readonly property real month: kiraCloudAccount.monthUsedPct
                                             readonly property real eco: kiraCloudAccount.ecoUsedPct
                                             readonly property string monthWords: kiraCloudAccount.monthExhausted ? qsTr("Quota del mese finita") : qsTr("Quota del mese %1%").arg(Math.round(month))

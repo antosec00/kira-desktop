@@ -183,3 +183,37 @@ async def test_auth_failure_drops_cached_models(workspace, code):
     assert await workspace.discover("kira_cloud", force=True) == []
     assert not workspace.kira_cloud and not workspace.cloud_catalog_updated_at
     assert "kira_cloud" not in workspace.models
+
+
+@pytest.mark.parametrize(("language", "label"), [("it", "Piano sospeso"), ("en", "Plan suspended")])
+async def test_payment_hold_keeps_console_access_and_replaces_the_quota(workspace, monkeypatch, language, label):
+    text.use_language(language)
+    workspace.changed = lambda: None
+    status = {"connected": True, "payment_required": True, "plan_label": "Kira Start",
+              "quota": {"month": {"used_pct": 85}}}
+    workspace.connection.request.return_value = status
+    await workspace.refresh_kira_cloud()
+    assert workspace.month_used() is None
+    page = commands.quota_page(workspace, status)
+    assert label in page.plain and "Console" in page.plain
+    choose = AsyncMock(return_value=None)
+    monkeypatch.setattr(commands.panels, "choose", choose)
+    await commands.kira_cloud_account(SimpleNamespace(workspace=workspace, width=lambda: 96, renderer=workspace.renderer))
+    assert label in choose.await_args.kwargs["info"]
+    workspace.connection.request.return_value = {**status, "payment_required": False, "plan_active": True}
+    await workspace.refresh_kira_cloud()
+    assert workspace.month_used() == 85
+
+
+async def test_payment_refusal_refreshes_without_a_stale_quota_warning(workspace, monkeypatch):
+    workspace.changed = lambda: None
+    workspace.backend = "kira_cloud"
+    workspace.kira_cloud = {"connected": True, "quota": {"month": {"used_pct": 85}}}
+    workspace.connection.request.side_effect = TimeoutError()
+    monkeypatch.setattr(workspace, "_show_error", lambda turn: None)
+    turn = SimpleNamespace(replay=False, run={"outcome": {"error_code": "payment_required"}}, usage={})
+    workspace._turn_ended(turn)
+    await asyncio.gather(*workspace._tasks)
+    workspace.connection.request.assert_awaited_once_with("backend.account", {"backend": "kira_cloud", "action": "refresh"})
+    assert workspace.month_used() is None and not workspace.quota_warned
+    assert workspace.kira_cloud["payment_required"]

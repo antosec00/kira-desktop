@@ -465,12 +465,18 @@ async def quota(ui: TerminalUI) -> None:
         return
 
 
+def _cloud_plan(status: Json) -> str:
+    if status.get("payment_required") is True:
+        return tr("Piano sospeso") + "\n" + tr("Kira Cloud è sospeso. Controlla lo stato del rinnovo nella Console.")
+    return str(status.get("plan_label") or "").strip() if status.get("plan_active") is True else tr("Nessun piano attivo")
+
+
 def quota_page(workspace: Any, status: Json) -> RenderableType:
     if status.get("connected") is not True:
         return Text(tr("Kira Cloud: non collegato") + "\n" + tr("Accedi con /provider."))
     quota_info = workspace.quota()
-    plan = str(status.get("plan_label") or "").strip() if status.get("plan_active") is True else tr("Nessun piano attivo")
-    if not quota_info:
+    plan = _cloud_plan(status)
+    if not quota_info or status.get("payment_required") is True:
         return Text(tr("Account Kira Cloud") + f"\n{plan}")
     month = quota_info.get("month") if isinstance(quota_info.get("month"), dict) else {}
     eco = quota_info.get("eco") if isinstance(quota_info.get("eco"), dict) else {}
@@ -689,7 +695,7 @@ async def kira_cloud_account(ui: TerminalUI) -> None:
     workspace = ui.workspace
     status = await workspace.refresh_kira_cloud()
     if status.get("connected") is True:
-        plan = str(status.get("plan_label") or "") if status.get("plan_active") else tr("Nessun piano attivo")
+        plan = _cloud_plan(status)
         who = str(status.get("email") or "")
         choice = await panels.choose(tr("Kira Cloud"), [
             panels.Item("keep", tr("Resta collegato")), panels.Item("logout", tr("Esci dall’account"))],

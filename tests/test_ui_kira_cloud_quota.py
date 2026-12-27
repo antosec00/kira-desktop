@@ -366,6 +366,15 @@ def test_the_line_under_the_composer_replaces_the_chats_cost(ui, qtbot):
     assert [item.property("text") for item in shares] == ["Questa chat: 0,4% della quota"]
     texts = {item.property("text") for item in window.findChildren(QObject, "quotaMeterSummary")}
     assert {"Hai usato il 37% · si rinnova il 20 gennaio", "Hai usato il 12% · riparte domani"} <= texts
+    # A payment refusal arrives while the two bars are open.
+    workspace.kiraCloudAccount.noteRefusal({"error_code": "payment_required", "provider": "kira_cloud"})
+    qtbot.waitUntil(lambda: not popover.property("visible"))
+    assert not line.isVisible() and card.property("text") == "Piano sospeso"
+    assert named(window, "kiraCloudPlanIndicator").isVisible()
+    assert "rinnovo" in named(window, "kiraCloudPlanIndicator").property("text")
+    set_account(workspace, quota())
+    qtbot.waitUntil(line.isVisible)
+    assert not named(window, "kiraCloudPlanIndicator").isVisible()
 
 
 @pytest.mark.parametrize(("state", "model", "title", "buttons"), [
@@ -460,6 +469,15 @@ def test_model_cards_and_the_kira_cloud_pane(ui, qtbot):
     assert named(window, "kiraCloudRefreshBtn").property("text") == "Aggiorna i dati"
     assert named(window, "pageModelSort_price_low") is None or \
         named(window, "pageModelSort_price_low").property("text") == "Consumo più leggero"
+    set_account(workspace, quota(), plan_active=False, payment_required=True)
+    qtbot.wait(60)
+    assert not named(window, "kiraCloudQuotaCard").isVisible()
+    assert not named(window, "kiraCloudTotalAvailable").isVisible()
+    assert workspace.kiraCloudAccount.planName == "Piano sospeso"
+    assert "rinnovo" in workspace.kiraCloudAccount.chatFooterText
+    set_account(workspace, quota())
+    qtbot.wait(60)
+    assert named(window, "kiraCloudQuotaCard").isVisible()
     set_account(workspace, None, total_remaining=14.2)
     qtbot.wait(60)
     assert not usage.isVisible() and price.isVisible()
@@ -488,6 +506,9 @@ def test_quota_texts_in_english(ui, qtbot):
     notice = named(window, "quotaNotice")
     assert named(notice, "quotaNoticeTitle").property("text") == "Today's Kira Eco is used up"
     assert named(notice, "quotaNoticeButton_overflow").property("text") == "Continue with the monthly quota"
+    set_account(workspace, quota(), payment_required=True, plan_active=False)
+    assert workspace.kiraCloudAccount.planName == "Plan suspended"
+    assert "renewal" in workspace.kiraCloudAccount.chatFooterText
 
 
 def test_estimates_keep_their_decimals_and_kira_eco_without_numbers(ui, qtbot):

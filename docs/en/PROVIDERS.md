@@ -1121,6 +1121,12 @@ page through a single-use link, without asking for your password again. The
 account card at the bottom of the sidebar shows plan and quota (for example
 **Kira Start · quota 37%**); a click on the card opens this panel.
 
+If you see **Plan suspended**, your account is still connected. Quota and
+credit stay hidden while the plan is suspended. Select **Manage your plan in
+the Console** to check your renewal. In Kira Terminal, open `/usage` and press
+**C** to open the Console. Once your plan is active again, select **Refresh**
+in the Kira Cloud panel or reopen `/usage` in the terminal.
+
 With Kira Cloud enabled and your account connected, Kira Desktop and Kira
 Terminal check the catalog every 15 minutes and on resume. The Kira Cloud
 panel and the terminal’s `/model` command show the last update in local time.

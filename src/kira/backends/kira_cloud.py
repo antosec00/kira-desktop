@@ -492,6 +492,10 @@ class KiraCloudAccount:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
 
+    def _active_plan(self) -> bool:
+        plan = _mapping(self.config.get("plan"))
+        return self.connected and plan.get("active") is True and plan.get("payment_required") is not True
+
     def status(self) -> Json:
         """Account summary for the interface. It never contains the token."""
         user = _mapping(self.config.get("user"))
@@ -499,6 +503,13 @@ class KiraCloudAccount:
         balance = _mapping(self.config.get("balance"))
         limits = _mapping(self.config.get("limits"))
         connected = self.connected
+        payment_required = connected and plan.get("payment_required") is True
+        active = self._active_plan()
+        currency = "USD" if balance.get("currency") == "USD" else "EUR"
+        if payment_required:
+            # Older cached responses include frozen amounts and a renewal date.
+            balance = {}
+            limits = {}
         return {
             "connected": connected,
             "session_expired": self.session_expired and not connected,
@@ -507,8 +518,9 @@ class KiraCloudAccount:
             "name": str(user.get("name") or "")[:120] if connected else "",
             "plan_tier": str(plan.get("tier") or "free")[:40] if connected else "free",
             "plan_label": str(plan.get("label") or "")[:60] if connected else "",
-            "plan_active": connected and plan.get("active") is True,
-            "currency": "USD" if balance.get("currency") == "USD" else "EUR",
+            "plan_active": active,
+            "payment_required": payment_required,
+            "currency": currency,
             "monthly_limit": _amount(balance.get("monthly_limit")),
             "monthly_used": _amount(balance.get("monthly_used")),
             "monthly_remaining": _amount(balance.get("monthly_remaining")),
@@ -521,17 +533,18 @@ class KiraCloudAccount:
             "max_rpm": _count(limits.get("max_rpm")),
             "max_output_tokens": _count(limits.get("max_output_tokens")),
             # Only for an account counted by quota: percentages, never the budget behind them.
-            "quota": _quota(self.config.get("quota")) if connected else None,
-            "eco_overflow_until": self.eco_overflow_until if connected and self.eco_overflow_active() else "",
+            "quota": _quota(self.config.get("quota")) if active else None,
+            "eco_overflow_until": self.eco_overflow_until if self.eco_overflow_active() else "",
         }
 
     def eco_overflow_active(self) -> bool:
         """True while Kira Eco requests may use the month's quota, as the user agreed."""
-        return bool(self.eco_overflow_until) and not _passed(self.eco_overflow_until)
+        return (bool(self.eco_overflow_until) and self._active_plan()
+                and not _passed(self.eco_overflow_until))
 
     def allow_eco_overflow(self) -> Json:
         """The user's choice: once today's Kira Eco is over, go on with the month's quota until it restarts."""
-        quota = _quota(self.config.get("quota"))
+        quota = _quota(self.config.get("quota")) if self._active_plan() else None
         until = quota["eco"]["resets_at"] if quota else ""
         if not until or _passed(until):
             raise KiraError("INVALID_ARGUMENT", "Kira Eco non ha un orario di ripartenza: aggiorna l'account e riprova.")

@@ -105,10 +105,16 @@ class KiraCloudAccountController(QObject):
 
     @qt_property(bool, notify=changed)
     def planActive(self) -> bool:
-        return self._status.get("plan_active") is True
+        return self._status.get("plan_active") is True and not self.paymentRequired
+
+    @qt_property(bool, notify=changed)
+    def paymentRequired(self) -> bool:
+        return self.connected and self._status.get("payment_required") is True
 
     @qt_property(str, notify=changed)
     def planName(self) -> str:
+        if self.paymentRequired:
+            return tr("Piano sospeso")
         label = str(self._status.get("plan_label") or "").strip()
         return label if label and self.planActive else tr("Nessun piano attivo")
 
@@ -151,7 +157,7 @@ class KiraCloudAccountController(QObject):
 
     @qt_property(float, notify=changed)
     def totalAvailable(self) -> float:
-        return self._number("total_remaining")
+        return 0.0 if self.paymentRequired else self._number("total_remaining")
 
     @qt_property(str, notify=changed)
     def totalAvailableText(self) -> str:
@@ -170,6 +176,8 @@ class KiraCloudAccountController(QObject):
     def chatFooterText(self) -> str:
         if not self.connected:
             return tr("Kira Cloud: non collegato")
+        if self.paymentRequired:
+            return tr("Kira Cloud è sospeso. Controlla lo stato del rinnovo nella Console.")
         if self.totalAvailable <= 0:
             return tr("{plan} · credito esaurito", plan=self.planName)
         return tr("{plan} · {amount} disponibili", plan=self.planName, amount=self.totalAvailableText)
@@ -177,7 +185,7 @@ class KiraCloudAccountController(QObject):
     # ------------------------------------------------------------------ quota
     def _quota(self) -> Json:
         quota = self._status.get("quota")
-        return quota if isinstance(quota, dict) and self.connected else {}
+        return quota if isinstance(quota, dict) and self.connected and self.planActive else {}
 
     def _part(self, key: str) -> Json:
         part = self._quota().get(key)
@@ -273,7 +281,7 @@ class KiraCloudAccountController(QObject):
     def ecoOverflowActive(self) -> bool:
         """The user agreed that Kira Eco goes on with the month's quota until it starts again."""
         until = str(self._status.get("eco_overflow_until") or "")
-        return bool(until) and not _passed(until)
+        return self.planActive and bool(until) and not _passed(until)
 
     def _preference(self, key: str) -> str:
         value = self.workspace._preferences.get(key)
@@ -354,8 +362,13 @@ class KiraCloudAccountController(QObject):
 
     @Slot("QVariantMap")
     def noteRefusal(self, outcome: Json) -> None:
-        """A request refused by the quota: its notice shows now, before the account is read again."""
+        """Show a payment or quota refusal immediately, before the account is read again."""
         code = outcome.get("error_code") if isinstance(outcome, dict) else None
+        if code == "payment_required" and self.connected:
+            self._status = {**self._status, "payment_required": True, "plan_active": False,
+                            "quota": None, "eco_overflow_until": ""}
+            self.changed.emit()
+            return
         if code not in QUOTA_ERRORS or not self.quotaActive:
             return
         quota = {key: dict(value) if isinstance(value, dict) else value for key, value in self._quota().items()}

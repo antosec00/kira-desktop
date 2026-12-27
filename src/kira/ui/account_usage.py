@@ -215,7 +215,7 @@ def present_account_usage(data: Json, backend: str) -> Json:
         groups.append({"name": name,
                        "plan": label(group.get("plan_type") or account.get("plan_type")),
                        "windows": windows, "credits": credit_text, "credits_label": credits_label,
-                       "status": _group_status(group)})
+                       "status": _group_status(group) if backend == "claude_code" else ""})
     local = mapping(data.get("local_usage"))
     local_rows = []
     if local:
@@ -253,7 +253,10 @@ def present_account_usage(data: Json, backend: str) -> Json:
     openrouter = backend == "openrouter"
     kira_cloud = backend == "kira_cloud"
     available = data.get("available") is True
-    if kira_cloud and not available:
+    payment_required = kira_cloud and data.get("reason") == "payment_required"
+    if payment_required:
+        note = tr("Kira Cloud è sospeso. Controlla lo stato del rinnovo nella Console.")
+    elif kira_cloud and not available:
         note = tr("Kira Cloud non è collegato: accedi in Modelli → Kira Cloud per consultare piano e credito AI.")
     elif kira_cloud and data.get("quota") is True:
         note = tr("Quota del mese e Kira Eco di oggi riportati dal tuo account Kira al momento dell'aggiornamento.")
@@ -284,7 +287,7 @@ def present_account_usage(data: Json, backend: str) -> Json:
         plan = tr("quello dell’accesso a Claude Code")
     else:
         account_label = label(account.get("label"))
-        plan = label(account.get("plan_type"))
+        plan = tr("Piano sospeso") if payment_required else label(account.get("plan_type"))
         workspace = account.get("workspace_name")
         if isinstance(workspace, str) and workspace.strip():
             plan = f"{plan} · {label(workspace)}"

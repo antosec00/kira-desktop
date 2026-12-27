@@ -366,7 +366,7 @@ FocusScope {
                     }
                     Fact {
                         objectName: "workPanelBalance"
-                        visible: kiraCloudAccount.connected
+                        visible: kiraCloudAccount.connected && !kiraCloudAccount.paymentRequired
                         // Counted by quota: the month's share and today's Kira Eco, never an amount.
                         label: kiraCloudAccount.quotaActive ? qsTr("Quota %1").arg(kiraCloudAccount.planName || qsTr("Kira Cloud"))
                                                             : qsTr("Saldo %1").arg(kiraCloudAccount.planName || qsTr("Kira Cloud"))

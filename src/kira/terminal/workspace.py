@@ -501,11 +501,14 @@ class Workspace:
         self._show_error(turn)
         if self.backend == "kira_cloud" and not turn.replay:
             outcome = turn.run.get("outcome")
-            if isinstance(outcome, dict) and outcome.get("error_code") in QUOTA_ERRORS:
+            code = outcome.get("error_code") if isinstance(outcome, dict) else None
+            if code == "payment_required" and self.kira_cloud.get("connected") is True:
+                self.kira_cloud.update(payment_required=True, plan_active=False, quota=None, eco_overflow_until="")
+            if code == "payment_required" or (isinstance(code, str) and code in QUOTA_ERRORS):
                 self.spawn(self.refresh_kira_cloud())
             usage = turn.usage
-            quota = self.kira_cloud.get("quota") if isinstance(self.kira_cloud.get("quota"), dict) else None
-            if quota is not None:
+            quota = self.quota()
+            if quota:
                 for field, part in (("quota_month_used_pct", "month"), ("quota_eco_used_pct", "eco")):
                     value = usage.get(field)
                     if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100:
@@ -517,8 +520,8 @@ class Workspace:
             finale = None
             if turn.state == "completed":
                 seconds = max(0, round((turn.finished or time.monotonic()) - turn.started))
-                quota = self.month_used() if self.backend == "kira_cloud" else None
-                finale = rd.Renderer.finale(seconds, len(turn.steps), quota)
+                month_used = self.month_used() if self.backend == "kira_cloud" else None
+                finale = rd.Renderer.finale(seconds, len(turn.steps), month_used)
             self.turn_end(turn, finale)
 
     def _quota_warning(self, quota: Json) -> None:
@@ -684,6 +687,8 @@ class Workspace:
 
     def quota(self) -> Json:
         quota = self.kira_cloud.get("quota")
+        if self.kira_cloud.get("payment_required") is True:
+            return {}
         return quota if isinstance(quota, dict) and self.kira_cloud.get("connected") is True else {}
 
     def month_used(self) -> float | None:

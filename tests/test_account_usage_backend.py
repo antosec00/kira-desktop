@@ -215,3 +215,20 @@ async def test_kira_cloud_credit_travels_as_numbers_for_the_interface_to_write(m
     assert (monthly["amount_remaining"], monthly["amount_limit"], monthly["currency"]) == (14.2, 20.0, "EUR")
     assert (extra["amount_remaining"], extra["amount_limit"]) == (5.0, 5.0)
     assert not any("€" in str(value) for window in group["windows"] for value in window.values())
+
+
+async def test_kira_cloud_hold_preserves_the_account_and_local_history_without_a_balance(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from kira.service.account_usage import AccountUsage
+
+    cached = {"connected": True, "payment_required": True, "quota": {"month": {"used_pct": 35}},
+              "monthly_limit": 40.0, "total_remaining": 30.0}
+    auth = SimpleNamespace(refresh=AsyncMock(side_effect=TimeoutError()), status=lambda: cached)
+    usage = AccountUsage(SimpleNamespace(kira_cloud_accounts=SimpleNamespace(auth=auth)))
+    monkeypatch.setattr(usage, "local", lambda *args: {"runs": 3})
+    result = await usage.read("kira_cloud", None)
+    assert result["reason"] == "payment_required" and result["account"]["connected"]
+    assert result["available"] is False and not result["limits"] and "quota" not in result
+    assert result["local_usage"] == {"runs": 3}

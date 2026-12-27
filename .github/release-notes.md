@@ -1,14 +1,14 @@
-## Novità in Kira Desktop 0.51.0
+## Novità in Kira Desktop 0.51.1
 
-- **Catalogo Kira Cloud.** Quando Kira Cloud è attivo e l’account è collegato, Kira Desktop e Kira Terminal controllano il catalogo ogni 15 minuti e alla ripresa dalla sospensione. Puoi ancora aggiornarlo manualmente.
-- **Ultimo aggiornamento.** Nel pannello Kira Cloud e in `/modello` trovi la data e l’ora locale dell’ultimo aggiornamento riuscito. Se il servizio non risponde, puoi riconoscere i dati precedenti dall’avviso e dall’orario. In Kira Terminal riapri il selettore per vedere il nuovo elenco senza interrompere la scelta in corso.
+- **Kira Cloud.** Quando il piano è sospeso, Kira Desktop e Kira Terminal lo indicano e ti invitano a controllare il rinnovo nella Console. La quota e il credito non disponibili restano nascosti.
+- **Riattivazione.** Quando il piano torna attivo, premi **Aggiorna i dati** nel pannello Kira Cloud o riapri `/quota` nel terminale per vedere il saldo aggiornato.
 
 ---
 
-## What's New in Kira Desktop 0.51.0
+## What's New in Kira Desktop 0.51.1
 
-- **Kira Cloud catalog.** When Kira Cloud is enabled and your account is connected, Kira Desktop and Kira Terminal check the catalog every 15 minutes and after your computer wakes from sleep. You can still refresh it manually.
-- **Last update.** The Kira Cloud panel and `/model` show the local date and time of the last successful update. If the service is unreachable, a warning and the timestamp help identify cached data. In Kira Terminal, reopen the picker to see the new list without interrupting your current selection.
+- **Kira Cloud.** When your plan is suspended, Kira Desktop and Kira Terminal tell you where to check your renewal in the Console. Unavailable quota and credit stay hidden.
+- **Reactivation.** Once your plan is active again, select **Refresh** in the Kira Cloud panel or reopen `/usage` in the terminal to see your updated balance.
 
 ---
 
