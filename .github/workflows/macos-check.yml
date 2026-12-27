@@ -1,0 +1,117 @@
+name: macOS compatibility
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: Apple Silicon / ${{ matrix.os }}
+    if: github.repository == 'antosec00/kira-desktop' && !github.event.repository.private
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    env:
+      # uv-0.13.13-py3-none-macosx_11_0_arm64.whl from PyPI.
+      UV_MAC_ARM_SHA256: c2fb77e3002ee32e993f964a0f5edb2df289bf4e20ca0cc4f0b82e0668910c02
+      QT_QUICK_BACKEND: software
+      QT_QPA_PLATFORM: offscreen
+      KIRA_NETWORK: local
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Confirm Apple Silicon and install locked dependencies
+        id: setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          sw_vers
+          test "$(uname -m)" = arm64
+          python3 -m venv "$RUNNER_TEMP/uv-env"
+          printf 'uv==0.13.13 --hash=sha256:%s\n' "$UV_MAC_ARM_SHA256" > "$RUNNER_TEMP/uv.txt"
+          "$RUNNER_TEMP/uv-env/bin/python" -m pip install --only-binary=:all: --require-hashes --no-deps -r "$RUNNER_TEMP/uv.txt"
+          "$RUNNER_TEMP/uv-env/bin/uv" sync --frozen --python 3.12 --no-build --no-install-project
+          .venv/bin/python -c 'import platform, sys; print(sys.version, platform.machine()); assert sys.platform == "darwin" and platform.machine() == "arm64"'
+
+          # Keep the Unix socket path short, including the resolved /private prefix.
+          root="$(mktemp -d /private/tmp/kira.XXXXXX)"
+          mkdir -p "$root"/{home,kira,codex,gcloud,tmp}
+          {
+            echo "KIRA_TEST_ROOT=$root"
+            echo "HOME=$root/home"
+            echo "KIRA_HOME=$root/kira"
+            echo "CODEX_HOME=$root/codex"
+            echo "CLOUDSDK_CONFIG=$root/gcloud"
+            echo "TMPDIR=$root/tmp"
+          } >> "$GITHUB_ENV"
+
+      - name: Check Qt, the service, files and synthetic Cloud responses
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A failure in a platform-specific module should not prevent the other checks.
+          failed=0
+          check_group() {
+            local group="$1"
+            shift
+            echo "::group::$group"
+            .venv/bin/python -m pytest -v -p no:cacheprovider --tb=short \
+              --basetemp="$KIRA_TEST_ROOT/$group" --junitxml="$KIRA_TEST_ROOT/$group.xml" "$@" || failed=1
+            echo "::endgroup::"
+          }
+          check_group qt \
+            tests/test_ui.py::test_plain_qml_text_uses_app_sans_font_even_with_serif_platform_default \
+            tests/test_ui.py::test_qt_local_transport_split_utf8_and_reconnect
+          check_group service \
+            tests/test_service_project_chats.py::test_chat_titles_create_derive_rename_and_keep_provider_state \
+            tests/test_service_project_chats.py::test_turn_reads_current_memory_and_shared_context_setting
+          check_group files \
+            tests/test_tools_filesystem.py::test_read_hash_edit_create_and_conflict \
+            tests/test_tools_filesystem.py::test_leaf_and_parent_symlinks_cannot_read_or_write
+          check_group chat tests/test_kira_cloud.py::test_chat_with_tools_returns_the_opaque_state_untouched
+          check_group images tests/test_kira_cloud_image_edit.py
+          check_group voice tests/test_kira_cloud_voice.py
+          exit "$failed"
+
+      - name: Load the native Cocoa window and reopen a project
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: cocoa
+        run: |
+          .venv/bin/python -m pytest -v -p no:cacheprovider --tb=short \
+            --basetemp="$KIRA_TEST_ROOT/cocoa" --junitxml="$KIRA_TEST_ROOT/cocoa.xml" \
+            tests/test_ui.py::test_plain_qml_text_uses_app_sans_font_even_with_serif_platform_default \
+            tests/test_ui_layout_ipc.py::test_compact_layout_grouping_details_and_draft_survive_gui_reopen
+
+      - name: Summarize results without publishing profiles or raw reports
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        run: |
+          .venv/bin/python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import os, platform
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          print(f"## macOS {platform.mac_ver()[0]} · {platform.machine()}")
+          print("Cloud tests use simulated responses. The Cocoa checks use software rendering.\n")
+          print("| Group | Passed | Failed | Errors | Skipped |")
+          print("| --- | ---: | ---: | ---: | ---: |")
+          for group in ("qt", "service", "files", "chat", "images", "voice", "cocoa"):
+              path = Path(os.environ["KIRA_TEST_ROOT"]) / f"{group}.xml"
+              if not path.exists():
+                  print(f"| {group} | No report | — | — | — |")
+                  continue
+              cases = ET.parse(path).findall(".//testcase")
+              failed, errors, skipped = (sum(c.find(k) is not None for c in cases)
+                                         for k in ("failure", "error", "skipped"))
+              passed = len(cases) - failed - errors - skipped
+              print(f"| {group} | {passed} | {failed} | {errors} | {skipped} |")
+          PY
