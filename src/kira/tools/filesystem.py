@@ -72,9 +72,8 @@ def entry_kind(mode: int) -> str:
     return "file" if stat.S_ISREG(mode) else "special"
 
 
-def _real_path(path: Path) -> Path:
-    """The real location of ``path`` with links and Windows name aliases resolved."""
-    real = os.path.realpath(path)
+def _plain_absolute_path(real: str) -> Path:
+    """Use the ordinary spelling of a resolved DOS or UNC path."""
     for prefix, plain in (("\\\\?\\UNC\\", "\\\\"), ("\\\\?\\", "")):
         if real.startswith(prefix):
             real = plain + real[len(prefix):]
@@ -82,15 +81,21 @@ def _real_path(path: Path) -> Path:
     return Path(real)
 
 
+def _real_path(path: Path) -> Path:
+    """The real location of ``path`` with links and Windows name aliases resolved."""
+    return _plain_absolute_path(os.path.realpath(path))
+
+
 class FileTools:
     def __init__(self, root: Path, max_bytes: int = 1_048_576, *,
                  allow_external: bool = False) -> None:
         self.root = root.absolute()
-        if self.root.resolve(strict=True) != self.root:
+        resolved_root = self.root.resolve(strict=True)
+        if resolved_root != self.root:
             raise KiraError("PATH_DENIED", "Project root changed to a symlink")
         self.max_bytes = max_bytes
         self.allow_external = allow_external
-        self._real_root: Path | None = None
+        self._real_root = _plain_absolute_path(str(resolved_root))
 
     def _parts(self, value: Any) -> tuple[str, ...]:
         if not isinstance(value, str) or "\0" in value:
@@ -136,6 +141,10 @@ class FileTools:
         names = [display_name(part) for part in parts]
         return (self._reported_path(tuple(name for name, _ in names)),
                 any(undecodable for _, undecodable in names))
+
+    def open_directory(self, path: str = ".") -> contextlib.AbstractContextManager[int]:
+        """Open a readable directory using the same scope as file operations."""
+        return self._directory(self._parts(path))
 
     def _open_at(self, parent: int, name: str, flags: int) -> int:
         try:
@@ -240,8 +249,6 @@ class FileTools:
         reached = compat.directory_path(descriptor)
         if reached is None:
             return
-        if self._real_root is None:
-            self._real_root = _real_path(self.root)
         real = _real_path(reached)
         if real != self._real_root and self._real_root not in real.parents:
             raise KiraError("PATH_DENIED", OUTSIDE_PROJECT)
@@ -313,17 +320,28 @@ class FileTools:
                 raise KiraError("PATH_DENIED", f"Only regular files can be {use}")
             if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
                 raise KiraError("CONFLICT", "File was replaced while it was being opened")
+            if not self.allow_external:
+                # Windows emulates directory descriptors by path. Check the real
+                # file handle before consuming bytes, even if an ancestor moved.
+                try:
+                    final_path = compat.windows_file_path(descriptor)
+                except OSError as exc:
+                    raise KiraError("PATH_DENIED", "Cannot verify the opened file is in the project") from exc
+                if final_path is not None and not _plain_absolute_path(final_path).is_relative_to(self._real_root):
+                    raise KiraError("PATH_DENIED", OUTSIDE_PROJECT)
         except BaseException:
             os.close(descriptor)
             raise
         return descriptor, opened
 
-    def _read(self, parent: int, name: str) -> tuple[bytes, os.stat_result]:
+    def _read(self, parent: int, name: str, *, prefix_bytes: int | None = None) -> tuple[bytes, os.stat_result]:
         descriptor, info = self._open_regular(parent, name, "read")
         try:
-            if info.st_size > self.max_bytes:
+            if prefix_bytes is None and info.st_size > self.max_bytes:
                 raise KiraError("OUTPUT_LIMIT", f"File exceeds {self.max_bytes} bytes")
             with os.fdopen(descriptor, "rb", closefd=False) as stream:
+                if prefix_bytes is not None:
+                    return stream.read(prefix_bytes), info
                 data = stream.read(self.max_bytes + 1)
             if len(data) > self.max_bytes:
                 raise KiraError("OUTPUT_LIMIT", "File changed beyond the configured size limit")
@@ -331,12 +349,25 @@ class FileTools:
         finally:
             os.close(descriptor)
 
-    def read_file(self, args: dict[str, Any]) -> dict[str, Any]:
-        parts = self._parts(args.get("path"))
+    def _read_path(self, parts: tuple[str, ...], *, prefix_bytes: int | None = None) -> tuple[bytes, os.stat_result]:
         if not self._anchored(parts)[1]:
             raise KiraError("INVALID_ARGUMENT", "A file path is required")
         with self._directory(parts[:-1], readable=False) as parent:
-            data, _ = self._read(parent, parts[-1])
+            return self._read(parent, parts[-1], prefix_bytes=prefix_bytes)
+
+    def read_bytes(self, path: str) -> tuple[bytes, os.stat_result]:
+        """Read a complete regular file within the configured byte limit."""
+        return self._read_path(self._parts(path))
+
+    def read_prefix(self, path: str, max_bytes: int) -> tuple[bytes, os.stat_result]:
+        """Read a bounded prefix, including from files larger than the limit."""
+        if max_bytes < 0:
+            raise ValueError("A byte limit must be nonnegative")
+        return self._read_path(self._parts(path), prefix_bytes=min(self.max_bytes, max_bytes))
+
+    def read_file(self, args: dict[str, Any]) -> dict[str, Any]:
+        parts = self._parts(args.get("path"))
+        data, _ = self._read_path(parts)
         try:
             content, lossy = data.decode("utf-8"), False
         except UnicodeDecodeError:

@@ -9,6 +9,45 @@ from kira.tools import filesystem
 from kira.tools.filesystem import FileTools
 
 
+def test_bounded_raw_reads_and_directory_access(tmp_path):
+    source = tmp_path / "notes.txt"
+    source.write_bytes(b"abcd")
+    files = FileTools(tmp_path, max_bytes=3)
+    with files.open_directory() as directory:
+        with os.scandir(directory) as entries:
+            assert [entry.name for entry in entries] == ["notes.txt"]
+    with pytest.raises(KiraError) as caught:
+        files.read_bytes(source.name)
+    assert caught.value.code == "OUTPUT_LIMIT"
+    data, info = files.read_prefix(source.name, 2)
+    assert data == b"ab" and info.st_size == 4
+    assert files.read_prefix(source.name, 10)[0] == b"abc"
+    source.write_bytes(b"abc")
+    assert files.read_bytes(source.name)[0] == b"abc"
+
+
+def test_scoped_reads_check_the_open_file_location(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "notes.txt").write_bytes(b"data")
+    files = FileTools(project)
+    monkeypatch.setattr(filesystem.compat, "windows_file_path", lambda _descriptor: str(project / "notes.txt"))
+    assert files.read_bytes("notes.txt")[0] == b"data"
+    monkeypatch.setattr(filesystem.compat, "windows_file_path", lambda _descriptor: str(tmp_path / "other.txt"))
+    with pytest.raises(KiraError) as caught:
+        files.read_prefix("notes.txt", 1)
+    assert caught.value.code == "PATH_DENIED"
+
+    def unavailable(_descriptor):
+        raise OSError("Unavailable in this fixture")
+
+    monkeypatch.setattr(filesystem.compat, "windows_file_path", unavailable)
+    with pytest.raises(KiraError) as caught:
+        files.read_bytes("notes.txt")
+    assert caught.value.code == "PATH_DENIED"
+    assert FileTools(project, allow_external=True).read_bytes("notes.txt")[0] == b"data"
+
+
 def test_read_hash_edit_create_and_conflict(tmp_path):
     tools = FileTools(tmp_path)
     target = tmp_path / "value.txt"

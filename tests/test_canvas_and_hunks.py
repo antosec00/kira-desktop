@@ -142,6 +142,14 @@ def test_patch_lines_and_granular_hunk_reject() -> None:
     assert "line 19 modified" in reverted_first
 
 
+def test_hunks_keep_cpp_prefix_operators_as_source_lines() -> None:
+    original = "-- counter;\n"
+    modified = "++ counter;\n"
+    _, hunks = compute_hunks(original, modified, "counter.cpp")
+    assert hunks[0]["path"] == "counter.cpp"
+    assert reject_hunk_in_text(modified, hunks[0]) == original
+
+
 @pytest.mark.asyncio
 async def test_canvas_service_lifecycle_and_hunk_revert(tmp_path: Path) -> None:
     home = tmp_path / "kira_home"
@@ -230,17 +238,23 @@ async def test_canvas_service_lifecycle_and_hunk_revert(tmp_path: Path) -> None:
 @pytest.mark.asyncio
 async def test_workspace_git_hunks_and_single_hunk_reject(tmp_path: Path) -> None:
     home = tmp_path / "kira_home"
-    root = tmp_path / "workspace"
-    root.mkdir()
+    repository = tmp_path / "repository"
+    root = repository / "workspace"
+    root.mkdir(parents=True)
 
-    subprocess.run(["git", "init"], cwd=root, check=True, capture_output=True)
+    subprocess.run(["git", "init"], cwd=repository, check=True, capture_output=True)
     subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True, capture_output=True)
     subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True, capture_output=True)
 
     target = root / "module.py"
     initial_lines = [f"def fn_{i}():\n    return {i}\n" for i in range(1, 15)]
     target.write_text("\n".join(initial_lines), encoding="utf-8")
-    subprocess.run(["git", "add", "module.py"], cwd=root, check=True, capture_output=True)
+    outside = repository / "sibling.txt"
+    excluded = root / ".env"
+    other = root / "example notes.txt"
+    for path in (outside, excluded, other):
+        path.write_text("before\n", encoding="utf-8")
+    subprocess.run(["git", "add", "--all"], cwd=repository, check=True, capture_output=True)
     subprocess.run(["git", "commit", "-m", "initial"], cwd=root, check=True, capture_output=True)
 
     # Modify fn_1 and fn_14 so Git produces 2 hunks
@@ -248,6 +262,9 @@ async def test_workspace_git_hunks_and_single_hunk_reject(tmp_path: Path) -> Non
     modified_lines[0] = "def fn_1():\n    return 100\n"
     modified_lines[-1] = "def fn_14():\n    return 1400\n"
     target.write_text("\n".join(modified_lines), encoding="utf-8")
+    outside.write_text("sibling sample\n", encoding="utf-8")
+    excluded.write_text("excluded sample\n", encoding="utf-8")
+    other.write_text("ordinary notes\n", encoding="utf-8")
 
     paths = Paths(*(home / key for key in ("config", "data", "state", "runtime")))
     service = Service(paths)
@@ -261,6 +278,12 @@ async def test_workspace_git_hunks_and_single_hunk_reject(tmp_path: Path) -> Non
         )["project"]
         pid = str(proj["id"])
 
+        all_files = await service.dispatch("canvas.workspace_hunks", {"project_id": pid})
+        assert {hunk["path"] for hunk in all_files["hunks"]} == {other.name, target.name}
+        assert [hunk["file_index"] for hunk in all_files["hunks"] if hunk["path"] == target.name] == [0, 1]
+        assert "ordinary notes" in all_files["diff"]
+        assert "sibling sample" not in str(all_files)
+        assert "excluded sample" not in str(all_files)
         ws_hunks = await service.dispatch("canvas.workspace_hunks", {"project_id": pid, "path": "module.py"})
         assert ws_hunks["available"] is True
         assert len(ws_hunks["hunks"]) == 2
@@ -473,3 +496,19 @@ def test_canvas_content_path_is_refused_from_its_text_and_keeps_project_files(tm
         with pytest.raises(KiraError, match="inside the project root"):
             resolve(project, {"content_path": value})
     assert set(resolved) == {str(root)}
+
+
+@pytest.mark.parametrize("permission", ["read_only", "full_access"])
+def test_canvas_import_checks_open_file_size_before_reading(tmp_path, monkeypatch, permission):
+    from kira.domain.contracts import KiraError
+    from kira.service import canvas
+    from kira.tools import filesystem
+
+    source = tmp_path / "notes.txt"
+    source.write_bytes(b"four")
+    monkeypatch.setattr(canvas, "MAX_ARTIFACT_CONTENT_BYTES", 3)
+    monkeypatch.setattr(filesystem.os, "fdopen", lambda *args, **kwargs: pytest.fail("Oversize file was read"))
+    with pytest.raises(KiraError) as caught:
+        canvas.CanvasService._resolve_content_from_payload(
+            {"root": str(tmp_path), "permission": permission}, {"content_path": source.name})
+    assert caught.value.code == "INVALID_ARGUMENT"

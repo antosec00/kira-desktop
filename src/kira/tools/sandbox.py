@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 import ctypes
 import functools
 import os
@@ -15,8 +16,11 @@ import sys
 from typing import Any
 
 from kira.domain.contracts import KiraError
+from kira.tools.filesystem import FileTools
 
 SANDBOX_MODES = ("unrestricted", "workspace_write", "read_only")
+MIN_LANDLOCK_ABI = 3  # Earlier kernels cannot restrict file truncation.
+SYSTEM_TMPDIR = Path("/tmp")
 
 # Linux prctl constants
 PR_SET_NO_NEW_PRIVS = 38
@@ -104,20 +108,24 @@ def landlock_abi_version() -> int:
 
 @functools.lru_cache(maxsize=1)
 def bwrap_usable() -> bool:
-    """Return True if bubblewrap is installed and permitted to create user namespaces."""
+    """Check that Bubblewrap can mount an open directory and closes its fd before exec."""
     if platform.system() != "Linux":
         return False
-    binary = shutil.which("bwrap")
+    binary = _bwrap_binary()
     if not binary:
         return False
     try:
-        completed = subprocess.run(
-            [binary, "--ro-bind", "/", "/", "--", "/bin/true"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=2,
-            check=False,
-        )
+        fd = os.open("/", O_PATH | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            check_fd = ("import os, sys\ntry: os.fstat(int(sys.argv[1]))\n"
+                        "except OSError: sys.exit(0)\nsys.exit(1)")
+            completed = subprocess.run(
+                [binary, "--ro-bind-fd", str(fd), "/", "--", sys.executable, "-I", "-S", "-c",
+                 check_fd, str(fd)],
+                pass_fds=(fd,), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=2, check=False)
+        finally:
+            os.close(fd)
         return completed.returncode == 0
     except Exception:
         return False
@@ -131,7 +139,7 @@ def landlock_usable() -> bool:
     reports Landlock but refuses to enforce it counts as unavailable, so the
     command is reported as unconfined instead of being trusted to be confined.
     """
-    if landlock_abi_version() <= 0:
+    if landlock_abi_version() < MIN_LANDLOCK_ABI:
         return False
 
     def trial() -> None:
@@ -193,15 +201,47 @@ def probe_sandbox() -> dict[str, Any]:
     }
 
 
+@contextmanager
+def open_project_root(root: Path) -> Iterator[int]:
+    """Pin the registered project directory without following changed path components."""
+    with ExitStack() as opened:
+        try:
+            fd = opened.enter_context(FileTools(root)._directory((), readable=False))
+        except (OSError, KiraError, RuntimeError) as exc:
+            raise KiraError("SANDBOX_FAILED", "The registered project directory is unavailable") from exc
+        yield fd
+
+
+@contextmanager
+def _temporary_directory(root: Path) -> Iterator[tuple[Path, int]]:
+    flags = O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    with ExitStack() as opened:
+        try:
+            target = SYSTEM_TMPDIR.resolve(strict=True)
+            parent = os.open(target, flags)
+            opened.callback(os.close, parent)
+            fd = parent
+            if root.absolute().is_relative_to(target):
+                name = f"kira-sandbox-{os.getuid()}"
+                target = target / name
+                try:
+                    os.mkdir(name, 0o700, dir_fd=parent)
+                except FileExistsError:
+                    pass
+                fd = os.open(name, flags, dir_fd=parent)
+                opened.callback(os.close, fd)
+                info = os.fstat(fd)
+                if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                    raise KiraError("SANDBOX_FAILED", "The sandbox temporary directory must be private")
+        except (OSError, RuntimeError) as exc:
+            raise KiraError("SANDBOX_FAILED", "Could not open a safe sandbox temporary directory") from exc
+        yield target, fd
+
+
 def sandbox_tmpdir(root: Path) -> Path:
-    """Return the writable temporary directory for a sandboxed command."""
-    resolved_root = root.resolve()
-    tmp_root = Path("/tmp").resolve()
-    if resolved_root == tmp_root or resolved_root.is_relative_to(tmp_root):
-        dedicated = tmp_root / f"kira-sandbox-{os.getuid()}"
-        dedicated.mkdir(mode=0o700, exist_ok=True)
-        return dedicated
-    return tmp_root
+    """Return the validated writable temporary directory exported to a sandboxed command."""
+    with _temporary_directory(root) as (target, _):
+        return target
 
 
 def _handled_fs_mask(abi: int) -> int:
@@ -233,20 +273,19 @@ def _add_path_rule(libc: Any, ruleset_fd: int, path: Path, allowed_access: int) 
     except OSError:
         return False
     try:
-        if not stat.S_ISDIR(os.fstat(fd).st_mode):
-            allowed_access &= LANDLOCK_FILE_RIGHTS
-        rule = _LandlockPathBeneathAttr(allowed_access=allowed_access, parent_fd=fd)
-        return int(libc.syscall(
-            ctypes.c_long(SYS_LANDLOCK_ADD_RULE),
-            ctypes.c_int(ruleset_fd),
-            ctypes.c_int(LANDLOCK_RULE_PATH_BENEATH),
-            ctypes.byref(rule),
-            ctypes.c_uint32(0),
-        )) == 0
-    except OSError:
-        return False
+        return _add_fd_rule(libc, ruleset_fd, fd, allowed_access)
     finally:
         os.close(fd)
+
+
+def _add_fd_rule(libc: Any, ruleset_fd: int, fd: int, allowed_access: int) -> bool:
+    if not stat.S_ISDIR(os.fstat(fd).st_mode):
+        allowed_access &= LANDLOCK_FILE_RIGHTS
+    rule = _LandlockPathBeneathAttr(allowed_access=allowed_access, parent_fd=fd)
+    return int(libc.syscall(
+        ctypes.c_long(SYS_LANDLOCK_ADD_RULE), ctypes.c_int(ruleset_fd),
+        ctypes.c_int(LANDLOCK_RULE_PATH_BENEATH), ctypes.byref(rule), ctypes.c_uint32(0),
+    )) == 0
 
 
 def apply_landlock_sandbox(root: Path, mode: str) -> bool:
@@ -257,7 +296,7 @@ def apply_landlock_sandbox(root: Path, mode: str) -> bool:
         return False
     abi = landlock_abi_version()
     libc = _libc()
-    if abi <= 0 or libc is None:
+    if abi < MIN_LANDLOCK_ABI or libc is None:
         return False
 
     # Prevent privilege escalation via setuid binaries and authorize landlock_restrict_self
@@ -296,9 +335,9 @@ def apply_landlock_sandbox(root: Path, mode: str) -> bool:
             return False
 
         # Allow writes to the sandbox temp directory and harmless shared/device nodes
-        temp_target = sandbox_tmpdir(root)
-        if temp_target.exists():
-            _add_path_rule(libc, ruleset_fd, temp_target, read_write)
+        with _temporary_directory(root) as (_, temp_fd):
+            if not _add_fd_rule(libc, ruleset_fd, temp_fd, read_write):
+                return False
         shm = Path("/dev/shm")
         if shm.exists():
             _add_path_rule(libc, ruleset_fd, shm, read_write)
@@ -309,9 +348,13 @@ def apply_landlock_sandbox(root: Path, mode: str) -> bool:
                 _add_path_rule(libc, ruleset_fd, candidate, file_write)
 
         if mode == "workspace_write":
-            resolved_root = root.resolve()
-            if not _add_path_rule(libc, ruleset_fd, resolved_root, read_write):
-                return False
+            with open_project_root(root) as project_fd:
+                # The child has already entered its working directory. Recheck
+                # the registration and bind that same object to the grant.
+                if not os.path.samestat(os.fstat(project_fd), os.stat(".")):
+                    return False
+                if not _add_fd_rule(libc, ruleset_fd, project_fd, read_write):
+                    return False
 
         rc = int(
             libc.syscall(
@@ -321,6 +364,8 @@ def apply_landlock_sandbox(root: Path, mode: str) -> bool:
             )
         )
         return rc == 0
+    except (OSError, KiraError):
+        return False
     finally:
         os.close(ruleset_fd)
 
@@ -336,25 +381,28 @@ def sandbox_preexec(root: Path, mode: str) -> Callable[[], None] | None:
         raise KiraError("INVALID_ARGUMENT", f"Unsupported sandbox mode: {mode}")
     if mode == "unrestricted" or not landlock_usable():
         return None
-    resolved_root = root.resolve()
-    # Ensure dedicated sandbox tmpdir exists before fork if root is inside /tmp
-    sandbox_tmpdir(resolved_root)
+    with open_project_root(root) as project_fd:
+        expected = os.fstat(project_fd)
+    sandbox_tmpdir(root)
 
     def _preexec() -> None:
-        if not apply_landlock_sandbox(resolved_root, mode):
+        if not os.path.samestat(expected, os.stat(".")) or not apply_landlock_sandbox(root, mode):
             raise OSError("Landlock rules were not enforced")
 
     return _preexec
 
 
-def wrap_bwrap_argv(argv: list[str], root: Path, mode: str) -> list[str]:
+def _bwrap_binary() -> str | None:
+    allowed = [entry for entry in os.get_exec_path() if os.path.isabs(entry)]
+    return shutil.which("bwrap", path=os.pathsep.join(allowed)) if allowed else None
+
+
+def wrap_bwrap_argv(argv: list[str], root: Path, mode: str, root_fd: int) -> list[str]:
     """Wrap argv with bubblewrap when Landlock is unavailable and bwrap is usable."""
-    if mode == "unrestricted" or not bwrap_usable():
-        return argv
-    binary = shutil.which("bwrap")
-    if not binary:
-        return argv
-    resolved_root = str(root.resolve())
+    binary = _bwrap_binary()
+    if not binary or not bwrap_usable():
+        raise KiraError("SANDBOX_FAILED", "Bubblewrap is no longer available")
+    target = str(root.absolute())
     wrapped = [
         binary,
         "--die-with-parent",
@@ -363,7 +411,6 @@ def wrap_bwrap_argv(argv: list[str], root: Path, mode: str) -> list[str]:
         "--proc", "/proc",
         "--tmpfs", "/tmp",
     ]
-    if mode == "workspace_write":
-        wrapped.extend(["--bind", resolved_root, resolved_root])
-    wrapped.extend(["--chdir", resolved_root, "--", *argv])
+    mount = "--bind-fd" if mode == "workspace_write" else "--ro-bind-fd"
+    wrapped.extend([mount, str(root_fd), target, "--chdir", target, "--", *argv])
     return wrapped

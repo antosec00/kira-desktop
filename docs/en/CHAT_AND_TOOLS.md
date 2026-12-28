@@ -329,16 +329,19 @@ through the `kira.canvas` tool:
 
 - **100% offline Live Preview**: instantly compiles **Mermaid** diagrams
   (`flowchart`/`graph` `TD`/`LR`/`RL`/`BT`, `sequenceDiagram`, `stateDiagram`,
-  `classDiagram`, `erDiagram`), **SVG** graphics (sanitized by stripping `<script>`,
-  `<foreignObject>`, `on*` event attributes and external URLs), **HTML / UI**
-  mockups (with both a safe vector wireframe preview and a CSP-sandboxed `.html`
-  preview file) and **Markdown / Code** documents. Markdown is rendered as in
+  `classDiagram`, `erDiagram`), **SVG** graphics, **HTML / UI** mockups
+  and **Markdown / Code** documents. Kira draws a static preview of SVG shapes
+  and text. For HTML files, it renders the editor's last saved content in an
+  isolated browser frame. The preview has no access to the project folder or
+  the network, including when you expand it inside Kira. Markdown is rendered as in
   the chat: images appear as text and no address is contacted without your
   click.
 - **Editor and collaborative inline line selection**: in the **Editor & Line
   Selection** tab you can edit the source and save versioned revisions, or specify
   a line range (**From line / To line**) and click **Ask Kira about selection**
   so the agent rewrites only those lines via `kira.canvas` (`action="patch_lines"`).
+  When you edit a project file, Kira keeps your draft open if another editor has
+  changed the file since you opened it.
 - **Accept / Reject individual hunks (Hunk Diff)**: both in the **Hunk Diff**
   tab of the Canvas and in **Actions → Changes** for workspace Git files, Kira
   parses the unified diff into independent hunks (`@@ ... @@`) and lets you click

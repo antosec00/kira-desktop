@@ -7,10 +7,11 @@ following links.
 """
 
 import ntpath
+import os
 import posixpath
 import re
 import sys
-from pathlib import PurePath, PurePosixPath, PureWindowsPath
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 from kira.domain.contracts import KiraError
 
@@ -111,6 +112,11 @@ def project_relative_parts(value: str, root: PurePath | str, *, windows: bool | 
         elif windows:
             _require_plain_windows_name(name)
     return candidate.parts
+
+
+def normalized_project_path(root: Path, parts: tuple[str, ...]) -> Path:
+    """Collapse validated names lexically; a component outside the root is never opened."""
+    return Path(os.path.normpath(root.joinpath(*parts))).relative_to(root)
 
 
 def host_parts(value: str, root: PurePath | str, *, windows: bool | None = None) -> tuple[str, ...]:

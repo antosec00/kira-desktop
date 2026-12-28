@@ -12,6 +12,7 @@ import ast
 import asyncio
 import contextlib
 import hashlib
+import itertools
 import math
 import os
 import re
@@ -30,14 +31,17 @@ from kira.domain.code_index import (
     validate_code_index_action,
 )
 from kira.domain.contracts import Json, KiraError
+from kira.domain.project_paths import windows_name_problem, windows_semantics
 from kira.service.desktop import private_directory
 from kira.service.project_context import ProjectChats
 from kira.service.storage import now
 from kira.service.tool_policy import kira_tools_enabled
-from kira.service.workbench import EXCLUDED_DIRS, _private
+from kira.service.workbench import _private
+from kira.tools.filesystem import FileTools, link_like
 
 METHODS = CODE_INDEX_METHODS
 MAX_INDEX_FILES = 5_000
+MAX_INDEX_ENTRIES = 50_000
 MAX_INDEX_FILE_BYTES = 512_000
 MAX_EXCERPT_CHARS = 1_400
 MAX_BOOTSTRAP_CHARS = 2_600
@@ -716,6 +720,61 @@ def parse_source_file(rel_path: str, language: str, source: str) -> tuple[list[J
     return _parse_sections(rel_path, language, lines), [], []
 
 
+def _project_sources(tools: FileTools) -> dict[str, tuple[str, os.stat_result]]:
+    """Find readable source files within the project and the scan budgets."""
+    sources: dict[str, tuple[str, os.stat_result]] = {}
+    pending = [("", 0)]
+    remaining = MAX_INDEX_ENTRIES
+    while pending and remaining and len(sources) < MAX_INDEX_FILES:
+        relative, depth = pending.pop()
+        try:
+            with tools.open_directory(relative or ".") as parent:
+                with os.scandir(parent) as entries:
+                    names = sorted((entry.name for entry in itertools.islice(entries, remaining)),
+                                   reverse=True)
+                remaining -= len(names)
+                for name in names:
+                    path = f"{relative}/{name}" if relative else name
+                    if _private(path) or (windows_semantics() and windows_name_problem(name)):
+                        continue
+                    try:
+                        name.encode("utf-8")
+                        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+                        if link_like(info):
+                            continue
+                        if stat.S_ISDIR(info.st_mode):
+                            if depth < 24:
+                                pending.append((path, depth + 1))
+                            continue
+                        language = LANGUAGE_BY_SUFFIX.get(Path(name).suffix.lower())
+                        if not language or not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= tools.max_bytes:
+                            continue
+                        # Cached contents may be reused only while this very file is readable.
+                        descriptor, opened = tools._open_regular(parent, name, "indexed")
+                        os.close(descriptor)
+                    except (KiraError, OSError, UnicodeError):
+                        continue
+                    sources[path] = (language, opened)
+                    if len(sources) == MAX_INDEX_FILES:
+                        break
+        except (KiraError, OSError):
+            if not relative:
+                raise
+    return sources
+
+
+def _file_identity(info: os.stat_result) -> str:
+    # Windows file IDs can exceed SQLite's signed 64-bit integer range.
+    return f"{info.st_dev}:{info.st_ino}:{info.st_ctime_ns}"
+
+
+def _clear_index(conn: sqlite3.Connection, has_fts: bool) -> None:
+    conn.execute("DELETE FROM indexed_files")
+    if has_fts:
+        conn.execute("DELETE FROM code_symbols_fts")
+    conn.execute("DELETE FROM index_meta WHERE key='last_indexed_at'")
+
+
 class CodeIndex:
     """Service-owned per-project AST & Semantic Vector Indexer."""
 
@@ -762,6 +821,7 @@ class CodeIndex:
                 path TEXT PRIMARY KEY,
                 language TEXT NOT NULL,
                 sha256 TEXT NOT NULL,
+                file_identity TEXT NOT NULL DEFAULT '',
                 mtime_ns INTEGER NOT NULL,
                 size INTEGER NOT NULL,
                 symbol_count INTEGER NOT NULL DEFAULT 0,
@@ -830,82 +890,57 @@ class CodeIndex:
             has_fts = True
         except sqlite3.OperationalError:
             has_fts = False
+        if "file_identity" not in {row["name"] for row in conn.execute("PRAGMA table_info(indexed_files)")}:
+            # Old excerpts came from path-based reads and cannot be trusted, even
+            # when a current project file happens to have the same size and mtime.
+            with conn:
+                _clear_index(conn, has_fts)
+                conn.execute("ALTER TABLE indexed_files ADD COLUMN file_identity TEXT NOT NULL DEFAULT ''")
         return conn, has_fts
 
     def _scan_and_sync_sync(self, project_id: str, root: Path, *, force: bool = False) -> Json:
         db_path = self._db_path(project_id)
         conn, has_fts = self._open_db(db_path)
         try:
-            if force:
-                conn.execute("DELETE FROM indexed_files")
-                if has_fts:
-                    conn.execute("DELETE FROM code_symbols_fts")
-                conn.commit()
-
-            existing = {
-                row["path"]: (row["mtime_ns"], row["size"], row["sha256"])
-                for row in conn.execute("SELECT path, mtime_ns, size, sha256 FROM indexed_files")
-            }
-
-            discovered: dict[str, tuple[Path, str, int, int]] = {}
-            stack: list[tuple[Path, int]] = [(root, 0)]
-            while stack and len(discovered) < MAX_INDEX_FILES:
-                current, depth = stack.pop()
-                if depth > 24:
-                    continue
-                try:
-                    entries = sorted(current.iterdir(), key=lambda p: p.name, reverse=True)
-                except OSError:
-                    continue
-                for entry in entries:
-                    try:
-                        st = entry.lstat()
-                    except OSError:
-                        continue
-                    if stat.S_ISLNK(st.st_mode):
-                        continue
-                    try:
-                        rel = entry.relative_to(root).as_posix()
-                    except ValueError:
-                        continue
-                    if _private(rel):
-                        continue
-                    if stat.S_ISDIR(st.st_mode):
-                        if entry.name.lower() not in EXCLUDED_DIRS:
-                            stack.append((entry, depth + 1))
-                    elif stat.S_ISREG(st.st_mode) and 0 < st.st_size <= MAX_INDEX_FILE_BYTES:
-                        lang = LANGUAGE_BY_SUFFIX.get(entry.suffix.lower())
-                        if lang:
-                            discovered[rel] = (entry, lang, st.st_mtime_ns, st.st_size)
-
-            removed_paths = set(existing) - set(discovered)
+            try:
+                tools = FileTools(root, MAX_INDEX_FILE_BYTES)
+                discovered = _project_sources(tools)
+            except (KiraError, OSError, RuntimeError) as exc:
+                # The root can disappear, become inaccessible, or be replaced between scans.
+                with conn:
+                    _clear_index(conn, has_fts)
+                raise KiraError("UNSAFE_PATH", "Project root must be a readable project directory") from exc
             updated_files = 0
             ts = now()
 
             conn.execute("BEGIN IMMEDIATE")
             try:
-                for gone in removed_paths:
-                    if has_fts:
-                        conn.execute("DELETE FROM code_symbols_fts WHERE path=?", (gone,))
-                    conn.execute("DELETE FROM indexed_files WHERE path=?", (gone,))
-
-                for rel, (full_path, lang, mtime_ns, size) in sorted(discovered.items()):
+                if force:
+                    _clear_index(conn, has_fts)
+                existing = {
+                    row["path"]: row for row in conn.execute(
+                        "SELECT path, file_identity, mtime_ns, size, sha256 FROM indexed_files")
+                }
+                removed_paths = set(existing) - set(discovered)
+                for rel, (lang, info) in sorted(discovered.items()):
                     prev = existing.get(rel)
-                    if not force and prev is not None and prev[0] == mtime_ns and prev[1] == size:
+                    if (prev is not None and prev["file_identity"] == _file_identity(info)
+                            and prev["mtime_ns"] == info.st_mtime_ns and prev["size"] == info.st_size):
                         continue
                     try:
-                        fd = os.open(full_path, os.O_RDONLY | os.O_NOFOLLOW)
-                        with os.fdopen(fd, "rb") as stream:
-                            raw = stream.read(MAX_INDEX_FILE_BYTES + 1)
-                    except OSError:
-                        continue
-                    if len(raw) > MAX_INDEX_FILE_BYTES or b"\0" in raw[:4096]:
+                        raw, info = tools.read_bytes(rel)
+                    except (KiraError, OSError):
+                        raw = b""
+                    if not raw or b"\0" in raw[:4096]:
+                        if prev is not None:
+                            removed_paths.add(rel)
                         continue
                     sha = hashlib.sha256(raw).hexdigest()
-                    if not force and prev is not None and prev[2] == sha:
+                    identity = _file_identity(info)
+                    if prev is not None and prev["sha256"] == sha:
                         conn.execute(
-                            "UPDATE indexed_files SET mtime_ns=?, size=?, indexed_at=? WHERE path=?",
-                            (mtime_ns, size, ts, rel),
+                            "UPDATE indexed_files SET file_identity=?, mtime_ns=?, size=?, indexed_at=? WHERE path=?",
+                            (identity, info.st_mtime_ns, len(raw), ts, rel),
                         )
                         continue
 
@@ -916,9 +951,9 @@ class CodeIndex:
                         conn.execute("DELETE FROM code_symbols_fts WHERE path=?", (rel,))
                     conn.execute("DELETE FROM indexed_files WHERE path=?", (rel,))
                     conn.execute(
-                        "INSERT INTO indexed_files (path, language, sha256, mtime_ns, size, symbol_count, indexed_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (rel, lang, sha, mtime_ns, size, len(symbols), ts),
+                        "INSERT INTO indexed_files (path, language, sha256, file_identity, mtime_ns, size, symbol_count, indexed_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        (rel, lang, sha, identity, info.st_mtime_ns, len(raw), len(symbols), ts),
                     )
 
                     for sym in symbols:
@@ -1001,6 +1036,10 @@ class CodeIndex:
                         )
                     updated_files += 1
 
+                for gone in removed_paths:
+                    if has_fts:
+                        conn.execute("DELETE FROM code_symbols_fts WHERE path=?", (gone,))
+                    conn.execute("DELETE FROM indexed_files WHERE path=?", (gone,))
                 if updated_files or removed_paths or force:
                     conn.execute(
                         "INSERT INTO index_meta (key, value) VALUES ('last_indexed_at', ?) "
@@ -1049,8 +1088,6 @@ class CodeIndex:
 
     async def ensure_indexed(self, project: Json, *, force: bool = False) -> Json:
         root = Path(project["root"])
-        if not root.is_dir() or root.is_symlink():
-            raise KiraError("UNSAFE_PATH", "Project root must be a real directory")
         async with self._lock(project["id"]):
             return await asyncio.to_thread(
                 self._scan_and_sync_sync, project["id"], root, force=force

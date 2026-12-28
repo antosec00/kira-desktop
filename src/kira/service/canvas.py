@@ -17,6 +17,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 from pathlib import Path
 from typing import Any
 
@@ -31,35 +32,19 @@ from kira.domain.canvas import (
     canvas_tool_specs,
     validate_canvas_action,
 )
+from kira.domain.canvas_preview import drawing_svg, html_preview_document, inline_preview_url, preview_filename
 from kira.domain.contracts import WRITE_PERMISSIONS, Json, KiraError
-from kira.domain.project_paths import project_relative_parts
+from kira.domain.project_paths import normalized_project_path, project_relative_parts
 from kira.service.desktop import private_directory
 from kira.service.project_context import ProjectChats
 from kira.service.storage import new_id, now
 from kira.service.tool_policy import kira_tools_enabled
-from kira.service.workbench import _git, _private, _relative
+from kira.service.workbench import MAX_GIT_OUTPUT, _git, _private, _relative, changed_files
+from kira.tools.filesystem import FileTools, digest
 
 METHODS = CANVAS_METHODS
 
 _HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
-_SVG_DANGEROUS_TAG_RE = re.compile(
-    r"<\s*/?\s*(?:script|foreignObject|iframe|object|embed|applet|meta|link)\b[^>]*>",
-    re.IGNORECASE,
-)
-_HTML_BLOCKED_TAG_RE = re.compile(
-    r"<\s*/?\s*(?:iframe|frame|frameset|object|embed|applet|base)\b[^>]*>",
-    re.IGNORECASE,
-)
-_HTML_EXTERNAL_SCRIPT_LINK_RE = re.compile(
-    r"<(?:script\b[^>]*\bsrc\s*=|link\b[^>]*\bhref\s*=)\s*(?:\"https?:|'https?:|\"//|'//)[^>]*>",
-    re.IGNORECASE,
-)
-_SVG_EVENT_ATTR_RE = re.compile(r"\s+on[a-zA-Z0-9_]+\s*=\s*(?:\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE)
-_SVG_EXTERNAL_HREF_RE = re.compile(
-    r"\s+(?:xlink:)?href\s*=\s*(?:\"\s*(?:javascript:|https?:|file:)[^\"]*\"|'\s*(?:javascript:|https?:|file:)[^']*')",
-    re.IGNORECASE,
-)
-
 _MERMAID_EDGE_RE = re.compile(
     r"^\s*([A-Za-z0-9_.-]+)"
     r"(?:\s*(\[\[?.+?\]\]?|\(\(?.+?\)\)?|\{\{?.+?\}\}?))?"
@@ -364,33 +349,29 @@ def _render_sequence_svg(lines: list[str], title: str) -> str:
 
 
 def sanitize_svg(source: str, title: str = "SVG Preview") -> str:
-    """Sanitize untrusted SVG by stripping scripts, foreignObjects, event handlers, and external links."""
-    cleaned = _SVG_DANGEROUS_TAG_RE.sub("", source)
-    cleaned = _SVG_EVENT_ATTR_RE.sub("", cleaned)
-    cleaned = _SVG_EXTERNAL_HREF_RE.sub("", cleaned)
-    if "<svg" not in cleaned.lower():
-        return render_document_preview_svg(source, "svg", "svg", title)
-    return cleaned.strip()
+    """Render supported drawing primitives, or show an escaped source excerpt."""
+    return drawing_svg(source) or render_document_preview_svg(source[:4096], "svg", "svg", title)
 
 
-def render_html_preview_svg(source: str, title: str = "HTML Live Preview") -> tuple[str, str]:
-    """Generate both a visual UI wireframe SVG preview and a CSP-sandboxed HTML document."""
+def html_wireframe_svg(source: str, title: str) -> str:
+    """Draw a static preview from a bounded sample of labels."""
+    sample = source[:8192]
     headings = [
         re.sub(r"<[^>]+>", "", m).strip()
-        for m in re.findall(r"<h[1-4][^>]*>(.*?)</h[1-4]>", source, flags=re.IGNORECASE | re.DOTALL)
+        for m in re.findall(r"<h[1-4][^>]*>(.*?)</h[1-4]>", sample, flags=re.IGNORECASE | re.DOTALL)
     ]
     buttons = [
         re.sub(r"<[^>]+>", "", m).strip()
-        for m in re.findall(r"<button[^>]*>(.*?)</button>", source, flags=re.IGNORECASE | re.DOTALL)
+        for m in re.findall(r"<button[^>]*>(.*?)</button>", sample, flags=re.IGNORECASE | re.DOTALL)
     ]
     inputs = re.findall(
         r"<input[^>]*placeholder=[\"']([^\"']+)[\"'][^>]*>",
-        source,
+        sample,
         flags=re.IGNORECASE,
     )
     paragraphs = [
         re.sub(r"<[^>]+>", "", m).strip()
-        for m in re.findall(r"<(?:p|li|div|span)[^>]*>(.*?)</(?:p|li|div|span)>", source, flags=re.IGNORECASE | re.DOTALL)
+        for m in re.findall(r"<(?:p|li|div|span)[^>]*>(.*?)</(?:p|li|div|span)>", sample, flags=re.IGNORECASE | re.DOTALL)
     ]
     paragraphs = [p for p in paragraphs if 2 <= len(p) <= 120][:8]
 
@@ -451,45 +432,11 @@ def render_html_preview_svg(source: str, title: str = "HTML Live Preview") -> tu
 
     svg.append("</svg>")
 
-    csp = (
-        '<meta charset="utf-8">'
-        '<meta http-equiv="Content-Security-Policy" '
-        "content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; "
-        "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; "
-        "connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';\">"
-    )
-    cleaned_html = _HTML_BLOCKED_TAG_RE.sub("", source)
-    cleaned_html = _HTML_EXTERNAL_SCRIPT_LINK_RE.sub("", cleaned_html)
-    if re.search(r"<\s*html\b", cleaned_html, flags=re.IGNORECASE):
-        if re.search(r"<\s*head\b[^>]*>", cleaned_html, flags=re.IGNORECASE):
-            sandboxed_doc = re.sub(
-                r"(<\s*head\b[^>]*>)",
-                lambda m: f"{m.group(1)}\n{csp}",
-                cleaned_html,
-                count=1,
-                flags=re.IGNORECASE,
-            )
-        else:
-            sandboxed_doc = f"{csp}\n{cleaned_html}"
-    else:
-        default_style = (
-            "<style>"
-            "*,*::before,*::after{box-sizing:border-box}"
-            "body{margin:0;padding:28px;font-family:system-ui,-apple-system,sans-serif;"
-            "background:#0f172a;color:#f8fafc;line-height:1.5}"
-            "h1,h2,h3,h4{margin-top:0;color:#f8fafc}"
-            "button{background:#2563eb;color:#fff;border:none;border-radius:8px;"
-            "padding:9px 16px;font-weight:600;cursor:pointer;margin-right:8px}"
-            "input,textarea,select{background:#1e293b;color:#f8fafc;border:1px solid #334155;"
-            "border-radius:8px;padding:8px 12px;margin-right:8px}"
-            ".card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:24px}"
-            "</style>"
-        )
-        sandboxed_doc = (
-            f"<!DOCTYPE html>\n<html><head>{csp}<title>{_xml_escape(title)}</title>"
-            f"{default_style}</head><body>\n{cleaned_html}\n</body></html>"
-        )
-    return "\n".join(svg), sandboxed_doc
+    return "\n".join(svg)
+
+
+def render_html_preview_svg(source: str, title: str = "HTML Live Preview") -> tuple[str, str]:
+    return html_wireframe_svg(source, title), html_preview_document(source)
 
 
 def find_chromium_executable(data_dir: Path | None = None) -> Path | None:
@@ -543,7 +490,7 @@ def chromium_sandbox_failed(exc: BaseException) -> bool:
 
 
 def render_html_with_chromium_sync(
-    html_file: Path,
+    source: str,
     png_file: Path,
     data_dir: Path | None = None,
     width: int = 680,
@@ -556,7 +503,7 @@ def render_html_with_chromium_sync(
     no image: the static preview stays (render_html_preview_svg).
     """
     exe = find_chromium_executable(data_dir)
-    if exe is None or not html_file.is_file():
+    if exe is None:
         return False
     try:
         from playwright.sync_api import sync_playwright
@@ -571,6 +518,7 @@ def render_html_with_chromium_sync(
                 chromium_sandbox=True,
                 args=[
                     "--disable-background-networking",
+                    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                     "--disable-extensions",
                     "--disable-sync",
                     "--hide-scrollbars",
@@ -583,22 +531,17 @@ def render_html_with_chromium_sync(
                     device_scale_factor=1,
                     java_script_enabled=True,
                     offline=True,
+                    accept_downloads=False,
                     permissions=[],
                     service_workers="block",
                 )
+                context.route("**/*", lambda route: route.continue_() if inline_preview_url(route.request.url) else route.abort())
+                context.route_web_socket("**/*", lambda socket: socket.close())
                 page = context.new_page()
-                page.route(
-                    "**/*",
-                    lambda route: (
-                        route.continue_()
-                        if route.request.url.startswith(("file://", "data:", "blob:", "about:"))
-                        else route.abort()
-                    ),
-                )
-                page.goto(html_file.as_uri(), wait_until="load", timeout=6000)
+                page.set_content(html_preview_document(source), wait_until="load", timeout=6000)
                 page.mouse.move(int(width * 0.6), int(height * 0.43))
                 page.wait_for_timeout(65)
-                page.screenshot(path=str(png_file), type="png")
+                page.screenshot(path=str(png_file), type="png", timeout=6000)
             finally:
                 browser.close()
     except Exception:
@@ -681,14 +624,16 @@ def parse_unified_diff_hunks(diff_text: str, default_path: str = "") -> list[Jso
     current: Json | None = None
 
     for raw_line in diff_text.splitlines():
-        if raw_line.startswith("+++ "):
+        in_body = current is not None and (len(current["old_block"]) < current["old_count"]
+                                          or len(current["new_block"]) < current["new_count"])
+        if not in_body and raw_line.startswith("+++ "):
             target = raw_line[4:].strip()
             if target.startswith("b/"):
                 target = target[2:]
             if target and target != "/dev/null":
                 current_path = target
             continue
-        if raw_line.startswith("--- ") or raw_line.startswith("diff --git ") or raw_line.startswith("index "):
+        if not in_body and raw_line.startswith(("--- ", "diff --git ", "index ")):
             continue
 
         m = _HUNK_HEADER_RE.match(raw_line)
@@ -724,7 +669,7 @@ def parse_unified_diff_hunks(diff_text: str, default_path: str = "") -> list[Jso
             }
             continue
 
-        if current is not None:
+        if current is not None and in_body:
             if raw_line.startswith("\\ No newline"):
                 continue
             current["raw_lines"].append(raw_line)
@@ -862,8 +807,7 @@ class CanvasService:
         content: str,
     ) -> tuple[str, str]:
         pdir = self._preview_dir(project_id)
-        safe_aid = re.sub(r"[^A-Za-z0-9_.-]", "_", artifact_id)[:64]
-        svg_path = pdir / f"{safe_aid}-r{revision}.svg"
+        svg_path = pdir / preview_filename(artifact_id, revision, kind)
         html_path_str = ""
 
         if kind == "mermaid":
@@ -872,13 +816,13 @@ class CanvasService:
             svg_text = sanitize_svg(content, title)
         elif kind == "html":
             svg_text, sandboxed_html = render_html_preview_svg(content, title)
-            html_file = pdir / f"{safe_aid}-r{revision}.html"
+            html_file = svg_path.with_suffix(".html")
             html_file.write_text(sandboxed_html, encoding="utf-8")
             with contextlib.suppress(OSError):
                 os.chmod(html_file, 0o600)
             html_path_str = str(html_file)
-            png_file = pdir / f"{safe_aid}-r{revision}.png"
-            render_html_with_chromium_sync(html_file, png_file, self.paths.data)
+            png_file = svg_path.with_suffix(".png")
+            render_html_with_chromium_sync(content, png_file, self.paths.data)
         else:
             svg_text = render_document_preview_svg(content, kind, language, title)
 
@@ -909,15 +853,21 @@ class CanvasService:
             html_path = str(rev_row["preview_html_path"] or "")
             content = str(rev_row["content"])
             rev_num = int(rev_row["revision"])
-            if art_row["kind"] == "html" and svg_path:
-                png_candidate = Path(svg_path).with_suffix(".png")
-                if not png_candidate.is_file():
+            if art_row["kind"] in {"html", "svg"}:
+                # Older caches were generated under different resource policies.
+                # Rebuild from the immutable revision once, even when it already has a PNG.
+                kind = str(art_row["kind"])
+                expected = self._preview_dir(art_row["project_id"]) / preview_filename(art_row["id"], rev_num, kind)
+                svg_path = str(expected)
+                html_path = str(expected.with_suffix(".html")) if kind == "html" else ""
+                if (not expected.is_file() or kind == "html" and (not Path(html_path).is_file()
+                        or not expected.with_suffix(".png").is_file() and find_chromium_executable(self.paths.data))):
                     svg_path, html_path = self._render_preview_files(
                         str(art_row["project_id"]),
                         str(art_row["id"]),
                         rev_num,
                         str(art_row["title"]),
-                        "html",
+                        kind,
                         str(art_row["language"]),
                         content,
                     )
@@ -1235,32 +1185,39 @@ class CanvasService:
         }
 
     def _workspace_hunks_sync(self, root: Path, rel_path: str = "") -> Json:
-        if not root.is_dir() or root.is_symlink():
-            raise KiraError("UNSAFE_PATH", "Project root must be a real directory")
         target = _relative(rel_path) if rel_path else ""
         if target and _private(target):
             raise KiraError("PATH_DENIED", "Private or secret files cannot be diffed")
-        args = ["diff", "--no-ext-diff", "--unified=3", "HEAD", "--"]
-        if target:
-            args.append(target)
-        code, out, _ = _git(root, args)
-        if code not in {0, 1}:
-            return {"ok": True, "available": False, "path": target, "hunks": [], "diff": ""}
-        diff_text = self.redactor.text(out.decode("utf-8", "replace"))
-        hunks = [
-            h
-            for h in parse_unified_diff_hunks(diff_text, default_path=target)
-            if not _private(h.get("path", ""))
-        ]
-        for idx, h in enumerate(hunks):
-            h["index"] = idx
-        return {
-            "ok": True,
-            "available": True,
-            "path": target,
-            "diff": diff_text,
-            "hunks": hunks,
-        }
+        changes = changed_files(root, only_path=target or None)
+        hunks: list[Json] = []
+        chunks: list[str] = []
+        truncated = changes["truncated"]
+        remaining = MAX_GIT_OUTPUT
+        deadline = time.monotonic() + 10
+        for item in changes["files"]:
+            path = item["path"]
+            if item["untracked"]:
+                continue
+            if remaining <= 0 or time.monotonic() >= deadline:
+                truncated = True
+                break
+            code, data, limited = _git(
+                root, ["diff", "--unified=3", "--relative", "--no-color", "--no-renames",
+                       "--ignore-submodules=all", "HEAD", "--", path], maximum=remaining)
+            if limited:
+                truncated = True
+                break  # Only complete diffs can be applied.
+            if code not in {0, 1}:
+                continue
+            remaining -= len(data)
+            chunk = data.decode("utf-8", "replace")
+            chunks.append(chunk)
+            for hunk in parse_unified_diff_hunks(chunk, default_path=path):
+                # The inventory supplies the authorized name, independent of Git's display quoting.
+                hunk.update(path=path, file_index=hunk["index"], index=len(hunks))
+                hunks.append(hunk)
+        return {"ok": True, "available": changes["available"], "path": target, "hunks": hunks,
+                "diff": "".join(chunks), "truncated": truncated}
 
     def _workspace_apply_hunk_sync(
         self, root: Path, rel_path: str, hunk_index: int, decision: str
@@ -1270,23 +1227,26 @@ class CanvasService:
         if not 0 <= hunk_index < len(hunks):
             raise KiraError("INVALID_ARGUMENT", f"Invalid workspace hunk_index {hunk_index}")
         hunk = hunks[hunk_index]
+        if len(hunk["old_block"]) != hunk["old_count"] or len(hunk["new_block"]) != hunk["new_count"]:
+            raise KiraError("HUNK_CONFLICT", "The selected diff hunk is incomplete; refresh the diff first.")
         target_rel = _relative(hunk["path"] or rel_path)
         if _private(target_rel):
             raise KiraError("PATH_DENIED", "Refusing to modify private file")
         if decision == "accept":
             return {"ok": True, "decision": "accept", "path": target_rel, "hunk_index": hunk_index}
 
-        full_path = (root / target_rel).resolve()
+        files = FileTools(root, MAX_GIT_OUTPUT)
         try:
-            full_path.relative_to(root.resolve())
-        except ValueError as exc:
-            raise KiraError("PATH_DENIED", "File is outside the project root") from exc
-        if not full_path.is_file() or full_path.is_symlink():
-            raise KiraError("UNSAFE_PATH", "Target file must be a regular file")
-
-        current_text = full_path.read_text(encoding="utf-8")
+            raw, _ = files.read_bytes(target_rel)
+            current_text = raw.decode("utf-8")
+        except FileNotFoundError as exc:
+            raise KiraError("UNSAFE_PATH", "Target file must be a regular file") from exc
+        except UnicodeDecodeError as exc:
+            raise KiraError("UNSUPPORTED", "Target file must be UTF-8 text") from exc
         reverted_text = reject_hunk_in_text(current_text, hunk)
-        full_path.write_text(reverted_text, encoding="utf-8")
+        if "\r\n" in current_text and "\n" not in current_text.replace("\r\n", ""):
+            reverted_text = reverted_text.replace("\n", "\r\n")
+        files.write_file({"path": target_rel, "content": reverted_text, "expected_sha256": digest(raw)})
         refreshed = self._workspace_hunks_sync(root, rel_path)
         return {
             "ok": True,
@@ -1380,27 +1340,28 @@ class CanvasService:
         content_path = str(payload.get("content_path") or "").strip()
         if not content_path:
             return str(payload.get("content") or "")
-        root = Path(str(project.get("root") or "")).resolve()
-        if project.get("permission") != "full_access":
+        root = Path(str(project.get("root") or ""))
+        full_access = project.get("permission") == "full_access"
+        files = FileTools(root, MAX_ARTIFACT_CONTENT_BYTES, allow_external=full_access)
+        if not full_access:
             try:
-                # Refused from its text alone: resolving a share, a device or
-                # another drive would already contact it.
-                names = project_relative_parts(content_path, root, allow_parent=True)
-                target = root.joinpath(*names).resolve()
-                target.relative_to(root)
+                names = project_relative_parts(content_path, files.root, allow_parent=True)
+                # Canvas accepts paths like src/../page.html. Normalize their spelling
+                # before opening any entry, including under Windows path semantics.
+                target = normalized_project_path(files.root, names)
             except (KiraError, ValueError) as exc:
                 raise KiraError("PERMISSION_DENIED", "content_path must be inside the project root") from exc
         else:
-            candidate = Path(content_path)
-            target = (candidate if candidate.is_absolute() else (root / candidate)).resolve()
-        if not target.is_file():
-            raise KiraError("NOT_FOUND", f"content_path not found: {content_path}")
-        raw = target.read_bytes()
-        if len(raw) > MAX_ARTIFACT_CONTENT_BYTES:
-            raise KiraError(
-                "INVALID_ARGUMENT",
-                f"content_path file exceeds maximum size ({MAX_ARTIFACT_CONTENT_BYTES} bytes)",
-            )
+            target = files.root / content_path
+        try:
+            raw, _ = files.read_bytes(str(target))
+        except (FileNotFoundError, NotADirectoryError) as exc:
+            raise KiraError("NOT_FOUND", f"content_path not found: {content_path}") from exc
+        except KiraError as exc:
+            if exc.code != "OUTPUT_LIMIT":
+                raise
+            raise KiraError("INVALID_ARGUMENT", f"content_path file exceeds maximum size "
+                            f"({MAX_ARTIFACT_CONTENT_BYTES} bytes)") from exc
         return raw.decode("utf-8", "replace")
 
     async def _handle_tool_call(

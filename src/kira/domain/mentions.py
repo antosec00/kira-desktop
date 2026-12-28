@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-import os
+import itertools
 import re
 from typing import Any
 
 from kira.domain import safe_git
 from kira.domain.contracts import KiraError
-from kira.domain.project_paths import project_relative_parts
+from kira.domain.project_paths import normalized_project_path, project_relative_parts
+from kira.tools.filesystem import FileTools
+from kira.tools.project_tree import project_entries
 
 Json = dict[str, Any]
 
@@ -120,96 +122,38 @@ def _fuzzy_score(query: str, candidate: str, aliases: str = "") -> int:
 
 def list_project_folders(project_root: Path | None, query: str = "", limit: int = 10) -> list[str]:
     """Return bounded relative folder paths inside project_root matching query."""
-    if project_root is None:
-        return []
-    try:
-        root = project_root.resolve(strict=True)
-        if not root.is_dir():
-            return []
-    except OSError:
-        return []
-
-    q = query.strip().casefold()
-    for prefix in ("folder:", "dir:", "cartella:"):
-        if q.startswith(prefix):
-            q = q[len(prefix):].strip()
-
-    scored: list[tuple[int, str]] = []
-    # Always offer root folder "." when query is empty or matches root/folder
-    root_score = _fuzzy_score(q, ".", "root project cartella principale folder")
-    if root_score > 0:
-        scored.append((root_score, "."))
-
-    try:
-        visited = 0
-        for dirpath, dirs, _ in os.walk(root):
-            dirs[:] = [
-                d for d in sorted(dirs)
-                if d not in IGNORED_DIRS and not d.startswith(".") and not (Path(dirpath) / d).is_symlink()
-            ]
-            rel_base = Path(dirpath).relative_to(root)
-            for d in dirs:
-                if visited > 1500:
-                    break
-                visited += 1
-                rel_parts = (*rel_base.parts, d)
-                rel = "/".join(rel_parts)
-                score = _fuzzy_score(q, rel, d)
-                if score > 0:
-                    scored.append((score, rel))
-            if visited > 1500:
-                break
-    except OSError:
-        pass
-
-    scored.sort(key=lambda item: (-item[0], len(item[1]), item[1]))
-    return [rel for _, rel in scored[:limit]]
+    return _project_suggestions(project_root, query, limit, directories=True)
 
 
 def list_project_files_quick(project_root: Path | None, query: str = "", limit: int = 12) -> list[str]:
     """Return bounded relative file paths inside project_root matching query."""
-    if project_root is None:
-        return []
-    try:
-        root = project_root.resolve(strict=True)
-        if not root.is_dir():
-            return []
-    except OSError:
-        return []
+    return _project_suggestions(project_root, query, limit, directories=False)
 
-    q = query.strip().casefold()
-    for prefix in ("file:", "f:"):
-        if q.startswith(prefix):
-            q = q[len(prefix):].strip()
 
+def _project_suggestions(root: Path | None, query: str, limit: int, *, directories: bool) -> list[str]:
+    if root is None:
+        return []
+    query = query.strip().casefold()
+    prefixes = ("folder:", "dir:", "cartella:") if directories else ("file:", "f:")
+    for prefix in prefixes:
+        query = query.removeprefix(prefix)
+    query = query.strip()
     scored: list[tuple[int, str]] = []
     try:
-        visited = 0
-        for dirpath, dirs, filenames in os.walk(root):
-            dirs[:] = [
-                d for d in sorted(dirs)
-                if d not in IGNORED_DIRS and not d.startswith(".") and not (Path(dirpath) / d).is_symlink()
-            ]
-            rel_base = Path(dirpath).relative_to(root)
-            for fname in sorted(filenames):
-                if visited > 2000:
-                    break
-                if fname.startswith(".") and fname not in {".env.example", ".gitignore"}:
-                    continue
-                fpath = Path(dirpath) / fname
-                if fpath.is_symlink():
-                    continue
-                visited += 1
-                rel_parts = (*rel_base.parts, fname)
-                rel = "/".join(rel_parts)
-                score = _fuzzy_score(q, rel, fname)
+        files = FileTools(root)
+        if directories:
+            score = _fuzzy_score(query, ".", "root project cartella principale folder")
+            if score > 0:
+                scored.append((score, "."))
+        for path, is_dir in project_entries(files, ignored_dirs=IGNORED_DIRS,
+                                           budget=1500 if directories else 2000):
+            if is_dir == directories:
+                name = path.as_posix()
+                score = _fuzzy_score(query, name, path.name)
                 if score > 0:
-                    scored.append((score, rel))
-            if visited > 2000:
-                break
-    except OSError:
-        pass
-
+                    scored.append((score, name))
+    except (OSError, ValueError, RuntimeError, KiraError):
+        return []
     scored.sort(key=lambda item: (-item[0], len(item[1]), item[1]))
     return [rel for _, rel in scored[:limit]]
 
@@ -530,20 +474,12 @@ def extract_inline_mentions(prompt: str) -> tuple[str, list[Json]]:
     return prompt, mentions
 
 
-def _resolve_safe_project_path(project_root: Path | None, rel_path: str) -> Path | None:
+def _mention_path(project_root: Path | None, value: str) -> tuple[FileTools, Path]:
     if project_root is None:
-        return None
-    try:
-        root = project_root.resolve(strict=True)
-        clean = rel_path.strip().strip("\"'")
-        # Refused from its text alone: resolving a share, a device or another
-        # drive would already contact it.
-        names = project_relative_parts(clean, root, allow_parent=True)
-        target = root.joinpath(*names).resolve(strict=True)
-        target.relative_to(root)
-        return target
-    except (OSError, ValueError, RuntimeError, KiraError):
-        return None
+        raise ValueError("No project")
+    files = FileTools(project_root, max_bytes=4 * (MAX_FILE_MENTION_CHARS + 1))
+    parts = project_relative_parts(value.strip().strip("\"'"), files.root, allow_parent=True)
+    return files, normalized_project_path(files.root, parts)
 
 
 def _run_git_command(project_root: Path | None, args: list[str], max_chars: int) -> str:
@@ -555,10 +491,10 @@ def _run_git_command(project_root: Path | None, args: list[str], max_chars: int)
     if project_root is None:
         return ""
     try:
-        root = project_root.resolve(strict=True)
+        root = FileTools(project_root).root
         if not root.is_dir():
             return ""
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError, KiraError):
         return ""
     code, output, truncated = safe_git.run(root, args, maximum=max_chars * 4 + 4, timeout=3.0)
     if code != 0 and not truncated:
@@ -581,46 +517,47 @@ def resolve_mention_context(
     value = str(mention.get("value") or "").strip()
 
     if kind == "file":
-        target = _resolve_safe_project_path(project_root, value)
-        if target is None or not target.is_file() or target.is_symlink():
-            return f"[Contesto @file:{value} · File non trovato o non accessibile nel progetto]"
         try:
-            content = target.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return f"[Contesto @file:{value} · Impossibile leggere il file]"
-        truncated = False
-        if len(content) > MAX_FILE_MENTION_CHARS:
+            files, path = _mention_path(project_root, value)
+            raw, info = files.read_prefix(str(path), files.max_bytes)
+        except (KiraError, OSError, ValueError, RuntimeError):
+            return f"[Contesto @file:{value} · File non trovato o non accessibile nel progetto]"
+        content = raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+        truncated = len(content) > MAX_FILE_MENTION_CHARS or info.st_size > len(raw)
+        if truncated:
             content = content[:MAX_FILE_MENTION_CHARS].rstrip()
-            truncated = True
         suffix = "\n… [Contenuto file troncato]" if truncated else ""
         return f"[Contesto @file `{value}`]\n```\n{content}{suffix}\n```"
 
     if kind == "folder":
         rel = value or "."
-        target = _resolve_safe_project_path(project_root, rel)
-        if target is None or not target.is_dir():
-            return f"[Contesto @folder:{rel} · Cartella non trovata nel progetto]"
-        entries: list[str] = []
         try:
-            assert project_root is not None
-            root_resolved = project_root.resolve(strict=True)
-            for item in sorted(target.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
-                if item.name in IGNORED_DIRS or item.name.startswith("."):
-                    continue
-                rel_item = item.relative_to(root_resolved).as_posix()
-                entries.append(f"📁 {rel_item}/" if item.is_dir() else f"📄 {rel_item}")
-                if len(entries) >= MAX_FOLDER_ENTRIES:
-                    break
-        except OSError:
-            return f"[Contesto @folder:{rel} · Errore nella lettura della cartella]"
+            files, path = _mention_path(project_root, rel)
+            names = project_entries(files, start=path, recursive=False, budget=2000, ignored_dirs=IGNORED_DIRS)
+            entries = [f"📁 {item.as_posix()}/" if is_dir else f"📄 {item.as_posix()}"
+                       for item, is_dir in itertools.islice(names, MAX_FOLDER_ENTRIES)]
+        except (KiraError, OSError, ValueError, RuntimeError):
+            return f"[Contesto @folder:{rel} · Cartella non trovata nel progetto]"
         body = "\n".join(entries) if entries else "(cartella vuota)"
         return f"[Contesto @folder `{rel}`]\n```\n{body}\n```"
 
     if kind == "git":
-        status = _run_git_command(project_root, ["status", "--short", "--branch", "--ignore-submodules=all"], 2_000)
-        diff = _run_git_command(project_root, ["diff", "HEAD"], MAX_GIT_MENTION_CHARS)
-        if not status and not diff:
+        # The Changes view and the composer apply the same privacy policy to names and renames.
+        from kira.service.workbench import changed_files
+
+        try:
+            changes = changed_files(project_root) if project_root is not None else {}
+        except (OSError, RuntimeError, KiraError):
+            changes = {}
+        if not changes.get("available"):
             return "[Contesto @git · Nessuna modifica Git rilevata o repository non inizializzato]"
+        files = changes["files"]
+        branch = _run_git_command(project_root, ["symbolic-ref", "--quiet", "--short", "HEAD"], 256)
+        status = "\n".join([*(["## " + branch] if branch else []),
+                            *(f"{item['status']} {item['path']}" for item in files)])[:2000]
+        tracked = [item["path"] for item in files if not item["untracked"]]
+        diff = (_run_git_command(project_root, ["diff", "--no-renames", "--relative", "HEAD", "--", *tracked],
+                                 MAX_GIT_MENTION_CHARS) if tracked else "")
         parts = ["[Contesto @git · Stato e Diff corrente]"]
         if status:
             parts.append(f"Stato:\n```\n{status}\n```")
@@ -631,7 +568,7 @@ def resolve_mention_context(
         return "\n".join(parts)
 
     if kind == "git_log":
-        log_text = _run_git_command(project_root, ["log", "-n", "5", "--stat", "--oneline"], 8_000)
+        log_text = _run_git_command(project_root, ["log", "-n", "5", "--stat", "--relative", "--oneline", "--", "."], 8_000)
         if not log_text:
             return "[Contesto @git:log · Cronologia commit non disponibile]"
         return f"[Contesto @git:log · Ultimi 5 commit]\n```\n{log_text}\n```"

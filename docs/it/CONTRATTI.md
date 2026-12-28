@@ -910,12 +910,13 @@ con una modalità derivata dal permesso: `workspace_write` per `trusted_host`,
 
 | Condizione | Effetto |
 | --- | --- |
-| Linux (x86_64, aarch64, riscv64) con Landlock utilizzabile | Prima dell'`exec` il processo figlio imposta `no_new_privs` e un ruleset Landlock: lettura ed esecuzione su `/`; scrittura sulla radice del progetto, sulla cartella temporanea (`/tmp`, oppure `/tmp/kira-sandbox-<uid>` se il progetto è sotto `/tmp`, indicata anche in `TMPDIR`), su `/dev/shm` e sui dispositivi `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/random` e `/dev/urandom`. La rete non è gestita dal ruleset. |
-| Linux senza Landlock, con `bwrap` utilizzabile | Solo `run_command` viene avvolto in `bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind <radice> <radice>`; la rete resta condivisa. I worker degli strumenti di progetto usano soltanto Landlock e in questo caso girano senza confinamento. |
-| Nessuno dei due, oppure Windows | Nessun confinamento. |
+| Linux (x86_64, aarch64, riscv64) con Landlock ABI 3 o successiva utilizzabile | Prima dell'`exec` il figlio imposta `no_new_privs` e concede lettura ed esecuzione su `/`. Sono consentite scritture sulla cartella aperta del progetto, su `TMPDIR`, su `/dev/shm` e sui dispositivi standard `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/random` e `/dev/urandom`. `TMPDIR` è `/tmp`, oppure `/tmp/kira-sandbox-<uid>` per un progetto sotto `/tmp`. In quest'ultimo caso Kira verifica proprietario e permessi (`0700`) sul descrittore della cartella usato per concedere la scrittura. La rete resta disponibile. |
+| Linux senza Landlock utilizzabile e con `bwrap` utilizzabile | Per `run_command`, Bubblewrap monta il file system in sola lettura, prepara `/dev`, `/proc` e una `/tmp` privata, e monta la cartella già aperta del progetto con `--bind-fd <fd> <radice>`. La rete resta condivisa. I worker degli strumenti di progetto usano i permessi dell'utente. |
+| Nessuno dei due meccanismi, macOS o Windows nativo | Il processo usa i permessi dell'utente. |
 
-Landlock conta come utilizzabile solo dopo che un processo di prova è stato
-davvero confinato. Ogni risultato di `run_command` e di un worker avviato
+Kira verifica Landlock con un processo di prova e controlla che Bubblewrap possa
+montare una cartella aperta e chiuderne il descrittore prima di eseguire il
+comando. Ogni risultato di `run_command` e di un worker avviato
 dichiara ciò che è stato applicato a quel processo:
 
 ```json

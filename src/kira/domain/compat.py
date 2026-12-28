@@ -27,6 +27,28 @@ def directory_path(descriptor: int) -> Path | None:
     return _DIR_FD_PATHS.get(descriptor)
 
 
+def windows_file_path(descriptor: int) -> str | None:
+    """Return the final path of a real open Windows file, or None on POSIX."""
+    if not IS_WINDOWS:
+        return None
+    import msvcrt
+    from ctypes import wintypes
+
+    query = ctypes.windll.kernel32.GetFinalPathNameByHandleW  # type: ignore[attr-defined]
+    query.argtypes = (wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD)
+    query.restype = wintypes.DWORD
+    handle = msvcrt.get_osfhandle(descriptor)  # type: ignore[attr-defined]
+    size = 260
+    while True:
+        buffer = ctypes.create_unicode_buffer(size)
+        length = query(handle, buffer, size, 0)
+        if not length:
+            raise OSError(errno.EACCES, "Cannot verify the final path of the open file")
+        if length < size:
+            return buffer.value
+        size = length + 1
+
+
 def _entry_name(name: str) -> str:
     """A name used with an emulated directory descriptor: one entry of that folder, or ``.``.
 

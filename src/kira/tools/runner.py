@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -114,7 +115,7 @@ class CommandRunner:
         # Decided once, so the result states exactly what this process got.
         applied = sandbox.confinement(sandbox_mode)
         confine = sandbox.sandbox_preexec(root, sandbox_mode) if applied == "landlock" else None
-        exec_argv = list(sandbox.wrap_bwrap_argv(argv, root, sandbox_mode) if applied == "bwrap" else argv)
+        exec_argv = list(argv)
         env = command_environment()
         if confine is not None:
             env["TMPDIR"] = str(sandbox_tmpdir(root))
@@ -132,12 +133,19 @@ class CommandRunner:
         # The transport is kept so the pipes can be closed even when a process
         # outside the owned group still holds their write ends.
         try:
-            transport, protocol = await loop.subprocess_exec(
-                lambda: asyncio.subprocess.SubprocessStreamProtocol(limit=STREAM_LIMIT, loop=loop),
-                *exec_argv, cwd=root, env=env, start_new_session=True,
-                umask=COMMAND_UMASK, preexec_fn=preexec, stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            )
+            with ExitStack() as opened:
+                options: dict[str, Any] = {}
+                cwd = root
+                if applied == "bwrap":
+                    root_fd = opened.enter_context(sandbox.open_project_root(root))
+                    exec_argv = sandbox.wrap_bwrap_argv(exec_argv, root, sandbox_mode, root_fd)
+                    options["pass_fds"] = (root_fd,)
+                    cwd = Path(f"/proc/self/fd/{root_fd}")
+                transport, protocol = await loop.subprocess_exec(
+                    lambda: asyncio.subprocess.SubprocessStreamProtocol(limit=STREAM_LIMIT, loop=loop),
+                    *exec_argv, cwd=cwd, env=env, start_new_session=True,
+                    umask=COMMAND_UMASK, preexec_fn=preexec, stdin=asyncio.subprocess.DEVNULL,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **options)
         except subprocess.SubprocessError as exc:
             # The confinement could not be enforced in the child: nothing ran.
             raise KiraError("SANDBOX_FAILED", "The write confinement could not be applied; "

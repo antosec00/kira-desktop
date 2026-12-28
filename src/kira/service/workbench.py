@@ -169,7 +169,8 @@ def _file_search(root: Path, query: str, limit: int) -> Json:
             "limits": {"entries": MAX_ENTRIES, "depth": MAX_DEPTH, "matches": limit}}
 
 
-def _changes(root: Path, selected: str | None) -> Json:
+def changed_files(root: Path, *, only_path: str | None = None) -> Json:
+    """List project-scoped Git changes eligible for a content preview."""
     FileTools(root)  # Reject a project root replaced by a symlink.
     result: Json = {"available": False, "files": [], "diff": "", "truncated": False,
                     "omitted": 0, "limits": {"files": 200, "diff_bytes": MAX_DIFF,
@@ -184,13 +185,14 @@ def _changes(root: Path, selected: str | None) -> Json:
     code, prefix_bytes, limited = _git(root, ["rev-parse", "--show-prefix"])
     if code or limited:
         return {**result, "reason": "Git working tree is unavailable"}
-    prefix = prefix_bytes.decode("utf-8", "replace").strip()
+    prefix = prefix_bytes.decode("utf-8", "replace").removesuffix("\n")
     code, output, limited = _git(root, ["status", "--porcelain=v1", "-z",
                                        "--untracked-files=all", "--ignore-submodules=all", "--", "."])
     if code and not limited:
         return {**result, "reason": "Git status is unavailable"}
     result.update(available=True, truncated=limited)
-    entries = iter(output.split(b"\0"))
+    # A byte-limited status can end inside a pathname or a rename pair.
+    entries = iter(output.split(b"\0")[:-1])
     metadata_bytes = 0
     for entry in entries:
         if len(entry) < 4:
@@ -203,11 +205,16 @@ def _changes(root: Path, selected: str | None) -> Json:
                 # A renamed credential must not become a content preview merely
                 # because its destination has an ordinary-looking name.
                 original = next(entries, b"").decode("utf-8")
+                if not original:
+                    result["truncated"] = True
+                    break
             if prefix:
                 if not path.startswith(prefix):
                     continue
                 path = path[len(prefix):]
             path = _relative(path)
+            if only_path is not None and path != only_path:
+                continue
             if (_private(path) or original is not None and _private(original)
                     or not _safe_file(root, path, missing="D" in status)):
                 result["omitted"] += 1
@@ -223,6 +230,13 @@ def _changes(root: Path, selected: str | None) -> Json:
             result["truncated"] = True
             continue
         result["files"].append(item)
+    return result
+
+
+def _changes(root: Path, selected: str | None) -> Json:
+    result = changed_files(root)
+    if not result["available"]:
+        return result
     wanted = [item for item in result["files"] if selected is None or item["path"] == selected]
     if selected is not None and _private(selected):
         raise KiraError("PATH_DENIED", "Sensitive files are excluded from the changes preview")

@@ -901,11 +901,12 @@ derived from the permission: `workspace_write` for `trusted_host`,
 
 | Condition | Effect |
 | --- | --- |
-| Linux (x86_64, aarch64, riscv64) with usable Landlock | Before `exec` the child process sets `no_new_privs` and a Landlock ruleset: read and execute on `/`; write on the project root, on the temporary folder (`/tmp`, or `/tmp/kira-sandbox-<uid>` when the project is under `/tmp`, also exported as `TMPDIR`), on `/dev/shm` and on the `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/random` and `/dev/urandom` devices. The ruleset does not handle the network. |
-| Linux without Landlock, with a usable `bwrap` | Only `run_command` is wrapped in `bwrap --die-with-parent --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --bind <root> <root>`; the network stays shared. Project tool workers use Landlock only and in this case run unconfined. |
-| Neither, or Windows | No confinement. |
+| Linux (x86_64, aarch64, riscv64) with usable Landlock ABI 3 or later | Before `exec` the child sets `no_new_privs` and grants read and execute access on `/`. Writes are permitted on the open project directory, on `TMPDIR`, on `/dev/shm` and on the standard devices `/dev/null`, `/dev/zero`, `/dev/full`, `/dev/random` and `/dev/urandom`. `TMPDIR` is `/tmp`, or `/tmp/kira-sandbox-<uid>` for a project under `/tmp`. Kira verifies the latter's owner and mode (`0700`) on the directory descriptor used for the grant. The ruleset leaves the network available. |
+| Linux without usable Landlock and with usable `bwrap` | For `run_command`, Bubblewrap mounts the file system read-only, sets up `/dev`, `/proc` and a private `/tmp`, and mounts the already-open project directory with `--bind-fd <fd> <root>`. The network stays shared. Project tool workers use the user's file permissions. |
+| Neither mechanism, macOS or native Windows | The process uses the user's file permissions. |
 
-Landlock counts as usable only after a trial process has really been confined.
+Kira checks Landlock with a trial process and checks that Bubblewrap can mount
+an open directory and close its descriptor before launching the command.
 Every result of `run_command` and of a started worker states what was applied
 to that process:
 

@@ -9,21 +9,25 @@ import os
 from pathlib import Path
 import queue
 import re
-import subprocess
 import threading
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QObject, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtGui import (
     QColor,
-    QDesktopServices,
     QFont,
     QImage,
     QSyntaxHighlighter,
     QTextCharFormat,
 )
 
-from kira.service.canvas import chromium_sandbox_failed, compute_hunks, find_chromium_executable
+from kira.domain.canvas_preview import html_preview_document, inline_preview_url, preview_filename
+from kira.domain.contracts import KiraError
+from kira.domain.project_paths import normalized_project_path, project_relative_parts
+from kira.tools.filesystem import FileTools, digest
+from kira.tools.project_tree import project_entries
+from kira.service.canvas import chromium_sandbox_failed, compute_hunks, find_chromium_executable, html_wireframe_svg, sanitize_svg
 from kira.ui.browser_frames import BrowserFrameStore
 from kira.ui.presentation import refresh_ui, tr
 from kira.ui.qt_properties import qt_property
@@ -33,6 +37,12 @@ if TYPE_CHECKING:
     from kira.ui.controller import Workspace
 
 Json = dict[str, Any]
+
+
+@lru_cache(maxsize=1)
+def _snapshot_image(kind: str, source: str, title: str) -> str:
+    svg = sanitize_svg(source, title) if kind == "svg" else html_wireframe_svg(source, title)
+    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
 
 
 def _qt_button_name(btn: int) -> str:
@@ -54,6 +64,7 @@ class _LiveCanvasStream:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._active_html = ""
+        self._load_id = 0
         self._width = 720
         self._height = 480
         self._seq = 0
@@ -71,18 +82,19 @@ class _LiveCanvasStream:
             )
             self._thread.start()
 
-    def start_or_update(self, html_path: str, width: int, height: int) -> None:
+    def start_or_update(self, source: str, width: int, height: int) -> None:
         if os.environ.get("QT_QPA_PLATFORM") == "offscreen" or self._sandbox_unavailable:
             return
         w = max(240, min(2560, int(width or 720)))
         h = max(180, min(1600, int(height or 480)))
-        self._width, self._height = w, h
         self._ensure_thread()
-        if html_path != self._active_html:
-            self._active_html = html_path
-            self._cmd_queue.put(("load", html_path, w, h))
+        if source != self._active_html:
+            self._width, self._height = w, h
+            self._active_html = source
+            self._load_id += 1
+            self._cmd_queue.put(("load", self._load_id, w, h))
         else:
-            self._cmd_queue.put(("resize", w, h))
+            self.resize(w, h)
 
     def resize(self, width: int, height: int) -> None:
         if not self._active_html or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
@@ -117,6 +129,7 @@ class _LiveCanvasStream:
     def stop(self) -> None:
         if self._active_html:
             self._active_html = ""
+            self._load_id += 1
             self._cmd_queue.put(("stop",))
 
     def _run_thread(self) -> None:
@@ -150,6 +163,7 @@ class _LiveCanvasStream:
                     chromium_sandbox=True,
                     args=[
                         "--disable-background-networking",
+                        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
                         "--disable-extensions",
                         "--disable-sync",
                         "--hide-scrollbars",
@@ -169,20 +183,23 @@ class _LiveCanvasStream:
                     device_scale_factor=1,
                     java_script_enabled=True,
                     offline=True,
+                    accept_downloads=False,
                     permissions=[],
                     service_workers="block",
                 )
-                page = await context.new_page()
                 async def _handle_route(route: Any) -> None:
-                    if route.request.url.startswith(("file://", "data:", "blob:", "about:")):
+                    if inline_preview_url(route.request.url):
                         await route.continue_()
                     else:
                         await route.abort()
 
-                await page.route("**/*", _handle_route)
+                await context.route("**/*", _handle_route)
+                await context.route_web_socket("**/*", lambda socket: socket.close())
+                page = await context.new_page()
                 cdp = await context.new_cdp_session(page)
                 await cdp.send("Page.enable")
                 streaming = False
+                rendered_id = -1
                 cur_w, cur_h = self._width, self._height
 
                 def on_frame(params: dict[str, Any]) -> None:
@@ -192,7 +209,7 @@ class _LiveCanvasStream:
                             asyncio.get_running_loop().create_task(
                                 cdp.send("Page.screencastFrameAck", {"sessionId": sid})
                             )
-                    if not self._active_html:
+                    if not self._active_html or rendered_id != self._load_id:
                         return
                     b64 = params.get("data", "")
                     if not isinstance(b64, str) or not b64:
@@ -219,6 +236,9 @@ class _LiveCanvasStream:
 
                     kind = cmd[0]
                     if kind == "stop":
+                        rendered_id = -1
+                        with contextlib.suppress(Exception):
+                            await page.set_content("", wait_until="commit", timeout=6000)
                         if streaming:
                             with contextlib.suppress(Exception):
                                 await cdp.send("Page.stopScreencast")
@@ -226,8 +246,8 @@ class _LiveCanvasStream:
                         self._controller.frames.clear()
                         self._controller.liveFramePushed.emit("")
                     elif kind == "load":
-                        _, html_path, w, h = cmd
-                        if not Path(html_path).is_file():
+                        _, load_id, w, h = cmd
+                        if load_id != self._load_id or not self._active_html:
                             continue
                         cur_w, cur_h = w, h
                         with contextlib.suppress(Exception):
@@ -235,7 +255,10 @@ class _LiveCanvasStream:
                                 await cdp.send("Page.stopScreencast")
                                 streaming = False
                             await page.set_viewport_size({"width": cur_w, "height": cur_h})
-                            await page.goto(Path(html_path).as_uri(), wait_until="load", timeout=6000)
+                            await page.set_content(html_preview_document(self._active_html), wait_until="load", timeout=6000)
+                            if load_id != self._load_id:
+                                continue
+                            rendered_id = load_id
                             await cdp.send(
                                 "Page.startScreencast",
                                 {
@@ -457,49 +480,33 @@ def _detect_file_kind_and_language(path: Path) -> tuple[str, str]:
     return ("code", ext.lstrip(".") or "text")
 
 
+EDITOR_MAX_BYTES = 2 * 1024 * 1024
+
+
 def _scan_project_files(root: Path, query: str = "", limit: int = 120) -> list[Json]:
-    if not root.is_dir():
-        return []
-    q = query.strip().lower()
+    q = query.strip().casefold()
     results: list[Json] = []
-    scanned = 0
     try:
-        for dirpath, dirnames, filenames in os.walk(root):
-            dirnames[:] = sorted(
-                d for d in dirnames if d not in _IGNORED_DIRS and not d.startswith(".")
-            )
-            for fname in sorted(filenames):
-                if fname.startswith(".") and fname not in {".env.example", ".gitignore"}:
-                    continue
-                scanned += 1
-                if scanned > 3000:
-                    break
-                fpath = Path(dirpath) / fname
-                if fpath.suffix.lower() in _BINARY_EXTENSIONS:
-                    continue
-                try:
-                    rel = fpath.relative_to(root).as_posix()
-                except ValueError:
-                    continue
-                if q and q not in rel.lower():
-                    continue
-                kind, lang = _detect_file_kind_and_language(fpath)
-                results.append(
-                    {
-                        "path": str(fpath),
-                        "rel_path": rel,
-                        "name": fname,
-                        "kind": kind,
-                        "language": lang,
-                    }
-                )
-                if len(results) >= limit:
-                    break
-            if scanned > 3000 or len(results) >= limit:
+        files = FileTools(root)
+        for path, is_dir in project_entries(files, ignored_dirs=_IGNORED_DIRS, budget=3000):
+            rel = path.as_posix()
+            if is_dir or path.suffix.lower() in _BINARY_EXTENSIONS or q not in rel.casefold():
+                continue
+            kind, lang = _detect_file_kind_and_language(path)
+            results.append({"path": str(root / path), "rel_path": rel, "name": path.name,
+                            "kind": kind, "language": lang})
+            if len(results) >= limit:
                 break
-    except OSError:
+    except (OSError, ValueError, RuntimeError, KiraError):
         pass
     return results
+
+
+def _read_editor_file(root: Path, rel: str) -> tuple[str, str, str]:
+    raw, _ = FileTools(root, max_bytes=EDITOR_MAX_BYTES).read_bytes(rel)
+    newline = "\r\n" if b"\r\n" in raw and raw.count(b"\r\n") == raw.count(b"\n") else "\n"
+    text = raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    return text, digest(raw), newline
 
 
 class KiraSyntaxHighlighter(QSyntaxHighlighter):
@@ -697,25 +704,15 @@ class CanvasController(QObject):
         if self._highlighter is not None:
             with contextlib.suppress(Exception):
                 self._highlighter.set_language(self.currentLanguage)
-        tab = self._active_file_tab()
-        if tab is not None:
-            html_path = str(tab.get("path", "")) if tab.get("kind") == "html" else ""
-        else:
-            html_path = str(self._current.get("preview_html_path", ""))
-        if (
-            self._pane_visible
-            and self._view_mode == "preview"
-            and self.currentKind == "html"
-            and html_path
-            and Path(html_path).is_file()
-        ):
+        source = self._preview_source() if self.currentKind == "html" else ""
+        if self._pane_visible and self._view_mode == "preview" and source:
             if self._live._sandbox_unavailable:
                 # The message comes back while an HTML preview is shown, also
                 # after another action cleared it; another error stays first.
                 if not self._error:
                     self._onLiveUnavailable("browser_sandbox_unavailable")
                 return
-            self._live.start_or_update(html_path, self._viewport_width, self._viewport_height)
+            self._live.start_or_update(source, self._viewport_width, self._viewport_height)
         else:
             self._live.stop()
             if self._live_frame_url:
@@ -851,16 +848,29 @@ class CanvasController(QObject):
             return int(tab.get("line_count", 1) or 1)
         return int(self._current.get("line_count", 1) or 1)
 
-    @qt_property(str, notify=changed)
-    def previewUrl(self) -> str:
+    def _preview_source(self) -> str:
         tab = self._active_file_tab()
         if tab is not None:
-            if tab.get("kind") == "svg" and Path(tab["path"]).is_file():
-                return Path(tab["path"]).as_uri()
-            return ""
-        url = str(self._current.get("preview_url", ""))
-        rev = self.currentRevision
-        return f"{url}?rev={rev}" if url else ""
+            return str(tab.get("saved_content", ""))
+        return str(self._current.get("content", ""))
+
+    @qt_property(str, notify=changed)
+    def previewUrl(self) -> str:
+        kind = self.currentKind
+        if self._active_file_tab() is None:
+            project_id = self._selected_project_id()
+            if re.fullmatch(r"[a-zA-Z0-9_-]+", project_id) and self.currentId:
+                expected = (self.workspace.paths.data / "canvas" / project_id / "previews" /
+                            preview_filename(self.currentId, self.currentRevision, kind))
+                allowed = {expected.as_uri()}
+                if kind == "html":
+                    allowed.add(expected.with_suffix(".png").as_uri())
+                url = self._current.get("preview_url")
+                if isinstance(url, str) and url in allowed:
+                    return f"{url}?rev={self.currentRevision}"
+        if kind in {"svg", "html"}:
+            return _snapshot_image(kind, self._preview_source(), self.currentTitle)
+        return ""
 
     @qt_property(str, notify=liveFrameChanged)
     def liveFrameUrl(self) -> str:
@@ -868,15 +878,10 @@ class CanvasController(QObject):
 
     @qt_property(str, notify=changed)
     def previewHtmlUrl(self) -> str:
-        tab = self._active_file_tab()
-        if tab is not None:
-            if tab.get("kind") == "html" and Path(tab["path"]).is_file():
-                return Path(tab["path"]).as_uri()
+        if self.currentKind != "html":
             return ""
-        html_path = str(self._current.get("preview_html_path", ""))
-        if html_path and Path(html_path).is_file():
-            return Path(html_path).as_uri()
-        return str(self._current.get("preview_html_url", ""))
+        document = html_preview_document(self._preview_source())
+        return "data:text/html;base64," + base64.b64encode(document.encode("utf-8")).decode("ascii")
 
     @qt_property("QVariantList", notify=changed)
     def history(self) -> list[Json]:
@@ -900,11 +905,9 @@ class CanvasController(QObject):
         root_str = str(self.workspace.project.get("root", "")).strip()
         if not root_str:
             return None
-        try:
-            root = Path(root_str).resolve(strict=True)
-            return root if root.is_dir() else None
-        except OSError:
-            return None
+        # Keep the originally registered path as the boundary for every access.
+        root = Path(root_str)
+        return root if root.is_absolute() else None
 
     @Slot()
     def _disconnected(self) -> None:
@@ -1052,24 +1055,20 @@ class CanvasController(QObject):
         if not raw:
             return False
         try:
-            candidate = Path(raw)
-            if not candidate.is_absolute():
-                candidate = root / candidate
-            resolved = candidate.resolve(strict=True)
-            rel = resolved.relative_to(root).as_posix()
-            if not resolved.is_file():
-                raise ValueError(tr("Il collegamento non indica un file regolare del progetto."))
-            if resolved.stat().st_size > 2 * 1024 * 1024:
-                raise ValueError(tr("Il file supera il limite di 2 MiB per l'editor integrato."))
-            content = resolved.read_text(encoding="utf-8")
+            parts = project_relative_parts(raw, root, allow_parent=True)
+            rel = normalized_project_path(root, parts).as_posix()
+            resolved = root / rel
+            content, fingerprint, newline = _read_editor_file(root, rel)
         except UnicodeDecodeError:
             msg: str = tr("Il file è binario e non può essere aperto come testo nell'editor di Kira.")
             self._error = msg
             self.workspace._problem(msg)
             self.changed.emit()
             return False
-        except (OSError, ValueError, RuntimeError) as exc:
-            msg = str(exc) or str(tr("File non disponibile o fuori dalla cartella del progetto."))
+        except (OSError, ValueError, RuntimeError, KiraError) as exc:
+            msg = (tr("Il file supera il limite di 2 MiB per l'editor integrato.")
+                   if isinstance(exc, KiraError) and exc.code == "OUTPUT_LIMIT" else
+                   tr("File non disponibile o fuori dalla cartella del progetto."))
             self._error = msg
             self.workspace._problem(msg)
             self.changed.emit()
@@ -1086,6 +1085,7 @@ class CanvasController(QObject):
             if not existing.get("dirty"):
                 existing["content"] = content
                 existing["saved_content"] = content
+                existing["saved_sha256"], existing["newline"] = fingerprint, newline
                 existing["line_count"] = max(1, len(content.splitlines()))
         else:
             self._file_tabs.append(
@@ -1097,6 +1097,8 @@ class CanvasController(QObject):
                     "language": lang,
                     "content": content,
                     "saved_content": content,
+                    "saved_sha256": fingerprint,
+                    "newline": newline,
                     "prev_content": content,
                     "dirty": False,
                     "revision": 1,
@@ -1175,17 +1177,23 @@ class CanvasController(QObject):
         if tab is None or root is None:
             return False
         try:
-            target = Path(str(tab["path"])).resolve(strict=True)
-            rel = target.relative_to(root).as_posix()
-            target.write_text(content, encoding="utf-8")
-        except (OSError, ValueError) as exc:
-            self._error = tr("Impossibile salvare il file: {error}", error=str(exc))
+            rel = str(tab["rel_path"])
+            if len(content) > EDITOR_MAX_BYTES:
+                raise KiraError("OUTPUT_LIMIT", "Editor content exceeds the file size limit")
+            on_disk = content.replace("\n", tab["newline"]) if tab["newline"] != "\n" else content
+            written = FileTools(root, max_bytes=EDITOR_MAX_BYTES).write_file({
+                "path": rel, "content": on_disk, "expected_sha256": tab["saved_sha256"]})
+        except (OSError, ValueError, RuntimeError, KiraError) as exc:
+            self._error = (tr("Il file è cambiato sul disco. La bozza resta aperta.")
+                           if isinstance(exc, KiraError) and exc.code == "CONFLICT" else
+                           tr("Impossibile salvare il file: {error}", error=str(exc)))
             self.changed.emit()
             return False
 
         prev_saved = str(tab.get("saved_content", content))
         tab["prev_content"] = prev_saved
         tab["saved_content"] = content
+        tab["saved_sha256"] = written["sha256"]
         tab["content"] = content
         tab["dirty"] = False
         tab["line_count"] = max(1, len(content.splitlines()))
@@ -1244,58 +1252,27 @@ class CanvasController(QObject):
 
     @Slot()
     def openInteractivePreview(self) -> None:
-        tab = self._active_file_tab()
-        if tab is not None and tab.get("kind") == "html":
-            html_path_str = str(tab.get("path", ""))
-        else:
-            html_path_str = str(self._current.get("preview_html_path", ""))
-        if not html_path_str:
-            return
-        html_file = Path(html_path_str)
-        if not html_file.is_file():
-            return
-        exe = find_chromium_executable(None)
-        if exe is not None:
-            try:
-                profile_dir = html_file.parent / "interactive-profile"
-                profile_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-                subprocess.Popen(
-                    [
-                        str(exe),
-                        f"--app={html_file.as_uri()}",
-                        "--window-size=1040,680",
-                        f"--user-data-dir={profile_dir}",
-                        "--disable-background-networking",
-                        "--disable-extensions",
-                        "--disable-sync",
-                        "--no-first-run",
-                        "--no-default-browser-check",
-                        "--host-resolver-rules=MAP * ~NOTFOUND",
-                    ],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-                self._status_text = tr("Finestra interattiva 60fps aperta in modalità isolata offline.")
-                self.changed.emit()
-                return
-            except OSError:
-                pass
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(html_file)))
-        self._status_text = tr("Finestra interattiva aperta.")
-        self.changed.emit()
+        if self.currentKind == "html":
+            self._pane_visible = True
+            self._expanded = True
+            self._view_mode = "preview"
+            self.changed.emit()
 
     @Slot()
     def refresh(self) -> None:
         if self._file_explorer_visible:
             self._refresh_project_files()
         tab = self._active_file_tab()
-        if tab is not None and not tab.get("dirty"):
-            with contextlib.suppress(OSError, UnicodeDecodeError):
-                fresh = Path(str(tab["path"])).read_text(encoding="utf-8")
-                tab["content"] = fresh
-                tab["saved_content"] = fresh
-                tab["line_count"] = max(1, len(fresh.splitlines()))
+        root = self._project_root_path()
+        if tab is not None and root is not None and not tab.get("dirty"):
+            try:
+                fresh, fingerprint, newline = _read_editor_file(root, tab["rel_path"])
+            except (OSError, ValueError, RuntimeError, KiraError):
+                self._error = tr("File non disponibile o fuori dalla cartella del progetto.")
+                self.changed.emit()
+                return
+            tab.update(content=fresh, saved_content=fresh, saved_sha256=fingerprint, newline=newline,
+                       line_count=max(1, len(fresh.splitlines())))
         pid = self._selected_project_id()
         if not pid or not self.workspace.connected:
             self.changed.emit()

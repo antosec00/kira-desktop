@@ -223,3 +223,18 @@ def test_file_mention_is_refused_from_its_text_before_the_file_system_is_asked(t
         assert "Cartella non trovata" in folder
     # Only the project folder itself was resolved: no refused text reached the file system.
     assert set(resolved) == {str(tmp_path)}
+
+
+def test_file_and_folder_mentions_observe_their_limits(tmp_path, monkeypatch):
+    from kira.domain import mentions
+
+    monkeypatch.setattr(mentions, "MAX_FILE_MENTION_CHARS", 5)
+    monkeypatch.setattr(mentions, "MAX_FOLDER_ENTRIES", 2)
+    (tmp_path / "note.txt").write_bytes(("🍋\r\n" + "è" * 50).encode())
+    for name in ("a.txt", "b.txt", "c.txt"):
+        (tmp_path / name).touch()
+    context = resolve_mention_context({"kind": "file", "value": "note.txt"}, tmp_path)
+    assert "🍋\nèèè\n… [Contenuto file troncato]" in context
+    names = resolve_mention_context({"kind": "folder", "value": "."}, tmp_path)
+    assert "a.txt" in names and "b.txt" in names
+    assert "c.txt" not in names and "note.txt" not in names

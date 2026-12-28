@@ -15,7 +15,7 @@ from kira.domain.contracts import RunContext
 from kira.domain.paths import Paths
 from kira.service.server import Service
 from kira.tools.runner import CommandRunner
-from kira.tools.sandbox import landlock_abi_version, probe_sandbox
+from kira.tools.sandbox import landlock_usable, probe_sandbox
 
 
 class ScriptedTurnBackend:
@@ -87,7 +87,7 @@ async def test_command_runner_sandbox_modes(tmp_path: Path):
     assert res_read["ok"] is True
     assert "hello-outside" in res_read["stdout"]
 
-    if landlock_abi_version() > 0:
+    if landlock_usable():
         # 2. workspace_write blocks writing outside workspace
         forbidden_outside = outside / "forbidden.txt"
         res_out = await runner.run(
@@ -192,7 +192,7 @@ async def test_shadow_checkpoints_auto_run_diff_and_instant_rollback():
                 ]
             }),
         ]
-        if landlock_abi_version() > 0:
+        if landlock_usable():
             actions.append((
                 "run_command",
                 {
@@ -252,7 +252,7 @@ async def test_shadow_checkpoints_auto_run_diff_and_instant_rollback():
             assert (workspace / "app.py").read_text(encoding="utf-8") == "print('v2 - broken by agent')\n"
             assert (workspace / "added_by_agent.py").exists()
             assert not (workspace / "remove_me.txt").exists()
-            if landlock_abi_version() > 0:
+            if landlock_usable():
                 assert not (outside / "hacked.txt").exists()
 
             listed = await service.dispatch("checkpoint.list", {"project_id": project["id"]})

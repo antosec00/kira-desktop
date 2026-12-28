@@ -68,6 +68,36 @@ def find(window, name):
     return window.findChild(QObject, name) or visit(window.contentItem())
 
 
+def test_project_editor_preserves_a_concurrent_edit_and_the_open_draft(ui, tmp_path):
+    view, _, _ = ui
+    document = tmp_path / "project.txt"
+    document.write_bytes(b"first\r\n")
+    assert view.canvas.openProjectFile(str(document))
+    assert view.canvas.currentContent == "first\n"
+    assert view.canvas.saveProjectFile("second\n")
+    assert document.read_bytes() == b"second\r\n"
+    view.canvas.updateEditorDraft("my draft\n")
+    document.write_bytes(b"changed elsewhere\r\n")
+    assert not view.canvas.saveProjectFile("my draft\n")
+    view.canvas.refresh()
+    assert view.canvas.currentContent == "my draft\n"
+    assert document.read_bytes() == b"changed elsewhere\r\n"
+
+
+def test_project_editor_applies_the_same_size_limit_on_refresh(ui, tmp_path, monkeypatch):
+    from kira.ui import canvas_controller
+
+    view, _, _ = ui
+    monkeypatch.setattr(canvas_controller, "EDITOR_MAX_BYTES", 24)
+    document = tmp_path / "project.txt"
+    document.write_bytes(b"line one\n")
+    assert view.canvas.openProjectFile(str(document))
+    document.write_bytes(b"x" * 25)
+    view.canvas.refresh()
+    assert view.canvas.error
+    assert view.canvas.currentContent == "line one\n"
+
+
 def test_canvas_markdown_preview_shows_images_as_text_and_fetches_nothing(ui, recorder, tmp_path, qtbot):
     view, engine, window = ui
     address, requests = recorder

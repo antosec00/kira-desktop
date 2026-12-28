@@ -14,6 +14,15 @@ import pytest
 from kira.domain import compat
 
 
+@pytest.mark.skipif(not compat.IS_WINDOWS, reason="Requires a native Windows file handle")
+def test_ordinary_file_handle_reports_its_final_location(tmp_path):
+    source = tmp_path / "drawing notes.txt"
+    source.write_bytes(b"sample")
+    with source.open("rb") as stream:
+        final = compat.windows_file_path(stream.fileno())
+        assert final and os.path.samefile(final, source)
+
+
 def test_joining_a_root_or_a_drive_leaves_the_folder_on_windows():
     # Why a name is never joined unchecked: this is how Windows paths combine.
     folder = PureWindowsPath(r"C:\work\fixture\project")

@@ -203,13 +203,13 @@ Dialog {
                                 text: qsTr("Accetta blocco")
                                 subtle: true
                                 enabled: !workbench.loading && !workspace.busy
-                                onClicked: workbench.applyWorkspaceHunk(modelData.path || "", modelData.index || 0, "accept")
+                                onClicked: workbench.applyWorkspaceHunk(modelData.path || "", modelData.file_index ?? modelData.index, "accept")
                             }
                             KButton {
                                 objectName: "rejectWorkspaceHunk_" + modelData.index
                                 text: qsTr("Rifiuta blocco")
                                 enabled: !workbench.loading && !workspace.busy
-                                onClicked: workbench.applyWorkspaceHunk(modelData.path || "", modelData.index || 0, "reject")
+                                onClicked: workbench.applyWorkspaceHunk(modelData.path || "", modelData.file_index ?? modelData.index, "reject")
                             }
                         }
                     }

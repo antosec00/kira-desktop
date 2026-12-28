@@ -2676,9 +2676,7 @@ class Workspace(QObject):
             with contextlib.suppress(Exception):
                 from kira.ui.canvas_controller import _scan_project_files
 
-                root_path = Path(root_str).resolve(strict=True)
-                if root_path.is_dir():
-                    self._scanned_project_files = _scan_project_files(root_path, limit=100)
+                self._scanned_project_files = _scan_project_files(Path(root_str), limit=100)
         return self._scanned_project_files
 
     @qt_property("QVariantList", notify=changed)

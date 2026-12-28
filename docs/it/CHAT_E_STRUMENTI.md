@@ -336,10 +336,11 @@ gestibili anche dagli agenti tramite lo strumento `kira.canvas`:
 
 - **Anteprima Live 100% offline**: compila istantaneamente diagrammi **Mermaid**
   (`flowchart`/`graph` `TD`/`LR`/`RL`/`BT`, `sequenceDiagram`, `stateDiagram`,
-  `classDiagram`, `erDiagram`), grafici **SVG** (sanitizzati rimuovendo `<script>`,
-  `<foreignObject>`, attributi `on*` e URL esterni), mockup **HTML / UI** (con
-  anteprima vettoriale sicura e file HTML isolato da Content-Security-Policy) e
-  documenti **Markdown / Codice**. Il Markdown è reso come nella chat: le
+  `classDiagram`, `erDiagram`), grafici **SVG**, mockup **HTML / UI** e
+  documenti **Markdown / Codice**. Per gli SVG Kira disegna un'anteprima statica
+  delle forme e del testo. Per i file HTML visualizza l'ultimo contenuto salvato in
+  un riquadro del browser isolato. L'anteprima non ha accesso alla cartella di
+  progetto o alla rete, anche quando la ingrandisci dentro Kira. Il Markdown è reso come nella chat: le
   immagini compaiono come testo e nessun indirizzo viene contattato senza un
   tuo clic.
 - **Editor e selezione righe collaborativa inline**: nella scheda **Editor &
@@ -347,6 +348,8 @@ gestibili anche dagli agenti tramite lo strumento `kira.canvas`:
   versionate oppure selezionare un intervallo di righe (**Da riga / A riga**) e
   premere **Chiedi a Kira sulla selezione** per far riscrivere all'agente solo
   quella porzione tramite `kira.canvas` (`action="patch_lines"`).
+  Quando modifichi un file di progetto, Kira conserva la bozza se un altro editor
+  ha cambiato il file dopo che lo hai aperto.
 - **Accetta / Rifiuta singoli blocchi (Hunk Diff)**: sia nella scheda **Diff Blocchi**
   del Canvas sia in **Azioni → Modifiche** per i file Git del workspace, Kira
   scompone il diff unificato in blocchi indipendenti (`@@ ... @@`) e permette di
