@@ -83,6 +83,13 @@ jobs:
             tests/test_service_shutdown_limits.py::test_hello_names_the_service_process \
             tests/test_service_shutdown_limits.py::test_process_start_of_an_ended_process_is_unknown \
             tests/test_tools_filesystem.py::test_directory_walk_without_search_only_flags
+          check_group mac \
+            tests/test_macos_hardware.py tests/test_macos_desktop.py tests/test_macos_experience.py \
+            tests/test_macos_package.py tests/test_macos_updates.py
+          check_group permissions \
+            tests/test_full_access_service.py::test_only_explicit_full_access_enables_external_files_with_durable_receipts \
+            tests/test_full_access_service.py::test_full_access_still_downscopes_restricted_modes \
+            tests/test_full_access_service.py::test_full_access_needs_explicit_idle_permission_selection
           exit "$failed"
 
       - name: Load the native Cocoa window and reopen a project
@@ -109,7 +116,7 @@ jobs:
           print("Cloud tests use simulated responses. The Cocoa checks use software rendering.\n")
           print("| Group | Passed | Failed | Errors | Skipped |")
           print("| --- | ---: | ---: | ---: | ---: |")
-          for group in ("qt", "service", "files", "chat", "images", "voice", "cocoa", "regression"):
+          for group in ("qt", "service", "files", "chat", "images", "voice", "cocoa", "regression", "mac", "permissions"):
               path = Path(os.environ["KIRA_TEST_ROOT"]) / f"{group}.xml"
               if not path.exists():
                   print(f"| {group} | No report | — | — | — |")

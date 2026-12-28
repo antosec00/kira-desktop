@@ -25,6 +25,7 @@ class Action:
     description: str
     binaries: tuple[str, ...]
     requires_project: bool = False
+    mac_app: str = ""
 
 
 ACTIONS = (
@@ -51,10 +52,37 @@ WINDOWS_ACTIONS = (
     Action("system.updates", "Aggiornamenti", "Apri Windows Update.", ("powershell.exe",)),
     Action("system.backup", "Backup dei file", "Apri le impostazioni di backup di Windows.", ("powershell.exe",)),
 )
+# Launch Services resolves bare application names using per-user preferences.
+# Pin the OS bundles for native actions. Only HTTPS uses the user's default browser.
+MACOS_ACTIONS = (
+    Action("project.folder", "Cartella del progetto", "Apri la cartella del progetto nel Finder.",
+           ("open",), True, "/System/Library/CoreServices/Finder.app"),
+    Action("project.terminal", "Terminale del progetto", "Apri il terminale nella cartella del progetto.",
+           ("open",), True, "/System/Applications/Utilities/Terminal.app"),
+    Action("browser.open", "Browser", "Apri il browser predefinito.", ("open",)),
+    Action("browser.search", "Cerca sul web", "Cerca il testo su Google nel browser.", ("open",)),
+    Action("system.settings", "Impostazioni di Sistema", "Apri le impostazioni del Mac.",
+           ("open",), mac_app="/System/Applications/System Settings.app"),
+    Action("system.monitor", "Monitoraggio Attività", "Controlla risorse e processi.",
+           ("open",), mac_app="/System/Applications/Utilities/Activity Monitor.app"),
+)
 ACTION_IDS = {action.id for action in ACTIONS}
+UNSUPPORTED_ACTION = "Azione non disponibile su questo sistema."
+
+
+def platform_actions() -> tuple[Action, ...]:
+    if sys.platform == "darwin":
+        return MACOS_ACTIONS
+    return WINDOWS_ACTIONS if sys.platform == "win32" else ACTIONS
 
 
 def native_environment() -> dict[str, str]:
+    if sys.platform == "darwin":
+        # open forwards its environment to new applications. Keep the service's
+        # credentials, library paths and bundled runtime out of Finder and Terminal.
+        keep = ("HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_CTYPE", "__CF_USER_TEXT_ENCODING")
+        return {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+                **{name: os.environ[name] for name in keep if name in os.environ}}
     environment = dict(os.environ)
     # The bundled Qt/Python runtime must never be loaded by native KDE programs.
     for key in list(environment):
@@ -69,6 +97,9 @@ def native_environment() -> dict[str, str]:
 
 
 def executable(names: tuple[str, ...]) -> str | None:
+    if sys.platform == "darwin":
+        path = Path("/usr/bin/open")
+        return str(path) if names == ("open",) and path.is_file() and os.access(path, os.X_OK) else None
     if sys.platform == "win32":
         sys_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
         win_dirs = [
@@ -102,11 +133,22 @@ def user_manager() -> bool:
     return bool(runtime and (Path(runtime) / "systemd/private").exists())
 
 
-def project_directory(project: Json) -> Path:
-    root = Path(project["root"])
-    if not root.is_absolute() or root.resolve(strict=True) != root or not root.is_dir():
-        raise KiraError("PATH_DENIED", "Project directory is missing or changed to a symlink")
-    return root
+def project_directory(project: Json | None) -> Path:
+    value = project.get("root") if project else None
+    if isinstance(value, (str, Path)):
+        root = Path(value)
+        with contextlib.suppress(OSError, RuntimeError, ValueError):
+            if root.is_absolute() and root.resolve(strict=True) == root and root.is_dir():
+                return root
+    raise KiraError("PATH_DENIED", "Project directory is missing or changed to a symlink")
+
+
+def _missing_program(action: Action) -> str:
+    if not executable(action.binaries):
+        return action.binaries[0]
+    if action.mac_app and not Path(action.mac_app).is_dir():
+        return Path(action.mac_app).stem
+    return ""
 
 
 class Desktop:
@@ -114,17 +156,17 @@ class Desktop:
 
     def catalog(self, project: Json | None = None, query: str = "") -> list[Json]:
         output = []
-        session = True if sys.platform == "win32" else bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
-        actions = WINDOWS_ACTIONS if sys.platform == "win32" else ACTIONS
-        for action in actions:
+        unix_desktop = sys.platform not in {"darwin", "win32"}
+        session = not unix_desktop or bool(os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY"))
+        for action in platform_actions():
             reason = ""
             if action.requires_project and project is None:
                 reason = "Seleziona un progetto."
             elif not session:
                 reason = "Sessione grafica non disponibile per il servizio."
-            elif not executable(action.binaries):
-                reason = f"Applicazione non installata: {action.binaries[0]}."
-            elif sys.platform != "win32" and os.environ.get("INVOCATION_ID") and not user_manager():
+            elif missing := _missing_program(action):
+                reason = f"Applicazione non installata: {missing}."
+            elif unix_desktop and os.environ.get("INVOCATION_ID") and not user_manager():
                 reason = "Gestore della sessione utente non disponibile."
             elif action.requires_project:
                 try:
@@ -142,12 +184,21 @@ class Desktop:
 
     def argv(self, action_id: str, project: Json | None, query: str,
              capture_path: Path | None = None) -> tuple[list[str], Path]:
-        actions = WINDOWS_ACTIONS if sys.platform == "win32" else ACTIONS
-        action = next(action for action in actions if action.id == action_id)
+        action = next((item for item in platform_actions() if item.id == action_id), None)
+        if action is None:
+            raise KiraError("UNAVAILABLE", UNSUPPORTED_ACTION)
         binary = executable(action.binaries)
-        if not binary:
+        if not binary or (action.mac_app and not Path(action.mac_app).is_dir()):
             raise KiraError("UNAVAILABLE", "Native application is not installed")
-        cwd = project_directory(project) if action.requires_project and project else Path.home()
+        cwd = project_directory(project) if action.requires_project else Path.home()
+        if sys.platform == "darwin":
+            if action.requires_project:
+                return [binary, "-a", action.mac_app, str(cwd)], cwd
+            if action.mac_app:
+                return [binary, action.mac_app], cwd
+            if action_id == "browser.search":
+                return [binary, "https://www.google.com/search?" + urlencode({"q": query})], cwd
+            return [binary, "https://www.google.com"], cwd
         if sys.platform == "win32":
             if action_id == "project.folder":
                 return [binary, str(cwd)], cwd
@@ -227,6 +278,20 @@ class Desktop:
                         with contextlib.suppress(ProcessLookupError):
                             os.killpg(process.pid, signal.SIGKILL)
                         await process.wait()
+            return
+        if sys.platform == "darwin":
+            # Only wait for open to hand off the request, never for the application.
+            process = await asyncio.create_subprocess_exec(
+                *argv, cwd=cwd, env=environment, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            try:
+                if await asyncio.wait_for(process.wait(), 10):
+                    raise KiraError("NATIVE_FAILED", "Native launch failed before completion")
+            finally:
+                if process.returncode is None:
+                    with contextlib.suppress(ProcessLookupError):
+                        process.kill()
+                    await process.wait()
             return
         if sys.platform != "win32":
             if user_manager():

@@ -2870,7 +2870,14 @@ class Service:
     @staticmethod
     def _resources() -> Json:
         memory: Json = {"total_bytes": None, "available_bytes": None, "source": "/proc/meminfo"}
-        if sys.platform == "win32":
+        gpus: list[Json] = []
+        if sys.platform == "darwin":
+            from kira.domain import macos_hardware
+            memory.update(total_bytes=macos_hardware.ram_total_bytes(), source="sysctl hw.memsize")
+            gpus = [{"name": name, "memory_total_bytes": None, "memory_used_bytes": None,
+                     "utilization_percent": None, "source": "system_profiler"}
+                    for name in macos_hardware.gpu_names()]
+        elif sys.platform == "win32":
             try:
                 import ctypes
 
@@ -2906,11 +2913,10 @@ class Service:
                 memory.update(total_bytes=values.get("MemTotal"), available_bytes=values.get("MemAvailable"))
             except (OSError, ValueError):
                 pass
-        gpus: list[Json] = []
         import subprocess
         from kira.local_engine.hardware import _nvidia_smi
         # By absolute path only: never a program of that name in the current folder.
-        binary = _nvidia_smi()
+        binary = None if sys.platform == "darwin" else _nvidia_smi()
         if binary:
             try:
                 command = subprocess.run([binary, "--query-gpu=name,memory.total,memory.used,utilization.gpu",

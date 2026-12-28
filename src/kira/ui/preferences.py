@@ -4,6 +4,7 @@ import json
 import os
 import re
 import stat
+import sys
 import tempfile
 from copy import deepcopy
 from pathlib import Path
@@ -14,7 +15,8 @@ from kira.ui.language_catalog import supported_language
 
 STYLE_DEFAULTS: dict[str, str] = {
     "theme": "kira", "accent": "", "background": "", "foreground": "",
-    "ui_family": "Noto Sans", "content_family": "interface", "code_family": "monospace",
+    "ui_family": "system" if sys.platform == "darwin" else "Noto Sans",
+    "content_family": "interface", "code_family": "monospace",
     "ui_style": "normal", "content_style": "normal", "code_style": "normal",
 }
 APPEARANCE_DEFAULTS: dict[str, Any] = {

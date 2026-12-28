@@ -33,7 +33,7 @@ Button {
     font.weight: Math.max(Font.Medium, appearance.uiFont.weight)
     KToolTip {
         visible: control.hovered && text.length > 0
-        text: control.toolTipText
+        text: appearance.shortcutLabel(control.toolTipText)
     }
     contentItem: Item {
         KIcon {

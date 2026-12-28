@@ -201,13 +201,13 @@ ApplicationWindow {
             visible: !sidebar.rail && navButton.hint.length > 0 && !navButton.wrapText
             anchors.right: parent.right; anchors.rightMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            text: navButton.hint
+            text: appearance.shortcutLabel(navButton.hint)
             font.family: appearance.uiFont.family
             font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2)
             color: appearance.colors.muted
             textFormat: Text.PlainText
         }
-        TextMetrics { id: navHintMetrics; text: navButton.hint; font.family: appearance.uiFont.family; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2) }
+        TextMetrics { id: navHintMetrics; text: appearance.shortcutLabel(navButton.hint); font.family: appearance.uiFont.family; font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2) }
         TextMetrics { id: navLabelMetrics; text: navButton.label; font: navButton.font }
     }
     // Side panels share one tab strip; each panel declares its own key.
@@ -788,7 +788,7 @@ ApplicationWindow {
                         visible: !sidebar.rail && newChatNav.width > newChatLabelMetrics.advanceWidth + implicitWidth + 64
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Ctrl+Shift+N"
+                        text: appearance.shortcutLabel("Ctrl+Shift+N")
                         font.family: appearance.uiFont.family
                         font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 3)
                         color: appearance.colors.muted
@@ -798,7 +798,7 @@ ApplicationWindow {
                     Accessible.name: qsTr("Nuova chat")
                     toolTipText: qsTr("Nuova chat nel progetto · Ctrl+Shift+N")
                 }
-                SidebarNavButton { objectName: "actionPaletteButton"; label: qsTr("Cerca"); hint: "Ctrl+K"; iconName: "search"; onClicked: actionDialog.open(); Accessible.name: qsTr("Cerca progetti e azioni, Control K") }
+                SidebarNavButton { objectName: "actionPaletteButton"; label: qsTr("Cerca"); hint: "Ctrl+K"; iconName: "search"; onClicked: actionDialog.open(); Accessible.name: appearance.isMac ? qsTr("Cerca progetti e azioni, Comando K") : qsTr("Cerca progetti e azioni, Control K") }
                 SidebarNavButton { objectName: "activityNavButton"; label: qsTr("Attività"); iconName: "activity"; checked: window.page === 2; onClicked: window.page = 2 }
                 SidebarNavButton { objectName: "teamNavButton"; label: qsTr("Team"); iconName: "team"; enabled: hasProject; checked: window.page === 4; onClicked: window.page = 4 }
                 SidebarNavButton {
@@ -1420,7 +1420,7 @@ ApplicationWindow {
                         visible: !hasProject && workspace.projects.length === 0
                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Uno spazio per lavorare.\nUn filo da ritrovare."); color: appearance.colors.text; font.pixelSize: appearance.uiFont.pixelSize + (window.width < 1000 ? 16 : 20); font.weight: Font.Medium; lineHeight: 1.2; Layout.fillWidth: true; wrapMode: Text.Wrap }
                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Scegli una cartella, collega un modello e porta avanti il lavoro. Conversazioni, strumenti e risultati restano nel progetto, anche quando chiudi questa finestra."); color: muted; font.pixelSize: appearance.uiFont.pixelSize + 2; lineHeight: 1.45; wrapMode: Text.WordWrap; Layout.fillWidth: true }
-                        KButton { text: qsTr("Crea il primo progetto  →"); primary: true; implicitHeight: 44 + Math.max(0, appearance.uiFont.pixelSize - 13); Layout.topMargin: 12; onClicked: newProject.open() }
+                        KButton { objectName: "firstProjectButton"; text: qsTr("Crea il primo progetto  →"); primary: true; implicitHeight: 44 + Math.max(0, appearance.uiFont.pixelSize - 13); Layout.topMargin: 12; onClicked: newProject.open() }
                         KButton { text: qsTr("Come funziona Kira"); subtle: true; visible: !workspace.onboardingComplete; onClicked: onboardingDialog.open() }
                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Kira Desktop organizza progetti, chat e risultati. Il provider scelto esegue i compiti AI."); visible: !workspace.onboardingComplete; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }
                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Modelli locali o in cloud  ·  Dati sul tuo computer"); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); Layout.topMargin: 14; wrapMode: Text.WordWrap; Layout.fillWidth: true }
@@ -3759,7 +3759,7 @@ ApplicationWindow {
                                 visible: Boolean(topMenuRow.modelData.shortcut)
                                 anchors.right: parent.right; anchors.rightMargin: 10
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: topMenuRow.modelData.shortcut || ""
+                                text: appearance.shortcutLabel(topMenuRow.modelData.shortcut || "")
                                 font.family: appearance.codeFont.family
                                 font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2)
                                 color: appearance.colors.muted

@@ -98,3 +98,16 @@ def test_packaging_removes_other_interpreters_bytecode_and_preserves_sources(tmp
     assert not list(tmp_path.rglob("__pycache__"))
     assert not (tmp_path / ".lock").exists()
     assert (module / "_config.py").read_text() == "value = 1"
+
+
+def test_folder_usage_reasons_are_localized_and_limited(tmp_path):
+    build.localize_prompts(tmp_path)
+    info = build.info_plist()
+    allowed = {"NSDesktopFolderUsageDescription", "NSDocumentsFolderUsageDescription",
+               "NSDownloadsFolderUsageDescription", "NSNetworkVolumesUsageDescription",
+               "NSRemovableVolumesUsageDescription"}
+    assert {key for key in info if key.endswith("UsageDescription")} == allowed
+    it, en = (plistlib.loads((tmp_path / f"{lang}.lproj/InfoPlist.strings").read_bytes())
+              for lang in ("it", "en"))
+    assert set(it) == set(en) == allowed
+    assert all(it[key] == info[key] and en[key] and it[key] != en[key] for key in allowed)

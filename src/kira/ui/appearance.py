@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import math
+import re
+import sys
 from copy import deepcopy
 from typing import Any
 
@@ -15,7 +17,7 @@ from PySide6.QtDBus import (
     QDBusServiceWatcher,
     QDBusVariant,
 )
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QKeySequence
 
 from kira.ui.presentation import refresh_ui, tr
 from kira.ui.preferences import (
@@ -303,12 +305,39 @@ class Appearance(QObject):
     def colors(self) -> dict[str, str]:
         return dict(self._colors)
 
+    @qt_property(bool, constant=True)
+    def isMac(self) -> bool:
+        return sys.platform == "darwin"
+
+    @qt_property(str, constant=True)
+    def systemLabel(self) -> str:
+        from PySide6.QtCore import QSysInfo
+
+        architecture = QSysInfo.currentCpuArchitecture()
+        if self.isMac:
+            return "macOS · Apple Silicon" if architecture in {"arm64", "aarch64"} else f"macOS {architecture}"
+        system = "Windows" if sys.platform == "win32" else "Linux"
+        return f"{system} {'amd64' if architecture == 'x86_64' else architecture}"
+
+    @Slot(str, result=str)
+    def shortcutLabel(self, text: str) -> str:
+        """Localize the displayed shortcuts only. Qt maps Ctrl to Command on macOS."""
+        if not self.isMac:
+            return text
+
+        def native(match: re.Match[str]) -> str:
+            source = match.group().replace("Invio", "Return").replace("Spazio", "Space")
+            return QKeySequence.fromString(source).toString(QKeySequence.SequenceFormat.NativeText) or match.group()
+
+        return re.sub(r"\b(?:Ctrl|Alt)\+(?:Shift\+)?(?:Invio|Return|Enter|Space|Spazio|[A-Z])\b", native, text)
+
     def _font(self, role: str) -> QFont:
         style = self.style
         family = style[role + "_family"]
         if family == "interface":
             family = style["ui_family"]
-        if family in {"system", "interface"}:
+        if family in {"system", "interface"} or (
+                self.isMac and family == "Noto Sans" and family not in self._families):
             font = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont)
         elif family == "monospace":
             font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)

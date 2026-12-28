@@ -11,7 +11,7 @@ from pathlib import Path
 from kira import __version__
 from kira.domain.contracts import EVENT_SCHEMA_VERSION, SCHEMA_VERSION, Json, KiraError
 from kira.domain.paths import Paths
-from kira.service.desktop import ACTION_IDS, Desktop, private_directory
+from kira.service.desktop import ACTION_IDS, UNSUPPORTED_ACTION, Desktop, platform_actions, private_directory
 from kira.service.omnibox import OmniboxService
 from kira.service.redaction import Redactor
 from kira.service.storage import Store, encode, new_id, now
@@ -67,8 +67,12 @@ class Workspaces:
     def preferences(self, project_id: str) -> Json:
         row = self.store.db.execute("SELECT tools,next_step FROM workspaces WHERE project_id=?",
                                     (project_id,)).fetchone()
-        return {"tools": json.loads(row["tools"]), "next_step": row["next_step"]} if row else {
-            "tools": list(DEFAULT_TOOLS), "next_step": ""}
+        if row:
+            return {"tools": json.loads(row["tools"]), "next_step": row["next_step"]}
+        # A new workspace offers only tools supported by this platform. Preserve
+        # existing choices even if the profile was moved from another platform.
+        supported = {action.id for action in platform_actions()}
+        return {"tools": [tool for tool in DEFAULT_TOOLS if "project." + tool in supported], "next_step": ""}
 
     async def get(self, project: Json) -> Json:
         project_id = project["id"]
@@ -252,7 +256,10 @@ class Workspaces:
 
     async def _execute(self, action_id: str, project: Json | None, request_id: str, query: str) -> Json:
         result = unknown_result(request_id, action_id)
-        available = next(action for action in self.desktop.catalog(project) if action["id"] == action_id)
+        available = next((action for action in self.desktop.catalog(project) if action["id"] == action_id), None)
+        if available is None:
+            result.update(status="unavailable", message=UNSUPPORTED_ACTION)
+            return result
         if not available["available"]:
             result.update(status="unavailable", message=available["reason"])
             return result

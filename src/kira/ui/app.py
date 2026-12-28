@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEvent, QSize, QStandardPaths, Qt, QTimer, QUrl
-from PySide6.QtGui import QFont, QGuiApplication, QIcon, QImage, QPixmap
+from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QIcon, QImage, QPixmap
 from PySide6.QtWidgets import QApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider, QQuickWindow
@@ -146,8 +146,11 @@ def create_engine(workspace: Workspace) -> QQmlApplicationEngine:
     # ApplicationWindow.font as Controls do. Set both to the intended family.
     app = QGuiApplication.instance()
     if isinstance(app, QGuiApplication):
-        font = QFont("Noto Sans", 10)
-        font.setStyleHint(QFont.StyleHint.SansSerif)
+        if sys.platform == "darwin":
+            font = QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont)
+        else:
+            font = QFont("Noto Sans", 10)
+            font.setStyleHint(QFont.StyleHint.SansSerif)
         app.setFont(font)
         app.setWindowIcon(_app_icon())
     directory = Path(__file__).parent / "qml"

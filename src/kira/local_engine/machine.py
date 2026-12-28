@@ -216,6 +216,9 @@ def windows_adapter_memory() -> list[GpuMemory]:
 
 
 def probe_gpu_memory(timeout: float = 5.0) -> tuple[GpuMemory, ...]:
+    if sys.platform == "darwin":
+        # A reported Apple GPU model gives no dedicated VRAM budget for Kira Tune.
+        return ()
     nvidia = nvidia_memory(timeout)
     others = linux_drm_memory() if sys.platform.startswith("linux") else windows_adapter_memory()
     if nvidia:
@@ -244,6 +247,9 @@ class _MemoryStatusEx(ctypes.Structure):
 
 def probe_ram() -> tuple[int, int | None]:
     """``(total, available)`` in bytes; available is ``None`` when unknown."""
+    if sys.platform == "darwin":
+        from kira.domain.macos_hardware import ram_total_bytes
+        return ram_total_bytes() or 0, None
     try:
         import psutil  # type: ignore[import-not-found]
     except ImportError:
@@ -395,6 +401,9 @@ def probe_cores() -> tuple[int | None, int | None]:
     try:
         if sys.platform == "win32":
             physical = _windows_physical_cores()
+        elif sys.platform == "darwin":
+            from kira.domain.macos_hardware import physical_cores
+            physical = physical_cores()
         else:
             text = _read_text(Path("/proc/cpuinfo"))
             physical = parse_cpuinfo_cores(text) if text else None

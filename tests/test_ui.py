@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import sys
 import threading
 import time
 
@@ -11,7 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from shiboken6 import isValid
 from PySide6.QtCore import QCoreApplication, QEvent, QMetaObject, QPoint, QRectF, Qt, QUrl
-from PySide6.QtGui import QFont, QGuiApplication
+from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
 from PySide6.QtNetwork import QLocalServer
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -72,12 +73,14 @@ def test_plain_qml_text_uses_app_sans_font_even_with_serif_platform_default(work
     qapp.setFont(QFont("Liberation Serif", 10))
     engine = create_engine(workspace)
     try:
-        assert qapp.font().family() == "Noto Sans"
+        expected = (QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
+                    if sys.platform == "darwin" else "Noto Sans")
+        assert qapp.font().family() == expected
         assert engine.rootObjects()
         window = engine.rootObjects()[0]
         heading = next(item for item in window.findChildren(QQuickItem)
                        if item.property("text") == "Uno spazio per lavorare.\nUn filo da ritrovare.")
-        assert heading.property("font").family() == "Noto Sans"
+        assert heading.property("font").family() == expected
     finally:
         for window in engine.rootObjects():
             window.close()

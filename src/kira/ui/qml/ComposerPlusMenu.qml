@@ -145,7 +145,7 @@ Popup {
                                 id: entryHint
                                 anchors.right: parent.right; anchors.rightMargin: 10
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: row.entry.hint || ""
+                                text: appearance.shortcutLabel(row.entry.hint || "")
                                 font.family: appearance.uiFont.family
                                 font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 2)
                                 color: appearance.colors.muted

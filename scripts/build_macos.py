@@ -90,6 +90,35 @@ def unpack_runtime(archive: Path, work: Path, contents: Path) -> Path:
     return prefix / "include/python3.12"
 
 
+# System privacy prompts are independent of Kira's per-project permissions.
+# These describe access when requested. They neither request nor grant it.
+FOLDER_PURPOSES = {
+    "NSDesktopFolderUsageDescription": (
+        "Kira usa la Scrivania per aprire i progetti e i file che scegli.",
+        "Kira uses your Desktop to open projects and files you choose."),
+    "NSDocumentsFolderUsageDescription": (
+        "Kira accede ai progetti e ai file che scegli in Documenti.",
+        "Kira accesses projects and files you choose in Documents."),
+    "NSDownloadsFolderUsageDescription": (
+        "Kira usa Download per i file che scegli di aprire o salvare.",
+        "Kira uses Downloads for files you choose to open or save."),
+    "NSNetworkVolumesUsageDescription": (
+        "Kira accede ai progetti e ai file che scegli su un volume di rete.",
+        "Kira accesses projects and files you choose on a network volume."),
+    "NSRemovableVolumesUsageDescription": (
+        "Kira accede ai progetti e ai file che scegli su un disco esterno.",
+        "Kira accesses projects and files you choose on an external drive."),
+}
+
+
+def localize_prompts(resources: Path) -> None:
+    for index, language in enumerate(("it", "en")):
+        folder = resources / (language + ".lproj")
+        folder.mkdir(exist_ok=True)
+        strings = {key: pair[index] for key, pair in FOLDER_PURPOSES.items()}
+        (folder / "InfoPlist.strings").write_bytes(plistlib.dumps(strings))
+
+
 def info_plist() -> dict[str, object]:
     return {
         "CFBundleIdentifier": IDENTIFIER, "CFBundleName": APP, "CFBundleDisplayName": APP,
@@ -98,6 +127,7 @@ def info_plist() -> dict[str, object]:
         "CFBundleShortVersionString": VERSION, "CFBundleDevelopmentRegion": "it",
         "CFBundleLocalizations": ["it", "en"], "LSMinimumSystemVersion": MINIMUM,
         "LSApplicationCategoryType": "public.app-category.productivity",
+        **{key: pair[0] for key, pair in FOLDER_PURPOSES.items()},
         "NSHighResolutionCapable": True, "NSSupportsAutomaticGraphicsSwitching": True,
     }
 
@@ -251,6 +281,7 @@ def build() -> Path:
         resources = contents / "Resources"
         resources.mkdir(parents=True)
         (contents / "Info.plist").write_bytes(plistlib.dumps(info_plist()))
+        localize_prompts(resources)
         include = unpack_runtime(archive, work, contents)
         launchers(contents, include)
         make_icon(resources, work)

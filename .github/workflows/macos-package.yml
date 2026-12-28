@@ -2,6 +2,10 @@ name: macOS preview disk image
 on:
   workflow_dispatch:
     inputs:
+      check_public_cloud:
+        description: Check the public Kira site, catalog estimates and gateway over HTTPS without a login
+        type: boolean
+        default: false
       recipient:
         description: Optional base64-encoded public PEM certificate for encrypted test downloads
         type: string
@@ -54,12 +58,15 @@ jobs:
           set -euo pipefail
           profile="$(mktemp -d /private/tmp/kira.XXXXXX)"
           export KIRA_HOME="$profile/kira" HOME="$profile" CODEX_HOME="$profile/codex" CLOUDSDK_CONFIG="$profile/gcloud"
-          .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp="$profile/t" tests/test_macos_updates.py tests/test_macos_package.py
+          .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp="$profile/t" tests/test_macos_updates.py tests/test_macos_package.py \
+            tests/test_macos_hardware.py tests/test_macos_desktop.py tests/test_macos_experience.py
 
       - name: Assemble the relocatable app and ad hoc signed preview
         run: .venv/bin/python -u scripts/build_macos.py
 
       - name: Mount, copy, eject, launch twice and verify the installed bundle
+        env:
+          KIRA_CHECK_PUBLIC_CLOUD: ${{ inputs.check_public_cloud && '1' || '0' }}
         run: .venv/bin/python -u scripts/check_macos.py dist/*_macos_arm64_preview.dmg
 
       - name: Record the verified image checksum
@@ -101,3 +108,15 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 2
+
+      - name: Require all requested public HTTPS checks to pass
+        if: inputs.check_public_cloud
+        shell: bash
+        run: |
+          .venv/bin/python - <<'PY'
+          import json
+          from pathlib import Path
+          checks = json.loads(next(Path("dist").glob("*.json")).read_text())["cloud"]
+          print("Public, unauthenticated checks", checks)
+          assert checks == {"registry": 200, "estimates": 200, "gateway": 200}
+          PY

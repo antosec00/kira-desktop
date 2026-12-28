@@ -1,12 +1,13 @@
 """Synthetic GUI appearance checks; no profile, provider or desktop settings writes."""
 
 import json
+import sys
 from copy import deepcopy
 
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, Qt
 from PySide6.QtDBus import QDBusVariant
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QFontDatabase
 
 from kira.domain.paths import Paths
 from kira.ui.appearance import Appearance, _luminance, _MotionPortal
@@ -66,7 +67,9 @@ def test_defaults_and_real_font_catalog_preserve_original_theme(appearance):
     assert appearance.colors["text"] == "#e9ecef"
     assert appearance.colors["accent"] == "#e0a06a"
     assert [font.pixelSize() for font in (appearance.uiFont, appearance.contentFont, appearance.codeFont)] == [13, 14, 12]
-    assert appearance.uiFont.family() == "Noto Sans"
+    expected = (QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
+                if sys.platform == "darwin" else "Noto Sans")
+    assert appearance.uiFont.family() == expected
     assert appearance.contentFont.family() == appearance.uiFont.family()
     assert appearance.fontFamilies and all(valid_font_family(name) for name in appearance.fontFamilies)
     assert not appearance._workspace.paths.db.exists()

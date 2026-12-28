@@ -719,11 +719,11 @@ Item {
                     }
                     Rule {}
                     Heading { text: qsTr("Scorciatoie") }
-                    Note { objectName: "settingsShortcuts"; text: qsTr("Ctrl+Invio · Invia messaggio\nCtrl+B · Barra laterale: intera, solo icone o nascosta\nCtrl+K · Cerca progetti e azioni\nCtrl+N · Nuovo progetto\nCtrl+L · Scrivi nella chat\nCtrl+Shift+N · Nuova chat nel progetto\nCtrl+Shift+P · Azioni rapide\nCtrl+Shift+R · Riprendi lavoro\nCtrl+Shift+Q · Apri le domande\nCtrl+Shift+C · Copia la conversazione") }
+                    Note { objectName: "settingsShortcuts"; text: appearance.shortcutLabel(qsTr("Ctrl+Invio · Invia messaggio\nCtrl+B · Barra laterale: intera, solo icone o nascosta\nCtrl+K · Cerca progetti e azioni\nCtrl+N · Nuovo progetto\nCtrl+L · Scrivi nella chat\nCtrl+Shift+N · Nuova chat nel progetto\nCtrl+Shift+P · Azioni rapide\nCtrl+Shift+R · Riprendi lavoro\nCtrl+Shift+Q · Apri le domande\nCtrl+Shift+C · Copia la conversazione")) }
                     Note {
                         Layout.topMargin: 16
                         Layout.bottomMargin: 28
-                        text: qsTr("Kira Desktop %1 · Linux amd64\nLa ripresa dopo un’interruzione usa gli esiti registrati e non riesegue automaticamente operazioni incerte.").arg(workspace.appVersion)
+                        text: qsTr("Kira Desktop %1 · %2\nLa ripresa dopo un’interruzione usa gli esiti registrati e non riesegue automaticamente operazioni incerte.").arg(workspace.appVersion).arg(appearance.systemLabel)
                     }
                     Item { implicitHeight: 20 }
                 }

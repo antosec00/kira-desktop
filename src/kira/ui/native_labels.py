@@ -3,6 +3,14 @@
 from kira.ui.presentation import tr
 
 _TEXTS = {
+    "Apri la cartella del progetto nel Finder.",
+    "Apri il terminale nella cartella del progetto.",
+    "Apri il browser predefinito.",
+    "Cerca il testo su Google nel browser.",
+    "Impostazioni di Sistema",
+    "Apri le impostazioni del Mac.",
+    "Monitoraggio Attività",
+    "Azione non disponibile su questo sistema.",
     "Cartella del progetto", "Apri i file con Dolphin.", "Terminale del progetto",
     "Apri Konsole nella cartella del progetto.", "Editor del progetto",
     "Apri una sessione Kate con la cartella del progetto come directory di lavoro.",

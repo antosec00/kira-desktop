@@ -169,16 +169,21 @@ def probe_machine(timeout: float = 3.0) -> Machine:
 
     gpu_name = gpu_memory = ram = accelerator = download = models = None
     try:
-        gpus = sorted(probe_gpu_memory(timeout), key=lambda gpu: gpu.total_bytes, reverse=True)
-        if gpus:
-            gpu_name, gpu_memory = gpus[0].name, gpus[0].total_bytes
+        if sys.platform == "darwin":
+            from kira.domain.macos_hardware import gpu_names
+            gpu_name = next(iter(gpu_names(timeout)), None)
+        else:
+            gpus = sorted(probe_gpu_memory(timeout), key=lambda gpu: gpu.total_bytes, reverse=True)
+            if gpus:
+                gpu_name, gpu_memory = gpus[0].name, gpus[0].total_bytes
     except Exception:  # noqa: BLE001 - a part that cannot be read is "not detected"
         pass
-    try:
-        variant = choose_variant(probe_gpus(timeout))
-        accelerator, download = variant.accelerator, variant.download_bytes
-    except Exception:  # noqa: BLE001
-        pass
+    if sys.platform != "darwin":
+        try:
+            variant = choose_variant(probe_gpus(timeout))
+            accelerator, download = variant.accelerator, variant.download_bytes
+        except Exception:  # noqa: BLE001
+            pass
     try:
         ram = probe_ram()[0] or None
     except Exception:  # noqa: BLE001
