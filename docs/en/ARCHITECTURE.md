@@ -47,11 +47,12 @@ Windows, with no terminal window); there is no system service and no active
 On Linux the interface and the service communicate through the user's private
 Unix socket. On native Windows, where Kira runs thanks to a compatibility layer
 that supplies the missing POSIX primitives, the service listens on `127.0.0.1`,
-on a port chosen at start. Because a loopback port belongs to no user, the
-service generates a secret at every start, writes it with the port in a profile
-file and reads no command from a connection that does not present it first:
-the isolation between users, which on Linux comes from the socket's
-permissions, there comes from the confidentiality of that file.
+on a port chosen at start. The service generates a new secret and stores it with
+the port in the user's private profile. Before sending the secret, Desktop and
+Terminal ask Windows which process owns the connected socket and verify that
+it runs under the same Windows account. The service checks the secret before it
+accepts commands. During an update, Terminal can still check and stop an idle
+service from an older version that predates the secret.
 
 **Kira Terminal** (the `kira/terminal/` package, the `kira` command) is a
 second client of the same service: it imports neither Qt nor the window, uses

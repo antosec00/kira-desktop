@@ -36,6 +36,15 @@ def token_matches(expected: str, supplied: object) -> bool:
             and hmac.compare_digest(expected.encode(), supplied.encode()))
 
 
+def verify_tcp_peer(client_port: int, service_port: int) -> None:
+    """A stale endpoint file must never send credentials to a different Windows user."""
+    if sys.platform == "win32":
+        from kira.domain.windows_peer import same_user_peer
+
+        if not same_user_peer(client_port, service_port):
+            raise ConnectionError("The Kira loopback peer could not be verified")
+
+
 def write_endpoint(path: Path, port: int, token: str) -> None:
     """Publish the listening port and its secret together, never one without the other."""
     temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")

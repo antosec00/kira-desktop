@@ -2,7 +2,9 @@
 
 import asyncio
 import json
+import socket
 import stat
+import struct
 import threading
 
 import pytest
@@ -11,7 +13,9 @@ from PySide6.QtCore import QCoreApplication, QEvent
 from kira import __version__
 from kira.client import Client
 from kira.domain import ipc
+from kira.domain.contracts import KiraError
 from kira.domain.paths import Paths
+from kira.domain.windows_peer import _peer_pid
 from kira.service.server import Service
 from kira.ui.ipc import LocalClient
 
@@ -68,6 +72,22 @@ def test_endpoint_file_carries_port_and_secret_together(tmp_path):
         endpoint.write_text(invalid, encoding="utf-8")
         with pytest.raises(ValueError):
             ipc.read_endpoint(endpoint)
+
+
+def test_windows_owner_lookup_uses_both_loopback_ports_and_connection_state():
+    address = int.from_bytes(socket.inet_aton(ipc.LOOPBACK), "little")
+    client, service = 49150, 41120
+
+    def row(state, local, remote, owner):
+        return struct.pack("<6I", state, address, socket.htons(local), address, socket.htons(remote), owner)
+
+    table = struct.pack("<I", 4) + b"".join([
+        row(5, client, service, 101), row(2, service, client, 202),
+        row(5, service, client + 1, 303), row(5, service, client, 404),
+    ])
+    assert _peer_pid(table, client, service) == 404
+    assert _peer_pid(table, client + 2, service) == 0
+    assert _peer_pid(table[:-1], client, service) == 0
 
 
 async def test_loopback_service_reads_no_command_before_the_secret(tcp, paths, tmp_path):
@@ -176,12 +196,40 @@ async def test_client_still_reaches_a_service_that_predates_authentication(tcp, 
     server = await asyncio.start_server(old_service, ipc.LOOPBACK, 0)
     paths.socket.write_text(f"127.0.0.1:{server.sockets[0].getsockname()[1]}\n", encoding="utf-8")
     async with server:
+        with pytest.raises(KiraError) as refused:
+            await Client(paths).connect()
+        assert refused.value.code == "VERSION_MISMATCH"
         client = Client(paths)
         hello = await client.connect(same_version=False)
         assert hello["app_version"] == "0.1.0"
+        with pytest.raises(KiraError) as ordinary:
+            await client.request("project.list")
+        assert ordinary.value.code == "VERSION_MISMATCH"
         await client.request("service.shutdown")
         await client.close()
     assert received == ["hello", "service.shutdown"]
+
+
+async def test_client_waits_for_peer_identity_before_starting_the_session(tcp, paths, monkeypatch):
+    observed = asyncio.get_running_loop().create_future()
+
+    async def accept(reader, writer):
+        observed.set_result(await reader.read())
+        writer.close()
+        await writer.wait_closed()
+
+    def unknown_owner(client_port, service_port):
+        assert client_port > 0 and service_port == port
+        raise ConnectionError("Peer identity unavailable")
+
+    server = await asyncio.start_server(accept, ipc.LOOPBACK, 0)
+    port = server.sockets[0].getsockname()[1]
+    ipc.write_endpoint(paths.socket, port, ipc.new_token())
+    monkeypatch.setattr(ipc, "verify_tcp_peer", unknown_owner)
+    async with server:
+        with pytest.raises(ConnectionError, match="identity unavailable"):
+            await Client(paths).connect()
+        assert await asyncio.wait_for(observed, 5) == b""
 
 
 class ServiceThread:

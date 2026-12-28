@@ -120,6 +120,15 @@ class LocalClient(QObject):
     @Slot()
     def _authenticate(self) -> None:
         """Present the loopback secret before the handshake; a Unix socket needs none."""
+        if isinstance(self.socket, QTcpSocket):
+            try:
+                ipc.verify_tcp_peer(self.socket.localPort(), self.socket.peerPort())
+            except OSError:
+                self.socket.abort()
+                return
+            if not self._token:
+                self._refuse_incompatible()
+                return
         if not self._token:
             self._hello()
             return

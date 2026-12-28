@@ -46,12 +46,13 @@ servizio di sistema né alcun "linger" attivo.
 Su Linux interfaccia e servizio comunicano attraverso un socket Unix privato
 dell'utente. Su Windows nativo, dove Kira gira grazie a uno strato di
 compatibilità che fornisce le primitive POSIX mancanti, il servizio ascolta su
-`127.0.0.1`, su una porta scelta all'avvio. Poiché una porta di loopback non
-appartiene a nessun utente, il servizio genera a ogni avvio un segreto, lo
-scrive con la porta in un file del profilo e non legge alcun comando da una
-connessione che non lo presenti per prima cosa: l'isolamento tra utenti, che
-su Linux viene dai permessi del socket, lì viene dalla riservatezza di quel
-file.
+`127.0.0.1`, su una porta scelta all'avvio. Il servizio genera un nuovo segreto
+e lo salva insieme alla porta nel profilo privato dell'utente. Prima di inviarlo,
+Desktop e Terminal chiedono a Windows quale processo possiede il socket connesso
+e verificano che sia in esecuzione con lo stesso account Windows. Il servizio
+controlla il segreto prima di accettare comandi. Durante un aggiornamento,
+Terminal può ancora verificare e arrestare un servizio inattivo di una versione
+precedente all'introduzione del segreto.
 
 **Kira Terminal** (pacchetto `kira/terminal/`, comando `kira`) è un secondo
 client dello stesso servizio: non importa Qt né la finestra, usa prompt_toolkit

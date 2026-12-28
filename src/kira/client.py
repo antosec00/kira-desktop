@@ -57,6 +57,7 @@ class Client:
         self.events: asyncio.Queue[dict] = asyncio.Queue(maxsize=4096)
         self.team_events: asyncio.Queue[dict] = asyncio.Queue(maxsize=4096)
         self._reader_task: asyncio.Task | None = None
+        self._legacy_maintenance = False
 
     async def connect(self, *, same_version: bool = True, same_installation: bool = True) -> dict:
         """Connect and handshake; the protocol must match, and the version unless relaxed.
@@ -67,11 +68,16 @@ class Client:
         is False: a copy of the sources that uses the installed service.
         """
         token = ""
-        if ipc.tcp_transport():
+        tcp = ipc.tcp_transport()
+        self._legacy_maintenance = False
+        if tcp:
             try:
                 host, port, token = ipc.read_endpoint(self.paths.socket)
             except (OSError, ValueError) as exc:
                 raise FileNotFoundError(str(self.paths.socket)) from exc
+            if not token and same_version:
+                raise KiraError("VERSION_MISMATCH", "This Kira service predates authenticated connections")
+            self._legacy_maintenance = not token
             self.reader, self.writer = await asyncio.open_connection(
                 host, port, limit=MAX_FRAME_BYTES
             )
@@ -79,8 +85,10 @@ class Client:
             self.reader, self.writer = await asyncio.open_unix_connection(
                 str(self.paths.socket), limit=MAX_FRAME_BYTES
             )
-        self._reader_task = asyncio.create_task(self._read())
         try:
+            if tcp:
+                ipc.verify_tcp_peer(self.writer.get_extra_info("sockname")[1], port)
+            self._reader_task = asyncio.create_task(self._read())
             if token:
                 # Loopback TCP: the service reads no command before this secret.
                 # A refusal usually means the service restarted since the file
@@ -142,6 +150,8 @@ class Client:
                 self.writer.close()
 
     async def request(self, method: str, params: dict | None = None, timeout: float = 45) -> Any:
+        if self._legacy_maintenance and method not in {"hello", "service.clients", "service.shutdown"}:
+            raise KiraError("VERSION_MISMATCH", "Only the legacy service shutdown flow is available")
         if method != "backend.discover" or not params or params.get("backend") != "kira_cloud" or "cursor" in params:
             return await self._request_one(method, params, timeout)
         pages = CatalogPages()
