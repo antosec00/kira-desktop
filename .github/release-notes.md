@@ -1,16 +1,22 @@
-## Novità in Kira Desktop 0.51.2
+## Novità in Kira Desktop 0.51.3
 
-- **Chat con un modello non più disponibile.** Scegli un altro modello di Kira Cloud nella stessa chat. Kira conserva la conversazione e la bozza. In Kira Terminal usa `/modello` per scegliere il sostituto e ritrovare il testo.
-- **Catalogo nel terminale.** Se il primo caricamento fallisce, Kira indica come riprovare. Se hai già caricato il catalogo, restano visibili gli ultimi modelli disponibili e l’orario dell’aggiornamento.
-- **Stato del servizio.** Dal pannello Kira Cloud puoi controllare chat, immagini e voce anche senza accedere all’account.
+Aggiornamento di sicurezza consigliato per Kira Desktop e Kira Terminal.
+
+- Kira controlla la destinazione delle credenziali dei provider e richiede di nuovo i permessi quando cambia una connessione MCP.
+- Le letture dei file di progetto e le anteprime salvate in Canvas hanno controlli di isolamento aggiuntivi.
+- Su Windows, Kira verifica che il servizio locale sia in esecuzione con lo stesso account dell’utente.
+- Kira controlla versione ed edizione dei pacchetti di aggiornamento. Su Ubuntu verifica anche la copia privata prima dell’installazione.
 
 ---
 
-## What's New in Kira Desktop 0.51.2
+## What's New in Kira Desktop 0.51.3
 
-- **Chats with an unavailable model.** Choose another Kira Cloud model in the same chat. Kira keeps your conversation and draft. In Kira Terminal, use `/model` to choose a replacement and recover your text.
-- **Terminal catalog.** If the first load fails, Kira tells you how to retry. If you have loaded the catalog before, the last available models and the time of the last successful update stay visible.
-- **Service status.** Open the Kira Cloud panel to check chat, image generation and speech even when signed out.
+Recommended security update for Kira Desktop and Kira Terminal.
+
+- Kira checks where provider credentials are sent and asks for permission again when an MCP connection changes.
+- Project file reads and saved Canvas previews have additional isolation checks.
+- On Windows, Kira checks that the local service runs under the same Windows account.
+- Kira checks the version and edition of update packages. On Ubuntu it also verifies the private copy before installation.
 
 ---
 
