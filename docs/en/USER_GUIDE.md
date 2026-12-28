@@ -400,6 +400,15 @@ catalog every 15 minutes and after your computer wakes from sleep. The
 use `/model` to see the local time. If the picker was already open, reopen
 it to see the updated list.
 
+If a model you used in a chat is no longer in the Kira Cloud catalog,
+select **Choose another model**. Your conversation and draft stay in
+the same chat. Review the message and send it when you’re ready.
+In Kira Terminal, open `/model` to choose a replacement and bring the
+text back to the prompt.
+
+If the catalog won’t load, select **Service status** in the **Kira Cloud**
+panel to check chat, image generation and text to speech.
+
 ![The Models page with the providers and the model cards](../images/models-en.png)
 
 A model listed in the catalog does not prove that you are entitled to use it:

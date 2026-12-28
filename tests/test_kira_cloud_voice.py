@@ -22,6 +22,7 @@ from kira.backends import kira_cloud
 from kira.backends.kira_cloud import KiraCloudAccount, KiraCloudBackend
 from kira.domain import voice
 from kira.domain.audio_files import audio_type, wav_seconds, wav_tail
+from kira.domain.contracts import KiraError
 from kira.domain.paths import Paths
 from kira.service.generated_audio import FOLDER
 from kira.service.server import Service
@@ -384,7 +385,6 @@ async def test_voice_choices_are_saved_with_the_chat_and_validated(voice_service
     saved = (await service.dispatch("session.configure", {**owned, "voice": {
         "model": session["model"], "voice": "eve", "speed": 0.8}}))["session"]
     assert saved["settings"]["voice"] == {"model": session["model"], "voice": "eve", "speed": 0.8}
-    from kira.domain.contracts import KiraError
 
     with pytest.raises(KiraError):
         await service.dispatch("session.configure", {**owned, "voice": {"speed": "fast"}})
@@ -454,3 +454,65 @@ async def test_quota_account_gets_the_real_share_from_the_answer_headers(voice_s
     assert answer["audio"]["quota_month_pct"] == 0.125
     usage = events(service, done["id"], "usage")[-1]
     assert usage["quota_month_pct"] == 0.125 and usage["quota_month_used_pct"] == 40.1
+
+
+async def test_missing_model_refused_before_run_and_idempotent_replay_works(voice_service, monkeypatch):
+    service, stand_in, project, _root = voice_service
+    session = await chat(service, project)
+    first = await run(service, session, "Prima richiesta", "previous")
+    assert first["state"] == "completed" and len(stand_in.catalog_headers) == 1
+    # The next successful refresh no longer includes the saved voice.
+    monkeypatch.setitem(globals(), "VOICE_MODELS", [row for row in VOICE_MODELS if row["id"] != session["model"]])
+    await service.dispatch("backend.discover", {"backend": "kira_cloud", "force": True})
+    args = {"session_id": session["id"], "prompt": "Prima richiesta", "request_id": "previous"}
+    assert (await service.dispatch("run.start", args))["run"]["id"] == first["id"]
+    pending = {**args, "request_id": "next", "prompt": "Bozza da conservare"}
+    with pytest.raises(KiraError) as missing:
+        await service.dispatch("run.start", pending)
+    assert missing.value.code == "MODEL_UNAVAILABLE"
+    assert not service.store.all("SELECT id FROM runs WHERE request_id=?", ("next",))
+    assert len(stand_in.speech) == 1 and len(stand_in.catalog_headers) == 2
+    assert service.store.one("sessions", session["id"])["model"] == session["model"]
+    chosen = await service.dispatch("session.configure", {
+        "project_id": project["id"], "session_id": session["id"],
+        "model": "gemini-3.8-flash-tts", "reasoning_effort": ""})
+    assert chosen["session"]["id"] == session["id"]
+    assert (await run(service, session, pending["prompt"], "next"))["state"] == "completed"
+    assert len(stand_in.speech) == 2 and stand_in.speech[-1]["input"] == pending["prompt"]
+
+
+@pytest.mark.parametrize("same_input", [True, False])
+async def test_catalog_refusal_during_concurrent_replay_respects_accepted_turn(
+        voice_service, monkeypatch, same_input):
+    import asyncio
+
+    service, stand_in, project, _root = voice_service
+    session = await chat(service, project)
+    waiting = asyncio.Event()
+    release = asyncio.Event()
+    original = KiraCloudBackend.prepare_model
+
+    async def delayed(self, model):
+        if not waiting.is_set():
+            waiting.set()
+            await release.wait()
+            raise KiraError("MODEL_UNAVAILABLE", "Model no longer available")
+        return await original(self, model)
+
+    monkeypatch.setattr(KiraCloudBackend, "prepare_model", delayed)
+    args = {"session_id": session["id"], "prompt": "Prima richiesta", "request_id": "concurrent"}
+    first = asyncio.create_task(service.dispatch("run.start", args))
+    try:
+        await asyncio.wait_for(waiting.wait(), 5)
+        accepted = await service.dispatch("run.start", {
+            **args, "prompt": args["prompt"] if same_input else "Altra richiesta"})
+    finally:
+        release.set()
+    if same_input:
+        assert (await first)["run"]["id"] == accepted["run"]["id"]
+    else:
+        with pytest.raises(KiraError) as conflict:
+            await first
+        assert conflict.value.code == "CONFLICT"
+    assert len(service.store.all("SELECT id FROM runs WHERE request_id=?", ("concurrent",))) == 1
+    assert len(stand_in.speech) <= 1

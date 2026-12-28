@@ -138,3 +138,88 @@ async def test_stale_pages_after_language_change_keep_timestamp(tmp_path, monkey
         assert stale["catalog_updated_at"] == follow["catalog_updated_at"] == first["catalog_updated_at"]
     finally:
         await backend.close()
+
+
+async def test_retired_selection_never_probes_tools_or_sends_a_turn(tmp_path, monkeypatch):
+    from test_kira_cloud import context
+
+    requests = []
+    backend = await connected_backend(tmp_path, lambda req: requests.append(req), monkeypatch, models=catalog(3))
+    events = []
+    try:
+        # A fresh, complete list is sufficient even when the selection is an old image model.
+        hits = []
+        backend.client.event_hooks["request"].append(_record_requests(hits))
+        outcome = await backend.run(context(tmp_path, events, model="retired-picture", tools=True))
+        assert outcome["state"] == "failed"
+        assert outcome["outcome"] == {"provider": "kira_cloud", "error_code": "model_unavailable"}
+        assert not requests and hits == [("GET", "/v1/models")]
+        assert not any(event.get("tools_verified") for _, event in events)
+    finally:
+        await backend.close()
+        await backend.account.close()
+
+
+def _record_requests(hits):
+    async def record(request):
+        hits.append((request.method, request.url.path))
+    return record
+
+
+@pytest.mark.parametrize("broken", [[], [{"id": "other"}, {}], None])
+async def test_unusable_list_preserves_known_capabilities_without_confirming_a_removal(tmp_path, monkeypatch, broken):
+    data = {"data": [{"id": "photo", "capabilities": {"image_output": True}}]}
+    backend = await connected_backend(tmp_path, None, monkeypatch, models=data)
+    try:
+        assert "image_output" in (await backend.prepare_model("photo"))["capabilities"]
+        data["data"] = broken
+        assert (await backend.discover(force=True))["catalog_stale"]
+        assert "image_output" in (await backend.prepare_model("photo"))["capabilities"]
+        with pytest.raises(KiraError) as failure:
+            await backend.prepare_model("other")
+        assert failure.value.code == "PROVIDER_UNAVAILABLE"
+        data["data"] = [{"id": "other"}]
+        assert (await backend.prepare_model("other"))["name"] == "other"
+        with pytest.raises(KiraError) as missing:
+            await backend.prepare_model("photo")
+        assert missing.value.code == "MODEL_UNAVAILABLE"
+    finally:
+        await backend.close()
+        await backend.account.close()
+
+
+@pytest.mark.parametrize(("language", "hint"), [("it", "Riprova"), ("en", "Try again")])
+async def test_first_catalog_failure_is_not_a_model_removal(tmp_path, monkeypatch, language, hint):
+    backend = await connected_backend(tmp_path, None, monkeypatch)
+    backend.account.language = language
+
+    async def offline(*args, **kwargs):
+        return httpx.Response(503, request=httpx.Request("GET", args[0]))
+
+    monkeypatch.setattr(backend.client, "get", offline)
+    try:
+        with pytest.raises(KiraError) as failure:
+            await backend.prepare_model("selected")
+        assert failure.value.code == "PROVIDER_UNAVAILABLE" and hint in str(failure.value)
+        assert not backend._details
+    finally:
+        await backend.close()
+        await backend.account.close()
+
+
+async def test_late_catalog_refusal_does_not_expire_new_login(tmp_path, monkeypatch):
+    backend = await connected_backend(tmp_path, None, monkeypatch)
+
+    async def changed_account(*args, **kwargs):
+        backend.account.token = "new-session"
+        return httpx.Response(401)
+
+    monkeypatch.setattr(backend.client, "get", changed_account)
+    try:
+        with pytest.raises(KiraError) as failure:
+            await backend.prepare_model("selected")
+        assert failure.value.code == "AUTH_REQUIRED"
+        assert backend.account.token == "new-session" and not backend.account.session_expired
+    finally:
+        await backend.close()
+        await backend.account.close()

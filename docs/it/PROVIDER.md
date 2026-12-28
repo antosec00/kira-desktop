@@ -1184,6 +1184,17 @@ L’orario locale dell’ultimo aggiornamento è nel pannello Kira Cloud e in
 dell’ultima lettura riuscita. Riapri il selettore del terminale per vedere
 i dati aggiornati senza interrompere una scelta in corso.
 
+Se il primo caricamento non riesce, nel terminale premi **Esc** e riprova
+con `/modello`. Se Kira ha già letto il catalogo, puoi ancora consultare
+l’ultimo elenco disponibile. Per verificare eventuali interruzioni apri
+[Stato del servizio](https://status.kiradesktop.com/) dal pannello Kira Cloud.
+Il collegamento funziona anche senza accedere all’account.
+
+Quando il catalogo aggiornato non comprende più il modello della chat, Kira
+ti invita a sceglierne un altro prima di inviare il messaggio. Con i comandi
+da script, `MODEL_UNAVAILABLE` indica che devi scegliere un altro modello
+con `--modello`.
+
 Sotto il campo di scrittura, a destra della riga dei permessi, una riga
 riporta **Quota del mese 37% · Kira Eco oggi 12%**: diventa ambra dall'80% e
 rossa quando la quota è finita. Il suggerimento spiega che cosa consuma di più

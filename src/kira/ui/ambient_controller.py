@@ -6,7 +6,7 @@ from pathlib import Path
 import signal
 import subprocess
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from PySide6.QtGui import QClipboard, QGuiApplication
@@ -285,14 +285,15 @@ class AmbientController(QObject):
             self._context = build_ambient_context()
             self.changed.emit()
 
-    def consume_for_prompt(self, prompt: str) -> str:
-        """If ambient context is attached, prepend it to the prompt and clear the chip."""
-        if not self.hasCapturedContext:
-            return prompt
-        enriched = format_prompt_with_ambient_context(prompt, self._context)
-        self._context = build_ambient_context()
-        self.changed.emit()
-        return enriched
+    def prepare_for_prompt(self, prompt: str) -> tuple[str, Callable[[], None]]:
+        """Only clear the captured selection that was included in this turn."""
+        captured = self._context
+
+        def accepted() -> None:
+            if self._context is captured:
+                self.clearContext()
+
+        return format_prompt_with_ambient_context(prompt, captured), accepted
 
     @Slot(str)
     def submitSpotlight(self, prompt: str) -> None:

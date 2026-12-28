@@ -1133,6 +1133,16 @@ panel and the terminal’s `/model` command show the last update in local time.
 If a refresh fails, the previous timestamp remains visible. Reopen the
 terminal picker to see fresh data without interrupting an ongoing selection.
 
+If the first attempt fails, press **Esc** in the terminal and retry with
+`/model`. If Kira has already loaded the catalog, you can still browse the
+last available list. To check for outages, open
+[Service status](https://status.kiradesktop.com/en/) in the Kira Cloud panel.
+The link works even when you’re signed out.
+
+If the updated catalog no longer includes your chat’s model, Kira asks you
+to choose another one before sending the message. In scripts,
+`MODEL_UNAVAILABLE` means you need to choose a different model with `--model`.
+
 Under the composer, to the right of the permissions line, a line reads
 **Monthly quota 37% · Kira Eco today 12%**: it turns amber from 80% and red
 when the quota is used up. Its tooltip explains what uses more (long texts,

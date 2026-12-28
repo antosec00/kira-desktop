@@ -10,6 +10,7 @@ Popup {
     focus: true
     padding: 0
     width: Math.min(parent ? parent.width - 48 : 680, 650)
+    height: parent ? Math.min(implicitHeight, Math.max(0, parent.height - 48)) : implicitHeight
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 2) : 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -17,6 +18,7 @@ Popup {
     signal openKiraCloudModels()
 
     onOpened: {
+        accountScroll.contentItem.contentY = 0
         kiraCloudAccount.clearMessages()
         kiraCloudAccount.refresh()
     }
@@ -64,11 +66,26 @@ Popup {
             }
         }
 
-        KiraCloudPane {
-            objectName: "kiraDialogPane"
-            compact: true
+        ScrollView {
+            id: accountScroll
+            objectName: "kiraDialogScroll"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            Layout.preferredHeight: pane.implicitHeight
             Layout.leftMargin: 14
             Layout.rightMargin: 14
+            clip: true
+            contentWidth: availableWidth
+            contentHeight: pane.implicitHeight
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+            KiraCloudPane {
+                id: pane
+                objectName: "kiraDialogPane"
+                compact: true
+                width: accountScroll.availableWidth
+            }
         }
 
         RowLayout {

@@ -20,6 +20,7 @@ from kira.backends.kira_cloud import _quota
 from kira.domain.paths import Paths
 from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
+from kira.ui.external_links import BrowserOpenResult
 
 FUTURE = (datetime.now(timezone.utc) + timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:%SZ")
 ESTIMATE = {"level": "medio", "dots": 2, "month_new_chat": 300, "month_ongoing_chat": 1100, "month_images": None,
@@ -131,6 +132,97 @@ def ui(qapp, qtbot, qtlog, tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------- the account
+def test_public_status_is_explicit_localized_and_available_offline(ui, monkeypatch, qtbot):
+    workspace, window, calls = ui
+    workspace._connected_value = False
+    workspace._settings["kira_cloud_enabled"] = False
+    attempts = []
+    monkeypatch.setattr(workspace.browser, "open", lambda url, callback: attempts.append((url, callback)))
+    window.resize(880, 620)
+    dialog = window.findChild(QObject, "kiraAccountDialog")
+    dialog.setProperty("width", 430)
+    evaluate(dialog, "open()")
+    qtbot.waitUntil(lambda: dialog.property("opened"))
+    pane = dialog.findChild(QObject, "kiraDialogPane")
+    button = pane.findChild(QObject, "kiraCloudServiceStatusBtn")
+    error = pane.findChild(QObject, "kiraCloudServiceStatusError")
+    assert not attempts and not error.isVisible()
+    assert button.isVisible() and button.isEnabled() and button.property("text") == "Stato del servizio"
+    assert evaluate(button, "Accessible.name") == "Apri lo stato di Kira Cloud nel browser"
+    qtbot.waitUntil(lambda: pane.mapRectToScene(pane.boundingRect()).contains(button.mapRectToScene(button.boundingRect())))
+    calls.clear()
+    assert QMetaObject.invokeMethod(button, "clicked")
+    assert not button.isEnabled()
+    workspace.kiraCloudAccount.openStatus()
+    assert len(attempts) == 1 and attempts[0][0] == "https://status.kiradesktop.com/"
+    attempts[0][1](BrowserOpenResult(False, error="browser_unavailable"))
+    assert button.isEnabled() and error.isVisible() and attempts[0][0] in error.property("text")
+    assert not calls and not workspace.kiraCloudAccount.browserLoginPending
+    evaluate(window, "localization.setLanguage('en')")
+    qtbot.waitUntil(lambda: button.property("text") == "Service status")
+    assert evaluate(button, "Accessible.name") == "Open Kira Cloud status in the browser"
+    assert error.property("text").endswith("https://status.kiradesktop.com/en/")
+    assert len(attempts) == 1
+    calls.clear()
+    assert QMetaObject.invokeMethod(button, "clicked")
+    assert len(attempts) == 2 and attempts[1][0] == "https://status.kiradesktop.com/en/"
+    attempts[1][1](BrowserOpenResult(True, method="native"))
+    assert not error.isVisible() and not calls
+
+
+def test_stale_catalog_keeps_status_access_during_account_refresh(ui, monkeypatch, qtbot):
+    workspace, window, calls = ui
+    attempts = []
+    monkeypatch.setattr(workspace.browser, "open", lambda url, callback: attempts.append((url, callback)))
+    set_account(workspace, quota())
+    window.setProperty("page", 1)
+    evaluate(window, "modelsPage.show('kira_cloud')")
+    workspace._catalogs["kira_cloud"]["catalog_stale"] = True
+    workspace.changed.emit()
+    pane = named(window, "kiraCloudPane")
+    warning = named(pane, "kiraCloudStaleCatalog")
+    button = named(pane, "kiraCloudServiceStatusBtn")
+    qtbot.waitUntil(warning.isVisible)
+    workspace.kiraCloudAccount.refresh()
+    assert workspace.kiraCloudAccount.busy and not attempts
+    assert button.isVisible() and button.isEnabled()
+    calls.clear()
+    assert QMetaObject.invokeMethod(button, "clicked")
+    assert len(attempts) == 1 and attempts[0][0] == "https://status.kiradesktop.com/"
+    attempts[0][1](BrowserOpenResult(True, method="native"))
+    assert not calls and workspace.kiraCloudAccount.busy and warning.isVisible()
+
+
+def test_short_account_dialog_scrolls_only_the_pane_and_keeps_actions_in_view(ui, qtbot):
+    workspace, window, _ = ui
+    window.resize(880, 620)
+    set_account(workspace, quota())
+    workspace._catalogs["kira_cloud"].update(catalog_stale=True, catalog_updated_at=1800000000)
+    workspace.changed.emit()
+    dialog = window.findChild(QObject, "kiraAccountDialog")
+    evaluate(dialog, "open()")
+    qtbot.waitUntil(lambda: dialog.property("opened"))
+    scroll = dialog.findChild(QObject, "kiraDialogScroll")
+    pane = dialog.findChild(QObject, "kiraDialogPane")
+
+    def rect(item):
+        return item.mapRectToScene(item.boundingRect())
+
+    qtbot.waitUntil(lambda: scroll.property("contentHeight") > scroll.height() > 0 and
+                   0 < dialog.property("y") < window.height() - dialog.property("height") and
+                   rect(scroll).contains(rect(pane.findChild(QObject, "kiraCloudServiceStatusBtn"))) and
+                   rect(scroll).contains(rect(pane.findChild(QObject, "kiraCloudStaleCatalog"))))
+    controls = [dialog.findChild(QObject, name) for name in ("kiraDialogCloseButton", "kiraDialogUseProviderButton")]
+    positions = [rect(item) for item in controls]
+    assert all(rect(window.contentItem()).contains(r) for r in positions)
+    evaluate(scroll, "contentItem.contentY = contentHeight - availableHeight")
+    qtbot.waitUntil(lambda: rect(scroll).contains(rect(pane.findChild(QObject, "kiraCloudLogoutBtn"))))
+    assert [rect(item) for item in controls] == positions
+    window.resize(1380, 1000)
+    qtbot.waitUntil(lambda: scroll.property("contentHeight") <= scroll.height() + 1)
+    assert dialog.property("height") < window.height() - 48
+
+
 def test_without_quota_the_account_stays_in_credit(account):
     workspace, _ = account
     set_account(workspace, None, total_remaining=14.2)

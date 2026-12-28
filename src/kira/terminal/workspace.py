@@ -13,12 +13,14 @@ import contextlib
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from rich.console import RenderableType
 
 from kira.backends.kira_cloud import ECO_MODEL, QUOTA_ERRORS
+from kira.domain.cloud_catalog import status_url
 from kira.domain.contracts import TERMINAL_STATES, KiraError
 from kira.domain.edition import window_available
 from kira.domain.mentions import extract_inline_mentions, format_prompt_with_mentions
@@ -40,6 +42,23 @@ STEERING_BACKENDS = frozenset({"openai_chatgpt", "ollama", "deepseek_account", "
 #: Turns of a chat shown again when it is opened; older ones stay in the service.
 REPLAY_TURNS = 10
 ACTIVE = frozenset({"queued", "running", "awaiting_input", "cancelling"})
+
+
+@dataclass(frozen=True)
+class CloudRefusal:
+    """A definitive preflight refusal, before the service accepted the prompt."""
+
+    code: str
+    draft: str
+
+    def message(self, *, script: bool = False) -> str:
+        if self.code == "PROVIDER_UNAVAILABLE":
+            return (tr("Impossibile caricare il catalogo di Kira Cloud. Riprova tra poco.") + "\n" +
+                    tr("Stato di Kira Cloud · {url}", url=status_url(current_language())))
+        if script:
+            return tr("Il modello Kira Cloud non è disponibile. Scegline un altro con --modello.")
+        return tr("Il modello Kira Cloud non è disponibile. Scegline un altro con /modello "
+                  "per ritrovare il messaggio nel campo di scrittura.")
 
 
 def project_for(projects: list[Json], folder: Path) -> tuple[Json | None, bool]:
@@ -104,6 +123,8 @@ class Workspace:
         self.kira_cloud: Json = {}
         self.cloud_catalog_updated_at = 0
         self.cloud_catalog_stale = False
+        # A refused turn never started. Keep its original composer text for this chat only.
+        self.cloud_refusal: CloudRefusal | None = None
         self._cloud_discovery: asyncio.Task[list[Json]] | None = None
         self._cloud_generation = 0
         self.problem = ""
@@ -198,6 +219,7 @@ class Workspace:
     async def open_project(self, project: Json, *, from_parent: bool = False) -> None:
         self.project = dict(project)
         self.from_parent = from_parent
+        self.cloud_refusal = None
         self.session = {}
         self.turns.clear()
         self.order.clear()
@@ -240,6 +262,7 @@ class Workspace:
         self.model = ""
 
     def new_chat(self) -> None:
+        self.cloud_refusal = None
         if self.session:
             self.backend = str(self.session.get("backend") or self.backend)
             self.model = str(self.session.get("model") or self.model)
@@ -252,6 +275,7 @@ class Workspace:
         """Show a chat again: its latest turns, then live work if a turn is running."""
         result = await self.request("session.snapshot", {"project_id": self.project["id"],
                                                          "session_id": session["id"]})
+        self.cloud_refusal = None
         self.session = dict(result.get("session", session))
         self.backend = str(self.session.get("backend") or "")
         self.model = str(self.session.get("model") or "")
@@ -345,7 +369,8 @@ class Workspace:
         enriched, _effects = format_prompt_with_mentions(prompt, [], root)
         return enriched
 
-    async def send(self, prompt: str, *, mode: str = "execute", attachments: list[str] | None = None) -> bool:
+    async def send(self, prompt: str, *, mode: str = "execute", attachments: list[str] | None = None,
+                   draft: str | None = None) -> bool:
         """Send a message: a new turn, guidance to the running turn, or a queued request."""
         if not self.project:
             self.say(tr("Apri un progetto e scegli esplicitamente un modello."), "warning")
@@ -364,6 +389,7 @@ class Workspace:
                 return await self._steer(active, prompt)
             return await self._enqueue(prompt, mode, attachments or [])
         self.sending = True
+        self.cloud_refusal = None
         self.changed()
         try:
             if not self.session:
@@ -373,7 +399,18 @@ class Workspace:
                             "request_id": str(uuid.uuid4()), "surface": SURFACE_TERMINAL}
             if attachments:
                 params["attachments"] = attachments
-            result = await self.request("run.start", params)
+            # Only the service can confirm a missing model. The picker may still show an older list.
+            generation = self._cloud_generation if self.backend == "kira_cloud" else None
+            try:
+                result = await self.request("run.start", params)
+            except KiraError as exc:
+                if generation is None or exc.code not in {"MODEL_UNAVAILABLE", "PROVIDER_UNAVAILABLE"}:
+                    raise
+                if generation != self._cloud_generation or self.session.get("id") != params["session_id"]:
+                    return False
+                self.cloud_refusal = CloudRefusal(exc.code, prompt if draft is None else draft)
+                self.say(self.cloud_refusal.message(), "warning")
+                return False
             run = result["run"]
             turn = self._turn(run, own_prompt=prompt)
             self.started_at = time.monotonic()
@@ -560,6 +597,7 @@ class Workspace:
     def clear_cloud(self) -> None:
         """Invalidate a pending response when signing out or switching the provider off."""
         self._cloud_generation += 1
+        self.cloud_refusal = None
         self._cloud_discovery = None
         self.kira_cloud = {}
         self.models.pop("kira_cloud", None)
@@ -579,10 +617,8 @@ class Workspace:
             if isinstance(exc, KiraError) and exc.code in {"AUTH_REQUIRED", "PROVIDER_DISABLED"}:
                 self.clear_cloud()
                 return []
-            if not self.models.get("kira_cloud"):
-                raise
             self.cloud_catalog_stale = True
-            return self.models["kira_cloud"]
+            return self.models.get("kira_cloud", [])
         if generation != self._cloud_generation or "kira_cloud" not in self.enabled:
             return []
         account = result.get("account")

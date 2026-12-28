@@ -1080,10 +1080,17 @@ class TerminalUI:
         if parsed is not None:
             name, argument = parsed
             await commands.run(self, name, argument, text)
-            return
-        attachments = [str(item["id"]) for item in self.attachments]
-        if await workspace.send(text, attachments=attachments):
-            self.attachments = []
+        else:
+            attachments = [str(item["id"]) for item in self.attachments]
+            if await workspace.send(text, attachments=attachments):
+                self.attachments = []
+        # A temporary outage needs no change of model. Keep the original slash
+        # command or text ready for a manual retry, unless typing has resumed.
+        refusal = workspace.cloud_refusal
+        if refusal is not None and refusal.code == "PROVIDER_UNAVAILABLE":
+            workspace.cloud_refusal = None
+            if not self.buffer.text:
+                self.buffer.insert_text(refusal.draft)
 
     def open_panel(self, name: str, argument: str = "") -> None:
         """Leave the inline screen to show a full-screen panel, then come back."""

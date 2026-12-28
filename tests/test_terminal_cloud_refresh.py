@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import io
+import json
 import sys
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from prompt_toolkit.buffer import Buffer
 
 from kira.domain.contracts import KiraError
-from kira.terminal import commands, render, start
-from kira.terminal.workspace import Workspace
+from kira.terminal import commands, render, script, start
+from kira.terminal.app import TerminalUI
+from kira.terminal.workspace import CloudRefusal, Workspace
 from kira.ui import text
 
 STAMP = 1_700_000_000
@@ -133,12 +137,176 @@ async def test_picker_keeps_last_success_on_failure(workspace, monkeypatch, lang
     info = choose.await_args.kwargs["info"]
     assert datetime.fromtimestamp(STAMP).strftime(pattern) in info
     assert text.tr("Impossibile aggiornare il catalogo. Sono visibili gli ultimi modelli disponibili.") in info
+    assert "https://status.kiradesktop.com/" in info
     assert workspace.cloud_catalog_stale
     workspace.connection.request.side_effect = None
     workspace.connection.request.return_value["catalog_updated_at"] = STAMP + 900
     await workspace.discover("kira_cloud")
     assert workspace.cloud_catalog_updated_at == STAMP + 900
     assert not workspace.cloud_catalog_stale
+
+
+@pytest.mark.parametrize("failure", ["response", "timeout"])
+@pytest.mark.parametrize(("language", "retry", "url"), [
+    ("it", "/modello", "https://status.kiradesktop.com/"),
+    ("en", "/model", "https://status.kiradesktop.com/en/"),
+])
+async def test_first_picker_failure_explains_retry_and_keeps_other_providers(
+        workspace, monkeypatch, language, retry, url, failure):
+    text.use_language(language)
+    workspace.connection.enabled = lambda: {"codex", "kira_cloud"}
+
+    async def unavailable(method, params, **kwargs):
+        if params["backend"] == "codex":
+            return {"available": True, "models": [{"id": "other"}]}
+        if failure == "timeout":
+            raise TimeoutError("internal detail")
+        return {"available": False, "error_code": "PROVIDER_UNAVAILABLE", "error": "internal detail",
+                "account": {"connected": True}, "models": []}
+
+    workspace.connection.request.side_effect = unavailable
+    choose = AsyncMock(return_value=None)
+    monkeypatch.setattr(commands.panels, "choose", choose)
+    monkeypatch.setattr(commands, "_open_browser", lambda *_: pytest.fail("unexpected browser"))
+    await commands.model(SimpleNamespace(workspace=workspace))
+    assert [item.key for item in choose.await_args.args[1]] == ["codex\0other"]
+    info = choose.await_args.kwargs["info"]
+    assert text.tr("Impossibile caricare il catalogo di Kira Cloud.") in info
+    assert retry in info.splitlines()[1].rstrip(".").split() and info.endswith(url)
+    assert "internal detail" not in info and not workspace.cloud_catalog_updated_at
+    workspace.connection.request.side_effect = None
+    await commands.model(SimpleNamespace(workspace=workspace))
+    assert url not in choose.await_args.kwargs["info"]
+    assert not workspace.cloud_catalog_stale
+
+
+@pytest.mark.parametrize(("language", "command", "prompt", "new_text"), [
+    ("it", "/modello", "Scrivi due righe", ""),
+    ("en", "/model", "/plan Write two lines", ""),
+    ("it", "/modello", "/research Le strade romane", "Nuovo messaggio"),
+])
+async def test_retired_model_keeps_the_chat_and_restores_the_original_draft_after_selection(
+        workspace, monkeypatch, language, command, prompt, new_text):
+    text.use_language(language)
+    spoken = []
+    workspace.changed = lambda: None
+    workspace.say = lambda msg, level: spoken.append(msg)
+    workspace.project = {"id": "project"}
+    workspace.backend, workspace.model = "kira_cloud", "old-model"
+    workspace.session = {"id": "existing", "backend": workspace.backend, "model": workspace.model}
+    ui = SimpleNamespace(workspace=workspace, buffer=Buffer(), commit=lambda _: None, attachments=[{"id": "photo"}])
+    workspace.connection.request.side_effect = [
+        KiraError("MODEL_UNAVAILABLE", "internal detail"),
+        workspace.connection.request.return_value,
+        {"session": {**workspace.session, "model": "kira-auto"}},
+    ]
+    await TerminalUI.submit(ui, prompt)
+    assert command in spoken[0] and "internal detail" not in spoken[0]
+    assert workspace.model == "old-model" and not workspace.turns and ui.attachments
+    assert workspace.cloud_refusal == CloudRefusal("MODEL_UNAVAILABLE", prompt)
+
+    async def choose(title, items, *, info, selected):
+        assert text.tr("Il modello scelto non è nel catalogo di Kira Cloud. Scegline un altro per continuare.") in info
+        assert selected == "kira_cloud\0old-model"
+        return "choose", items[0]
+
+    monkeypatch.setattr(commands.panels, "choose", choose)
+    monkeypatch.setattr(commands, "header_for", lambda _: "")
+    ui.buffer.insert_text(new_text)
+    await commands.model(ui)
+    assert workspace.session["id"] == "existing" and workspace.model == "kira-auto"
+    assert ui.buffer.text == (new_text or prompt) and ui.attachments and workspace.cloud_refusal is None
+    assert [call.args[0] for call in workspace.connection.request.await_args_list] == [
+        "run.start", "backend.discover", "session.configure"]
+
+
+@pytest.mark.parametrize("stale", [False, True])
+async def test_only_a_current_catalog_labels_a_model_missing_and_neither_blocks_retry(workspace, monkeypatch, stale):
+    workspace.project = {"id": "project"}
+    workspace.backend, workspace.model = "kira_cloud", "other-model"
+    workspace.session = {"id": "existing", "backend": workspace.backend, "model": workspace.model}
+    workspace.changed = lambda: None
+    workspace.connection.request.side_effect = [
+        {**workspace.connection.request.return_value, "catalog_stale": stale},
+        {"run": {"id": "new", "state": "running", "session_id": "existing"}},
+        {"events": []},
+    ]
+    choose = AsyncMock(return_value=None)
+    monkeypatch.setattr(commands.panels, "choose", choose)
+    await commands.model(SimpleNamespace(workspace=workspace))
+    info = choose.await_args.kwargs["info"]
+    assert ("Impossibile aggiornare il catalogo" in info) == stale
+    assert ("Scegline" in info) != stale
+    assert await workspace.send("ciao")
+    assert workspace.active_turn.id == "new"
+
+
+@pytest.mark.parametrize("code", ["MODEL_UNAVAILABLE", "PROVIDER_UNAVAILABLE"])
+async def test_signed_out_catalog_does_not_restore_a_draft_from_a_late_refusal(workspace, code):
+    workspace.project = {"id": "p"}
+    workspace.backend, workspace.model = "kira_cloud", "old-model"
+    workspace.session = {"id": "s", "backend": workspace.backend, "model": workspace.model}
+    workspace.changed = lambda: None
+    workspace.say = lambda *_: None
+
+    async def sign_out(*_args):
+        workspace.clear_cloud()
+        raise KiraError(code, "not available")
+
+    workspace.connection.request.side_effect = sign_out
+    assert not await workspace.send("Message")
+    assert workspace.cloud_refusal is None
+
+
+@pytest.mark.parametrize(("language", "prompt", "typed", "url"), [
+    ("it", "Scrivi due righe", "", "https://status.kiradesktop.com/"),
+    ("en", "/plan Write two lines", "", "https://status.kiradesktop.com/en/"),
+    ("it", "/research Le strade romane", "Testo nuovo", "https://status.kiradesktop.com/"),
+])
+async def test_temporary_outage_preserves_draft_without_a_model_change(workspace, language, prompt, typed, url):
+    text.use_language(language)
+    workspace.project = {"id": "p"}
+    workspace.backend, workspace.model = "kira_cloud", "selected-model"
+    workspace.session = {"id": "s", "backend": workspace.backend, "model": workspace.model}
+    workspace.changed = lambda: None
+    spoken = []
+    workspace.say = lambda msg, level: spoken.append(msg)
+    ui = SimpleNamespace(workspace=workspace, buffer=Buffer(), attachments=[{"id": "photo"}])
+    ui.buffer.insert_text(typed)
+    workspace.connection.request.side_effect = KiraError("PROVIDER_UNAVAILABLE", "internal detail")
+    await TerminalUI.submit(ui, prompt)
+    assert spoken[0].endswith(url) and "internal detail" not in spoken[0] and "/model" not in spoken[0]
+    assert ui.buffer.text == (typed or prompt) and ui.attachments == [{"id": "photo"}]
+    assert workspace.cloud_refusal is None and not workspace.turns and workspace.model == "selected-model"
+    workspace.connection.request.assert_awaited_once()
+
+
+@pytest.mark.parametrize(("language", "code", "expected"), [
+    ("en", "MODEL_UNAVAILABLE", "--model."),
+    ("it", "MODEL_UNAVAILABLE", "--modello."),
+    ("en", "PROVIDER_UNAVAILABLE", "https://status.kiradesktop.com/en/"),
+    ("it", "PROVIDER_UNAVAILABLE", "https://status.kiradesktop.com/"),
+])
+async def test_script_preserves_the_cloud_refusal_code(workspace, tmp_path, monkeypatch, language, code, expected):
+    text.use_language(language)
+    monkeypatch.chdir(tmp_path)
+    conn = workspace.connection
+    conn.paths = SimpleNamespace(**{key: tmp_path / key for key in ("config", "data", "state", "runtime")})
+    conn.open, conn.close, conn.take_notices = AsyncMock(), AsyncMock(), lambda: []
+    monkeypatch.setattr(script, "Connection", lambda: conn)
+    conn.request.side_effect = [
+        {"projects": [{"id": "p", "root": str(tmp_path)}]},
+        {"sessions": []},
+        {"session": {"id": "s", "backend": "kira_cloud", "model": "old-model"}},
+        KiraError(code, "internal detail"),
+    ]
+    out = io.StringIO()
+    result = await script.run_script("Hi", as_json=True, allow=False, continue_last=False,
+                                     model="kira_cloud:old-model", out=out, err=io.StringIO())
+    payload = json.loads(out.getvalue())
+    assert result == script.EXIT_FAILED and payload["state"] == "not_started"
+    assert payload["error"]["code"] == code and payload["error"]["message"].endswith(expected)
+    assert "internal detail" not in out.getvalue()
 
 
 async def test_new_login_does_not_join_previous_pending_request(workspace):
@@ -177,11 +345,22 @@ async def test_account_timeout_preserves_scheduled_catalog_checks(workspace, mon
 
 
 @pytest.mark.parametrize("code", ["AUTH_REQUIRED", "PROVIDER_DISABLED"])
-async def test_auth_failure_drops_cached_models(workspace, code):
+@pytest.mark.parametrize("raised", [True, False])
+async def test_auth_failure_drops_cached_models(workspace, monkeypatch, code, raised):
     await workspace.discover("kira_cloud")
-    workspace.connection.request.side_effect = KiraError(code, "unavailable")
-    assert await workspace.discover("kira_cloud", force=True) == []
+    workspace.cloud_refusal = CloudRefusal("MODEL_UNAVAILABLE", "Previous account")
+    if raised:
+        workspace.connection.request.side_effect = KiraError(code, "unavailable")
+    else:
+        workspace.connection.request.return_value = {"available": False, "error_code": code}
+    choose = AsyncMock(return_value=None)
+    monkeypatch.setattr(commands.panels, "choose", choose)
+    await commands.model(SimpleNamespace(workspace=workspace))
+    assert choose.await_args.args[1] == []
+    info = choose.await_args.kwargs["info"]
+    assert "/provider" in info and "status.kiradesktop.com" not in info
     assert not workspace.kira_cloud and not workspace.cloud_catalog_updated_at
+    assert workspace.cloud_refusal is None
     assert "kira_cloud" not in workspace.models
 
 

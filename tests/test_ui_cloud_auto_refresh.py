@@ -134,3 +134,87 @@ def test_failed_catalog_refresh_keeps_last_success_only_for_transient_errors(clo
     else:
         assert workspace.cloudCatalogUpdatedAt
         assert workspace._catalogs["kira_cloud"] == {**catalog, "catalog_stale": True}
+
+
+def test_retired_choice_keeps_chat_and_draft_until_explicit_change(ui, qtbot):  # noqa: F811
+    workspace, window, calls = ui
+    set_account(workspace, quota())
+    workspace._adopt_session({**workspace._session, "model": "old-picture"})
+    workspace.transcript.append(kind="assistant", body="Earlier reply", runId="previous")
+    workspace.setDraftText("Messaggio da conservare")
+    workspace.changed.emit()
+    button = named(window, "chooseReplacementModel")
+    qtbot.waitUntil(button.isVisible)
+    assert "non è più disponibile" in named(window, "noProviderText").property("text")
+    assert not workspace.workbench.canSubmit and workspace.selectedModel == "old-picture"
+    calls.clear()
+    workspace.send(workspace.draftText)
+    assert not calls and not workspace._pending_intents
+    evaluate(button, "clicked()")
+    qtbot.waitUntil(lambda: evaluate(button, "modelPopover.opened && modelBox.popup.opened"))
+    evaluate(button, "modelBox.popup.close(); modelPopover.close()")
+    workspace.setModel("picture")
+    configure = next(call for call in calls if call[0] == "session.configure")
+    assert workspace.selectedModel == "old-picture"
+    configure[2]({"session": {**workspace._session, "model": "picture"}})
+    qtbot.waitUntil(lambda: not button.isVisible())
+    assert workspace.sessionId == "s" and workspace.selectedModel == "picture"
+    assert workspace.draftText == "Messaggio da conservare"
+    assert workspace.transcript.rows[-1]["body"] == "Earlier reply"
+    assert not any(c[0] in {"run.start", "session.create"} for c in calls)
+    workspace.send(workspace.draftText)
+    assert [c[0] for c in calls].count("run.start") == 1
+
+
+def test_cloud_missing_selection_ignores_filters_and_stale_catalog(cloud):
+    workspace, _, _ = cloud
+    workspace._backend, workspace._model = "kira_cloud", "chosen"
+    workspace._catalogs["kira_cloud"] = {"available": True, "models": [{"id": "chosen"}]}
+    workspace.setModelQuery("unmatched")
+    assert not workspace.cloudModelUnavailable
+    workspace._catalogs["kira_cloud"] = {"available": True, "models": [{"id": "another"}], "catalog_stale": True}
+    assert not workspace.cloudModelUnavailable
+    workspace._catalogs["kira_cloud"]["catalog_stale"] = False
+    assert workspace.cloudModelUnavailable
+    workspace._invalidate_cloud_catalog()
+    assert not workspace.cloudModelUnavailable
+
+
+def test_service_refusal_releases_request_identity_and_refreshes_in_place(ui):  # noqa: F811
+    workspace, _, calls = ui
+    set_account(workspace, quota())
+    workspace.setDraftText("Da rivedere")
+    workspace.send(workspace.draftText)
+    start = next(c for c in calls if c[0] == "run.start")
+    start[3]({"code": "MODEL_UNAVAILABLE"})
+    assert workspace.cloudModelUnavailable and not workspace._pending_intents
+    assert not workspace.busy and workspace.draftText == "Da rivedere"
+    refresh = next(c for c in calls if c[0] == "backend.discover" and c[1].get("force"))
+    refresh[2]({"available": True, "models": [{"id": "kira-auto"}]})
+    assert not workspace.cloudModelUnavailable and workspace.draftText == "Da rivedere"
+    assert sum(c[0] == "run.start" for c in calls) == 1
+
+
+def test_cloud_context_acknowledgement_keeps_rejected_and_newer_chips(ui):  # noqa: F811
+    workspace, _, calls = ui
+    set_account(workspace, quota())
+    workspace.ambient.setManualContext("Editor", "Documento", "Contesto originale")
+    workspace.mentions.addChip("web", "", "@web")
+    workspace.setDraftText("Da conservare")
+    workspace.send(workspace.draftText)
+    start = next(c for c in calls if c[0] == "run.start")
+    assert "Contesto originale" in start[1]["prompt"]
+    start[3]({"code": "MODEL_UNAVAILABLE"})
+    assert workspace.mentions.activeChipCount == 1
+    assert workspace.ambient.hasCapturedContext and workspace.draftText == "Da conservare"
+    refresh = next(c for c in calls if c[0] == "backend.discover" and c[1].get("force"))
+    refresh[2]({"available": True, "models": [{"id": "kira-auto"}]})
+    calls.clear()
+    workspace.send(workspace.draftText)
+    retry = next(c for c in calls if c[0] == "run.start")
+    assert retry[1]["prompt"] == start[1]["prompt"]
+    workspace.ambient.setManualContext("Editor", "Documento", "Contesto nuovo")
+    workspace.mentions.addChip("terminal", "", "@terminal")
+    retry[2]({"run": {"id": "ok", "session_id": "s", "state": "running"}})
+    assert [c["kind"] for c in workspace.mentions.activeChips] == ["terminal"]
+    assert workspace.ambient.hasCapturedContext and "Contesto nuovo" in workspace.ambient.contextPreview

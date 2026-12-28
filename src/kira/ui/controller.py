@@ -24,6 +24,7 @@ from PySide6.QtGui import QDesktopServices, QGuiApplication
 from kira import __version__
 from kira.client import ensure_service
 from kira.domain import updating
+from kira.domain.cloud_catalog import selection_missing
 from kira.domain.contracts import RUN_STATES, TERMINAL_STATES
 from kira.domain.paths import Paths
 from kira.domain.pricing import register_catalog_pricing
@@ -696,6 +697,7 @@ class Workspace(QObject):
         self._catalog_generation = 0
         self._cloud_refresh_queued = False
         self._cloud_catalog_generation = 0
+        self._cloud_rejected_model = ""
         self._cloud_account_email = ""
         self._cloud_last_force: float | None = None
         self._cloud_last_tick = time.time()
@@ -743,6 +745,7 @@ class Workspace(QObject):
         # Who waits for the answer to a start, by request identity (the picture editor).
         self._start_callbacks: dict[str, tuple[Callable[[Json], None], Callable[[Json], None]]] = {}
         self._pending_raw_prompt: str = ""
+        self._pending_context_actions: list[Callable[[], None]] = []
         self._creating_session = False
         self._configuring_session = False
         self._configuration_generation = 0
@@ -3952,6 +3955,19 @@ class Workspace(QObject):
     def cloudCatalogStale(self) -> bool:
         return (self._catalogs.get("kira_cloud") or {}).get("catalog_stale") is True
 
+    @qt_property(bool, notify=changed)
+    def cloudModelUnavailable(self) -> bool:
+        """Check the whole list, independent of the user's search or privacy filters."""
+        if (self._backend != "kira_cloud" or not self._model or not self.providerReady
+                or not self.kiraCloudAccount.connected or self.kiraCloudAccount.sessionExpired
+                or self._session.get("team_id") or self._session.get("archived")):
+            return False
+        if self._cloud_rejected_model == self._model:
+            return True
+        catalog = self._catalogs.get("kira_cloud") or {}
+        return bool(catalog.get("available") and selection_missing(
+            self._model, catalog.get("models") or [], stale=self.cloudCatalogStale))
+
     @qt_property(str, notify=changed)
     def cloudCatalogUpdatedAt(self) -> str:
         stamp = (self._catalogs.get("kira_cloud") or {}).get("catalog_updated_at")
@@ -3964,6 +3980,7 @@ class Workspace(QObject):
         # Late replies (including a queued manual refresh) belong to the
         # former account, never the newly connected one.
         self._cloud_catalog_generation += 1
+        self._cloud_rejected_model = ""
         self._catalog_pending.discard(("kira_cloud", ""))
         self._cloud_refresh_queued = False
         self._cloud_last_force = None
@@ -4054,6 +4071,8 @@ class Workspace(QObject):
                                                           "REQUEST_FAILED", "INVALID_RESPONSE", "INVALID_ARGUMENT"}):
                     catalog = {**cached, "catalog_stale": True}
             catalog = self._translated_catalog(backend, catalog)
+            if backend == "kira_cloud" and catalog.get("available") and not catalog.get("catalog_stale"):
+                self._cloud_rejected_model = ""
             if backend == "claude_code" and catalog.get("error_code") == "CLAUDE_CODE_MISSING":
                 # The optional extra is not part of the packages or the Windows installer.
                 catalog = {**catalog, "error": tr(
@@ -4135,6 +4154,9 @@ class Workspace(QObject):
         if self._session.get("archived"):
             self._problem(tr("Ripristina la chat archiviata prima di inviare."))
             return
+        if self.cloudModelUnavailable:
+            # Leave text, files, mentions and captured context in the composer.
+            return
         if self.draft_image_ids() and not self.imageInputsEnabled:
             self._problem(tr("Il modello selezionato non supporta immagini. Cambia modello o rimuovi le immagini prima di inviare."))
             return
@@ -4156,9 +4178,14 @@ class Workspace(QObject):
                 self._save_voice_then_send(wanted, prompt, mode)
                 return
         if self._session:
-            effective_prompt = self._ambient.consume_for_prompt(prompt) if self._ambient.hasCapturedContext else prompt
+            effective_prompt = prompt
+            accepted: list[Callable[[], None]] = []
+            if self._ambient.hasCapturedContext:
+                effective_prompt, clear_context = self._ambient.prepare_for_prompt(prompt)
+                accepted.append(clear_context)
             if self._mentions.has_mentions(effective_prompt):
-                effective_prompt, _mention_fx = self._mentions.consume_for_prompt(effective_prompt)
+                effective_prompt, clear_mentions = self._mentions.prepare_for_prompt(effective_prompt)
+                accepted.append(clear_mentions)
             params: Json = {"session_id": self._session["id"], "prompt": effective_prompt, "mode": mode}
             if self.draft_image_ids():
                 params["attachments"] = self.draft_image_ids()
@@ -4167,6 +4194,13 @@ class Workspace(QObject):
             submitted = self.workbench._intent("run.start", params)
             if submitted is None:
                 return
+            # A cloud model check can reject the turn before it starts. Keep
+            # attached context with the draft until the service acknowledges it.
+            if self._backend == "kira_cloud":
+                self._pending_context_actions = accepted
+            else:
+                for consume in accepted:
+                    consume()
             self._pending_raw_prompt = prompt
             self._pending_start = submitted
             self._send_start()
@@ -4305,6 +4339,9 @@ class Workspace(QObject):
             self._session_cache.pop(str(submitted["session_id"]), None)
             self._pending_start = None
             self._pending_raw_prompt = ""
+            actions, self._pending_context_actions = self._pending_context_actions, []
+            for consume in actions:
+                consume()
             self._voice.started()
             self.workbench._settle_intent(str(submitted["request_id"]))
             self._start_callbacks.pop(str(submitted["request_id"]), None)
@@ -4332,6 +4369,7 @@ class Workspace(QObject):
             if code != "DISCONNECTED":
                 self._pending_start = None
                 self._pending_raw_prompt = ""
+                self._pending_context_actions.clear()
                 # A definitive rejection started nothing; an uncertain reply keeps
                 # the saved identity so an identical resend cannot duplicate the run.
                 self.workbench._settle_intent(str(submitted["request_id"]), unknown=code in UNCERTAIN_ERRORS)
@@ -4339,6 +4377,12 @@ class Workspace(QObject):
             if waiting is not None:
                 # The editor says it in its own page, next to what was not sent; the chat is free again.
                 waiting[1](error)
+                self.changed.emit()
+                return
+            if (code == "MODEL_UNAVAILABLE" and self._backend == "kira_cloud"
+                    and self.sessionId == submitted.get("session_id")):
+                self._cloud_rejected_model = self._model
+                self.refreshModels("kira_cloud")
                 self.changed.emit()
                 return
             self._problem(service_error_text(error, tr("Avvio non riuscito")))
@@ -4640,6 +4684,8 @@ class Workspace(QObject):
                 if self._backend == "kira_cloud":
                     outcome = payload.get("outcome")
                     if isinstance(outcome, dict) and outcome.get("provider") == "kira_cloud" and not batch:
+                        if outcome.get("error_code") == "model_not_found":
+                            self.refreshModels("kira_cloud")
                         # The quota refused the request: its notice shows at once, then the account is read again.
                         self.kiraCloudAccount.noteRefusal(outcome)
                     self.kiraCloudAccount.refreshSoon()

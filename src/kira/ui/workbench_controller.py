@@ -425,7 +425,8 @@ class WorkbenchController(QObject):
             return not self.workspace.draft_image_ids()
         if self.workspace.selectedActiveRunId:
             return self.canSteer
-        return self.canStartConversation and self.modeAvailable
+        return (self.canStartConversation and self.modeAvailable
+                and not self.workspace.cloudModelUnavailable)
 
     @qt_property(str, notify=changed)
     def activityLabel(self) -> str:

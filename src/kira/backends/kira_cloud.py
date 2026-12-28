@@ -1011,13 +1011,6 @@ def _recover_leaked_tool_calls(text: str, offered: set[str]) -> tuple[str, list[
     return clean, calls
 
 
-_UNLISTED_MODEL: Json = {
-    "context_length": 128_000,
-    "max_output_tokens": DEFAULT_REQUEST_MAX_TOKENS,
-    "capabilities": {"tools": True, "vision": False, "reasoning": False, "temperature": True},
-}
-
-
 def _message_serialized_chars(msg: Json) -> int:
     content = msg.get("content", "")
     total = len(content) if isinstance(content, str) else len(json.dumps(content, ensure_ascii=False))
@@ -1290,19 +1283,58 @@ class KiraCloudBackend(OllamaBackend):
     def _probe_outcome(self, provider: str, model: str, detail: Json) -> str:
         return "passed" if "tools" in detail.get("capabilities", []) else "not_run"
 
+    async def prepare_model(self, model: str) -> Json:
+        """Resolve the selection before admitting a turn, using the complete catalog."""
+        return await self._show(model, refresh=self._catalog_expired())
+
+    def _catalog_expired(self) -> bool:
+        return (not self._catalog_loaded_at or self._catalog_stale
+                or time.monotonic() - self._catalog_loaded_at > CATALOG_TTL)
+
+    def _catalog_unavailable(self) -> str:
+        if self.account.language == "en":
+            return "Could not load the Kira Cloud catalog. Try again shortly."
+        return "Impossibile caricare il catalogo di Kira Cloud. Riprova tra poco."
+
+    def use_prepared_model(self, model: str, detail: Json) -> None:
+        """Reuse only this turn's verified capabilities on the separate run client."""
+        self._details[model] = detail
+
+    async def run(self, ctx: RunContext) -> Json:
+        try:
+            return await super().run(ctx)
+        except KiraError as exc:
+            # Background turns can bypass the interactive run.start check.
+            if exc.code not in {"MODEL_UNAVAILABLE", "PROVIDER_UNAVAILABLE", "AUTH_REQUIRED"}:
+                raise
+            return {"state": "failed", "error": str(exc),
+                    "outcome": {"provider": BACKEND, "error_code": exc.code.lower()}}
+
     async def _show(self, model: str, *, refresh: bool = False) -> Json:
         model = _model_name(model)
-        if refresh or model not in self._details:
-            with contextlib.suppress(Exception):
-                await self._load_catalog()
+        if refresh or (model not in self._details and self._catalog_expired()):
+            try:
+                async with asyncio.timeout(DISCOVERY_TIMEOUT):
+                    await self._load_catalog()
+            except KiraCloudAuthError as exc:
+                raise KiraError("AUTH_REQUIRED", str(exc)) from exc
+            except (httpx.HTTPError, TimeoutError, ValueError, StreamError) as exc:
+                self._catalog_stale = True
+                if model not in self._details:
+                    raise KiraError("PROVIDER_UNAVAILABLE", self._catalog_unavailable()) from exc
         if model not in self._details:
-            # Not listed (catalog unreachable or model retired): the service has the final word.
-            return _model_detail({**_UNLISTED_MODEL, "id": model, "name": model})
+            raise KiraError("MODEL_UNAVAILABLE",
+                            "This model is no longer available on Kira Cloud. Choose another model."
+                            if self.account.language == "en" else
+                            "Questo modello non è più disponibile su Kira Cloud. Scegli un altro modello.")
         return self._details[model]
 
     async def _load_catalog(self) -> None:
-        base, _token = self._require_service()
+        base, token = self._require_service()
         response = await self.client.get(f"{base}/models", headers=self.account.headers(), timeout=15.0)
+        if token != self.account.token:
+            # A late response from a previous login must never expire the new account.
+            raise KiraCloudAuthError("L'account Kira Cloud è cambiato. Aggiorna il catalogo.")
         if response.status_code == 401:
             self.account.expire()
             raise KiraCloudAuthError("Sessione Kira Cloud scaduta. Accedi di nuovo dal pannello Modelli.")
@@ -1311,12 +1343,13 @@ class KiraCloudBackend(OllamaBackend):
             raise StreamError("Kira Cloud model catalog exceeds size limit")
         payload = response.json()
         entries = payload.get("data") if isinstance(payload, dict) else None
-        if not isinstance(entries, list) or len(entries) > MAX_CLOUD_MODELS:
+        if not isinstance(entries, list) or not entries or len(entries) > MAX_CLOUD_MODELS:
             raise StreamError("Kira Cloud returned an invalid model catalog")
         loaded: dict[str, Json] = {}
         for row in entries:
-            if isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"].strip():
-                loaded[row["id"].strip()] = _model_detail(row)
+            if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"].strip():
+                raise StreamError("Kira Cloud returned an incomplete model catalog")
+            loaded[row["id"].strip()] = _model_detail(row)
         self._details = loaded
         self._order = list(loaded)
         # Only expose a validated UTC epoch, never the gateway's raw metadata.
@@ -1361,7 +1394,7 @@ class KiraCloudBackend(OllamaBackend):
             self._catalog_stale = True
             if not self._order:
                 return {**unavailable, "account": self.account.status(), "error_code": "PROVIDER_UNAVAILABLE",
-                        "error": "Kira Cloud non è raggiungibile in questo momento. Riprova tra poco."}
+                        "error": self._catalog_unavailable()}
         models: list[Json] = []
         result: Json = {"available": True, "models": models, "capabilities": KIRA_CLOUD_CAPABILITIES,
                         "account": self.account.status(), "catalog_updated_at": self._catalog_updated_at}

@@ -1270,6 +1270,25 @@ class Service:
                 raise KiraError("ARCHIVED", "Restore this chat before starting work")
             project = self.store.one("projects", session["project_id"])
             await self.prepare_provider(session["backend"], session["settings"])
+            cloud_detail = None
+            cloud_refusal = None
+            if session["backend"] == KIRA_CLOUD_BACKEND:
+                # Reject a withdrawn selection before persisting the prompt or
+                # acknowledging it to a client. A replay above must still work.
+                cloud = self._control_backends.get(KIRA_CLOUD_BACKEND)
+                if cloud is None:
+                    cloud = self._backend(KIRA_CLOUD_BACKEND)
+                    self._control_backends[KIRA_CLOUD_BACKEND] = cloud
+                if isinstance(cloud, KiraCloudBackend):
+                    try:
+                        cloud_detail = await cloud.prepare_model(session["model"])
+                        if self._control_backends.get(KIRA_CLOUD_BACKEND) is not cloud:
+                            raise KiraError("CONFLICT", "The Kira Cloud account changed while checking the model")
+                        await self.kira_cloud_accounts.prepare()
+                    except KiraError as exc:
+                        # Another client may have committed the same request while
+                        # the catalog was loading. Check its full identity first.
+                        cloud_refusal = exc
             if self.store.one("sessions", session["id"]) != session:
                 raise KiraError("CONFLICT", "The chat provider changed while preparing the request; send again")
             if ProjectChats(self.store).enrich(session)["archived"]:
@@ -1287,6 +1306,8 @@ class Service:
                         or self.image_edits.recorded(run["id"]) != image_edit):
                     raise KiraError("CONFLICT", "request_id was already used with different input")
                 return {"run": {**run, **self.store.run_metadata(run["id"])}}
+            if cloud_refusal is not None:
+                raise cloud_refusal
             queued = self.store.all("SELECT * FROM prompt_queue WHERE request_id=?", (request_id,))
             if queued and (queued[0]["status"] != "starting"
                     or self.image_inputs.linked("queue", queued[0]["id"]) != attachments
@@ -1320,7 +1341,8 @@ class Service:
                 self._publish(identifier, event)
             cancel = asyncio.Event()
             self.cancellations[identifier] = cancel
-            self.tasks[identifier] = asyncio.create_task(self._run(identifier, project, session, cancel))
+            self.tasks[identifier] = asyncio.create_task(
+                self._run(identifier, project, session, cancel, cloud_detail=cloud_detail))
             return {"run": {**self.store.one("runs", identifier), **self.store.run_metadata(identifier)}}
         if method in {"run.events", "run.subscribe"}:
             fields(params, {"run_id", "after_seq", "limit"} if method == "run.events" else {"run_id", "after_seq"})
@@ -2506,7 +2528,8 @@ class Service:
             await self.questions._restore_state(run_id)
 
     async def _run(self, run_id: str, project: Json, session: Json, cancel: asyncio.Event, *,
-                   context_options: Json | None = None, additional_context: str = "") -> None:
+                   context_options: Json | None = None, additional_context: str = "",
+                   cloud_detail: Json | None = None) -> None:
         if session["backend"] in {"deepseek_account", "deepseek_web", GOOGLE_CLOUD_BACKEND, OPENROUTER_BACKEND, KIRA_CLOUD_BACKEND,
                                   CLAUDE_API_BACKEND}:
             session = {**session, "settings": {**session["settings"], "tools": True}}
@@ -2687,6 +2710,8 @@ class Service:
                                                    if key != "chat_title"}}}
             if backend is None:
                 backend = self._backend(session["backend"])
+            if cloud_detail is not None and isinstance(backend, KiraCloudBackend):
+                backend.use_prepared_model(session["model"], cloud_detail)
             tool_mode = "review" if lane.get("lane") == "team_conversation" else selected_mode
             context_options = context_options or {}
             if editions.browser_available():  # Kira's browser and Computer: only in Kira Desktop

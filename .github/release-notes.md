@@ -1,14 +1,16 @@
-## Novità in Kira Desktop 0.51.1
+## Novità in Kira Desktop 0.51.2
 
-- **Kira Cloud.** Quando il piano è sospeso, Kira Desktop e Kira Terminal lo indicano e ti invitano a controllare il rinnovo nella Console. La quota e il credito non disponibili restano nascosti.
-- **Riattivazione.** Quando il piano torna attivo, premi **Aggiorna i dati** nel pannello Kira Cloud o riapri `/quota` nel terminale per vedere il saldo aggiornato.
+- **Chat con un modello non più disponibile.** Scegli un altro modello di Kira Cloud nella stessa chat. Kira conserva la conversazione e la bozza. In Kira Terminal usa `/modello` per scegliere il sostituto e ritrovare il testo.
+- **Catalogo nel terminale.** Se il primo caricamento fallisce, Kira indica come riprovare. Se hai già caricato il catalogo, restano visibili gli ultimi modelli disponibili e l’orario dell’aggiornamento.
+- **Stato del servizio.** Dal pannello Kira Cloud puoi controllare chat, immagini e voce anche senza accedere all’account.
 
 ---
 
-## What's New in Kira Desktop 0.51.1
+## What's New in Kira Desktop 0.51.2
 
-- **Kira Cloud.** When your plan is suspended, Kira Desktop and Kira Terminal tell you where to check your renewal in the Console. Unavailable quota and credit stay hidden.
-- **Reactivation.** Once your plan is active again, select **Refresh** in the Kira Cloud panel or reopen `/usage` in the terminal to see your updated balance.
+- **Chats with an unavailable model.** Choose another Kira Cloud model in the same chat. Kira keeps your conversation and draft. In Kira Terminal, use `/model` to choose a replacement and recover your text.
+- **Terminal catalog.** If the first load fails, Kira tells you how to retry. If you have loaded the catalog before, the last available models and the time of the last successful update stay visible.
+- **Service status.** Open the Kira Cloud panel to check chat, image generation and speech even when signed out.
 
 ---
 

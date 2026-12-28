@@ -93,12 +93,16 @@ Rectangle {
         anchors.margins: 16
         spacing: 12
 
-        RowLayout {
+        GridLayout {
+            id: heading
             Layout.fillWidth: true
-            spacing: 10
+            columns: root.width < 480 ? 1 : 2
+            columnSpacing: 10
+            rowSpacing: 4
 
             ColumnLayout {
                 Layout.fillWidth: true
+                Layout.rowSpan: heading.columns === 2 && kiraCloudAccount.connected ? 2 : 1
                 spacing: 3
 
                 ReadText {
@@ -115,9 +119,26 @@ Rectangle {
                     text: qsTr("I modelli AI inclusi nel tuo piano Kira, pronti all'uso con tutti gli strumenti di Kira Desktop. Nessuna chiave da configurare.")
                     color: appearance.colors.muted
                 }
+
+                ReadText {
+                    objectName: "kiraCloudCatalogUpdatedAt"
+                    Layout.fillWidth: true
+                    visible: kiraCloudAccount.connected && workspace.cloudCatalogUpdatedAt.length > 0
+                    text: qsTr("Ultimo aggiornamento del catalogo: %1").arg(workspace.cloudCatalogUpdatedAt)
+                    color: appearance.colors.muted
+                }
+
+                ReadText {
+                    objectName: "kiraCloudStaleCatalog"
+                    Layout.fillWidth: true
+                    visible: kiraCloudAccount.connected && workspace.cloudCatalogStale
+                    text: qsTr("Impossibile aggiornare il catalogo. Sono visibili gli ultimi modelli disponibili.")
+                    color: appearance.colors.warning
+                }
             }
 
             Rectangle {
+                Layout.alignment: heading.columns === 2 ? Qt.AlignRight : Qt.AlignLeft
                 visible: kiraCloudAccount.connected
                 readonly property bool fine: kiraCloudAccount.quotaActive ? !kiraCloudAccount.monthExhausted : kiraCloudAccount.totalAvailable > 0
                 radius: 8
@@ -138,6 +159,29 @@ Rectangle {
                     font.bold: true
                 }
             }
+
+            KButton {
+                objectName: "kiraCloudServiceStatusBtn"
+                Layout.alignment: heading.columns === 2 ? Qt.AlignRight : Qt.AlignLeft
+                enabled: !kiraCloudAccount.statusOpening
+                text: qsTr("Stato del servizio")
+                iconName: "external"
+                iconSize: 15
+                subtle: true
+                leftAligned: true
+                tint: kiraCloudAccount.connected && workspace.cloudCatalogStale ? appearance.colors.warning : appearance.colors.accent
+                Accessible.name: qsTr("Apri lo stato di Kira Cloud nel browser")
+                toolTipText: Accessible.name
+                onClicked: kiraCloudAccount.openStatus()
+            }
+        }
+
+        ReadText {
+            objectName: "kiraCloudServiceStatusError"
+            Layout.fillWidth: true
+            visible: kiraCloudAccount.statusLinkError.length > 0
+            text: kiraCloudAccount.statusLinkError
+            color: appearance.colors.warning
         }
 
         // ---------------------------------------------------------------- signed out
@@ -406,22 +450,6 @@ Rectangle {
                     text: kiraCloudAccount.paymentRequired ? kiraCloudAccount.chatFooterText : qsTr("Il tuo account è collegato ma non ha credito AI disponibile. Attiva o rinnova il piano dalla Console per usare i modelli Kira Cloud.")
                     color: appearance.colors.text
                 }
-            }
-
-            ReadText {
-                objectName: "kiraCloudCatalogUpdatedAt"
-                Layout.fillWidth: true
-                visible: workspace.cloudCatalogUpdatedAt.length > 0
-                text: qsTr("Ultimo aggiornamento del catalogo: %1").arg(workspace.cloudCatalogUpdatedAt)
-                color: appearance.colors.muted
-            }
-
-            ReadText {
-                objectName: "kiraCloudStaleCatalog"
-                Layout.fillWidth: true
-                visible: workspace.cloudCatalogStale
-                text: qsTr("Impossibile aggiornare il catalogo. Sono visibili gli ultimi modelli disponibili.")
-                color: appearance.colors.warning
             }
 
             Flow {

@@ -248,6 +248,8 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
             return fail("NO_MODEL", tr("Nessun modello scelto per questo progetto: aprilo con kira e scegli un "
                                        "modello con /modello, oppure usa --modello."), EXIT_USAGE)
         if not await workspace.send(prompt):
+            if workspace.cloud_refusal is not None:
+                return fail(workspace.cloud_refusal.code, workspace.cloud_refusal.message(script=True))
             return fail("NOT_STARTED", tr("Avvio non riuscito"))
         turn = workspace.active_turn or (workspace.turns[workspace.order[-1]] if workspace.order else None)
         workspace.start_pump()

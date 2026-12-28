@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from PySide6.QtCore import QObject, Signal, Slot
 
@@ -365,13 +365,9 @@ class MentionsController(QObject):
             return bool(inline)
         return False
 
-    def consume_for_prompt(self, prompt: str) -> tuple[str, Json]:
-        """Resolve all active @Mention chips and inline @mentions into the prompt and clear chips."""
-        if not self.has_mentions(prompt):
-            return prompt, {"web": False, "team": False, "soul_id": "", "mention_count": 0}
+    def prepare_for_prompt(self, prompt: str) -> tuple[str, Callable[[], None]]:
+        """Resolve the current chips and inline mentions, keeping later edits intact."""
         chips_snapshot = list(self._chips)
-        self._chips.clear()
-        self.chipsChanged.emit()
         enriched, side_effects = format_prompt_with_mentions(
             prompt,
             chips_snapshot,
@@ -382,4 +378,12 @@ class MentionsController(QObject):
         soul_id = str(side_effects.get("soul_id") or "")
         if soul_id:
             self._bind_soul(soul_id)
-        return enriched, side_effects
+
+        def accepted() -> None:
+            remaining = [chip for chip in self._chips if not any(chip is old for old in chips_snapshot)]
+            if len(remaining) != len(self._chips):
+                self._chips = remaining
+                self.chipsChanged.emit()
+                self.workspace.workbench.changed.emit()
+
+        return enriched, accepted

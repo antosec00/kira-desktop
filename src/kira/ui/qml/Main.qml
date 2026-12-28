@@ -2278,8 +2278,8 @@ ApplicationWindow {
                             Rectangle {
                                 id: noProviderNotice
                                 objectName: "noProviderNotice"
-                                // Nothing can be sent while the provider of this chat (or of a new one) is off.
-                                visible: workspace.providersKnown && !workspace.providerReady
+                                readonly property bool missingModel: workspace.cloudModelUnavailable && !workspace.busy
+                                visible: missingModel || (workspace.providersKnown && !workspace.providerReady)
                                 readonly property bool chatProviderOff: workspace.sessionId.length > 0 && (workspace.enabledBackends || []).length > 0
                                 Layout.fillWidth: true; Layout.leftMargin: 24; Layout.rightMargin: 24; Layout.bottomMargin: 6
                                 Layout.maximumWidth: appearance.fullWidth ? Infinity : window.readingColumnWidth
@@ -2296,15 +2296,30 @@ ApplicationWindow {
                                         id: noProviderText; objectName: "noProviderText"
                                         Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
                                         color: appearance.colors.text
-                                        text: noProviderNotice.chatProviderOff
+                                        text: noProviderNotice.missingModel
+                                            ? qsTr("Questo modello non è più disponibile su Kira Cloud. La chat e la bozza restano qui.")
+                                            : noProviderNotice.chatProviderOff
                                             ? qsTr("Il provider di questa chat (%1) è spento: accendilo per continuare, oppure apri una nuova chat con un provider acceso.").arg(kformat.providerLabel(workspace.backend))
                                             : qsTr("Nessun provider è acceso: Kira non può ancora rispondere. Scegli da dove far lavorare i modelli.")
                                     }
                                     KButton {
                                         objectName: "chooseProvidersButton"
+                                        visible: !noProviderNotice.missingModel
                                         text: qsTr("Scegli i provider"); primary: true
                                         Accessible.name: text
                                         onClicked: window.openProviderChoice()
+                                    }
+                                    KButton {
+                                        objectName: "chooseReplacementModel"
+                                        visible: noProviderNotice.missingModel
+                                        enabled: workspace.connected && !assistant.active
+                                        text: qsTr("Scegli un altro modello"); primary: true
+                                        Accessible.name: text
+                                        onClicked: {
+                                            modelPopover.open()
+                                            modelBox.forceActiveFocus()
+                                            if (modelBox.count > 0) modelBox.popup.open()
+                                        }
                                     }
                                 }
                             }
@@ -2357,7 +2372,7 @@ ApplicationWindow {
                                     }
                                     ImageAttachments { objectName: "draftImageAttachments"; images: workspace.draftImages; editable: true; editPhotos: true; Layout.fillWidth: true; Layout.preferredHeight: implicitHeight }
                                     Text {
-                                        visible: workspace.draftImages.length > 0 && !workspace.imageInputsEnabled; Layout.fillWidth: true
+                                        visible: workspace.draftImages.length > 0 && !workspace.imageInputsEnabled && !workspace.cloudModelUnavailable; Layout.fillWidth: true
                                         text: qsTr("Il modello selezionato non supporta immagini. Cambia modello o rimuovi le immagini prima di inviare.")
                                         color: appearance.colors.muted; font: appearance.uiFont; textFormat: Text.PlainText; wrapMode: Text.Wrap
                                     }

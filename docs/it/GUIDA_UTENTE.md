@@ -414,6 +414,15 @@ puoi vedere quando è riuscito l’ultimo aggiornamento. In Kira Terminal usa
 `/modello` per vedere l’orario locale. Se il selettore era già aperto,
 riaprilo per vedere il nuovo elenco.
 
+Se il modello di una chat non è più nel catalogo di Kira Cloud, premi
+**Scegli un altro modello**. La conversazione e la bozza rimangono nella
+stessa chat. Dopo la scelta, rileggi il messaggio e invialo quando vuoi.
+In Kira Terminal apri `/modello` per scegliere il sostituto e ritrovare
+il testo nel campo di scrittura.
+
+Se il catalogo non si carica, puoi controllare chat, immagini e voce
+con **Stato del servizio** nel pannello **Kira Cloud**.
+
 ![La pagina Modelli con i provider e le schede dei modelli](../images/models.png)
 
 Un modello elencato nel catalogo non prova che tu abbia diritto a usarlo: lo

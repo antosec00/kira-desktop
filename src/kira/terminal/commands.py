@@ -18,6 +18,7 @@ from rich.console import Group, RenderableType
 from rich.text import Text
 
 from kira.backends.kira_cloud import ECO_MODEL
+from kira.domain.cloud_catalog import selection_missing, status_url
 from kira.domain.contracts import KiraError
 from kira.domain.edition import window_available
 from kira.domain.mentions import parse_inline_slash_command
@@ -118,7 +119,7 @@ async def run(ui: TerminalUI, name: str, argument: str, raw: str) -> None:
             workspace.say(tr("Scrivi la richiesta dopo il comando, per esempio: {example}",
                              example=f"{name} …"), "warning")
             return
-        await workspace.send(argument, mode=name[1:])
+        await workspace.send(argument, mode=name[1:], draft=raw)
     elif name == "/research":
         if not argument:
             workspace.say(tr("Scrivi il tema dopo il comando, per esempio: {example}", example="/research …"),
@@ -126,7 +127,7 @@ async def run(ui: TerminalUI, name: str, argument: str, raw: str) -> None:
             return
         await workspace.send(tr("[Direttiva /research · Indagine strutturata e verifica delle fonti]\n"
                                 "Analizza in profondità il seguente tema, verifica i fatti e cita le fonti rilevanti:\n\n{topic}",
-                                topic=argument))
+                                topic=argument), draft=raw)
     elif name == "attach":
         await attach(ui, argument)
     elif name in {"sound", "animations", "mouse"}:
@@ -416,10 +417,19 @@ async def model(ui: TerminalUI) -> None:
                                      description=description, section=section, data=(backend, row),
                                      words=f"{row['id']} {section}"))
     notes = []
-    if "kira_cloud" in workspace.enabled and workspace.cloud_catalog_updated_at:
-        notes.append(_catalog_time(workspace.cloud_catalog_updated_at))
+    if "kira_cloud" in workspace.enabled:
+        cloud_rows = workspace.models.get("kira_cloud", [])
+        if workspace.cloud_catalog_updated_at:
+            notes.append(_catalog_time(workspace.cloud_catalog_updated_at))
         if workspace.cloud_catalog_stale:
-            notes.append(tr("Impossibile aggiornare il catalogo. Sono visibili gli ultimi modelli disponibili."))
+            notes.append(tr("Impossibile aggiornare il catalogo. Sono visibili gli ultimi modelli disponibili.")
+                         if cloud_rows else tr("Impossibile caricare il catalogo di Kira Cloud."))
+            notes.append(tr("Premi Esc e riprova con /modello."))
+            notes.append(tr("Stato di Kira Cloud · {url}", url=status_url(current_language())))
+        elif not cloud_rows and not workspace.kira_cloud.get("connected"):
+            notes.append(tr("Per usare Kira Cloud, apri /provider e controlla che sia attivo e collegato."))
+        elif workspace.backend == "kira_cloud" and selection_missing(workspace.model, cloud_rows, stale=False):
+            notes.append(tr("Il modello scelto non è nel catalogo di Kira Cloud. Scegline un altro per continuare."))
     info = "\n".join([*notes, *failures])
     choice = await panels.choose(tr("Modello"), items, info=info,
                                  selected=f"{workspace.backend}\0{workspace.model}")
@@ -437,6 +447,11 @@ async def model(ui: TerminalUI) -> None:
     message = await workspace.choose_model(backend, str(row["id"]), effort)
     if message:
         workspace.say(message)
+    refusal = workspace.cloud_refusal
+    if refusal is not None and refusal.code == "MODEL_UNAVAILABLE" and not workspace.busy:
+        workspace.cloud_refusal = None
+        if not ui.buffer.text:
+            ui.buffer.insert_text(refusal.draft)
     ui.commit(header_for(ui))
 
 

@@ -332,6 +332,14 @@ Convenzione: `metodo {parametri} → {risultato}`; `?` indica un campo opzionale
 
 ### Esecuzioni
 
+Per Kira Cloud, `run.start` verifica il modello prima di creare il turno.
+Se il catalogo aggiornato non contiene l’ID selezionato, restituisce
+`MODEL_UNAVAILABLE`. Se il servizio non riesce a leggere il catalogo e
+mancano dati precedenti per quel modello, restituisce `PROVIDER_UNAVAILABLE`.
+In entrambi i casi la richiesta non avvia un turno. Ripetere una richiesta
+già accettata con lo stesso identificativo e gli stessi dati restituisce
+l’esecuzione originale anche se il modello è stato rimosso.
+
 | Metodo | Parametri → risultato | Regole |
 | --- | --- | --- |
 | `run.start` | `{session_id, prompt, request_id, mode?, attachments?:[id], image_edit?, surface?}` → `{run}` | `mode` ∈ `execute\|plan\|review\|recap` (predefinito `execute`) e fa parte dell'identità durevole. `surface` ∈ `window\|terminal` (predefinito `window`) dice dove si legge il turno: Kira Terminal manda `terminal`, e in quel turno il modello non riceve il Canvas, riceve una riga che gli dice che è in un terminale e `kira.environment` riporta `interface: "terminal"`. Il prompt può essere vuoto solo con allegati. Rifiutato per chat archiviate, sessioni di Team, progetto già attivo o handoff di Team in preparazione. `image_edit` (vedi «Modifica delle immagini») vale solo in una chat di Kira Cloud. |

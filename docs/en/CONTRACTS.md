@@ -325,6 +325,14 @@ Convention: `method {parameters} → {result}`; `?` marks an optional field.
 
 ### Runs
 
+For Kira Cloud, `run.start` checks the model before creating a turn.
+If the current catalog does not contain the selected ID, it returns
+`MODEL_UNAVAILABLE`. If the service cannot read the catalog and has no
+cached details for that model, it returns `PROVIDER_UNAVAILABLE`.
+Neither error starts a turn. Replaying a previously accepted
+request with the same ID and input returns the original run even if the
+model has since been removed.
+
 | Method | Parameters → result | Rules |
 | --- | --- | --- |
 | `run.start` | `{session_id, prompt, request_id, mode?, attachments?:[id], image_edit?, surface?}` → `{run}` | `mode` ∈ `execute\|plan\|review\|recap` (default `execute`) and is part of the durable identity. `surface` ∈ `window\|terminal` (default `window`) says where the turn is read: Kira Terminal sends `terminal`, and in that turn the model gets no Canvas, gets a line telling it that it is in a terminal, and `kira.environment` reports `interface: "terminal"`. The prompt can be empty only with attachments. Rejected for archived chats, Team sessions, an already active project or a Team handoff being prepared. `image_edit` (see "Picture edits") applies only in a Kira Cloud chat. |

@@ -14,8 +14,10 @@ from PySide6.QtCore import QDateTime, QObject, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 
 from kira.backends.kira_cloud import BACKEND, ECO_MODEL, QUOTA_ERRORS
+from kira.domain.cloud_catalog import status_url
 from kira.domain.contracts import Json
-from kira.ui.i18n import locale
+from kira.ui.external_links import BrowserOpenResult
+from kira.ui.i18n import current_language, locale
 from kira.ui.metrics import money_text
 from kira.ui.presentation import refresh_ui, tr
 from kira.ui.qt_properties import qt_property
@@ -46,6 +48,8 @@ class KiraCloudAccountController(QObject):
         self._status: Json = {}
         self._busy = False
         self._error = ""
+        self._status_opening = False
+        self._status_open_failed = False
         self._generation = 0
         self._login_code = ""
         # The sign-in page, kept to be copied when the browser does not open.
@@ -427,8 +431,9 @@ class KiraCloudAccountController(QObject):
     # ------------------------------------------------------------------ actions
     @Slot()
     def clearMessages(self) -> None:
-        if self._error:
+        if self._error or self._status_open_failed:
             self._error = ""
+            self._status_open_failed = False
             self.changed.emit()
 
     @Slot()
@@ -517,6 +522,32 @@ class KiraCloudAccountController(QObject):
     def logout(self) -> None:
         self.cancelBrowserLogin()
         self._run("logout", refresh_models=True)
+
+    @qt_property(bool, notify=changed)
+    def statusOpening(self) -> bool:
+        return self._status_opening
+
+    @qt_property(str, notify=changed)
+    def statusLinkError(self) -> str:
+        if not self._status_open_failed:
+            return ""
+        return tr("Il browser non si è aperto. Controlla lo stato di Kira Cloud su {url}",
+                  url=status_url(current_language()))
+
+    @Slot()
+    def openStatus(self) -> None:
+        """Open the public status page only on request, even without a session."""
+        if self._status_opening:
+            return
+        self._status_opening = True
+        self.changed.emit()
+
+        def opened(result: BrowserOpenResult) -> None:
+            self._status_opening = False
+            self._status_open_failed = not result.opened
+            self.changed.emit()
+
+        self.workspace.browser.open(status_url(current_language()), opened)
 
     @Slot()
     def openConsole(self) -> None:
