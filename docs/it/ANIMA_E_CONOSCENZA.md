@@ -383,6 +383,16 @@ Le configurazioni sono salvate privatamente (`0600`) in
 degli header HTTP non vengono mai mostrati nell'interfaccia dopo il salvataggio
 (compaiono solo i nomi delle chiavi) e sono automaticamente registrati nel
 redattore dei segreti del servizio.
+Quando modifichi una connessione HTTP, gli header salvati si possono
+riutilizzare con lo stesso protocollo, host e porta. Per un server locale le
+variabili d'ambiente salvate si possono riutilizzare con lo stesso comando, gli
+stessi argomenti e la stessa cartella di lavoro. Inserisci nuovi valori quando
+cambi la destinazione o il trasporto.
+
+Lo scambio HTTP ha un unico tempo massimo per l'inizializzazione e la
+richiesta allo strumento. Per ogni risposta JSON o SSE, il limite è di 1 MiB
+sia per i dati trasferiti sia per quelli decodificati. Kira richiede risposte
+non compresse e accetta anche gzip e deflate.
 
 | Operazione MCP | Modalità richiesta | Permesso del progetto |
 | --- | --- | --- |

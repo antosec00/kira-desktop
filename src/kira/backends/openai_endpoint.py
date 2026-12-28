@@ -48,6 +48,7 @@ from kira.backends.chat_completions import (
     tool_definitions,
 )
 from kira.backends.direct_context import SUMMARY_INSTRUCTIONS, SUMMARY_SCHEMA
+from kira.backends.endpoint_urls import http_origin
 from kira.backends.local_context import ASSUMED_WINDOW, LocalContext, compact_percent, local_policy
 from kira.backends.local_progress import read_timeout
 from kira.backends.ollama import (
@@ -221,9 +222,9 @@ class EndpointAccount:
             with contextlib.suppress(OSError):
                 os.close(fd)
 
-    def _save(self) -> None:
-        payload: Json = {"version": 1, "base_url": self.base_url, "api_key": self.api_key,
-                         "context_window": self.context_window}
+    def _save(self, base_url: str, api_key: str, context_window: int) -> None:
+        payload: Json = {"version": 1, "base_url": base_url, "api_key": api_key,
+                         "context_window": context_window}
         encoded = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
         tmp_path = self.directory / f"account.json.tmp.{os.getpid()}"
         fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
@@ -236,11 +237,12 @@ class EndpointAccount:
             with contextlib.suppress(OSError):
                 os.close(fd)
         os.replace(tmp_path, self.path)
-        if self.api_key and self.protect_secrets:
-            self.protect_secrets((self.api_key,))
+        self.base_url, self.api_key, self.context_window = base_url, api_key, context_window
+        if self.protect_secrets:
+            self.protect_secrets((api_key,) if api_key else ())
 
-    def effective_api_key(self) -> str:
-        return self.api_key
+    def key_for_endpoint(self, base_url: str) -> str:
+        return self.api_key if http_origin(base_url) == http_origin(self.base_url) else ""
 
     def status(self) -> Json:
         # The key itself, or any part of it, never leaves this object.
@@ -248,21 +250,17 @@ class EndpointAccount:
                 "api_key_configured": bool(self.api_key), "context_window": self.context_window}
 
     def configure(self, base_url: Any = None, api_key: str = "", context_window: Any = None) -> Json:
-        """Save the address and window; an empty key keeps the saved one."""
+        """A blank key preserves the saved credential only on the same origin."""
         new_url = validate_base_url(base_url) if base_url is not None else self.base_url
         new_window = _context_window(context_window) if context_window is not None else self.context_window
         cleaned_key = api_key.strip()
         if cleaned_key and not _valid_key(cleaned_key):
             raise KiraError("INVALID_ARGUMENT", "The endpoint key contains invalid characters")
-        self.base_url, self.context_window = new_url, new_window
-        if cleaned_key:
-            self.api_key = cleaned_key
-        self._save()
+        self._save(new_url, cleaned_key or self.key_for_endpoint(new_url), new_window)
         return self.status()
 
     def clear_key(self) -> Json:
-        self.api_key = ""
-        self._save()
+        self._save(self.base_url, "", self.context_window)
         return self.status()
 
 
@@ -317,7 +315,8 @@ class EndpointAccounts:
 
     def backend(self) -> OpenAIEndpointBackend:
         auth = self.auth
-        return OpenAIEndpointBackend(auth.base_url, auth.effective_api_key, context_window=auth.context_window)
+        key = functools.partial(auth.key_for_endpoint, auth.base_url)
+        return OpenAIEndpointBackend(auth.base_url, key, context_window=auth.context_window)
 
     async def close(self) -> None:
         self._auth = None

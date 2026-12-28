@@ -461,7 +461,7 @@ Item {
                             objectName: "settingsEndpointApiKey"
                             echoMode: TextInput.Password
                             placeholderText: endpointAccount.apiKeyConfigured
-                                ? qsTr("Salvata; lascia vuoto per mantenerla")
+                                ? qsTr("Vuoto per mantenere la chiave sullo stesso server")
                                 : qsTr("Solo se il server la richiede, per esempio llama-server --api-key")
                             Layout.fillWidth: true
                             selectByMouse: true

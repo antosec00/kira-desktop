@@ -106,7 +106,7 @@ class EndpointAccountController(QObject):
 
     @Slot(str, str, int)
     def configure(self, base_url: str, api_key: str, context_window: int) -> None:
-        """Save the endpoint; an empty key keeps the saved one, a window of 0 is read from the server."""
+        """A blank key preserves a key for the same server. A zero window uses the server's value."""
         self._request({"action": "configure", "url": base_url.strip() or DEFAULT_BASE_URL,
                        "api_key": api_key, "context_window": max(0, int(context_window))}, saved=True)
 

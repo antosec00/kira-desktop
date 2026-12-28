@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import stat
@@ -495,8 +496,11 @@ class GoogleCloudAccount:
         mode = str(raw.get("auth_mode") or "adc").strip()
         self.auth_mode = mode if mode in {"adc", "api_key"} else "adc"
         self.project_id = str(raw.get("project_id") or "").strip()[:128]
-        loc = str(raw.get("location") or "global").strip()[:64]
-        self.location = loc or "global"
+        try:
+            self.location = _vertex_location(raw.get("location", "global"))
+        except KiraError:
+            # Keep the account editable, and require a region selection before it can send a request.
+            self.location = ""
         self.api_key = str(raw.get("api_key") or "").strip()[:512]
         self.active_account_id = str(raw.get("active_account_id") or "").strip()[:128]
         raw_accounts = raw.get("accounts", {})
@@ -800,6 +804,7 @@ class GoogleCloudAccount:
         custom_models: Any = None,
         strict_model: Any = None,
     ) -> Json:
+        new_location = _vertex_location(location) if location is not None else self.location
         if auth_mode is not None:
             if not isinstance(auth_mode, str) or auth_mode not in {"adc", "api_key"}:
                 raise KiraError("INVALID_ARGUMENT", "Google Cloud auth_mode must be 'adc' or 'api_key'")
@@ -813,10 +818,7 @@ class GoogleCloudAccount:
                 iso["project_id"] = cleaned_proj
             else:
                 self.project_id = cleaned_proj
-        if location is not None:
-            if not isinstance(location, str) or not location.strip() or len(location.strip()) > 64:
-                raise KiraError("INVALID_ARGUMENT", "Invalid Google Cloud location")
-            self.location = location.strip()
+        self.location = new_location
         if api_key is not None:
             if not isinstance(api_key, str) or len(api_key.strip()) > 512:
                 raise KiraError("INVALID_ARGUMENT", "Invalid Google Cloud API key")
@@ -1490,8 +1492,16 @@ def _is_anthropic_vertex_model(model: str) -> bool:
     return clean.startswith("claude-") or "publishers/anthropic/" in clean or clean.startswith("anthropic/")
 
 
+def _vertex_location(value: object) -> str:
+    """A Vertex location must fit in the DNS label '<location>-aiplatform'."""
+    location = value.strip().lower() if isinstance(value, str) else ""
+    if len(location) + len("-aiplatform") > 63 or not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", location):
+        raise KiraError("INVALID_ARGUMENT", "Invalid Google Cloud location. Enter global or a region such as europe-west1.")
+    return location
+
+
 def _vertex_base_url(location: str) -> str:
-    loc = (location or "global").strip()
+    loc = _vertex_location(location)
     if loc == "global":
         return "https://aiplatform.googleapis.com"
     return f"https://{loc}-aiplatform.googleapis.com"
@@ -2444,7 +2454,7 @@ class GoogleCloudBackend(OllamaBackend):
             active_acc_id = self.account.effective_account_id
         headers, query_params, secret, project, acc_label = await self._auth_context_for_account(active_acc_id)
         query_params["alt"] = "sse"
-        configured_location = (self.account.location or "global").strip()
+        configured_location = self.account.location
         location = "global" if _is_global_only_vertex_model(effective_model_id) else configured_location
 
         raw_source = body.get("messages", [])
@@ -3082,7 +3092,7 @@ class GoogleCloudBackend(OllamaBackend):
             raise GoogleCloudAuthError(
                 "I modelli Claude su Vertex AI richiedono un Project ID Google Cloud configurato."
             )
-        location = (self.account.location or "global").strip()
+        location = self.account.location
 
         source = body.get("messages", [])
         if ctx is not None and ctx.image_inputs.get(ctx.run_id):

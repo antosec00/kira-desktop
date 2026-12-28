@@ -725,8 +725,9 @@ del profilo, con permessi riservati al tuo utente, e non viene più mostrata né
 inclusa nello stato o nelle impostazioni esportate. L'indirizzo deve usare
 HTTPS, oppure HTTP semplice solo su questo computer (`127.0.0.1`, `::1` o
 `localhost`), senza credenziali, query o frammenti: l'istanza riceve la chiave e
-tutto il contesto della chat. Il proxy deve essere già avviato e raggiungibile
-dal servizio Kira.
+tutto il contesto della chat. Se cambi protocollo, host o porta, inserisci la
+chiave del nuovo server per attivare il proxy. Il proxy deve essere già avviato
+e raggiungibile dal servizio Kira.
 
 Kira legge il catalogo dal proxy e invia le richieste al suo endpoint
 messaggi. Strumenti, permessi e contesto restano gestiti da Kira; il supporto
@@ -1049,6 +1050,11 @@ In **Modelli → Google Cloud** puoi scegliere tra due modalità di autenticazio
      e sottoposta a redazione automatica nei log e nelle esportazioni.
 
 ### Modelli supportati e region (`global`)
+
+Nel campo **Regione Vertex AI (Location)** inserisci `global` o una regione
+Google Cloud come `europe-west1`. Kira usa questo nome per scegliere l'endpoint
+di Google. Se la regione salvata non è valida, scegli una regione e salvala
+prima di avviare una chat.
 
 Il catalogo integrato espone:
 
@@ -1512,8 +1518,10 @@ In **Impostazioni → Connessioni → Endpoint compatibile OpenAI**:
 - **Chiave (facoltativa)**: solo se il server la richiede (per esempio
   `llama-server --api-key`). È salvata nel profilo privato di Kira
   (`$XDG_CONFIG_HOME/kira/openai-compatible/account.json`, permessi `0600`),
-  oscurata nei log e mai mostrata: il pannello dice solo se c'è. Lasciando vuoto
-  il campo resta quella salvata; **Rimuovi chiave** la cancella.
+  oscurata nei log e mai mostrata: il pannello dice solo se c'è. Il campo vuoto
+  mantiene la chiave se protocollo, host e porta restano gli stessi. Se cambi
+  uno di questi valori, Kira rimuove la vecchia chiave. Inserisci quella del
+  nuovo server se la richiede. **Rimuovi chiave** cancella la chiave salvata.
 - **Finestra di contesto se il server non la dichiara**: vedi sotto.
 
 **Salva endpoint** applica le modifiche; poi aggiorna il catalogo in **Modelli →

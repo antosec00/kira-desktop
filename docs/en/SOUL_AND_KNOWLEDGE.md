@@ -376,6 +376,14 @@ Configurations are stored privately (`0600`) in
 `$HOME/.config/kira/mcp/servers.json`. Environment variable values and HTTP
 header values are never shown in the UI after saving (only key names are
 listed) and are automatically registered in the service's secret redactor.
+When editing an HTTP connection, saved headers can be reused for the same
+protocol, host and port. For a local server, saved environment variables can
+be reused for the same command, arguments and working directory. Enter new
+values when changing the destination or the transport.
+
+An HTTP exchange has one timeout covering initialization and the tool request.
+Each JSON or SSE response has a 1 MiB limit on both transferred and decoded
+data. Kira requests uncompressed responses and also accepts gzip and deflate.
 
 | MCP operation | Required mode | Project permission |
 | --- | --- | --- |

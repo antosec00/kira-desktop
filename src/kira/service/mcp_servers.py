@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 import contextlib
 import json
 import os
@@ -11,10 +12,12 @@ import secrets
 import signal
 import stat
 from typing import TYPE_CHECKING, Any
+import zlib
 
 import httpx
 
 from kira import __version__
+from kira.backends.endpoint_urls import http_origin
 from kira.domain.contracts import HOST_PERMISSIONS, WRITE_PERMISSIONS, Json, KiraError
 from kira.domain.mcp_servers import (
     MAX_MCP_OUTPUT_BYTES,
@@ -45,6 +48,7 @@ METHODS = frozenset({
     "mcp.servers.test",
 })
 MAX_STORE_BYTES = 512 * 1024
+MAX_MCP_HTTP_BYTES = 1024 * 1024
 MCP_PROTOCOL_VERSION = "2025-06-18"
 
 
@@ -57,6 +61,117 @@ def _clip_utf8(text: str, maximum: int) -> tuple[str, bool]:
     if len(raw) <= maximum:
         return text, False
     return raw[:maximum].decode("utf-8", "ignore"), True
+
+
+def _saved_connection_values(config: Json, supplied: Json, previous: Json | None) -> None:
+    """Only restore values that were saved for this HTTP origin or command invocation."""
+    is_http = config["transport"] == "http"
+    field = "headers" if is_http else "env"
+    saved: dict[str, str] = {}
+    if previous and previous["transport"] == config["transport"]:
+        if is_http:
+            same = http_origin(previous["url"]) == http_origin(config["url"])
+        else:
+            same = all(config[key] == previous[key] for key in ("command", "args", "cwd"))
+        if same:
+            saved = previous[field]
+    if field not in supplied:
+        config[field] = dict(saved)
+        return
+    kept = {key.lower(): value for key, value in saved.items()} if is_http else saved
+    values = {}
+    for key, value in config[field].items():
+        name = key.lower() if is_http else key
+        if value != "[KEEP]":
+            values[key] = value
+        elif name in kept:
+            values[key] = kept[name]
+    config[field] = values
+
+
+def _restore_discovery(config: Json, previous: Json | None) -> None:
+    connection = ("transport", "command", "args", "cwd", "env", "url", "headers")
+    if not previous or any(config[key] != previous[key] for key in connection):
+        previous = {}
+    config.update(tools=list(previous.get("tools", [])), status=previous.get("status", "untested"),
+                  last_error=previous.get("last_error", ""), last_tested_at=previous.get("last_tested_at", ""))
+
+
+async def _http_chunks(response: httpx.Response) -> AsyncIterator[bytes]:
+    """Bound both wire bytes and expanded bytes before passing any to the JSON or SSE reader."""
+    encoding = response.headers.get("content-encoding", "identity").strip().lower()
+    if encoding not in {"", "identity", "gzip", "deflate"}:
+        raise KiraError("MCP_PROTOCOL_ERROR", "Unsupported MCP HTTP content encoding")
+    # An in-memory transport may supply a response HTTPX has already decoded.
+    buffered = response.is_stream_consumed
+    decoder = None
+    if not buffered and encoding in {"gzip", "deflate"}:
+        decoder = zlib.decompressobj(16 + zlib.MAX_WBITS if encoding == "gzip" else zlib.MAX_WBITS)
+    total = wire = 0
+    chunks = response.aiter_bytes() if buffered else response.aiter_raw()
+    async for chunk in chunks:
+        wire += len(chunk)
+        if wire > MAX_MCP_HTTP_BYTES:
+            raise KiraError("OUTPUT_LIMIT", "MCP HTTP response exceeded 1 MiB")
+        if decoder is not None:
+            try:
+                chunk = decoder.decompress(chunk, MAX_MCP_HTTP_BYTES - total + 1)
+            except zlib.error as exc:
+                raise KiraError("MCP_PROTOCOL_ERROR", "Invalid compressed MCP HTTP response") from exc
+        total += len(chunk)
+        if total > MAX_MCP_HTTP_BYTES:
+            raise KiraError("OUTPUT_LIMIT", "MCP HTTP response exceeded 1 MiB")
+        if chunk:
+            yield chunk
+    if decoder is not None and (not decoder.eof or decoder.unused_data):
+        raise KiraError("MCP_PROTOCOL_ERROR", "Invalid compressed MCP HTTP response")
+
+
+async def _sse_data(chunks: AsyncIterator[bytes]) -> AsyncIterator[bytes]:
+    """Yield each SSE data field group as soon as its event is complete."""
+    line = bytearray()
+    data: list[bytes] = []
+    previous_cr = False
+    async for chunk in chunks:
+        if previous_cr:
+            chunk = chunk.removeprefix(b"\n")
+        previous_cr = chunk.endswith(b"\r")
+        for part in chunk.splitlines(keepends=True):
+            line.extend(part)
+            if part.endswith((b"\r", b"\n")):
+                field = line.rstrip(b"\r\n")
+                line.clear()
+                if field.startswith(b"data:"):
+                    data.append(bytes(field[5:]).removeprefix(b" "))
+                elif not field and data:
+                    yield b"\n".join(data)
+                    data.clear()
+    if line.startswith(b"data:"):
+        data.append(bytes(line[5:]))
+    if data:
+        yield b"\n".join(data)
+
+
+def _http_result(raw: bytes | bytearray, expected_id: int, *, event: bool = False) -> Json | None:
+    try:
+        msg = json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        if event:
+            return None
+        raise KiraError("MCP_PROTOCOL_ERROR", "MCP HTTP server returned invalid JSON") from exc
+    if (not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0"
+            or type(msg.get("id")) is not int or msg["id"] != expected_id):
+        if event:
+            return None
+        raise KiraError("MCP_PROTOCOL_ERROR", "MCP HTTP response does not match the request")
+    if "error" in msg:
+        err = msg["error"]
+        err_msg = err.get("message") if isinstance(err, dict) else str(err)
+        raise KiraError("MCP_RPC_ERROR", f"MCP error: {err_msg or 'unknown error'}")
+    result = msg.get("result")
+    if not isinstance(result, dict):
+        raise KiraError("MCP_PROTOCOL_ERROR", "MCP HTTP result must be an object")
+    return result
 
 
 class McpServers:
@@ -216,34 +331,16 @@ class McpServers:
             existing = self._servers.get(existing_id) if existing_id else None
             if existing is None and len(self._servers) >= MAX_SERVERS:
                 raise KiraError("LIMIT_REACHED", f"At most {MAX_SERVERS} MCP servers can be configured")
-            preserve = bool(params.get("preserve_secrets", True))
-            existing_env = dict(existing.get("env", {})) if (existing and preserve) else {}
-            existing_headers = dict(existing.get("headers", {})) if (existing and preserve) else {}
-            if existing and preserve:
-                if "env" not in raw_cfg:
-                    raw_cfg["env"] = existing_env
-                if "headers" not in raw_cfg:
-                    raw_cfg["headers"] = existing_headers
-            validated = validate_server_config(
-                raw_cfg, existing_env=existing_env, existing_headers=existing_headers
-            )
+            preserve = params.get("preserve_secrets", True)
+            if not isinstance(preserve, bool):
+                raise KiraError("INVALID_ARGUMENT", "preserve_secrets must be a boolean")
+            if existing and existing["transport"] == raw_cfg.get("transport") == "stdio":
+                raw_cfg.setdefault("cwd", existing["cwd"])
+            validated = validate_server_config(raw_cfg)
+            _saved_connection_values(validated, raw_cfg, existing if preserve else None)
             server_id = validated["id"]
             previous = self._servers.get(server_id) or existing
-            if previous is not None and (
-                previous.get("transport") == validated["transport"]
-                and previous.get("command") == validated["command"]
-                and previous.get("args") == validated["args"]
-                and previous.get("url") == validated["url"]
-            ):
-                validated["tools"] = list(previous.get("tools", []))
-                validated["status"] = previous.get("status", "untested")
-                validated["last_error"] = previous.get("last_error", "")
-                validated["last_tested_at"] = previous.get("last_tested_at", "")
-            else:
-                validated["tools"] = []
-                validated["status"] = "untested"
-                validated["last_error"] = ""
-                validated["last_tested_at"] = ""
+            _restore_discovery(validated, previous)
             async with self._lock:
                 if existing_id and existing_id != server_id:
                     self._servers.pop(existing_id, None)
@@ -260,11 +357,7 @@ class McpServers:
                     sid = cfg["id"]
                     if sid not in self._servers and len(self._servers) >= MAX_SERVERS:
                         raise KiraError("LIMIT_REACHED", f"At most {MAX_SERVERS} MCP servers can be configured")
-                    prev = self._servers.get(sid)
-                    cfg["tools"] = list(prev.get("tools", [])) if prev else []
-                    cfg["status"] = prev.get("status", "untested") if prev else "untested"
-                    cfg["last_error"] = prev.get("last_error", "") if prev else ""
-                    cfg["last_tested_at"] = prev.get("last_tested_at", "") if prev else ""
+                    _restore_discovery(cfg, self._servers.get(sid))
                     self._servers[sid] = cfg
                 self._save()
             return {"imported": len(imported_configs), "servers": self.list_public()}
@@ -319,16 +412,14 @@ class McpServers:
                 ok = False
             async with self._lock:
                 current = self._servers.get(sid)
-                if current is not None:
-                    current["tools"] = tools
-                    current["status"] = status
-                    current["last_error"] = error_msg
-                    current["last_tested_at"] = now()
-                    self._save()
-                    public = self._public_server(current)
-                else:
-                    public = self._public_server({**snapshot, "tools": tools, "status": status,
-                                                 "last_error": error_msg, "last_tested_at": now()})
+                if current is not server:
+                    raise KiraError("MCP_SERVER_CHANGED", "MCP server settings changed during discovery. Verify the current server.")
+                current["tools"] = tools
+                current["status"] = status
+                current["last_error"] = error_msg
+                current["last_tested_at"] = now()
+                self._save()
+                public = self._public_server(current)
             return {
                 "ok": ok,
                 "server": public,
@@ -525,72 +616,46 @@ class McpServers:
         url = str(server.get("url") or "").strip()
         if not url:
             raise KiraError("INVALID_ARGUMENT", "MCP HTTP server has no URL configured")
-        base_headers = {
+        base_headers = httpx.Headers({
             "Accept": "application/json, text/event-stream",
             "Content-Type": "application/json",
-        }
+        })
         for k, v in server.get("headers", {}).items():
             if isinstance(k, str) and isinstance(v, str):
                 base_headers[k] = v
+        base_headers["Accept-Encoding"] = "identity"
 
         session_id = ""
 
         async def post_rpc(client: httpx.AsyncClient, payload: Json, expected_id: int | None) -> Json:
             nonlocal session_id
-            req_headers = dict(base_headers)
+            req_headers = base_headers.copy()
             if session_id:
                 req_headers["Mcp-Session-Id"] = session_id
-            response = await client.post(url, content=encode(payload).encode("utf-8"), headers=req_headers)
-            if response.status_code >= 400:
-                raise KiraError("MCP_HTTP_ERROR", f"MCP HTTP {response.status_code} from {server['name']}")
-            new_sid = response.headers.get("Mcp-Session-Id") or response.headers.get("mcp-session-id")
-            if new_sid and isinstance(new_sid, str) and len(new_sid) <= 256:
-                session_id = new_sid
-            if expected_id is None:
-                return {}
-            ctype = (response.headers.get("Content-Type") or "").casefold()
-            body = response.content
-            if len(body) > 1024 * 1024:
-                raise KiraError("OUTPUT_LIMIT", "MCP HTTP response exceeded 1 MiB")
-            text = body.decode("utf-8", "replace")
-            if "text/event-stream" in ctype:
-                for line in text.splitlines():
-                    stripped = line.strip()
-                    if not stripped.startswith("data:"):
-                        continue
-                    data_str = stripped[5:].strip()
-                    if not data_str:
-                        continue
-                    try:
-                        msg = json.loads(data_str)
-                    except ValueError:
-                        continue
-                    if isinstance(msg, dict) and msg.get("id") == expected_id:
-                        if "error" in msg:
-                            err = msg["error"]
-                            err_msg = err.get("message") if isinstance(err, dict) else str(err)
-                            raise KiraError("MCP_RPC_ERROR", f"MCP error: {err_msg or 'unknown error'}")
-                        res = msg.get("result")
-                        if isinstance(res, dict):
-                            return res
-                raise KiraError("MCP_PROTOCOL_ERROR", "No matching JSON-RPC event in MCP SSE stream")
-            try:
-                msg = json.loads(text)
-            except ValueError as exc:
-                raise KiraError("MCP_PROTOCOL_ERROR", "MCP HTTP server returned invalid JSON") from exc
-            if not isinstance(msg, dict):
-                raise KiraError("MCP_PROTOCOL_ERROR", "MCP HTTP response must be a JSON object")
-            if "error" in msg:
-                err = msg["error"]
-                err_msg = err.get("message") if isinstance(err, dict) else str(err)
-                raise KiraError("MCP_RPC_ERROR", f"MCP error: {err_msg or 'unknown error'}")
-            result = msg.get("result")
-            if not isinstance(result, dict):
-                raise KiraError("MCP_PROTOCOL_ERROR", "MCP HTTP result must be an object")
-            return result
+            async with client.stream("POST", url, content=encode(payload).encode("utf-8"), headers=req_headers) as response:
+                if not response.is_success:
+                    raise KiraError("MCP_HTTP_ERROR", f"MCP HTTP {response.status_code} from {server['name']}")
+                new_sid = response.headers.get("Mcp-Session-Id")
+                if new_sid and len(new_sid) <= 256:
+                    session_id = new_sid
+                if expected_id is None:
+                    return {}
+                chunks = _http_chunks(response)
+                if response.headers.get("Content-Type", "").partition(";")[0].strip().lower() == "text/event-stream":
+                    async for raw in _sse_data(chunks):
+                        result = _http_result(raw, expected_id, event=True)
+                        if result is not None:
+                            return result
+                    raise KiraError("MCP_PROTOCOL_ERROR", "No matching JSON-RPC event in MCP SSE stream")
+                body = bytearray()
+                async for chunk in chunks:
+                    body.extend(chunk)
+                result = _http_result(body, expected_id)
+                assert result is not None
+                return result
 
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(timeout), follow_redirects=False) as client:
+            async with asyncio.timeout(timeout), httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
                 await post_rpc(client, {
                     "jsonrpc": "2.0",
                     "id": 1,
@@ -612,7 +677,7 @@ class McpServers:
                     {"jsonrpc": "2.0", "id": 2, "method": method, "params": params},
                     expected_id=2,
                 )
-        except httpx.TimeoutException as exc:
+        except (TimeoutError, httpx.TimeoutException) as exc:
             raise KiraError("TIMEOUT", f"MCP HTTP server '{server['name']}' timed out") from exc
         except httpx.HTTPError as exc:
             raise KiraError("MCP_HTTP_ERROR", f"MCP HTTP transport failed: {exc}") from exc

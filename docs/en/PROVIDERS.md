@@ -693,8 +693,9 @@ profile, with permissions restricted to your user, and is no longer shown nor
 included in the status or in exported settings. The address must use HTTPS, or
 plain HTTP only on this computer (`127.0.0.1`, `::1` or `localhost`), with no
 credentials, query or fragments: the instance receives the key and the whole
-chat context. The proxy must already be running and reachable from the Kira
-service.
+chat context. If you change the protocol, host or port, enter the key for the
+new server to enable the proxy. The proxy must already be running and reachable
+from the Kira service.
 
 Kira reads the catalog from the proxy and sends requests to its messages
 endpoint. Tools, permissions and context remain managed by Kira; image support
@@ -1002,6 +1003,10 @@ In **Models → Google Cloud** you can choose between two authentication modes:
      automatically redacted from logs and exports.
 
 ### Supported models and region (`global`)
+
+In **Vertex AI region (Location)**, enter `global` or a Google Cloud region
+such as `europe-west1`. Kira uses this name to select Google's endpoint. If a
+saved region is invalid, choose a region and save it before starting a chat.
 
 The built-in catalog exposes:
 
@@ -1448,7 +1453,9 @@ In **Settings → Connections → OpenAI-compatible endpoint**:
   `llama-server --api-key`). It is saved in Kira's private profile
   (`$XDG_CONFIG_HOME/kira/openai-compatible/account.json`, mode `0600`),
   redacted from the logs and never shown: the panel only says whether one is
-  saved. Leaving the field empty keeps the saved key; **Remove key** deletes it.
+  saved. A blank field keeps the key when the protocol, host and port stay the
+  same. Changing any of them clears the old key. Enter the new server's key if
+  it requires one. **Remove key** deletes the saved key.
 - **Context window when the server does not report one**: see below.
 
 **Save endpoint** applies the changes; then refresh the catalog in **Models →

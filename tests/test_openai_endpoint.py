@@ -180,6 +180,33 @@ def test_the_key_is_saved_privately_and_never_reported(tmp_path):
         account.configure(context_window=100)
 
 
+@pytest.mark.parametrize(("old_host", "new_url"), [
+    ("model-a.example", "https://model-b.example/v1"),
+    ("model-a.example", "https://model-a.example:8443/v1"),
+    ("localhost", "http://localhost:443/v1"),
+])
+async def test_endpoint_keys_remain_scoped_to_the_configured_origin(tmp_path, old_host, new_url):
+    service = Service(Paths(*(tmp_path / name for name in ("config", "data", "state", "runtime"))))
+    accounts = service.endpoint_accounts
+    accounts.auth.configure(base_url=f"https://{old_host}:443/v1", api_key=KEY)
+    original = accounts.backend()
+    try:
+        accounts.auth.configure(base_url=f"https://{old_host.upper()}/alternate")
+        assert original._headers()["Authorization"] == f"Bearer {KEY}"
+        assert accounts.auth.configure(base_url=new_url)["api_key_configured"] is False
+        assert EndpointAccount(accounts.auth.directory).api_key == ""
+        replacement_key = "synthetic-second-key"
+        accounts.auth.configure(api_key=replacement_key)
+        assert "Authorization" not in original._headers()
+        current = accounts.backend()
+        try:
+            assert current._headers()["Authorization"] == f"Bearer {replacement_key}"
+        finally:
+            await current.close()
+    finally:
+        await original.close()
+
+
 # Catalog -------------------------------------------------------------------------------
 
 

@@ -19,11 +19,12 @@ from kira.backends.google_cloud import (
     GoogleCloudAccount,
     GoogleCloudBackend,
     _thinking_config_for_gemini,
+    _vertex_base_url,
     _vertex_claude_mode,
     _vertex_claude_row,
     _vertex_claude_thinking,
 )
-from kira.domain.contracts import RunContext
+from kira.domain.contracts import KiraError, RunContext
 from kira.domain.paths import Paths
 from kira.domain.pricing import calculate_cost_telemetry
 from kira.domain.providers import IN_PROCESS_BACKENDS, TEAM_BACKENDS, WEB_BACKENDS
@@ -50,6 +51,35 @@ def test_google_cloud_provider_registered_in_domain_sets() -> None:
     assert telemetry["measured"] is True
     assert telemetry["billing_mode"] == "api"
     assert telemetry["total_cost_usd"] > 0
+
+
+@pytest.mark.parametrize("region", ["europe/west1", "us.central1", "us:central1", "us?central1", "two regions"])
+def test_vertex_base_requires_a_region_name(region: str) -> None:
+    with pytest.raises(KiraError, match="location"):
+        _vertex_base_url(region)
+
+
+async def test_invalid_saved_vertex_region_can_be_reselected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLOUDSDK_CONFIG", str(tmp_path / "gcloud"))
+    monkeypatch.setenv("GOOGLE_APPLICATION_CREDENTIALS", str(tmp_path / "gcloud" / "adc.json"))
+    directory = tmp_path / "google-cloud"
+    directory.mkdir(mode=0o700)
+    store = directory / "account.json"
+    store.write_text(json.dumps({"location": "two regions"}), encoding="utf-8")
+    store.chmod(0o600)
+    account = GoogleCloudAccount(directory)
+    try:
+        assert account.status()["location"] == ""
+        with pytest.raises(KiraError, match="location"):
+            GoogleCloudBackend(account)
+        with pytest.raises(KiraError, match="location"):
+            account.configure(auth_mode="api_key", location="region: name")
+        assert account.auth_mode == "adc"
+        assert account.configure(location="EUROPE-NORTH1")["location"] == "europe-north1"
+        assert _vertex_base_url(account.location) == "https://europe-north1-aiplatform.googleapis.com"
+        assert _vertex_base_url("global") == "https://aiplatform.googleapis.com"
+    finally:
+        await account.close()
 
 
 async def test_google_cloud_account_api_key_configuration_permissions_and_redaction(tmp_path: Path) -> None:

@@ -5,7 +5,11 @@ import errno
 import json
 import os
 
-from kira.backends.deepseek_account import DeepSeekAccount
+import httpx
+import pytest
+
+from kira.backends.deepseek_account import DeepSeekAccount, DeepSeekAccountBackend, DeepSeekAuthError
+from kira.domain.contracts import KiraError
 
 
 class Writer:
@@ -24,6 +28,40 @@ class Writer:
 
     async def wait_closed(self):
         pass
+
+
+async def test_proxy_keys_follow_the_origin_and_account_mode(tmp_path):
+    account = DeepSeekAccount(tmp_path / "deepseek-account")
+    account.configure_proxy("https://proxy.example:443/api", "synthetic-first-key", True)
+    original = DeepSeekAccountBackend(account)
+    await original.client.aclose()
+    requests = []
+
+    def catalog(request):
+        requests.append(request)
+        return httpx.Response(200, json={"data": []})
+
+    original.client = httpx.AsyncClient(base_url=original.endpoint, transport=httpx.MockTransport(catalog))
+    try:
+        account.configure_proxy("https://PROXY.example/other", "", True)
+        await original._load_catalog()
+        assert requests[0].headers["Authorization"] == "Bearer synthetic-first-key"
+        with pytest.raises(KiraError, match="API key"):
+            account.configure_proxy("https://proxy.example:8043", "", True)
+        assert account.proxy_url == "https://PROXY.example/other"
+        account.configure_proxy("https://proxy.example:8043", "synthetic-second-key", True)
+        with pytest.raises(DeepSeekAuthError, match="connection changed"):
+            await original._load_catalog()
+        account.configure_proxy("https://proxy.example:8043", "", False)
+        with pytest.raises(DeepSeekAuthError, match="connection changed"):
+            await original._load_catalog()
+        assert len(requests) == 1
+        assert account.proxy_api_key == "synthetic-second-key"
+        account.configure_proxy("http://localhost:4000", "", False)
+        assert account.proxy_api_key == ""
+    finally:
+        await original.close()
+        await account.close()
 
 
 async def test_oversized_callback_request_gets_a_bad_request_reply(tmp_path):

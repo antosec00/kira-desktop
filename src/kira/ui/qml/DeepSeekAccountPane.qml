@@ -52,7 +52,7 @@ Rectangle {
                 id: proxyKey
                 objectName: "deepseekProxyKey"
                 echoMode: TextInput.Password
-                placeholderText: deepseekAccount.proxyConfigured ? qsTr("Configurata; lascia vuoto per mantenerla") : qsTr("Inserisci la chiave API")
+                placeholderText: deepseekAccount.proxyConfigured ? qsTr("Vuoto per mantenere la chiave sullo stesso server") : qsTr("Inserisci la chiave API")
                 selectByMouse: true
                 Layout.fillWidth: true
             }

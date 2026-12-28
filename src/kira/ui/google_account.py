@@ -158,7 +158,7 @@ class GoogleAccountController(QObject):
         self._project_id = str(result.get("project_id") or "")
         self._configured_project_id = str(result.get("configured_project_id") or "")
         self._detected_project_id = str(result.get("detected_project_id") or "")
-        self._location = str(result.get("location") or "global")
+        self._location = str(result.get("location", "global"))
         self._api_key_configured = result.get("api_key_configured") is True
         self._adc_available = result.get("adc_available") is True
         self._gcloud_available = result.get("gcloud_available") is True

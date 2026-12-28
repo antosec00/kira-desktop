@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import functools
+import gzip
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -10,10 +12,14 @@ from pathlib import Path
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 from typing import Any
+import zlib
 
+import httpx
 import pytest
 
+from kira.service import mcp_servers
 from kira.backends.client_tools import validate_tools
 from kira.domain.mcp_servers import (
     MCP_TOOL_NAMES,
@@ -23,6 +29,7 @@ from kira.domain.mcp_servers import (
     validate_server_config,
 )
 from kira.domain.paths import Paths
+from kira.service.redaction import Redactor
 from kira.service.server import Service
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -134,6 +141,150 @@ def test_domain_parse_mcp_servers_json_and_validation() -> None:
 
     with pytest.raises(KiraError):
         validate_server_config({"name": "bad", "transport": "stdio", "command": ""})
+
+
+@pytest.fixture
+def mcp(tmp_path):
+    service = SimpleNamespace(store=None, paths=SimpleNamespace(config=tmp_path), _closing=False,
+                              stopping=asyncio.Event(), redactor=Redactor(values=()))
+    return mcp_servers.McpServers(service)
+
+
+async def test_saved_mcp_headers_follow_the_http_origin(mcp):
+    base = {"id": "test", "name": "Test", "transport": "http", "url": "https://one.example:443/a"}
+    await mcp.dispatch("mcp.servers.save", {**base, "headers": {"Authorization": "synthetic-first"}})
+    same = {**base, "url": "https://ONE.example/b"}
+    await mcp.dispatch("mcp.servers.save", same)
+    assert mcp._servers["test"]["headers"] == {"Authorization": "synthetic-first"}
+    supplied = {"authorization": "[KEEP]", "X-Mode": "second"}
+    await mcp.dispatch("mcp.servers.save", {**same, "headers": supplied})
+    assert mcp._servers["test"]["headers"] == {"authorization": "synthetic-first", "X-Mode": "second"}
+    other = {**same, "url": "https://one.example:8080/b", "headers": {"authorization": "[KEEP]", "X-Mode": "new"}}
+    await mcp.dispatch("mcp.servers.save", other)
+    assert mcp._servers["test"]["headers"] == {"X-Mode": "new"}
+    await mcp.dispatch("mcp.servers.save", {**base, "transport": "stdio", "command": "fixture",
+                                           "env": {"TOKEN": "[KEEP]", "OPTION": "fresh"}})
+    assert mcp._servers["test"]["headers"] == {}
+    assert mcp._servers["test"]["env"] == {"OPTION": "fresh"}
+
+
+@pytest.mark.parametrize("changes", [{"command": "other"}, {"args": ["other"]}, {"cwd": "other"}])
+async def test_saved_mcp_environment_follows_the_command_invocation(mcp, changes):
+    base = {"id": "test", "name": "Test", "transport": "stdio", "command": "fixture",
+            "args": ["one"], "cwd": "workspace"}
+    await mcp.dispatch("mcp.servers.save", {**base, "env": {"OPTION": "synthetic-env"}})
+    await mcp.dispatch("mcp.servers.save", {**base, "env": {"OPTION": "[KEEP]"}})
+    assert mcp._servers["test"]["env"] == {"OPTION": "synthetic-env"}
+    await mcp.dispatch("mcp.servers.save", {**base, **changes, "env": {"OPTION": "[KEEP]", "OTHER": "new"}})
+    assert mcp._servers["test"]["env"] == {"OTHER": "new"}
+
+
+async def test_import_and_pending_discovery_follow_the_tested_server(mcp, monkeypatch):
+    base = {"id": "test", "name": "test", "transport": "http", "url": "https://one.example/mcp"}
+    started, finish = asyncio.Event(), asyncio.Event()
+
+    async def discover(server):
+        started.set()
+        await finish.wait()
+        return [{"name": "lookup", "read_only": True}]
+
+    monkeypatch.setattr(mcp, "_discover_server_tools", discover)
+    await mcp.dispatch("mcp.servers.save", base)
+    finish.set()
+    await mcp.dispatch("mcp.servers.test", {"server_id": "test"})
+    assert mcp._servers["test"]["status"] == "ready"
+    started.clear()
+    finish.clear()
+    pending = asyncio.create_task(mcp.dispatch("mcp.servers.test", {"server_id": "test"}))
+    await started.wait()
+    await mcp.dispatch("mcp.servers.import", {"json": json.dumps({"mcpServers": {"test": {"url": "https://two.example/mcp"}}})})
+    finish.set()
+    with pytest.raises(KiraError, match="changed during discovery"):
+        await pending
+    assert mcp._servers["test"]["tools"] == []
+    assert mcp._servers["test"]["status"] == "untested"
+
+
+def _mock_mcp_http(monkeypatch, handler):
+    client = functools.partial(httpx.AsyncClient, transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(mcp_servers.httpx, "AsyncClient", client)
+
+
+async def _unread_body():
+    raise AssertionError("This response body should be closed without reading it")
+    yield b""
+
+
+@pytest.mark.parametrize("encoding", ["identity", "gzip", "deflate"])
+async def test_http_exchange_reads_matching_events_and_closes_finished_streams(mcp, monkeypatch, encoding):
+    server = {"name": "Test", "url": "https://tools.example/mcp"}
+
+    def handle(request):
+        payload = json.loads(request.content)
+        assert request.headers["Accept-Encoding"] == "identity"
+        if payload["method"] == "initialize":
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": {}}, headers={"Mcp-Session-Id": "session"})
+        assert request.headers["Mcp-Session-Id"] == "session"
+        if payload["method"] == "notifications/initialized":
+            return httpx.Response(202, content=_unread_body())
+        text = (b'data: {"jsonrpc":"2.0","id":9,"result":{}}\r\n\r\n'
+                b'event: message\r\ndata: {"jsonrpc":"2.0","id":2,\r\n'
+                b'data: "result":{"tools":[]}}\r\n\r\n')
+        body = {"identity": text, "gzip": gzip.compress(text), "deflate": zlib.compress(text)}[encoding]
+
+        async def chunks():
+            for start in range(0, len(body), 7):
+                yield body[start:start + 7]
+            raise AssertionError("The matching event has already completed")
+
+        return httpx.Response(200, content=chunks(), headers={"Content-Type": "text/event-stream",
+                                                             "Content-Encoding": encoding})
+
+    _mock_mcp_http(monkeypatch, handle)
+    assert await mcp._http_exchange(server, "tools/list", {}, 5) == {"tools": []}
+
+
+@pytest.mark.parametrize("encoding", ["identity", "gzip"])
+async def test_http_response_budget_stops_reading_at_the_limit(mcp, monkeypatch, encoding):
+    monkeypatch.setattr(mcp_servers, "MAX_MCP_HTTP_BYTES", 96)
+    document = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"notes": ["sample"] * 16}}).encode()
+    body = gzip.compress(document) if encoding == "gzip" else document
+
+    async def chunks():
+        yield body
+        raise AssertionError("The byte limit was already reached")
+
+    _mock_mcp_http(monkeypatch, lambda _: httpx.Response(200, content=chunks(), headers={"Content-Encoding": encoding}))
+    with pytest.raises(KiraError) as error:
+        await mcp._http_exchange({"name": "Test", "url": "https://tools.example/mcp"}, "tools/list", {}, 5)
+    assert error.value.code == "OUTPUT_LIMIT"
+
+
+@pytest.mark.parametrize(("status", "response_id", "error_code"), [(503, 1, "MCP_HTTP_ERROR"), (200, 8, "MCP_PROTOCOL_ERROR")])
+async def test_http_errors_and_unmatched_ids_end_the_exchange(mcp, monkeypatch, status, response_id, error_code):
+    def handle(_):
+        if status != 200:
+            return httpx.Response(status, content=_unread_body())
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": response_id, "result": {}})
+
+    _mock_mcp_http(monkeypatch, handle)
+    with pytest.raises(KiraError) as error:
+        await mcp._http_exchange({"name": "Test", "url": "https://tools.example/mcp"}, "tools/list", {}, 5)
+    assert error.value.code == error_code
+
+
+async def test_http_timeout_covers_the_entire_exchange(mcp, monkeypatch):
+    async def handle(request):
+        payload = json.loads(request.content)
+        if payload["method"] == "tools/list":
+            await asyncio.Event().wait()
+        return httpx.Response(200, json={"jsonrpc": "2.0", "id": payload.get("id"), "result": {}})
+
+    _mock_mcp_http(monkeypatch, handle)
+    server = {"name": "Test", "url": "https://tools.example/mcp"}
+    with pytest.raises(KiraError) as error:
+        await asyncio.wait_for(mcp._http_exchange(server, "tools/list", {}, 0.05), 2)
+    assert error.value.code == "TIMEOUT"
 
 
 async def test_service_mcp_stdio_and_http_discovery_and_execution(tmp_path: Path) -> None:

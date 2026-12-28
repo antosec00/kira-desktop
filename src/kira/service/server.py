@@ -384,6 +384,7 @@ class Service:
             stores: tuple[tuple[Path, DirectAccounts | DeepSeekAccounts | GoogleCloudAccounts | OpenRouterAccounts | KiraCloudAccounts | EndpointAccounts | ClaudeApiAccounts], ...] = (
                 (self.paths.config / "openai-chatgpt" / "accounts.json", self.direct_accounts),
                 (self.paths.config / "deepseek-account" / "account.json", self.deepseek_accounts),
+                (self.paths.config / "deepseek-account" / "deeperseeker.json", self.deepseek_accounts),
                 (self.paths.config / "google-cloud" / "account.json", self.google_accounts),
                 (self.paths.config / "openrouter" / "account.json", self.openrouter_accounts),
                 (self.paths.config / "kira_cloud" / "account.json", self.kira_cloud_accounts),

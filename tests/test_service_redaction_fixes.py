@@ -7,6 +7,9 @@ import pytest
 
 from kira.service import redaction
 from kira.service.redaction import Redactor, StreamRedactor
+from kira.domain import ipc
+from kira.domain.paths import Paths
+from kira.service.server import Service
 
 SECRET_FORMS = [
     ("TOKEN=abcdefghijklmnop", "TOKEN=[REDACTED]"),
@@ -45,6 +48,26 @@ def streamed(redactor, source, width):
     pieces.append(stream.finish())
     assert stream.pending_chars == 0
     return "".join(pieces)
+
+
+async def test_proxy_only_profile_redacts_its_saved_value_from_startup(tmp_path, monkeypatch):
+    paths = Paths(*(tmp_path / name for name in ("config", "data", "state", "run")))
+    paths.ensure()
+    directory = paths.config / "deepseek-account"
+    directory.mkdir(mode=0o700)
+    value = "synthetic-proxy-value-for-this-test"
+    settings = directory / "deeperseeker.json"
+    settings.write_text(json.dumps({"version": 1, "url": "http://127.0.0.1:4000",
+                                    "enabled": True, "api_key": value}), encoding="utf-8")
+    settings.chmod(0o600)
+    monkeypatch.setattr(ipc, "tcp_transport", lambda: True)
+    service = Service(paths)
+    await service.start()
+    try:
+        assert not (directory / "account.json").exists()
+        assert service.redactor.text("echo " + value) == "echo [REDACTED]"
+    finally:
+        await service.close()
 
 
 @pytest.mark.parametrize("source,expected", SECRET_FORMS)

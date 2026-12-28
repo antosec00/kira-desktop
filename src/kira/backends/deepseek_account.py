@@ -28,6 +28,7 @@ import httpx
 
 from kira import __version__
 from kira.backends.deepseek_context import MAX_DEEPSEEK_OUTPUT_TOKENS, context_policy
+from kira.backends.endpoint_urls import http_origin
 from kira.backends.ollama import (
     CAPABILITIES, DISCOVERY_TIMEOUT, MAX_DISCOVERY_BYTES, MAX_MODELS, OllamaBackend, StreamError,
     _json_size, _model_name,
@@ -279,7 +280,7 @@ class DeepSeekAccount:
         if (type(enabled) is not bool or not key_bounded
                 or any(ord(c) < 33 or ord(c) > 126 for c in api_key)):
             raise KiraError("INVALID_ARGUMENT", "DeeperSeeker API key must be bounded printable text")
-        if not api_key and self.proxy_api_key:
+        if not api_key and http_origin(url) == http_origin(self.proxy_url):
             api_key = self.proxy_api_key
         if enabled and not api_key:
             raise KiraError("AUTH_REQUIRED", "Enter the DeeperSeeker API key in Kira settings")
@@ -650,12 +651,19 @@ class DeepSeekAccountBackend(OllamaBackend):
     """
 
     def __init__(self, account: DeepSeekAccount) -> None:
-        super().__init__(account.proxy_url if account.proxy_enabled else API)
+        self._proxy = account.proxy_enabled
+        super().__init__(account.proxy_url if self._proxy else API)
         self.account = account
         self._details = {}
         self._probed = {}
 
     supports_durable_context = True
+
+    def _request_token(self) -> str:
+        if self.account.proxy_enabled != self._proxy or (
+                self._proxy and http_origin(self.endpoint) != http_origin(self.account.proxy_url)):
+            raise DeepSeekAuthError("The DeepSeek connection changed. Retry with the current settings.")
+        return self.account.proxy_api_key if self._proxy else self.account.token
 
     async def compact_context(self, ctx: RunContext) -> Json:
         from kira.backends.deepseek_context import DeepSeekContext
@@ -672,25 +680,24 @@ class DeepSeekAccountBackend(OllamaBackend):
 
     async def discover(self) -> Json:
         try:
-            proxy = self.account.proxy_enabled
-            if proxy and not self.account.proxy_api_key:
+            proxy = self._proxy
+            token = self._request_token()
+            if proxy and not token:
                 return {"available": False, "models": [], "capabilities": {
                     **DEEPSEEK_CAPABILITIES, "images": False},
                     "error_code": "AUTH_REQUIRED",
                     "error": "Configure the DeeperSeeker API key in Kira settings"}
-            if not proxy and not self.account.token:
+            if not proxy and not token:
                 return {"available": False, "models": [], "capabilities": {
                     **DEEPSEEK_CAPABILITIES, "images": False},
                     "error_code": "AUTH_REQUIRED",
                     "error": "Sign in to DeepSeek to list account models"}
             async with asyncio.timeout(DISCOVERY_TIMEOUT):
-                token = self.account.proxy_api_key if proxy else self.account.token
                 if self._details:
                     await self._show(next(iter(self._details)), refresh=True)
                 else:
                     await self._load_catalog()
-                current = self.account.proxy_api_key if proxy else self.account.token
-                if token != current:
+                if token != self._request_token():
                     raise DeepSeekAuthError("DeepSeek provider credentials changed during discovery")
             models = []
             for name, detail in self._details.items():
@@ -714,7 +721,7 @@ class DeepSeekAccountBackend(OllamaBackend):
                       "capabilities": {**DEEPSEEK_CAPABILITIES,
                                        "images": any("vision" in item.get("capabilities", [])
                                                      for item in self._details.values())},
-                      "account": ({"connected": True, "mode": "deeperseeker", "url": self.account.proxy_url}
+                      "account": ({"connected": True, "mode": "deeperseeker", "url": self.endpoint}
                                   if proxy else self.account.status())}
             if _json_size(result) > MAX_DISCOVERY_BYTES:
                 raise StreamError("DeepSeek model catalog exceeds its response limit")
@@ -726,8 +733,8 @@ class DeepSeekAccountBackend(OllamaBackend):
                     "error": f"DeepSeek provider unavailable: {str(exc)[:200]}"}
 
     async def _load_catalog(self) -> None:
-        proxy = self.account.proxy_enabled
-        token = self.account.proxy_api_key if proxy else self.account.token
+        proxy = self._proxy
+        token = self._request_token()
         if not token:
             raise DeepSeekAuthError("Configure provider credentials before listing models")
         try:
@@ -787,8 +794,8 @@ class DeepSeekAccountBackend(OllamaBackend):
 
     async def _stream(self, body: Json, ctx: RunContext | None = None,
                       item_id: str | None = None) -> tuple[Json, Json]:
-        proxy = self.account.proxy_enabled
-        token = self.account.proxy_api_key if proxy else self.account.token
+        proxy = self._proxy
+        token = self._request_token()
         if not token:
             raise DeepSeekAuthError("Configure provider credentials before using this provider")
         source = body.get("messages", [])
