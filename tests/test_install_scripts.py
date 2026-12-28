@@ -1323,13 +1323,8 @@ def test_colours_live_lines_in_a_terminal(server, machine):
 
 def test_replacing_kira_desktop_asks_and_lets_apt_ask(server, machine):
     m = machine(installed={"kira-desktop": VERSION})
-    # A sudo implementation with a private PTY needs the caller's terminal on stdin
-    # to relay APT's second prompt. The package must still reach the guard intact.
-    (m.bin / "sudo").write_text(FAKE_SUDO.replace(
-        'exec "$@"', 'if [ "$4" = kira-tty ]; then [ -t 0 ] || exit 91; fi\nexec "$@"'))
     out = run_in_terminal(server, m, "--terminal", answers=["s"])
     assert "[exit 0]" in out, out
-    assert any("kira-tty" in call for call in m.calls())
     assert "Vuoi sostituire Kira Desktop con la sola Kira Terminal?" in out
     apt = [c for c in m.calls() if c.startswith("apt ")][0]
     assert apt.startswith(f"apt install {m.tmp}/kira.") and " -y " not in apt

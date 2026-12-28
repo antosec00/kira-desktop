@@ -1312,6 +1312,8 @@ def test_the_field_works_in_a_narrow_terminal_and_a_line_asks_to_widen_a_narrowe
         mark = screen.mark()
         screen.send("ciao<enter>")
         screen.until("❯ ciao", after=mark)
+        # At 24 columns the permission line can also appear during the turn.
+        screen.until("Fatto in", after=mark)
         screen.idle(after=mark)
         screen.send("<c-d>")
         assert screen.exits() == 0

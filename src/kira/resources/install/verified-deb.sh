@@ -54,6 +54,13 @@ fi
 umask 022
 case $mode in
     terminal|confirm-replace)
-        if (: </dev/tty) 2>/dev/null; then "$@" "$package" </dev/tty; else "$@" "$package" </dev/null; fi ;;
+        if (: </dev/tty) 2>/dev/null; then
+            # Give APT the foreground terminal group. With sudo-rs, APT 3 can
+            # otherwise stop on SIGTTOU while flushing input before its prompt.
+            set -m
+            "$@" "$package" </dev/tty
+        else
+            "$@" "$package" </dev/null
+        fi ;;
     *) DEBIAN_FRONTEND=noninteractive "$@" "$package" </dev/null ;;
 esac

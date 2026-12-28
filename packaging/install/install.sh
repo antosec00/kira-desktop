@@ -943,15 +943,8 @@ apt_install() {
   if [ "$interactive" = yes ]; then
     # In the foreground, to ask on the terminal: a Ctrl+C at apt's question is apt's own «no»;
     # once dpkg works, apt runs it in a terminal of its own, where Ctrl+C does not arrive.
-    if [ -n "$SUDO" ]; then
-      # Keep sudo's stdin on the terminal so it can relay the APT confirmation
-      # to its own PTY. Pass the caller-opened, read-only package on descriptor 1.
-      # Restore the guard's stdin and send output to the terminal on stderr.
-      "$ADMIN_SUDO" /bin/sh -c 'exec 0<&1 1>&2 || exit 1; exec "$@"' kira-tty "$@" \
-        </dev/tty 1<"$package" 2>/dev/tty || status=$?
-    else
-      "$@" <"$package" || status=$?
-    fi
+    if [ -n "$SUDO" ]; then set -- "$ADMIN_SUDO" "$@"; fi
+    "$@" <"$package" || status=$?
   else
     # In the background with Ctrl+C and the closed terminal ignored, inherited by sudo, apt and dpkg;
     # and, with setsid -w (util-linux, in every Ubuntu), apt in a session of its own: sudo relays a
