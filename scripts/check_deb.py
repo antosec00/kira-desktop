@@ -221,7 +221,7 @@ class PackageCheck:
     def edition_files(self, package: str) -> tuple[list[str], list[str]]:
         """What an installed edition has and does not have (the other edition's files)."""
         other = PACKAGES["terminal" if package == "kira-desktop" else "desktop"]
-        common = ["/usr/bin/kira", "/usr/share/applications/kira-terminal.desktop",
+        common = ["/usr/bin/kira", "/usr/libexec/kira/install-deb", "/usr/share/applications/kira-terminal.desktop",
                   "/usr/lib/systemd/user/kira-desktop.service", f"{root_of(package)}/launcher.py",
                   f"{root_of(package)}/edition", f"{root_of(package)}/lib/kira/__init__.py",
                   f"/usr/share/doc/{package}/requirements.lock.txt"]

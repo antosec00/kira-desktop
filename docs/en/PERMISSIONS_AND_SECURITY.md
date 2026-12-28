@@ -96,9 +96,9 @@ project tools. Only for these processes does Kira try to add a block on writes:
 
 | System | What Kira applies |
 | --- | --- |
-| Linux (including inside WSL2) with a kernel that offers **Landlock** | The kernel refuses creating, changing, renaming and deleting files outside the project folder, `/tmp` and `/dev/shm`; standard devices such as `/dev/null` stay writable. If the project lives under `/tmp`, a dedicated temporary folder is writable instead of the whole `/tmp`. |
-| Linux without Landlock, with a usable **Bubblewrap** (`bwrap`) | Only for `run_command`: the command sees the file system read-only, except the project folder and a private, empty `/tmp`. Project tool workers run without restrictions. |
-| Linux with neither, and **native Windows** | No restriction: the command can write wherever your user can. |
+| Linux (including WSL2) with usable **Landlock ABI 3 or later** | The kernel limits file creation, modification, renaming and deletion to the project folder, `/tmp` and `/dev/shm`. Standard devices such as `/dev/null` stay writable. For projects under `/tmp`, Kira grants access to a private per-user temporary folder. |
+| Linux without usable Landlock, with usable **Bubblewrap** (`bwrap`) | For `run_command`, the file system is read-only except for the project folder and a private, empty `/tmp`. Project tool workers run with your user's file permissions. |
+| Linux with neither mechanism, **macOS** or **native Windows** | The command can write wherever your user can. |
 
 In every case the command can **read** any file your user can read, including
 keys and configuration in your home folder, **use the network** and interact
@@ -108,10 +108,11 @@ Kira tells you when the block is missing. If the system does not offer it, the
 command runs anyway and its receipt in the chat reads **Ran without the write
 block: this system does not offer it.**; the receipt's original data always
 state, under `write_confinement`, what was applied (`landlock`, `bwrap` or
-`none`). If instead Landlock is present but the rules do not take effect for a
-command, that command is not run and the receipt shows the `SANDBOX_FAILED`
-error. `kira-desktop doctor` reports in `resources.sandbox` the mechanism
-available on your system.
+`none`). When applying confinement, Kira opens the registered project folder
+without following links. An unsafe project path, a dedicated temporary folder
+with the wrong owner or permissions, or a failure to apply the selected
+Landlock rules stops the launch with `SANDBOX_FAILED`. `kira-desktop doctor`
+reports the available mechanism in `resources.sandbox`.
 
 **Commands run by the provider.** With **Codex** and **Claude Code** commands
 are launched by the provider's runtime, not by Kira, and the block described
@@ -194,6 +195,12 @@ Some protections apply in every mode, even with full access:
   the usual permissions (umask 022).
 - Reads, searches and command output have size limits; truncations are
   flagged.
+
+On native Windows, when access is limited to the project, Kira's file tools
+check the location of each open regular file before reading its contents.
+Directory listings and writes rely on each folder in the path continuing to
+refer to the same location throughout the operation. If another local process
+can replace those folders, choose a project directory under your control.
 
 The project reservation, which prevents two runs from working on the same
 folder, covers the folders of Kira's projects: it does not lock every possible
@@ -317,8 +324,9 @@ reach it. A local port, however, can be opened by any program on the computer:
 for this reason at every start the service generates a random secret, writes
 it together with the port in the profile's `runtime\service.sock` file and
 reads no command from a connection that does not present that secret first.
-The interface and the command line read it from that file. The protection is
-therefore that of the file: whoever can read your profile folder
+Before sending the secret, Desktop and Terminal use Windows to verify that the
+process on the other end of the connection runs under your account.
+Keep the profile private. Anyone who can read your profile folder
 (`%LOCALAPPDATA%\Kira`, which with Windows' default settings is reserved to
 your user and the computer's administrators) can connect. If you move the
 profile with `KIRA_HOME`, choose a folder other users cannot read.
@@ -409,11 +417,13 @@ anonymous statistics turned off. Reports and feedback are kept for 90 days. The 
 package is downloaded from the GitHub addresses that serve the release files
 only after **Update now**. Nothing is installed unless you press **Update now**:
 Kira first makes a consistent database backup, accepts the package only when the
-Ed25519 signature of `SHA256SUMS` is valid for the key built into the app and
-the SHA-256 checksum matches, goes ahead only if the idle service agrees to
-stop, and installs with `pkexec apt-get install -y --no-remove` (or the verified
-silent installer on Windows), or shows you the `sudo apt install` command to run
-yourself. The steps are in [Installation](INSTALLATION.md#updating-from-kira).
+Ed25519 signature of `SHA256SUMS` is valid for the key built into the app,
+the SHA-256 checksum matches and the package identifies the expected edition
+and version. Installation starts after the idle service agrees to stop. On
+Ubuntu the installer verifies a private administrative copy before passing it
+to APT. The command offered for manual installation performs the same check.
+On Windows Kira starts the verified installer. The steps are in
+[Installation](INSTALLATION.md#updating-from-kira).
 
 ### Credentials
 

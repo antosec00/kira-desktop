@@ -131,6 +131,9 @@ def test_each_edition_places_its_commands_menu_edition_and_licenses(tmp_path, na
     assert (root / "edition").read_text() == name  # the single word, nothing else
     assert (root / "launcher.py").read_bytes() == (ROOT / "packaging/launcher.py").read_bytes()
     commands = sorted(path.name for path in (stage / "usr/bin").iterdir())
+    guard = stage / "usr/libexec/kira/install-deb"
+    assert guard.read_bytes() == (ROOT / "src/kira/resources/install/verified-deb.sh").read_bytes()
+    assert guard.stat().st_mode & 0o777 == 0o755
     assert commands == (["kira", "kira-desktop"] if name == "desktop" else ["kira"])
     assert (stage / "usr/bin/kira").read_text() == (
         f'#!/bin/sh\nexec /usr/bin/python3 -I -B {edition.root}/launcher.py --kira-entry=terminal "$@"\n')

@@ -45,6 +45,8 @@ def newer() -> str:
 
 @pytest.fixture
 def signer(monkeypatch):
+    # These transport fixtures use plain bytes in place of a Debian archive.
+    monkeypatch.setattr(releases_module, "package_identity", lambda path, *, windows: ("kira-desktop", newer()))
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
     monkeypatch.setattr(releases_module, "RELEASE_PUBLIC_KEY", public)
@@ -403,6 +405,7 @@ def test_the_password_prompt_installs_and_restarts(flow, monkeypatch):
 
     def fake_run(command, **kwargs):
         calls.append(command)
+        assert kwargs["stdin"].read() == b"deb"
         return subprocess.CompletedProcess(command, 0, "", "")
     monkeypatch.setattr(updates_module.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(updates_module.subprocess, "run", fake_run)
@@ -411,20 +414,21 @@ def test_the_password_prompt_installs_and_restarts(flow, monkeypatch):
     updates.install()
     answer(requests, "database.backup", {"path": "/synthetic/backup.sqlite3"})
     answer(requests, "service.shutdown", {"stopping": True})
-    assert calls == [["pkexec", "apt-get", "install", "-y", "--no-remove", str(flow["package"])]]
+    assert calls == [["/usr/bin/pkexec", "/usr/libexec/kira/install-deb", "gui", flow["package"].name, hashlib.sha256(b"deb").hexdigest()]]
     assert flow["launched"] == ["/usr/bin/kira-desktop"] and flow["exits"] == [0]
     assert not updating.active(flow["workspace"].paths)
 
 
 def test_without_a_password_prompt_kira_shows_the_command(flow, monkeypatch):
-    monkeypatch.setattr(updates_module.shutil, "which", lambda name: None if name == "pkexec" else f"/usr/bin/{name}")
+    monkeypatch.setattr(updates_module.shutil, "which", lambda name: None if name == "/usr/bin/pkexec" else name)
     updates, requests = flow["updates"], flow["requests"]
     updates.check()
     updates.install()
     answer(requests, "database.backup", {"path": "/synthetic/backup.sqlite3"})
     answer(requests, "service.shutdown", {"stopping": True})
     assert updates.state == "manual"
-    assert updates.manualCommand == f"sudo apt install --no-remove {flow['package']}"
+    assert updates.manualCommand == (f"/usr/bin/sudo /usr/libexec/kira/install-deb terminal {flow['package'].name} "
+                                     f"{hashlib.sha256(b'deb').hexdigest()} < {flow['package']}")
     assert not flow["launched"] and updating.active(flow["workspace"].paths)
     updates.resume()
     assert updates.state == "available" and flow["held"][-1] is False and flow["recovered"]

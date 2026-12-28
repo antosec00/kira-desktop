@@ -98,9 +98,9 @@ blocco delle scritture:
 
 | Sistema | Che cosa applica Kira |
 | --- | --- |
-| Linux (anche dentro WSL2) con un kernel che offre **Landlock** | Il kernel rifiuta creazione, modifica, rinomina e cancellazione di file fuori dalla cartella del progetto, da `/tmp` e da `/dev/shm`; restano scrivibili i dispositivi standard come `/dev/null`. Se il progetto si trova sotto `/tmp`, è scrivibile una cartella temporanea dedicata al posto dell'intera `/tmp`. |
-| Linux senza Landlock, con **Bubblewrap** (`bwrap`) utilizzabile | Solo per `run_command`: il comando vede il file system in sola lettura, tranne la cartella del progetto e una `/tmp` privata e vuota. I worker degli strumenti di progetto girano senza limitazioni. |
-| Linux senza nessuno dei due e **Windows nativo** | Nessuna limitazione: il comando può scrivere ovunque possa farlo il tuo utente. |
+| Linux (anche in WSL2) con **Landlock ABI 3 o successiva** utilizzabile | Il kernel limita creazione, modifica, rinomina e cancellazione dei file alla cartella del progetto, a `/tmp` e a `/dev/shm`. Restano scrivibili i dispositivi standard come `/dev/null`. Per i progetti sotto `/tmp`, Kira concede l'accesso a una cartella temporanea privata dell'utente. |
+| Linux senza Landlock utilizzabile e con **Bubblewrap** (`bwrap`) utilizzabile | Per `run_command` il file system è in sola lettura, tranne la cartella del progetto e una `/tmp` privata e vuota. I worker degli strumenti di progetto usano i permessi dell'utente. |
+| Linux senza nessuno dei due meccanismi, **macOS** o **Windows nativo** | Il comando può scrivere ovunque possa farlo il tuo utente. |
 
 In tutti i casi il comando può **leggere** ogni file leggibile dal tuo utente,
 comprese chiavi e configurazioni nella tua cartella personale, **usare la
@@ -111,10 +111,12 @@ Kira ti dice quando il blocco manca. Se il sistema non lo offre, il comando
 viene eseguito comunque e la sua ricevuta nella chat riporta **Eseguito senza
 blocco delle scritture: questo sistema non lo offre.**; i dati originali della
 ricevuta indicano sempre, alla voce `write_confinement`, che cosa è stato
-applicato (`landlock`, `bwrap` oppure `none`). Se invece Landlock è presente
-ma le regole non si attivano per un comando, quel comando non viene eseguito e
-la ricevuta mostra l'errore `SANDBOX_FAILED`. `kira-desktop doctor` riporta in
-`resources.sandbox` il meccanismo disponibile sul tuo sistema.
+applicato (`landlock`, `bwrap` oppure `none`). Per applicare il confinamento,
+Kira apre la cartella registrata del progetto senza seguire collegamenti.
+Un percorso di progetto non sicuro, una cartella temporanea dedicata con
+proprietario o permessi errati, oppure un errore nell'applicazione delle regole
+Landlock interrompono l'avvio con `SANDBOX_FAILED`. `kira-desktop doctor`
+riporta il meccanismo disponibile in `resources.sandbox`.
 
 **Comandi eseguiti dal provider.** Con **Codex** e **Claude Code** i comandi li
 lancia il runtime del provider, non Kira, e il blocco descritto sopra non si
@@ -199,6 +201,14 @@ Alcune protezioni valgono in ogni modalità, anche con accesso completo:
   file con i permessi consueti (umask 022).
 - Letture, ricerche e output dei comandi hanno limiti di dimensione; le
   troncature sono segnalate.
+
+Su Windows nativo, quando l'accesso è limitato al progetto, gli strumenti per
+i file di Kira verificano la posizione di ogni file regolare già aperto
+prima di leggerne il contenuto.
+Per elencare una cartella o scrivere un file, le cartelle lungo il percorso
+devono continuare a indicare le stesse posizioni per tutta l'operazione. Se un
+altro processo locale può sostituirle, scegli una cartella di progetto sotto
+il tuo controllo.
 
 La prenotazione del progetto, che impedisce a due esecuzioni di lavorare sulla
 stessa cartella, riguarda le cartelle dei progetti di Kira: non blocca ogni
@@ -325,9 +335,10 @@ computer può raggiungerla. Una porta locale, però, può essere aperta da
 qualunque programma del computer: per questo a ogni avvio il servizio genera
 un segreto casuale, lo scrive insieme alla porta nel file
 `runtime\service.sock` del profilo e non legge alcun comando da una
-connessione che non presenti quel segreto per prima cosa. L'interfaccia e la
-riga di comando lo leggono da quel file. La protezione è quindi quella del
-file: può collegarsi chi può leggere la cartella del tuo profilo
+connessione che non presenti quel segreto per prima cosa. Prima di inviarlo,
+Desktop e Terminal chiedono a Windows di verificare che il processo all'altro
+capo della connessione sia in esecuzione con il tuo account. Conserva il
+profilo in una cartella privata. Può collegarsi chi può leggerlo
 (`%LOCALAPPDATA%\Kira`, che con le impostazioni predefinite di Windows è
 riservata al tuo utente e agli amministratori del computer). Se sposti il
 profilo con `KIRA_HOME`, scegli una cartella che gli altri utenti non possano
@@ -423,11 +434,13 @@ statistiche anonime spente. Report e feedback si conservano 90 giorni. Il pacche
 scarica dagli indirizzi di GitHub che servono i file delle release solo dopo
 **Aggiorna ora**. Nulla si installa senza che tu prema **Aggiorna
 ora**: Kira fa prima un backup coerente del database, accetta il pacchetto solo
-se la firma Ed25519 di `SHA256SUMS` è valida per la chiave integrata nell'app e
-l'impronta SHA-256 corrisponde, procede solo se il servizio inattivo accetta di
-fermarsi e installa con `pkexec apt-get install -y --no-remove` (o l'installer
-in modalità silenziosa su Windows), oppure ti mostra il comando `sudo apt install`
-da eseguire tu. I passi sono in [Installazione](INSTALLAZIONE.md#aggiornare-da-kira).
+se la firma Ed25519 di `SHA256SUMS` è valida per la chiave integrata nell'app,
+l'impronta SHA-256 corrisponde e il pacchetto contiene la versione e l'edizione
+previste. L'installazione inizia dopo l'arresto del servizio inattivo. Su Ubuntu
+l'installatore verifica una copia privata con permessi di amministratore prima
+di affidarla ad APT. Il comando proposto per l'installazione manuale esegue la
+stessa verifica. Su Windows Kira avvia l'installer verificato. I passi sono in
+[Installazione](INSTALLAZIONE.md#aggiornare-da-kira).
 
 ### Credenziali
 

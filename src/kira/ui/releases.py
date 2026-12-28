@@ -22,6 +22,8 @@ import shutil
 import subprocess
 import sys
 import uuid
+import zlib
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -34,6 +36,7 @@ import kira
 from kira import __version__
 from kira.domain import edition as editions
 from kira.domain.edition import DESKTOP, TERMINAL
+from kira.domain.package_identity import package_identity
 from kira.domain.paths import Paths
 from kira.service.redaction import Redactor
 from kira.ui.presentation import tr
@@ -66,7 +69,9 @@ EDITION_PREFIX = {DESKTOP: "kira-desktop_", TERMINAL: "kira-terminal_"}
 # The Python each Ubuntu package is built for: the fallback on other Debian-based systems.
 PYTHON_PACKAGES = {(3, 12): "24.04", (3, 14): "26.04"}
 MAX_PACKAGE_BYTES = 512 * 1024 * 1024
+MAX_RELEASE_BYTES = 1024 * 1024
 MAX_SMALL_BYTES = 64 * 1024
+_HTTP_CHUNK_BYTES = 64 * 1024
 MAX_NOTES_CHARS = 4000
 
 
@@ -273,12 +278,9 @@ def ping_telemetry(data_dir: Path, kind: str, *, client: httpx.Client | None = N
         "kind": kind if kind in {"package", "source"} else "other",
     }
     try:
-        if client is not None:
-            resp = client.get(url, params=params, timeout=6.0)
-            return resp.status_code < 400
-        with http_client() as temp_client:
-            resp = temp_client.get(url, params=params, timeout=6.0)
-            return resp.status_code < 400
+        with contextlib.nullcontext(client) if client is not None else http_client() as sender:
+            with sender.stream("GET", url, params=params, timeout=6.0, follow_redirects=False) as response:
+                return response.is_success
     except Exception:
         return False
 
@@ -366,13 +368,28 @@ def redact_report_text(text: str) -> str:
 RECEIPT_CODE = re.compile(r"[A-Z]{2,8}-[0-9A-Z]{4,16}")
 
 
-def _json_object(response: httpx.Response) -> Json:
+def _json_object(raw: bytes) -> Json:
     """The JSON object of a reply, or {} for anything else (HTML, text, a list)."""
     try:
-        data = response.json()
-    except ValueError:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def _post_receipt(client: httpx.Client | None, url: str, content: bytes,
+                  headers: dict[str, str]) -> tuple[httpx.Response, Json]:
+    """Keep the submission on its configured service and bound the receipt or error reply."""
+    headers = {**headers, "Content-Type": "application/json", "Accept-Encoding": "identity"}
+    with contextlib.nullcontext(client) if client is not None else http_client() as sender:
+        with sender.stream("POST", url, content=content, headers=headers,
+                           timeout=15.0, follow_redirects=False) as response:
+            if response.is_redirect:
+                return response, {}
+            try:
+                return response, _json_object(b"".join(_bounded_body(response, MAX_SMALL_BYTES)))
+            except (UpdateError, httpx.DecodingError):
+                return response, {}
 
 
 def submit_diagnostic_report(
@@ -413,11 +430,7 @@ def submit_diagnostic_report(
     url = f"{telemetry_base_url()}/v1/diagnostics"
     extra_headers = {"X-Kira-Install-Id": resolved_install_id} if resolved_install_id else {}
     try:
-        if client is not None:
-            response = client.post(url, json=body, headers=extra_headers, timeout=15.0)
-        else:
-            with http_client() as temp_client:
-                response = temp_client.post(url, json=body, headers=extra_headers, timeout=15.0)
+        response, data = _post_receipt(client, url, feedback_body_bytes(body), extra_headers)
     except httpx.HTTPError as error:
         raise UpdateError(tr("Invio del report non riuscito: verifica la connessione.")) from error
     if response.status_code == 429:
@@ -425,9 +438,8 @@ def submit_diagnostic_report(
     if response.status_code == 503:
         # The service answers 503 when it could not save the report: no receipt exists.
         raise UpdateError(tr("Il server diagnostico non ha salvato il report. Riprova più tardi."))
-    if response.status_code >= 400:
+    if not response.is_success:
         raise UpdateError(tr("Il server diagnostico ha risposto con HTTP {status}.", status=response.status_code))
-    data = _json_object(response)
     report_id = data.get("report_id")
     # A receipt code is shown only when the service says the report was saved.
     if data.get("ok") is not True or not isinstance(report_id, str) or not RECEIPT_CODE.fullmatch(report_id):
@@ -472,20 +484,15 @@ def submit_feedback(body: Json, *, client: httpx.Client | None = None) -> str:
     """
     content = feedback_body_bytes(body)
     install_id = str(body.get("installation_id") or "")
-    headers = {"Content-Type": "application/json"}
+    headers = {}
     if install_id:
         headers["X-Kira-Install-Id"] = install_id
     url = f"{telemetry_base_url()}/v1/feedback"
     try:
-        if client is not None:
-            response = client.post(url, content=content, headers=headers, timeout=15.0)
-        else:
-            with http_client() as temp_client:
-                response = temp_client.post(url, content=content, headers=headers, timeout=15.0)
+        response, data = _post_receipt(client, url, content, headers)
     except httpx.HTTPError as error:
         raise FeedbackError(tr("Invio non riuscito: verifica la connessione. Il testo resta qui, puoi riprovare."),
                             "network") from error
-    data = _json_object(response)
     error_code = data.get("error") if isinstance(data.get("error"), str) else ""
     status = response.status_code
     if status == 429:
@@ -521,13 +528,68 @@ def submit_feedback(body: Json, *, client: httpx.Client | None = None) -> str:
     return feedback_id
 
 
+@contextlib.contextmanager
+def _release_get(client: httpx.Client, url: str) -> Iterator[httpx.Response]:
+    """Follow asset and metadata redirects without HTTPX buffering intermediate bodies."""
+    request = client.build_request("GET", url, headers={"Accept-Encoding": "identity"})
+    for redirects in range(client.max_redirects + 1):
+        response = client.send(request, stream=True, follow_redirects=False,
+                               auth=client.auth if not redirects else None)
+        try:
+            if response.next_request is None:
+                yield response
+                return
+            # HTTPX prepares the next hop, including removing credentials across origins.
+            request = response.next_request
+        finally:
+            response.close()
+    raise httpx.TooManyRedirects("Too many release redirects", request=request)
+
+
+def _bounded_body(response: httpx.Response, limit: int) -> Iterator[bytes]:
+    """Cap bytes on the wire and after decoding, yielding disk-sized chunks for packages."""
+    encoding = response.headers.get("content-encoding", "identity").strip().lower()
+    if encoding not in {"", "identity", "gzip", "deflate"}:
+        raise httpx.DecodingError("Unsupported response content encoding", request=response.request)
+    buffered = response.is_stream_consumed  # In-memory transports may return HTTPX-decoded content.
+    compressed = not buffered and encoding in {"gzip", "deflate"}
+    window = 16 + zlib.MAX_WBITS if encoding == "gzip" else zlib.MAX_WBITS
+    decoder = zlib.decompressobj(window) if compressed else None
+    wire = expanded = 0
+    chunks = response.iter_bytes(chunk_size=_HTTP_CHUNK_BYTES) if buffered else response.iter_raw()
+    for raw in chunks:
+        wire += len(raw)
+        if wire > limit:
+            raise UpdateError(tr("Il file scaricato è più grande del previsto: non installo nulla."))
+        if decoder is None:
+            yield raw
+            continue
+        while raw:
+            if decoder.eof:
+                if encoding != "gzip":
+                    raise httpx.DecodingError("Trailing compressed response data", request=response.request)
+                decoder = zlib.decompressobj(window)  # gzip also permits consecutive members.
+            try:
+                chunk = decoder.decompress(raw, min(_HTTP_CHUNK_BYTES, limit - expanded + 1))
+            except zlib.error as exc:
+                raise httpx.DecodingError("Invalid compressed response", request=response.request) from exc
+            expanded += len(chunk)
+            if expanded > limit:
+                raise UpdateError(tr("Il file scaricato è più grande del previsto: non installo nulla."))
+            raw = decoder.unused_data if decoder.eof else decoder.unconsumed_tail
+            if chunk:
+                yield chunk
+    if decoder is not None and not decoder.eof:
+        raise httpx.DecodingError("Incomplete compressed response", request=response.request)
+
+
 def latest_release(client: httpx.Client) -> Json:
-    response = client.get(releases_url())
-    if response.status_code == 404:
-        raise UpdateError(tr("Non ci sono ancora release pubblicate."))
-    if response.status_code >= 400:
-        raise UpdateError(tr("GitHub ha risposto con l'errore HTTP {status}.", status=response.status_code))
-    data = response.json()
+    with _release_get(client, releases_url()) as response:
+        if response.status_code == 404:
+            raise UpdateError(tr("Non ci sono ancora release pubblicate."))
+        if not response.is_success:
+            raise UpdateError(tr("GitHub ha risposto con l'errore HTTP {status}.", status=response.status_code))
+        data = _json_object(b"".join(_bounded_body(response, MAX_RELEASE_BYTES)))
     version = parse_version(data.get("tag_name"))
     if version is None or data.get("draft") or data.get("prerelease"):
         raise UpdateError(tr("L'ultima release non ha un numero di versione valido."))
@@ -546,46 +608,30 @@ def private_folder(folder: Path) -> Path:
     return folder
 
 
-def download(client: httpx.Client, url: str, limit: int, destination: Path | None = None) -> bytes:
-    """Stream at most limit bytes; a file destination is written privately and atomically.
-
-    The partial file has a name of its own (two downloads never write into one another) and
-    is created new, never through a link someone left there.
-    """
-    received = bytearray()
-    temporary = None
-    if destination is not None:
-        private_folder(destination.parent)
-        temporary = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.part")
-    with client.stream("GET", url) as response:
-        if response.status_code >= 400:
+def download(client: httpx.Client, url: str, limit: int, destination: Path | None = None,
+             *, verify: Callable[[Path], None] | None = None) -> bytes:
+    """Stream bounded bytes and verify a file in its private partial path before publishing it."""
+    with _release_get(client, url) as response:
+        if not response.is_success:
             raise UpdateError(tr("Download non riuscito: HTTP {status}.", status=response.status_code))
-        handle = None
+        chunks = _bounded_body(response, limit)
+        if destination is None:
+            return b"".join(chunks)
+        private_folder(destination.parent)
+        # A forced stop can leave this file. First-start detection and update cleanup recognize this name.
+        temporary = destination.with_name(f".{destination.name}.{uuid.uuid4().hex}.part")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        descriptor = os.open(temporary, flags, 0o600)
         try:
-            if temporary is not None:
-                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-                handle = os.fdopen(os.open(temporary, flags, 0o600), "wb")
-            size = 0
-            for chunk in response.iter_bytes():
-                size += len(chunk)
-                if size > limit:
-                    raise UpdateError(tr("Il file scaricato è più grande del previsto: non installo nulla."))
-                if handle is not None:
+            with os.fdopen(descriptor, "wb") as handle:
+                for chunk in chunks:
                     handle.write(chunk)
-                else:
-                    received.extend(chunk)
-        except BaseException:
-            if handle is not None:
-                handle.close()
-                handle = None
-                temporary.unlink(missing_ok=True)  # type: ignore[union-attr]
-            raise
+            if verify is not None:
+                verify(temporary)
+            os.replace(temporary, destination)
         finally:
-            if handle is not None:
-                handle.close()
-    if temporary is not None and destination is not None:
-        os.replace(temporary, destination)
-    return bytes(received)
+            temporary.unlink(missing_ok=True)
+    return b""
 
 
 def still_verified(package: Path, digest: str) -> None:
@@ -628,7 +674,11 @@ def prepare_package(client: httpx.Client, release: Json, version_id: str, cache:
 
     The signed checksum comes back with the file: :func:`still_verified` compares the file
     with that one right before it is installed, never with a checksum read again later."""
-    if not asset_names(version_id, edition, str(release.get("version") or "")):
+    parsed = parse_version(release.get("version"))
+    if parsed is None:
+        raise UpdateError(tr("L'ultima release non ha un numero di versione valido."))
+    version = ".".join(map(str, parsed))
+    if not asset_names(version_id, edition, version):
         raise UpdateError(tr("Non c'è un pacchetto di Kira per questo sistema."))
     assets = release["assets"]
     name = release_asset(release, version_id, edition)
@@ -642,14 +692,24 @@ def prepare_package(client: httpx.Client, release: Json, version_id: str, cache:
     if expected is None:
         raise UpdateError(tr("Le impronte firmate non comprendono il pacchetto per questo sistema."))
     prefix = EDITION_PREFIX.get(edition, EDITION_PREFIX[DESKTOP])
-    if version_id == "windows":
-        target = cache / f"{prefix}{release['version']}_windows_amd64_setup.exe"
+    windows = version_id == "windows"
+    if windows:
+        target = cache / f"{prefix}{version}_windows_amd64_setup.exe"
+        product = "Kira Terminal" if edition == TERMINAL else "Kira Desktop"
     else:
-        target = cache / f"{prefix}{release['version']}_ubuntu{version_id}_amd64.deb"
-    download(client, assets[name]["url"], MAX_PACKAGE_BYTES, target)
-    if file_sha256(target) != expected:
-        target.unlink(missing_ok=True)
-        raise UpdateError(tr("L'impronta del pacchetto scaricato non corrisponde: non installo nulla."))
+        target = cache / f"{prefix}{version}_ubuntu{version_id}_amd64.deb"
+        product = f"kira-{edition}"
+    def verify(partial: Path) -> None:
+        if file_sha256(partial) != expected:
+            raise UpdateError(tr("L'impronta del pacchetto scaricato non corrisponde: non installo nulla."))
+        try:
+            identity = package_identity(partial, windows=windows)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            identity = ("", "")
+        if identity != (product, version):
+            raise UpdateError(tr("Il pacchetto non corrisponde alla versione e all'edizione richieste."))
+
+    download(client, assets[name]["url"], MAX_PACKAGE_BYTES, target, verify=verify)
     return Prepared(target, expected)
 
 

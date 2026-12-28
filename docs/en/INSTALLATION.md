@@ -72,16 +72,18 @@ What it does, in short:
   key written in the script, and the package's SHA-256 checksum; on Windows the
   installer's SHA-256 checksum, written in the script when the release is built.
   If anything does not match it installs nothing and deletes the downloaded files.
-- **It installs**: on Ubuntu with `sudo env DEBIAN_FRONTEND=noninteractive apt
-  install -y --no-remove`, showing you the exact command before the password; on
-  Windows with the installer for your user, without windows (`/S`) and without
-  administrator rights, in `$env:LOCALAPPDATA\Programs\Kira Terminal` or
-  `…\Kira Desktop`. A Ctrl+C while `apt` works does not stop it halfway: the
+- **Installation.** On Ubuntu the installer copies the package to private
+  administrative storage, verifies the signed checksum there and hands that
+  copy to APT. For a normal update APT preserves installed packages. On
+  Windows the installer runs silently (`/S`) under your account and installs
+  to `$env:LOCALAPPDATA\Programs\Kira Terminal` or `…\Kira Desktop`.
+  A Ctrl+C while `apt` works does not stop it halfway: the
   command waits for `apt` to finish and then says how it went.
 - **With Kira already installed** it keeps your edition: if it is up to date it
   says so and changes nothing, otherwise it updates it. In a terminal, and without
-  `--yes`/`-Yes`, it passes to `kira update` (there from 0.47.0), which asks you to
-  confirm; without a terminal (for example `ssh server 'curl … | sh'`), with
+  `--yes`/`-Yes`, it can pass to `kira update` when the installed updater
+  supports the same verification. You are asked to confirm. Without a terminal
+  (for example `ssh server 'curl … | sh'`), with
   `--yes`/`-Yes` or with an older version the command updates it itself, with the
   same verification and only with Kira closed. The same as root (also with
   `curl … | sudo sh`): then it stops the Kira service of whoever ran `sudo` as
@@ -999,7 +1001,8 @@ What is checked and how the update works depends on the installation:
 
 **Update now** runs these steps and shows them in the window:
 
-1. **Download and signature check** for the package, **Checking the sources**
+1. **Download and signature check** for the package, including its checksum,
+   edition and version, or **Checking the sources**
    for the checkout. If it fails, Kira stops here and makes no backup.
 2. **Back up database**: saves the drafts and creates a consistent copy, as
    the button of the same name does (see
@@ -1009,17 +1012,17 @@ What is checked and how the update works depends on the installation:
    Teams, automatic continuations, context maintenance, branches or
    compactions, a browser under manual control) the service refuses, nothing
    changes and you can try again when it has finished.
-4. **Installation**: for the package
-   `pkexec apt-get install -y --no-remove <package>`, with the system password
-   prompt; on Windows the downloaded installer, which works after Kira has
-   closed; for the checkout the branch fast-forward and the sync described
-   above.
+4. **Installation.** On Ubuntu the system asks for the administrator password.
+   The installer checks the private administrative copy and passes it to APT
+   with `--no-remove`. On Windows the downloaded installer continues after
+   Kira closes. A source checkout uses the branch fast-forward and sync
+   described above.
 5. **Restarting Kira** on the new version, with the same profile (on Windows
    the installer opens it again).
 
 If `pkexec` is missing, or the password prompt is dismissed or cannot appear
-(as usually in WSL), Kira shows the command
-`sudo apt install --no-remove <package path>` with a button to copy it: run it
+(as usually in WSL), Kira shows a command that carries the expected checksum
+and runs the same installer with `sudo`. Copy the whole command, run it
 in a terminal, then press **Restart Kira**. **Cancel** gives up for now and
 starts the service of the installed version again. If the installation fails
 the previous version stays, its service starts again and **Try again** repeats

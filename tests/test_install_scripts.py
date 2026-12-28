@@ -17,6 +17,7 @@ import hashlib
 import http.server
 import json
 import os
+import shlex
 import pty
 import re
 import select
@@ -54,6 +55,20 @@ def run_openssl(*argv: str) -> None:
     subprocess.run(["openssl", *argv], check=True, capture_output=True)
 
 
+def fixture_deb_guard() -> str:
+    """Run the same staging/checksum logic as the current user, using only the fixture APT."""
+    return (build_install_scripts.DEB_GUARD.read_text().strip()
+            .replace("PATH=/usr/sbin:/usr/bin:/sbin:/bin", 'PATH="$FAKE_BIN"')
+            .replace('[ "$(/usr/bin/id -u)" = 0 ] || invalid', ":")
+            .replace("for parent in /var /var/cache /var/cache/apt /var/cache/apt/archives",
+                     'for parent in "$FAKE_STAGE"')
+            .replace('"$(/usr/bin/stat -c %u -- "$parent")" != 0',
+                     '"$(/usr/bin/stat -c %u -- "$parent")" != "$(/usr/bin/id -u)"')
+            .replace("/var/cache/apt/archives/kira-XXXXXXXX", '"$FAKE_STAGE/kira.XXXXXXXX"')
+            .replace("/usr/bin/apt install", '"$FAKE_BIN/apt" install')
+            .replace("/usr/bin/apt-get install", '"$FAKE_BIN/apt" install'))
+
+
 @pytest.fixture(scope="module")
 def release(tmp_path_factory) -> Path:
     """A release of the test: packages of random bytes, the scripts, SHA256SUMS signed with a key of this run."""
@@ -68,6 +83,13 @@ def release(tmp_path_factory) -> Path:
     run_openssl("pkey", "-in", str(keys / "private.pem"), "-pubout", "-out", str(keys / "public.pem"))
     run_openssl("genpkey", "-algorithm", "ed25519", "-out", str(keys / "other.pem"))
     build_install_scripts.build(folder, folder, VERSION, REPOSITORY, [keys / "public.pem"])
+    shell = folder / "install.sh"
+    original = shlex.quote(build_install_scripts.DEB_GUARD.read_text().strip())
+    text = shell.read_text()
+    assert text.count(original) == 1
+    shell.write_text(text.replace(original, shlex.quote(fixture_deb_guard()))
+                     .replace("ADMIN_SUDO=/usr/bin/sudo", "ADMIN_SUDO=sudo")
+                     .replace("INSTALLED_DEB_GUARD=/usr/libexec/kira/install-deb", 'INSTALLED_DEB_GUARD="$FAKE_GUARD"'))
     sign(folder, keys / "private.pem")
     return base
 
@@ -112,7 +134,7 @@ line=$(grep "^$package " "$FAKE_STATE" 2>/dev/null) || exit 1
 printf 'installed %s\n' "${line#* }"
 """
 FAKE_SUDO = r"""#!/bin/sh
-echo "sudo $*" >> "$FAKE_LOG"
+printf 'sudo %s\n' "$*" >> "$FAKE_LOG"
 # FAKE_SUDO: ok (NOPASSWD), remembers (a password: -n refuses until -v has taken it, then it is
 # remembered), anything else (sudo lets nothing in).
 state=${FAKE_SUDO:-ok}
@@ -190,11 +212,14 @@ class Machine:
         self.os_release.write_text(os_release)
         self.tmp = root / "tmp"
         self.tmp.mkdir()
+        self.guard = root / "installed-guard"
+        self.guard.touch(mode=0o755)
 
     def env(self, **extra: str) -> dict[str, str]:
         env = {"PATH": str(self.bin), "HOME": str(self.root), "LANG": "it_IT.UTF-8", "NO_COLOR": "1",
                "KIRA_INSTALL_TEST_SERVER": SERVER, "KIRA_INSTALL_TEST_OS_RELEASE": str(self.os_release),
-               "FAKE_STATE": str(self.state), "FAKE_LOG": str(self.log), "FAKE_VERSION": VERSION, "TERM": "xterm"}
+               "FAKE_STATE": str(self.state), "FAKE_LOG": str(self.log), "FAKE_VERSION": VERSION, "TERM": "xterm",
+               "FAKE_BIN": str(self.bin), "FAKE_GUARD": str(self.guard), "FAKE_STAGE": str(self.tmp)}
         env.update(extra)
         return {key: value for key, value in env.items() if value is not None}
 
@@ -202,7 +227,7 @@ class Machine:
         return dict(line.split(" ", 1) for line in self.state.read_text().splitlines() if line)
 
     def calls(self) -> list[str]:
-        return self.log.read_text().splitlines()
+        return self.log.read_text().replace(fixture_deb_guard(), "<verified-deb-guard>").splitlines()
 
 
 @pytest.fixture
@@ -218,6 +243,24 @@ def script(release: Path) -> Path:
 
 def leftovers() -> set[str]:
     return {path.name for path in Path("/tmp").glob("kira.*")}
+
+
+def test_administrative_guard_checks_the_staged_stream_and_cleans_up(machine):
+    m = machine()
+    package = "kira-terminal_example.deb"
+    payload = b"ordinary package fixture"
+    checksum = hashlib.sha256(payload).hexdigest()
+    (m.bin / "apt").write_text(
+        '#!/bin/sh\nfor file in "$@"; do :; done\nprintf "%s\\n" "$file" >> "$FAKE_LOG"\n'
+        '/usr/bin/sha256sum < "$file" > "$FAKE_STATE"\n')
+    argv = ["/bin/sh", "-c", fixture_deb_guard(), "kira-install-deb", "install", package, checksum]
+    changed = subprocess.run(argv, input=b"other fixture", env=m.env(), capture_output=True)
+    assert changed.returncode and not m.log.read_text() and not list(m.tmp.iterdir())
+    ok = subprocess.run(argv, input=payload, env=m.env(), capture_output=True)
+    assert ok.returncode == 0, ok.stderr
+    stage = Path(m.log.read_text().strip())
+    assert stage.parent.parent == m.tmp and stage.name == package
+    assert m.state.read_text().split()[0] == checksum and not stage.parent.exists()
 
 
 def run(release: Path, machine: Machine, *args: str, shell: str = "dash", **env: str) -> subprocess.CompletedProcess:
@@ -797,9 +840,9 @@ def test_a_new_installation_without_a_terminal_installs_kira_terminal(server, ma
     assert result.returncode == 0, result.stderr
     assert m.installed() == {"kira-terminal": VERSION}
     apt = [call for call in m.calls() if call.startswith("apt ")]
-    assert len(apt) == 1 and apt[0].startswith("apt install -y --no-remove /tmp/kira.")
+    assert len(apt) == 1 and apt[0].startswith(f"apt install -y --no-remove {m.tmp}/kira.")
     assert apt[0].endswith("/kira-terminal_ubuntu24.04_amd64.deb")
-    assert "sudo -n true" in m.calls()
+    assert "sudo -n /usr/bin/true" in m.calls()
     out = result.stdout
     assert "Kira Terminal 0.48.0 · Ubuntu 24.04 LTS · x86_64" in out
     assert "Firma e impronta verificate" in out and "Kira Terminal 0.48.0 è pronta." in out
@@ -842,7 +885,7 @@ def test_sudo_that_needs_a_password_without_a_terminal_stops_first(server, machi
     m = machine()
     result = run(server, m, FAKE_SUDO="refuse")
     assert result.returncode == 1 and "password" in result.stderr
-    assert m.calls() == ["sudo -n true"] and m.installed() == {}
+    assert m.calls() == ["sudo -n /usr/bin/true"] and m.installed() == {}
 
 
 def test_without_openssl_it_stops_before_downloading(server, machine):
@@ -1095,7 +1138,7 @@ def test_kira_desktop_open_stops_the_update_before_downloading(server, machine):
         result = run(server, m)
     assert result.returncode == 1
     assert "Kira Desktop è aperta (finestra o icona vicino all'orologio): aggiornala dalla finestra" in result.stderr
-    assert m.calls() == ["sudo -n true"] and "Scarico" not in result.stdout
+    assert m.calls() == ["sudo -n /usr/bin/true"] and "Scarico" not in result.stdout
 
 
 @pytest.mark.parametrize("argv", [
@@ -1144,7 +1187,7 @@ def test_sudo_sh_stops_the_service_of_the_person_who_ran_sudo_as_theirs(server, 
         assert service.wait(timeout=10) is not None
     assert result.returncode == 0, result.stderr
     calls = m.calls()
-    as_person = [i for i, call in enumerate(calls) if call.startswith("sudo -u persona env ")]
+    as_person = [i for i, call in enumerate(calls) if call.startswith("sudo -u persona /usr/bin/env ")]
     assert len(as_person) == 1 and f"HOME={os.environ['HOME']}" in calls[as_person[0]], calls
     assert calls[as_person[0]].endswith("/kira-desktop stop-service"), calls
     assert calls.index("kira-desktop stop-service") < as_person[0] < [
@@ -1178,7 +1221,7 @@ def test_switching_to_kira_desktop_replaces_kira_terminal(server, machine):
     calls = m.calls()
     assert "kira stop-service" in calls
     apt = [c for c in calls if c.startswith("apt ")][0]
-    assert apt.startswith("apt install -y /tmp/kira.") and "--no-remove" not in apt
+    assert apt.startswith(f"apt install -y {m.tmp}/kira.") and "--no-remove" not in apt
     assert m.installed() == {"kira-desktop": VERSION}
 
 
@@ -1186,7 +1229,7 @@ def test_replacing_kira_desktop_without_a_terminal_needs_yes(server, machine):
     m = machine(installed={"kira-desktop": VERSION})
     result = run(server, m, "--terminal")
     assert result.returncode == 1 and "aggiungi --yes" in result.stderr
-    assert m.calls() == ["sudo -n true"] and m.installed() == {"kira-desktop": VERSION}
+    assert m.calls() == ["sudo -n /usr/bin/true"] and m.installed() == {"kira-desktop": VERSION}
 
 
 def test_replacing_kira_desktop_with_yes(server, machine):
@@ -1195,7 +1238,7 @@ def test_replacing_kira_desktop_with_yes(server, machine):
     assert result.returncode == 0, result.stderr
     calls = m.calls()
     assert "kira-desktop stop-service --update" in calls
-    assert [c for c in calls if c.startswith("apt ")][0].startswith("apt install -y /tmp/kira.")
+    assert [c for c in calls if c.startswith("apt ")][0].startswith(f"apt install -y {m.tmp}/kira.")
     assert m.installed() == {"kira-terminal": VERSION}
     assert "sudo apt autoremove" in result.stdout
 
@@ -1254,8 +1297,8 @@ def test_the_question_of_variant_c_in_a_terminal(server, machine):
     assert re.search(r"2\s+Kira Desktop\s+la finestra e il terminale\s+0,2 MB", out), out
     assert "Scrivi 1 o 2 e premi Invio [1]:" in out
     assert m.installed() == {"kira-desktop": VERSION}
-    assert "sudo -n true" in m.calls() and "sudo -v" not in m.calls()  # NOPASSWD: nothing to ask
-    assert "Installo con: sudo env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove /tmp/kira." in out
+    assert "sudo -n /usr/bin/true" in m.calls() and "sudo -v" not in m.calls()  # NOPASSWD: nothing to ask
+    assert "Installo con: APT · kira-desktop_" in out
     assert "╭" in out and "kira-desktop" in out and "statistiche anonime di versione" in out
     assert "Impostazioni → Dati locali → Aggiornamenti → «Statistiche anonime di versione»" in out
 
@@ -1284,7 +1327,7 @@ def test_replacing_kira_desktop_asks_and_lets_apt_ask(server, machine):
     assert "[exit 0]" in out, out
     assert "Vuoi sostituire Kira Desktop con la sola Kira Terminal?" in out
     apt = [c for c in m.calls() if c.startswith("apt ")][0]
-    assert apt.startswith("apt install /tmp/kira.") and " -y " not in apt
+    assert apt.startswith(f"apt install {m.tmp}/kira.") and " -y " not in apt
 
 
 def test_no_keeps_kira_desktop(server, machine):
@@ -1299,6 +1342,16 @@ def test_kira_update_gets_the_terminal(server, machine):
     out = run_in_terminal(server, m, answers=[])
     assert "[exit 0]" in out and m.calls() == ["kira update"]
     assert "per aggiornarla passo a «kira update»" in out
+
+
+@pytest.mark.parametrize(("answer", "updated"), [("s", True), ("n", False)])
+def test_legacy_updater_keeps_confirmation_and_uses_the_release_guard(server, machine, answer, updated):
+    m = machine(installed={"kira-terminal": "0.47.0"})
+    m.guard.unlink()
+    out = run_in_terminal(server, m, answers=[answer])
+    assert "[exit 0]" in out and "Aggiornare Kira Terminal" in out
+    assert "kira update" not in m.calls()
+    assert any(line.startswith("apt install ") for line in m.calls()) == updated
 
 
 def test_yes_in_a_terminal_updates_without_kira_update(server, machine):
@@ -1556,17 +1609,17 @@ def test_sudo_that_remembers_the_password_never_asks_in_the_background(server, m
                           FAKE_SUDO="remembers")
     assert "[exit 0]" in out, out
     calls = m.calls()
-    checks = [index for index, call in enumerate(calls) if call == "sudo -n true"]
+    checks = [index for index, call in enumerate(calls) if call == "sudo -n /usr/bin/true"]
     assert len(checks) == 2 and checks[0] < calls.index("sudo -v") < checks[1], calls
-    assert "sudo -n env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove" in " | ".join(calls), calls
-    assert not [c for c in calls if c.startswith("sudo env ")], calls
-    assert "Installo con: sudo env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove /tmp/kira." in out
+    assert "sudo -n /bin/sh -c <verified-deb-guard> kira-install-deb install" in " | ".join(calls), calls
+    assert not [c for c in calls if c.startswith("sudo /bin/sh -c ")], calls
+    assert "Installo con: APT · kira-terminal_" in out
     assert "non ricorda la password" not in out
 
 
 def test_nopasswd_in_the_group_sudo_is_never_asked_a_password(server, machine):
     # Ubuntu's cloud images and Multipass (user ubuntu): sudo -v would ask a password that does not
-    # exist, three times, and the installation would fail. sudo -v only when sudo -n true fails.
+    # exist, three times, and the installation would fail. sudo -v only when sudo -n /usr/bin/true fails.
     m = machine()
     out, code, erased = with_password(server, m, "--terminal", typed=["no", "no", "no"], FAKE_SUDO_NOPASSWD="yes",
                                       NO_COLOR=None, TERM="xterm-256color")
@@ -1575,7 +1628,7 @@ def test_nopasswd_in_the_group_sudo_is_never_asked_a_password(server, machine):
     assert m.installed() == {"kira-terminal": VERSION} and "Kira Terminal 0.48.0 è pronta." in out
     calls = m.calls()
     assert "sudo -v" not in calls and "sudo: password given" not in calls, calls
-    assert "sudo -n env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove" in " | ".join(calls), calls
+    assert "sudo -n /bin/sh -c <verified-deb-guard> kira-install-deb install" in " | ".join(calls), calls
     assert "non ricorda la password" not in out
 
 
@@ -1592,9 +1645,9 @@ def test_sudo_that_does_not_remember_the_password_asks_again_in_view(server, mac
     assert m.installed() == {"kira-terminal": VERSION}
     assert "Kira Terminal 0.48.0 è installata." in out and "Kira Terminal 0.48.0 è pronta." in out
     calls = m.calls()
-    assert "sudo -n true" in calls
-    apt = [c for c in calls if c.startswith("sudo sh -c ")]
-    assert len(apt) == 1 and "env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove /tmp/kira." in apt[0]
+    assert "sudo -n /usr/bin/true" in calls
+    apt = [c for c in calls if c.startswith("sudo /bin/sh -c ")]
+    assert len(apt) == 1 and "kira-install-deb install kira-terminal_" in apt[0] and apt[0].endswith(" --notify")
     assert leftovers() == before
 
 
@@ -1633,7 +1686,7 @@ def test_the_password_without_a_terminal_still_stops_first(server, machine):
     (m.bin / "sudo").write_text(FAKE_SUDO_ASKS)
     result = run(server, m)
     assert result.returncode == 1 and "sudo chiede una password" in result.stderr
-    assert m.calls() == ["sudo -n true"] and m.installed() == {}
+    assert m.calls() == ["sudo -n /usr/bin/true"] and m.installed() == {}
 
 
 def test_ctrl_c_removes_the_temporary_folder(server, machine):
@@ -1719,16 +1772,29 @@ def test_the_signs_follow_the_same_variable_as_the_language(server, machine):
 
 def test_the_downloaded_files_are_not_writable_by_others(server, machine, tmp_path):
     m = machine()
-    seen = tmp_path / "modes"
-    # apt writes down the mode of the folder and of the package it was given.
+    download_modes = tmp_path / "download-modes"
+    staged_modes = tmp_path / "staged-modes"
+    # Observe the caller's original package and manifest while verifying the download.
+    checksum_tool = m.bin / "sha256sum"
+    checksum_tool.unlink()
+    checksum_tool.write_text(
+        '#!/bin/sh\n'
+        'if [ "$#" = 1 ] && [ -f "${1%/*}/SHA256SUMS" ]; then\n'
+        '    stat -c %a "$1" "${1%/*}" "${1%/*}/SHA256SUMS" > "$DOWNLOAD_MODES"\n'
+        'fi\n'
+        'exec /usr/bin/sha256sum "$@"\n')
+    checksum_tool.chmod(0o755)
+    # APT receives its own verified copy in a separate directory.
     (m.bin / "apt").write_text(FAKE_APT.replace('echo "apt $*" >> "$FAKE_LOG"',
                                                 'echo "apt $*" >> "$FAKE_LOG"\n'
                                                 'for a in "$@"; do f=$a; done\n'
-                                                f'stat -c %a "$f" "${{f%/*}}" "${{f%/*}}/SHA256SUMS" > {seen}'))
+                                                'stat -c %a "$f" "${f%/*}" > "$STAGED_MODES"'))
+    env = m.env(DOWNLOAD_MODES=str(download_modes), STAGED_MODES=str(staged_modes))
     result = subprocess.run(["sh", "-c", f"umask 000; exec dash -s < {script(server)}"], capture_output=True,
-                            text=True, env=m.env(), timeout=60, cwd=m.root)
+                            text=True, env=env, timeout=60, cwd=m.root)
     assert result.returncode == 0, result.stderr
-    assert seen.read_text().split() == ["644", "755", "644"]
+    assert download_modes.read_text().split() == ["600", "700", "600"]
+    assert staged_modes.read_text().split() == ["644", "755"]
 
 
 def test_the_release_builds_the_scripts_before_signing_and_runs_them():

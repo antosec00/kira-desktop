@@ -295,11 +295,10 @@ giorno, se c'è una versione nuova e lo dice con una riga; segue l'impostazione
 saltata nella finestra non viene annunciata. `/aggiorna` controlla subito;
 `/aggiorna spento` e `/aggiorna acceso` spengono o riaccendono il controllo.
 `kira update` scarica il file della tua edizione e del tuo sistema e ne
-verifica firma e impronta: se la verifica non riesce non installa nulla. Su
-Ubuntu mostra il comando esatto (`sudo apt install --no-remove <file>`, che ti
-chiede la password del tuo utente; da root `apt install --no-remove <file>`) e
-lo esegue solo dopo la tua conferma, dopo aver fermato il servizio se non
-lavora e controllato di nuovo l'impronta del file; senza un terminale
+verifica firma, impronta, edizione e versione. Su Ubuntu mostra il comando di
+installazione e lo esegue dopo la tua conferma e l'arresto del servizio
+inattivo. L'installatore verifica di nuovo l'impronta sulla propria copia
+privata prima di passare il pacchetto ad APT con `--no-remove`. Senza un terminale
 interattivo o senza `sudo` stampa solo i comandi da eseguire. Su Windows, dopo
 la conferma, avvia il programma di installazione verificato. Mentre `apt` o il
 programma di installazione lavorano, nessuna finestra e nessun `kira` riaccende
@@ -2050,8 +2049,9 @@ barra laterale (o il pulsante omonimo in **Impostazioni → Dati locali**) apre
 firma del pacchetto (o controlla i sorgenti), fa un backup coerente del
 database, ferma il servizio solo se non ha lavoro in corso, installa e riavvia
 Kira; se c'è lavoro attivo non cambia nulla. Se Kira non può chiedere la
-password (per esempio in WSL) ti mostra il comando `sudo apt install` da copiare
-nel terminale, poi **Riavvia Kira**. **Salta questa versione** la nasconde ai
+password (per esempio in WSL) ti mostra un comando che verifica e installa il
+pacchetto con `sudo`. Copia tutto il comando nel terminale, poi scegli
+**Riavvia Kira**. **Salta questa versione** la nasconde ai
 controlli automatici, **Più tardi** chiude la finestra. I dettagli sono in
 [Installazione → Aggiornare da Kira](INSTALLAZIONE.md#aggiornare-da-kira).
 

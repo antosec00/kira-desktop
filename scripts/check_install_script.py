@@ -483,7 +483,7 @@ class InstallCheck:
         expect(result.returncode == 0, out[-3000:])
         for text in ("Which edition should I install?", "Kira Terminal", "Type 1 or 2 and press Enter [1]:",
                      "Signature and checksum verified",
-                     "sudo env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove /tmp/kira.",
+                     f"Installing with: APT · {terminal}",
                      f"Kira Terminal {self.version} is ready.", "kira update", "kira --help"):
             expect(text in out, (text, out[-3000:]))
         expect(self.installed() == {"kira-terminal": self.version})
@@ -517,7 +517,7 @@ class InstallCheck:
         expect("Do you want to replace Kira Desktop with Kira Terminal alone?" in out)
         # apt 2.7 (24.04) and apt 3 (26.04) word the removal differently.
         expect(("The following packages will be REMOVED" in out or "REMOVING:" in out) and "kira-desktop" in out)
-        expect("sudo apt install /tmp/kira." in out and terminal in out and "sudo apt autoremove" in out)
+        expect(f"Installing with: APT · {terminal}" in out and "sudo apt autoremove" in out)
         expect(self.installed() == {"kira-terminal": self.version})
         self.record("back to Kira Terminal in a terminal: the yes of the script, then apt's", result,
                     installed=self.installed())
@@ -580,7 +580,7 @@ class InstallCheck:
         result = self.run("wget", "--desktop", user="root")
         out = result.stdout + result.stderr
         expect(result.returncode == 0, out[-3000:])
-        expect("Installing with: env DEBIAN_FRONTEND=noninteractive apt install -y --no-remove /tmp/kira." in out)
+        expect("Installing with: APT · kira-desktop_" in out)
         expect(self.installed() == {"kira-desktop": self.version})
         self.record("new Kira Desktop as root without sudo, with wget", result, installed=self.installed())
         if self.previous is not None:

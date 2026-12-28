@@ -15,7 +15,7 @@
 # written here and the package's checksum against both SHA256SUMS and the checksum written here;
 # installs it with apt (sudo apt when not root), which may remove nothing but the other edition.
 # With Kira already installed it keeps that edition and updates it: in a terminal and without
-# --yes it passes to `kira update` (from the version that has it), otherwise it updates it itself
+# --yes it can use an installed `kira update` with administrative package verification, or update it itself
 # the same way. Once apt has started, Ctrl+C never stops apt or dpkg halfway: the script waits
 # for apt and says how it went. It sends no data anywhere: it only downloads from GitHub.
 # The whole script is one block between { and }: a download cut anywhere is a syntax error,
@@ -25,6 +25,9 @@ set -eu
 
 KIRA_VERSION='@VERSION@'
 KIRA_REPOSITORY='@REPOSITORY@'
+KIRA_DEB_GUARD={{DEB_INSTALL_GUARD}}
+INSTALLED_DEB_GUARD=/usr/libexec/kira/install-deb
+ADMIN_SUDO=/usr/bin/sudo
 # One line per package: name, SHA-256, size in bytes.
 KIRA_FILES='@FILES@'
 # The public keys that may sign SHA256SUMS (during a key change, the previous one too).
@@ -40,7 +43,7 @@ BACKGROUND=''
 PHASE=''
 INTERRUPTED=no
 APT_WAIT=''
-# With a sudo that asks again for apt: the file that root's shell writes once sudo lets apt start.
+# With a second password prompt the unprivileged process observes the guard's output.
 ASKS=''
 
 # ------------------------------------------------------------------------- language and look
@@ -103,9 +106,9 @@ Uso:  curl -fsSL https://kiradesktop.com/install.sh | sh -s -- [opzioni]
   --yes        risponde sì alle domande (non salta mai la verifica)
   --help       questo aiuto
 
-Con Kira già installata tiene la tua edizione e la aggiorna: in un terminale passa
-a «kira update» (dalla 0.47.0); senza terminale, con --yes o da root la aggiorna
-lo script, con la stessa verifica.' ;;
+Con Kira già installata conserva la tua edizione. In un terminale può passare a
+«kira update» quando dispone del verificatore amministrativo. Lo script verifica
+direttamente il pacchetto anche con --yes, da root o senza terminale.' ;;
       bad_option) fmt='Opzione sconosciuta: %s (vedi --help).' ;;
       two_editions) fmt='Scegli --terminal oppure --desktop, non tutte e due.' ;;
       template) fmt='Questo è lo stampo dello script, senza versione né impronte: usa quello della release.' ;;
@@ -149,6 +152,7 @@ lo script, con la stessa verifica.' ;;
       newer) fmt='%s %s è già installata, più recente di questa (%s).' ;;
       will_update) fmt='%s %s è installata: la aggiorno alla %s.' ;;
       with_kira_update) fmt='%s %s è installata: per aggiornarla passo a «kira update».' ;;
+      update_question) fmt='Aggiornare %s alla versione %s? [s/N] ' ;;
       desktop_has_terminal) fmt='Kira Desktop %s è già installata e comprende già Kira Terminal: scrivi kira in un terminale.' ;;
       replace_question) fmt='Vuoi sostituire Kira Desktop con la sola Kira Terminal? La finestra di Kira non ci sarà più; progetti, chat, impostazioni e accessi restano dove sono. [s/N] ' ;;
       replace_needs_yes) fmt='Senza un terminale non posso chiederti se sostituire Kira Desktop: se è quello che vuoi, aggiungi --yes.' ;;
@@ -183,9 +187,9 @@ Usage:  curl -fsSL https://kiradesktop.com/install.sh | sh -s -- [options]
   --yes        answers yes to the questions (never skips the verification)
   --help       this help
 
-With Kira already installed it keeps your edition and updates it: in a terminal it
-passes to "kira update" (from 0.47.0); without a terminal, with --yes or as root the
-script updates it, with the same verification.' ;;
+An existing installation keeps its edition. In a terminal the script can use
+"kira update" when the installed updater verifies the administrative package copy.
+The script also verifies the package with --yes, as root or without a terminal.' ;;
       bad_option) fmt='Unknown option: %s (see --help).' ;;
       two_editions) fmt='Choose --terminal or --desktop, not both.' ;;
       template) fmt='This is the template of the script, without version or checksums: use the one of the release.' ;;
@@ -229,6 +233,7 @@ script updates it, with the same verification.' ;;
       newer) fmt='%s %s is already installed, newer than this one (%s).' ;;
       will_update) fmt='%s %s is installed: updating it to %s.' ;;
       with_kira_update) fmt='%s %s is installed: passing to "kira update" to update it.' ;;
+      update_question) fmt='Update %s to version %s? [y/N] ' ;;
       desktop_has_terminal) fmt='Kira Desktop %s is already installed and already comprises Kira Terminal: type kira in a terminal.' ;;
       replace_question) fmt="Do you want to replace Kira Desktop with Kira Terminal alone? Kira's window will be gone; projects, chats, settings and sign-ins stay where they are. [y/N] " ;;
       replace_needs_yes) fmt='Without a terminal I cannot ask whether to replace Kira Desktop: if that is what you want, add --yes.' ;;
@@ -388,9 +393,9 @@ check_terminal() {
 check_privileges() {
   SUDO=''
   if [ "$(id -u)" = 0 ]; then return 0; fi
-  if ! command -v sudo >/dev/null 2>&1; then fail "$(m no_sudo)" "$(m no_sudo_hint)"; fi
-  SUDO=sudo
-  if [ "$HAS_TTY" = no ] && ! sudo -n true 2>/dev/null; then
+  if ! command -v "$ADMIN_SUDO" >/dev/null 2>&1; then fail "$(m no_sudo)" "$(m no_sudo_hint)"; fi
+  SUDO=$ADMIN_SUDO
+  if [ "$HAS_TTY" = no ] && ! "$ADMIN_SUDO" -n /usr/bin/true 2>/dev/null; then
     fail "$(m sudo_no_tty)" "$(m sudo_no_tty_hint)"
   fi
 }
@@ -547,7 +552,11 @@ ask_replace() {
   say "$(m desktop_has_terminal "$INSTALLED_VERSION")"
   if [ "$YES" = yes ]; then return 0; fi
   if [ "$HAS_TTY" = no ]; then fail "$(m replace_needs_yes)"; fi
-  printf '%s%s%s' "$C_WARN" "$(m replace_question)" "$C_OFF" >/dev/tty
+  confirm_install "$(m replace_question)"
+}
+
+confirm_install() {
+  printf '%s%s%s' "$C_WARN" "$1" "$C_OFF" >/dev/tty
   answer=''
   IFS= read -r answer </dev/tty || answer=''
   case $answer in
@@ -558,7 +567,7 @@ ask_replace() {
 }
 
 # The same edition already installed: the same version or a newer one change nothing. An update
-# passes to `kira update` (from the version that has it) only in a terminal and without --yes:
+# passes to `kira update` with the installed verification helper only in a terminal and without --yes:
 # there it asks and shows apt. Without a terminal (ssh host 'curl … | sh'), with --yes or with
 # the output in a file, `kira update` would only print the commands, so the script updates Kira
 # itself, as it does for the versions without `kira update`. Before any other check.
@@ -584,9 +593,12 @@ plan_same_edition() {
   if [ "$(version_compare "$INSTALLED_VERSION" "$KIRA_HAS_UPDATE")" != -1 ] && [ "$HAS_TTY" = yes ] \
       && [ "$YES" = no ] && [ -t 1 ] && [ "$(id -u)" != 0 ]; then
     check_closed update
-    say "$(m with_kira_update "$(product "$EDITION")" "$INSTALLED_VERSION")"
-    kira_command=$(command -v kira || printf '/usr/bin/kira')
-    exec "$kira_command" update </dev/tty
+    if [ -x "$INSTALLED_DEB_GUARD" ]; then
+      say "$(m with_kira_update "$(product "$EDITION")" "$INSTALLED_VERSION")"
+      kira_command=$(command -v kira || printf '/usr/bin/kira')
+      exec "$kira_command" update </dev/tty
+    fi
+    confirm_install "$(m update_question "$(product "$EDITION")" "$KIRA_VERSION")"
   fi
 }
 
@@ -667,11 +679,11 @@ stop_for_the_sudo_person() {
   [ -n "$person" ] || return 0
   pid=$(user_services "/opt/kira-$INSTALLED" | awk -v uid="$person" '$1 == uid { print $2; exit }')
   [ -n "$pid" ] || return 0
-  command -v sudo >/dev/null 2>&1 || fail "$(m other_service)"
+  command -v "$ADMIN_SUDO" >/dev/null 2>&1 || fail "$(m other_service)"
   tr '\0' '\n' < "/proc/$pid/environ" 2>/dev/null \
     | grep -E '^(HOME|KIRA_HOME|XDG_RUNTIME_DIR|XDG_STATE_HOME|XDG_CONFIG_HOME|XDG_DATA_HOME)=' \
     > "$TMP_DIR/service.env" || true
-  set -- sudo -u "$SUDO_USER" env
+  set -- "$ADMIN_SUDO" -u "$SUDO_USER" /usr/bin/env
   while IFS= read -r variable; do set -- "$@" "$variable"; done < "$TMP_DIR/service.env"
   rm -f -- "$TMP_DIR/service.env"
   set -- "$@" "$command" stop-service
@@ -709,7 +721,7 @@ interrupted() {
     apt)
       # While sudo asks for the password (ASKS without its mark) Ctrl+C stops sudo, and apt
       # does not start: nothing to wait for.
-      if [ "$INTERRUPTED" = no ] && { [ -z "$ASKS" ] || [ -e "$ASKS" ]; }; then
+      if [ "$INTERRUPTED" = no ] && { [ -z "$ASKS" ] || apt_authorized "$ASKS"; }; then
         printf '\n%s\n' "$APT_WAIT" >&2 || true
       fi
       INTERRUPTED=yes
@@ -736,8 +748,6 @@ wait_for() {
 
 make_folder() {
   TMP_DIR=$(mktemp -d /tmp/kira.XXXXXX)
-  # apt reads the package as its own user (_apt): the folder and the files are readable.
-  chmod 0755 "$TMP_DIR"
 }
 
 # download URL FILE: one file, silently; status 0 when it arrived whole, 2 when the file could
@@ -862,10 +872,18 @@ still_verified() {
 # (sudo asks for the password first, and the live line would erase its question). Only the
 # shell's own commands and sleep: a $(…) that Ctrl+C ends would end the script with it (set -e),
 # and nobody would say how apt went.
+apt_authorized() {
+  [ -f "$1" ] || return 1
+  while IFS= read -r kira_guard_line; do
+    if [ "$kira_guard_line" = 'Kira: administrator authorized installation' ]; then return 0; fi
+  done <"$1"
+  return 1
+}
+
 spinner() {
   spinning=$1 label=$2
   if [ -n "${3:-}" ]; then
-    while kill -0 "$spinning" 2>/dev/null && [ ! -e "$3" ]; do sleep 0.1 || true; done
+    while kill -0 "$spinning" 2>/dev/null && ! apt_authorized "$3"; do sleep 0.1 || true; done
   fi
   # shellcheck disable=SC2086 # the frames are the words of $SPIN
   set -- $SPIN
@@ -886,41 +904,34 @@ spinner() {
 apt_install() {
   name=$1
   package="$TMP_DIR/$name"
-  chmod 0644 "$package"
   if [ "$REPLACING" = desktop ] && [ "$YES" = no ] && [ "$HAS_TTY" = yes ]; then
-    # Kira Desktop goes: apt shows what it removes and asks.
-    set -- apt install "$package"
+    mode=confirm-replace
     interactive=yes
   else
-    if [ -n "$REPLACING" ]; then
-      set -- apt install -y "$package"
-    else
-      set -- apt install -y --no-remove "$package"
-    fi
-    # Through env, because sudo drops the variable: a question of debconf (from a dependency)
-    # takes its default answer instead of waiting for one nobody can type.
-    set -- env DEBIAN_FRONTEND=noninteractive "$@"
+    if [ -n "$REPLACING" ]; then mode=replace; else mode=install; fi
     interactive=no
   fi
-  if [ -n "$SUDO" ]; then set -- sudo "$@"; fi
-  say "$(m install_with) $C_BOLD$*$C_OFF"
+  say "$(m install_with) ${C_BOLD}APT $DOT $name$C_OFF"
   # The password, if sudo wants one, before the live line. Only then: sudo -v asks also those whose
   # rule is NOPASSWD when another of theirs is not (%sudo, verifypw=all), as on Ubuntu's cloud
   # images, where the user has no password at all.
-  if [ -n "$SUDO" ] && [ "$HAS_TTY" = yes ] && ! sudo -n true </dev/null >/dev/null 2>&1; then
-    sudo -v </dev/tty || fail "$(m sudo_refused)"
+  if [ -n "$SUDO" ] && [ "$HAS_TTY" = yes ] && ! "$ADMIN_SUDO" -n /usr/bin/true </dev/null >/dev/null 2>&1; then
+    "$ADMIN_SUDO" -v </dev/tty || fail "$(m sudo_refused)"
   fi
   stop_installed
   still_verified "$name"
+  # The calling shell opens the package and passes its bytes to the administrative verifier.
+  set -- /bin/sh -c "$KIRA_DEB_GUARD" kira-install-deb "$mode" "$name" "$(file_field "$name" 2)"
   log="$TMP_DIR/apt.log"
   status=0
   # sudo in the background never asks (-n): a question there would hide under the live line, or
   # wait for a password nobody sees. When sudo does not remember the password given above
   # (timestamp_timeout=0, …), it asks again before apt, and the live line waits for the answer.
   ASKS=''
-  if [ -n "$SUDO" ] && [ "$interactive" = no ] && ! sudo -n true </dev/null >/dev/null 2>&1; then
+  if [ -n "$SUDO" ] && [ "$interactive" = no ] && ! "$ADMIN_SUDO" -n /usr/bin/true </dev/null >/dev/null 2>&1; then
     if [ "$HAS_TTY" = no ]; then fail "$(m sudo_no_tty)" "$(m sudo_no_tty_hint)"; fi
-    ASKS="$TMP_DIR/apt.started"
+    ASKS=$log
+    set -- "$@" --notify
     say "$(m sudo_again)"
   fi
   # The texts of the wait, written before: while apt works the script runs no $(…) (see spinner).
@@ -932,26 +943,24 @@ apt_install() {
   if [ "$interactive" = yes ]; then
     # In the foreground, to ask on the terminal: a Ctrl+C at apt's question is apt's own «no»;
     # once dpkg works, apt runs it in a terminal of its own, where Ctrl+C does not arrive.
-    "$@" </dev/tty || status=$?
+    if [ -n "$SUDO" ]; then set -- "$ADMIN_SUDO" "$@"; fi
+    "$@" <"$package" || status=$?
   else
     # In the background with Ctrl+C and the closed terminal ignored, inherited by sudo, apt and dpkg;
     # and, with setsid -w (util-linux, in every Ubuntu), apt in a session of its own: sudo relays a
     # Ctrl+C to what it runs, and apt gives its own scripts (DPkg::Post-Invoke) the default Ctrl+C.
-    # sudo stays on the terminal, where its password is remembered (and asked, with ASKS: then a
-    # shell of root marks that sudo let apt start).
+    # sudo keeps its controlling terminal for the password. The guard announces authorization
+    # on its inherited output when the spinner needs to wait for that prompt.
     detach=''
-    if command -v setsid >/dev/null 2>&1; then detach='setsid -w'; fi
+    if command -v setsid >/dev/null 2>&1; then detach='/usr/bin/setsid -w'; fi
     if [ -z "$SUDO" ]; then
       set -- $detach "$@"
     elif [ -z "$ASKS" ]; then
-      shift
-      set -- sudo -n $detach "$@"
+      set -- "$ADMIN_SUDO" -n $detach "$@"
     else
-      shift
-      # shellcheck disable=SC2016 # $0 and $@ belong to root's shell
-      set -- sudo $detach sh -c ': >"$0" && exec "$@"' "$ASKS" "$@"
+      set -- "$ADMIN_SUDO" $detach "$@"
     fi
-    (trap '' INT HUP; exec "$@" </dev/null >"$log" 2>&1) &
+    (trap '' INT HUP; exec "$@" <"$package" >"$log" 2>&1) &
     BACKGROUND=$!
     if [ "$LIVE" = yes ]; then spinner "$BACKGROUND" "$installing" "$ASKS"; else say "$installing"; fi
     wait_for "$BACKGROUND" || status=$?
@@ -962,7 +971,7 @@ apt_install() {
   PHASE=after
   if [ "$status" != 0 ]; then
     if [ "$interactive" = yes ]; then fail --changed "$(m install_failed_above)"; fi
-    if [ -n "$ASKS" ] && [ ! -e "$ASKS" ]; then
+    if [ -n "$ASKS" ] && ! apt_authorized "$ASKS"; then
       # sudo did not let apt start: Ctrl+C at its question, or the password wrong three times.
       if [ "$INTERRUPTED" = yes ]; then
         cleanup
@@ -1038,7 +1047,7 @@ parse_options() {
 
 main() {
   # The downloaded files are nobody else's to rewrite between the check and apt.
-  umask 022
+  umask 077
   setup_language
   setup_look
   parse_options "$@"

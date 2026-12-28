@@ -68,16 +68,18 @@ Cosa fa, in breve:
   scritta nello script e l'impronta SHA-256 del pacchetto; su Windows l'impronta
   SHA-256 dell'installatore, scritta nello script al momento della release. Se
   qualcosa non torna non installa nulla e cancella i file scaricati.
-- **Installa**: su Ubuntu con `sudo env DEBIAN_FRONTEND=noninteractive apt install
-  -y --no-remove`, e ti mostra il comando esatto prima della password; su Windows
-  con l'installatore per il tuo utente, senza finestre (`/S`) e senza permessi di
+- **Installazione.** Su Ubuntu l'installatore copia il pacchetto in una cartella
+  privata dell'amministratore, verifica lì l'impronta firmata e passa quella
+  copia ad APT. Durante un normale aggiornamento APT conserva i pacchetti
+  installati. Su Windows usa l'installatore per il tuo utente, senza finestre (`/S`) e senza permessi di
   amministratore, in `$env:LOCALAPPDATA\Programs\Kira Terminal` o `…\Kira Desktop`.
   Un Ctrl+C mentre `apt` lavora non lo ferma a metà: il comando aspetta che `apt`
   finisca e poi dice com'è andata.
 - **Con Kira già installata** tiene la tua edizione: se è aggiornata lo dice e non
   cambia nulla, altrimenti la aggiorna. In un terminale, e senza `--yes`/`-Yes`,
-  passa a `kira update` (c'è dalla 0.47.0), che ti chiede conferma; senza
-  terminale (per esempio `ssh server 'curl … | sh'`), con `--yes`/`-Yes` o con una
+  può passare a `kira update` quando la versione installata supporta le stesse
+  verifiche. Ti viene chiesta conferma. Senza terminale (per esempio
+  `ssh server 'curl … | sh'`), con `--yes`/`-Yes` o con una
   versione più vecchia la aggiorna il comando stesso, con le stesse verifiche e
   solo con Kira chiusa. Lo stesso da root (anche con `curl … | sudo sh`): allora
   ferma il servizio di Kira di chi ha lanciato `sudo` come lo fermerebbe quella
@@ -1003,7 +1005,8 @@ Che cosa controlla e come aggiorna dipende dall'installazione:
 
 **Aggiorna ora** esegue questi passi e li mostra nella finestra:
 
-1. **Download e verifica della firma** per il pacchetto, **Controllo dei
+1. **Download e verifica della firma** per il pacchetto, con controllo
+   dell'impronta, dell'edizione e della versione, oppure **Controllo dei
    sorgenti** per il checkout. Se non riesce, Kira si ferma qui e non fa
    nessun backup.
 2. **Backup del database**: salva le bozze e crea una copia coerente, come
@@ -1014,18 +1017,18 @@ Che cosa controlla e come aggiorna dipende dall'installazione:
    attivo (esecuzioni, Team, continuazioni automatiche, manutenzione del
    contesto, diramazioni o compattazioni, un browser sotto controllo manuale) il
    servizio rifiuta, nulla cambia e puoi riprovare quando ha finito.
-4. **Installazione**: per il pacchetto
-   `pkexec apt-get install -y --no-remove <pacchetto>`, con la richiesta della
-   password del sistema; su Windows il programma di installazione scaricato, che
-   lavora dopo la chiusura di Kira; per il checkout l'avanzamento del ramo e la
-   sincronizzazione descritti sopra.
+4. **Installazione.** Su Ubuntu il sistema chiede la password di amministratore.
+   L'installatore verifica la copia privata e la passa ad APT con `--no-remove`.
+   Su Windows l'installer scaricato continua dopo la chiusura di Kira. Per i
+   sorgenti vengono eseguiti l'avanzamento del ramo e la sincronizzazione
+   descritti sopra.
 5. **Riavvio di Kira** sulla nuova versione, con lo stesso profilo (su Windows
    la riapre il programma di installazione).
 
 Se `pkexec` manca, o la richiesta della password viene chiusa o non può
-comparire (come di solito in WSL), Kira mostra il comando
-`sudo apt install --no-remove <percorso del pacchetto>` con un pulsante per
-copiarlo: eseguilo in un terminale e poi premi **Riavvia Kira**. **Annulla**
+comparire (come di solito in WSL), Kira mostra un comando che include l'impronta
+attesa e avvia lo stesso installatore con `sudo`. Copia tutto il comando,
+eseguilo in un terminale e poi premi **Riavvia Kira**. **Annulla**
 rinuncia per ora e fa ripartire il servizio della versione installata. Se
 l'installazione non riesce resta la versione precedente, il suo servizio
 riparte e **Riprova** ripete l'aggiornamento.

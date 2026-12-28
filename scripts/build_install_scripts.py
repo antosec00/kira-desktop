@@ -24,12 +24,14 @@ import argparse
 import base64
 import hashlib
 import re
+import shlex
 import sys
 import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "packaging/install"
+DEB_GUARD = ROOT / "src/kira/resources/install/verified-deb.sh"
 KEYS = (ROOT / "packaging/release-signing-key.pub.pem", ROOT / "packaging/release-signing-key.previous.pub.pem")
 LINUX_FILES = ("kira-desktop_ubuntu24.04_amd64.deb", "kira-desktop_ubuntu26.04_amd64.deb",
                "kira-terminal_ubuntu24.04_amd64.deb", "kira-terminal_ubuntu26.04_amd64.deb")
@@ -123,7 +125,12 @@ def build(folder: Path, output: Path, version: str, repository: str, keys: list[
         raise SystemExit("No public key to verify SHA256SUMS with")
     output.mkdir(parents=True, exist_ok=True)
     written = []
-    shell = fill((TEMPLATES / "install.sh").read_text(encoding="utf-8"),
+    template = (TEMPLATES / "install.sh").read_text(encoding="utf-8")
+    marker = "{{DEB_INSTALL_GUARD}}"
+    if template.count(marker) != 1:
+        raise SystemExit("Expected one administrative DEB guard in the installer template")
+    template = template.replace(marker, shlex.quote(DEB_GUARD.read_text(encoding="utf-8").strip()))
+    shell = fill(template,
                  {"VERSION": version, "REPOSITORY": repository, "FILES": file_lines(folder, LINUX_FILES),
                   "KEYS": "\n".join(pems)})
     target = output / "install.sh"

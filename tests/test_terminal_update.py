@@ -123,6 +123,12 @@ class ReleaseServer:
 
 @pytest.fixture
 def signer(monkeypatch):
+    # The update flow uses synthetic package bodies. Native metadata has its own fixture tests.
+    def identity(path, *, windows):
+        name = "Terminal" if update.edition() == TERMINAL else "Desktop"
+        return (f"Kira {name}" if windows else f"kira-{name.lower()}"), newer()
+
+    monkeypatch.setattr(releases, "package_identity", identity)
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
     monkeypatch.setattr(releases, "RELEASE_PUBLIC_KEY", public)
@@ -163,12 +169,12 @@ def test_kira_update_installs_only_a_verified_file_after_a_confirmation(signer, 
         package = terminal.data / "updates" / f"kira-terminal_{newer()}_ubuntu24.04_amd64.deb"
         assert package.read_bytes() == payload and package.stat().st_mode & 0o777 == 0o600
         out = capsys.readouterr().out
-        assert f"sudo apt install --no-remove {package}" in out and "annullato" in out
+        assert f" < {package}" in out and "annullato" in out
         # Yes: the service stops first, then the exact command shown runs.
         code = update.main(ask=lambda question: "s", paths=terminal, run=lambda command: ran.append(command) or 0,
                            stop=lambda paths: stopped.append(paths) or "")
     assert code == 0 and stopped == [terminal]
-    assert ran == [["sudo", "apt", "install", "--no-remove", str(package)]]
+    assert ran == [["/usr/bin/sudo", "/usr/libexec/kira/install-deb", "terminal", package.name, hashlib.sha256(payload).hexdigest()]]
     assert "/files/kira-desktop_ubuntu24.04_amd64.deb" not in server.requests
     assert "aggiornata" in capsys.readouterr().out
 
@@ -180,7 +186,7 @@ def test_kira_update_without_a_terminal_or_sudo_only_shows_the_commands(signer, 
         monkeypatch.setattr(update, "interactive", lambda: False)
         assert update.main(paths=terminal, run=lambda command: pytest.fail("ran"),
                            stop=lambda paths: pytest.fail("stopped")) == 0
-        assert "sudo apt install --no-remove" in capsys.readouterr().out
+        assert "/usr/bin/sudo /usr/libexec/kira/install-deb terminal" in capsys.readouterr().out
         monkeypatch.setattr(update.shutil, "which", lambda name: None)
         assert update.main(ask=lambda question: pytest.fail("asked"), paths=terminal,
                            run=lambda command: pytest.fail("ran"), stop=lambda paths: pytest.fail("stopped")) == 0
@@ -464,9 +470,9 @@ def test_as_root_without_sudo_apt_runs_without_sudo(signer, terminal, monkeypatc
         assert update.main(ask=lambda question: "s", paths=terminal, run=lambda command: ran.append(command) or 0,
                            stop=lambda paths: "") == 0
     package = terminal.data / "updates" / f"kira-terminal_{newer()}_ubuntu24.04_amd64.deb"
-    assert ran == [["apt", "install", "--no-remove", str(package)]]
+    assert ran == [["/usr/libexec/kira/install-deb", "terminal", package.name, hashlib.sha256(b"package").hexdigest()]]
     out = capsys.readouterr().out
-    assert f"\n  apt install --no-remove {package}" in out and "sudo apt" not in out and "password" not in out
+    assert f"\n  /usr/libexec/kira/install-deb terminal {package.name}" in out and "/usr/bin/sudo" not in out and "password" not in out
 
 
 def test_sudo_asks_for_the_persons_own_password(signer, terminal, monkeypatch, capsys):

@@ -26,7 +26,7 @@ from PySide6.QtCore import QCoreApplication, QObject, QProcess, QTimer, Signal, 
 from PySide6.QtGui import QGuiApplication
 
 from kira import __version__
-from kira.domain import updating
+from kira.domain import deb_install, updating
 from kira.domain.edition import edition
 from kira.ui.presentation import tr
 from kira.ui.qt_properties import qt_property
@@ -373,10 +373,12 @@ class Updates(QObject):
                         raise UpdateError(tr("L'installazione non è riuscita: {error}",
                                              error=type(error).__name__)) from error
                     return "handoff"
-                if shutil.which("pkexec") is None:
+                if shutil.which("/usr/bin/pkexec") is None:
                     return "manual"
-                completed = subprocess.run(["pkexec", "apt-get", "install", "-y", "--no-remove", str(package)],
-                                           capture_output=True, text=True, timeout=1800, check=False)
+                argv = deb_install.command(package, digest, "gui", elevate="/usr/bin/pkexec")
+                with deb_install.package_input(package) as source:
+                    completed = subprocess.run(argv, stdin=source, capture_output=True, text=True,
+                                               timeout=1800, check=False)
                 # 126/127: the prompt was dismissed or no agent can show it.
                 if completed.returncode in {126, 127}:
                     return "manual"
@@ -408,7 +410,9 @@ class Updates(QObject):
             return
         if value == "manual":
             self._steps.update(install="manual")
-            self._manual_command = f"sudo apt install --no-remove {self._package}"
+            assert self._package is not None
+            argv = deb_install.command(self._package, self._package_digest, "terminal", elevate="/usr/bin/sudo")
+            self._manual_command = deb_install.displayed(argv, self._package)
             self._set(state="manual", message=tr("Kira non può chiedere la password da qui. Esegui il comando "
                                                  "nel terminale, poi premi «Riavvia Kira»."))
             return

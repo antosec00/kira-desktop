@@ -30,6 +30,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
     env:
       SIGN_WINDOWS: ${{ github.ref == 'refs/heads/main' && vars.SIGNPATH_SIGNING == 'true' }}
+      UV_LINUX_WHEEL_SHA256: 282acd989aab172885143c209d8ecf3b5cce1d38a8756f243567853039f26dde
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,7 +38,9 @@ jobs:
       - name: Prepare isolated build tools
         run: |
           python3 -m venv "$RUNNER_TEMP/build-env"
-          "$RUNNER_TEMP/build-env/bin/pip" install uv==0.13.13
+          echo "uv==0.13.13 --hash=sha256:${UV_LINUX_WHEEL_SHA256}" > "$RUNNER_TEMP/uv-requirements.txt"
+          "$RUNNER_TEMP/build-env/bin/pip" install --require-hashes --only-binary :all: --no-deps \
+            -r "$RUNNER_TEMP/uv-requirements.txt"
           echo "$RUNNER_TEMP/build-env/bin" >> "$GITHUB_PATH"
       - name: Date every file of the packages with the built commit
         # Each version has its own file times (scripts/build_deb.py reads the same value).

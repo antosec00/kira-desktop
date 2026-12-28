@@ -42,6 +42,14 @@ def test_uv_comes_only_with_its_checksum():
         assert not re.search(r"pip\" install uv==0\.13\.13\s*$", block, re.M), name
 
 
+def test_release_runner_uses_the_same_pinned_uv_wheel():
+    release = (CI.parent / "release.yml").read_text(encoding="utf-8")
+    build = jobs(release)["packages"]
+    assert f"UV_LINUX_WHEEL_SHA256: {UV_LINUX_WHEEL_SHA256}" in build
+    assert 'uv==0.13.13 --hash=sha256:${UV_LINUX_WHEEL_SHA256}' in build
+    assert 'install --require-hashes --only-binary :all: --no-deps' in build
+
+
 def test_the_suite_always_installs_the_offscreen_qt_libraries_and_has_time():
     block = jobs(CI.read_text(encoding="utf-8"))["tests"]
     assert "dpkg -s" not in block

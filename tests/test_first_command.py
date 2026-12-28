@@ -232,13 +232,30 @@ class Releases:
 
 
 @pytest.fixture
-def signed():
+def signed(tmp_path):
     """(the env that makes this Kira an installed package trusting a test key, the signed files)."""
+    if not Path("/usr/bin/dpkg-deb").is_file():
+        pytest.skip("the installed Ubuntu updater reads Debian package metadata")
     key = Ed25519PrivateKey.generate()
     public = key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo).decode()
+    root = tmp_path / "package"
+    control = root / "DEBIAN"
+    control.mkdir(parents=True)
+    docs = root / "usr" / "share" / "doc" / "kira-terminal"
+    docs.mkdir(parents=True)
+    (docs / "example.txt").write_bytes(b"kira-terminal " * 4096)
 
     def files(version: str) -> dict[str, bytes]:
-        package = {ASSET: b"kira-terminal " * 4096}
+        (control / "control").write_text(
+            f"Package: kira-terminal\nVersion: {version}\nArchitecture: amd64\n"
+            "Maintainer: Test <maintainer@example.invalid>\nDescription: Synthetic first-command package\n",
+            encoding="utf-8",
+        )
+        archive = tmp_path / ASSET
+        # The interrupted request needs a body large enough to have reached disk before termination.
+        subprocess.run(["/usr/bin/dpkg-deb", "-Znone", "--build", str(root), str(archive)],
+                       check=True, stdout=subprocess.DEVNULL)
+        package = {ASSET: archive.read_bytes()}
         sums = "".join(f"{hashlib.sha256(content).hexdigest()}  {name}\n" for name, content in package.items()).encode()
         return {**package, "SHA256SUMS": sums, "SHA256SUMS.sig": key.sign(sums)}
 

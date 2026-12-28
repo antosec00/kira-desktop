@@ -7,10 +7,9 @@ download and the check of its signature are the window's own (:mod:`kira.ui.rele
 - The automatic check follows the window's setting («Controlla gli aggiornamenti»,
   ``check_updates``), runs at most once a day and never delays the start: what it found
   is kept in ``update-check.json`` in Kira's state folder.
-- ``kira update`` downloads and verifies, then installs only after a confirmation: on
-  Linux by running ``sudo apt install`` with the verified file in this terminal (without a
-  terminal or without sudo it only prints the commands); on Windows by starting the
-  verified installer, which closes Kira Terminal and updates it.
+- ``kira update`` downloads and verifies the package before requesting confirmation.
+  On Linux its administrative helper checks the staged copy and starts APT. The terminal
+  can also print the verified installation command. Windows starts the verified installer.
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ import asyncio
 import contextlib
 import json
 import os
-import shlex
 import shutil
 import subprocess
 import sys
@@ -31,7 +29,7 @@ from typing import Any
 
 from kira import __version__
 from kira.domain.edition import DESKTOP, edition
-from kira.domain import updating
+from kira.domain import deb_install, updating
 from kira.domain.paths import Paths
 from kira.ui.preferences import read_preferences, write_preferences
 from kira.ui.text import tr
@@ -265,9 +263,8 @@ def as_root() -> bool:
     return hasattr(os, "geteuid") and os.geteuid() == 0
 
 
-def apt_command(package: Path, *, root: bool = False) -> list[str]:
-    """The exact command that installs the verified package (no other package is removed)."""
-    return [*(() if root else ("sudo",)), "apt", "install", "--no-remove", str(package)]
+def apt_command(package: Path, digest: str, *, root: bool = False) -> list[str]:
+    return deb_install.command(package, digest, "terminal", elevate="" if root else "/usr/bin/sudo")
 
 
 def window_open_text() -> str:
@@ -426,9 +423,9 @@ def _unchanged(package: Path, digest: str) -> str:
 def _linux(package: Path, digest: str, ask: Callable[[str], str] | None, paths: Paths,
            run: Callable[[list[str]], int] | None, stop: Callable[[Paths], str] | None) -> int:
     root = as_root()
-    command = apt_command(package, root=root)
-    shown = shlex.join(command)
-    if (ask is None and not interactive()) or (not root and shutil.which("sudo") is None):
+    command = apt_command(package, digest, root=root)
+    shown = deb_install.displayed(command, package)
+    if (ask is None and not interactive()) or (not root and shutil.which("/usr/bin/sudo") is None):
         _say(tr("Per installarlo esegui:"))
         _say(f"  kira stop-service\n  {shown}")
         return 0
@@ -449,7 +446,11 @@ def _linux(package: Path, digest: str, ask: Callable[[str], str] | None, paths: 
         _say(changed, error=True)
         return 1
     try:
-        code = run(command) if run is not None else subprocess.run(command, check=False).returncode
+        with deb_install.package_input(package) as source:
+            code = run(command) if run is not None else subprocess.run(command, stdin=source, check=False).returncode
+    except OSError:
+        _say(tr("Download non riuscito: non installo nulla."), error=True)
+        return 1
     finally:
         updating.end(paths)  # apt has finished, well or not: the service may start again
     if code != 0:

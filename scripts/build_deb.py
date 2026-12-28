@@ -340,6 +340,10 @@ def place_application(stage: Path, edition: Edition, library: Path, requirements
     """Everything outside lib/: launcher, edition, commands, menu, unit, documentation, licenses."""
     destination = stage / edition.root.lstrip("/")
     shutil.copy2(ROOT / "packaging/launcher.py", destination / "launcher.py")
+    guard = stage / "usr/libexec/kira/install-deb"
+    guard.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / "src/kira/resources/install/verified-deb.sh", guard)
+    guard.chmod(0o755)
     # The single word the application reads to know which edition it is.
     (destination / "edition").write_text(edition.name)
     (stage / "usr/bin").mkdir(parents=True)

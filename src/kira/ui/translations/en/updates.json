@@ -31,6 +31,7 @@
   "Kira è aggiornata": "Kira is up to date",
   "Kira è aggiornata.": "Kira is up to date.",
   "L'impronta del pacchetto scaricato non corrisponde: non installo nulla.": "The checksum of the downloaded package does not match: nothing is installed.",
+  "Il pacchetto non corrisponde alla versione e all'edizione richieste.": "The package does not match the requested version and edition.",
   "L'installazione non è riuscita: {error}": "The installation failed: {error}",
   "L'ultima release non ha un numero di versione valido.": "The latest release has no valid version number.",
   "La chiave di verifica degli aggiornamenti non è valida.": "The update verification key is not valid.",

@@ -286,12 +286,11 @@ is a new version and says so in one line; it follows the window's **Check for
 updates at launch and every day** setting, and a version skipped in the window
 is not announced. `/update` checks right away; `/update off` and `/update on`
 turn the check off or on again. `kira update` downloads the file for your
-edition and system and verifies its signature and checksum: if the check fails
-it installs nothing. On Ubuntu it shows the exact command
-(`sudo apt install --no-remove <file>`, which asks for your user's password; as
-root `apt install --no-remove <file>`) and runs it only after you confirm, once
-it has stopped the service if it is idle and checked the file's checksum again;
-without an interactive terminal or without `sudo` it only prints the commands
+edition and system and checks its signature, checksum, edition and version.
+On Ubuntu it shows the installation command and runs it after you confirm and
+the idle service has stopped. The installer checks the checksum again on its
+private administrative copy before passing the package to APT with `--no-remove`.
+Without an interactive terminal or without `sudo` it only prints the commands
 to run. On Windows, after you confirm, it starts the verified installer. While
 `apt` or the installer is working, no window and no `kira` starts the service
 again: they answer «Kira is updating: try again shortly.». `kira update` works
@@ -1996,8 +1995,9 @@ sidebar (or the button of the same name in **Settings → Local data**) opens
 verifies its signature (or checks the sources), makes a consistent database
 backup, stops the service only if it has no work in progress, installs and
 restarts Kira; if work is active nothing changes. If Kira cannot ask for the
-password (for example in WSL) it shows you the `sudo apt install` command to
-copy into a terminal, then **Restart Kira**. **Skip this version** hides it from
+password (for example in WSL) it shows a command that verifies and installs
+the package with `sudo`. Copy the whole command into a terminal and then
+choose **Restart Kira**. **Skip this version** hides it from
 the automatic checks, **Later** closes the window. The details are in
 [Installation → Updating from Kira](INSTALLATION.md#updating-from-kira).
 
