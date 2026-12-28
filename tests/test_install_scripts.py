@@ -1805,3 +1805,20 @@ def test_the_release_builds_the_scripts_before_signing_and_runs_them():
         "python3 scripts/check_install_script.py build/release-assets", "name: Sign the checksums")]
     assert order == sorted(order)
     assert 'for target in noble resolute; do' in workflow
+
+
+@pytest.mark.parametrize("dot", ["-", "·"])
+@pytest.mark.parametrize("bold", [False, True])
+def test_release_check_matches_exact_apt_package_across_terminal_styles(dot, bold):
+    from check_install_script import InstallCheckFailed, expect_apt_package
+
+    name = "kira-terminal_ubuntu24.04_amd64.deb"
+    label = f"APT {dot} {name}"
+    if bold:
+        label = f"\x1b[1m{label}\x1b[0m"
+    output = f"Installing with: {label}\r\n"
+    expect_apt_package(output, name)
+    with pytest.raises(InstallCheckFailed):
+        expect_apt_package(output, name.replace("terminal", "desktop"))
+    with pytest.raises(InstallCheckFailed):
+        expect_apt_package(output.replace(name, name + ".old"), name)

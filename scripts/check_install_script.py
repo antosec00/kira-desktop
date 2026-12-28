@@ -199,6 +199,13 @@ def expect(condition: object, *why: object) -> None:
         raise InstallCheckFailed(" ".join(str(part) for part in why) or "check failed")
 
 
+def expect_apt_package(output: str, package: str) -> None:
+    """Check the exact package in both ASCII and UTF-8 terminals, with or without SGR styling."""
+    lines = re.sub(r"\x1b\[[0-9;]*m", "", output).splitlines()
+    expect(any(f"Installing with: APT {dot} {package}" in lines for dot in ("-", "·")),
+           package, output[-3000:])
+
+
 class InstallCheck:
     def __init__(self, assets: Path, target: str, evidence: Path, keep: bool = False,
                  previous: Path | None = None) -> None:
@@ -483,9 +490,9 @@ class InstallCheck:
         expect(result.returncode == 0, out[-3000:])
         for text in ("Which edition should I install?", "Kira Terminal", "Type 1 or 2 and press Enter [1]:",
                      "Signature and checksum verified",
-                     f"Installing with: APT · {terminal}",
                      f"Kira Terminal {self.version} is ready.", "kira update", "kira --help"):
             expect(text in out, (text, out[-3000:]))
+        expect_apt_package(out, terminal)
         expect(self.installed() == {"kira-terminal": self.version})
         expect(self.kira_version("kira") == f"Kira Terminal {self.version}")
         expect(not self.inside("sh", "-c", "ls -d /tmp/kira.* 2>/dev/null", check=False).stdout.strip())
@@ -517,7 +524,8 @@ class InstallCheck:
         expect("Do you want to replace Kira Desktop with Kira Terminal alone?" in out)
         # apt 2.7 (24.04) and apt 3 (26.04) word the removal differently.
         expect(("The following packages will be REMOVED" in out or "REMOVING:" in out) and "kira-desktop" in out)
-        expect(f"Installing with: APT · {terminal}" in out and "sudo apt autoremove" in out)
+        expect_apt_package(out, terminal)
+        expect("sudo apt autoremove" in out)
         expect(self.installed() == {"kira-terminal": self.version})
         self.record("back to Kira Terminal in a terminal: the yes of the script, then apt's", result,
                     installed=self.installed())
@@ -580,7 +588,7 @@ class InstallCheck:
         result = self.run("wget", "--desktop", user="root")
         out = result.stdout + result.stderr
         expect(result.returncode == 0, out[-3000:])
-        expect("Installing with: APT · kira-desktop_" in out)
+        expect_apt_package(out, f"kira-desktop_ubuntu{self.ubuntu}_amd64.deb")
         expect(self.installed() == {"kira-desktop": self.version})
         self.record("new Kira Desktop as root without sudo, with wget", result, installed=self.installed())
         if self.previous is not None:
