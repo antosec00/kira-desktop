@@ -286,7 +286,7 @@ def test_all_combo_popups_show_string_and_object_model_labels(workspace, qtbot):
                   if item.inherits("QQuickComboBox") and item.property("count") > 0]
         # The work panel's two Ollama lists exist only while the panel is open: each is
         # looked up when its turn comes, with the panel shown.
-        assert len(combos) == 36
+        assert len(combos) == 37
         combos += WORK_PANEL_COMBOS
         for index, combo in enumerate(combos):
             panel_list = combo if isinstance(combo, str) else ""
@@ -383,7 +383,7 @@ def test_all_combo_popups_show_string_and_object_model_labels(workspace, qtbot):
             interface_fonts.insert(1, appearance.style["ui_family"] + " · non installato")
         font_lists.add(tuple(interface_fonts))
         assert {combo.objectName() for combo in combos if isValid(combo)} >= {
-            "appearanceModeChoice", "appearanceThemeChoice", "reduceMotionChoice", "diffIndicatorsChoice", "soulMode",
+            "appearanceModeChoice", "appearanceDensityChoice", "appearanceThemeChoice", "reduceMotionChoice", "diffIndicatorsChoice", "soulMode",
             *("appearanceFont_" + role for role in ("ui", "content", "code")),
             *("appearanceFontStyle_" + role for role in ("ui", "content", "code")),
         }
@@ -394,7 +394,7 @@ def test_all_combo_popups_show_string_and_object_model_labels(workspace, qtbot):
             ("Coda del progetto", "Cronologia dei messaggi inviati", "Gestisci chat", "Chat archiviate", "Modifiche", "Indice semantico AST", "Obiettivo della chat"),
             ("stdio · comando locale", "HTTP / SSE · endpoint remoto"),
             ("Fine della chat corrente",), ("Tutte le modifiche",),
-            ("Segui il sistema", "Chiara", "Scura"), ("Kira", "Neutro", "Caldo"),
+            ("Segui il sistema", "Chiara", "Scura"), ("Kira", "Neutro", "Caldo", "Aurora"),
             ("Segui il sistema", "Sempre", "Mai"), ("Colore e segni", "Solo segni"),
             ("Normale", "Medio", "Semigrassetto", "Grassetto", "Corsivo"),
             ("Kira Cloud", "Ollama", "Codex", "OpenAI diretto · ChatGPT", "DeepSeek Account", "DeepSeek Web · sperimentale", "Claude Code · uso personale", "Google Cloud · Vertex AI", "OpenRouter con chiave propria"),  # optional providers are off by default
@@ -505,7 +505,7 @@ def settled_row_center(combo):
 measurements = []
 try:
     combos = [item for item in window.findChildren(QQuickItem) if item.inherits("QQuickComboBox") and item.property("count") > 0]
-    assert len(combos) == 36
+    assert len(combos) == 37
     combos += WORK_PANEL_COMBOS
     for number, combo in enumerate(combos):
         panel_list = combo if isinstance(combo, str) else ""
@@ -652,5 +652,5 @@ finally:
              "QT_QUICK_CONTROLS_STYLE": "Basic"}, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
-    assert len(report["measurements"]) == report["combo_count"] * 4 == 152
+    assert len(report["measurements"]) == report["combo_count"] * 4 == 156
     (tmp_path / "combo-contrast.json").write_text(json.dumps(report, indent=2) + "\n")

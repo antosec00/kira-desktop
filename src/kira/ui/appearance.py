@@ -116,7 +116,7 @@ def palette(style: dict[str, str], dark: bool, contrast: int) -> dict[str, str]:
     if style["theme"] == "aurora":
         if not style["background"]:
             colors["sidebar"] = "#0d101a" if dark else "#edf0f7"
-        colors["success"] = "#77e1cd" if dark else "#007464"
+        colors["success"] = "#77e1cd" if dark else "#006958"
     for name in ("danger", "warning", "success"):
         colors[name + "Background"] = _mix(base, colors[name], 0.12)
     return colors
