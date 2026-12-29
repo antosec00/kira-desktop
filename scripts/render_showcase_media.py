@@ -39,6 +39,7 @@ if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
 from kira.domain.paths import Paths  # noqa: E402
+from kira.domain.providers import PROVIDER_SWITCHES  # noqa: E402
 from kira.ui.app import create_engine  # noqa: E402
 from kira.ui.controller import Workspace  # noqa: E402
 from kira.ui.presentation import tr  # noqa: E402
@@ -364,6 +365,9 @@ def render_scene(
     workspace._projects, workspace._project = PROJECTS, PROJECT
     workspace._sessions = list(CHATS)
     workspace._catalogs = {"ollama": OLLAMA}
+    # Mirror the service snapshot using only the catalogs supplied by this fixture.
+    workspace._settings.update({flag: name in workspace._catalogs
+                                for name, flag in PROVIDER_SWITCHES.items()})
     workspace._preferences.update(
         language="en",
         onboarding_complete=True,
@@ -536,7 +540,7 @@ def render_social_preview(chat_shot: QImage, mascot_path: Path, destination: Pat
     p.drawText(
         QRectF(56, 262, 470, 115),
         int(Qt.TextFlag.TextWordWrap),
-        "Verified tool receipts, isolated side-by-side browser, multi-agent Teams, Soul memory & 8 local/cloud providers — private on your machine.",
+        "Verified tool receipts, isolated side-by-side browser, multi-agent Teams, Soul memory & local/cloud providers — private on your machine.",
     )
 
     pills = [
@@ -697,7 +701,7 @@ def main() -> int:
     reel_scenes = [
         annotate_frame(chat_en, "1 / 4", "Verified tool receipts, code & tables"),
         annotate_frame(browser_en, "2 / 4", "Isolated browser side-by-side with chat"),
-        annotate_frame(models_en, "3 / 4", "8 local & cloud providers in one hub"),
+        annotate_frame(models_en, "3 / 4", "Local & cloud providers in one hub"),
         annotate_frame(omnibox_en, "4 / 4", "Universal Omnibox (Ctrl+K) · zero token cost"),
     ]
     gif_target = images_dir / "kira-showcase.gif"

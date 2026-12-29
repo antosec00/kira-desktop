@@ -15,6 +15,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REVIEWED_BINARY = {
+    "src/kira/ui/assets/kira-face.png":
+        "a81fe86b6b3cec280a9f9a2390f6d480714cb643cb7d2180a581c139008fe2ba",
+    "src/kira/ui/assets/aurora.webp":
+        "3b0903f7911617613442663d5a58ecf229dc09ce00823c3abec5d47c1037410e",
     "src/kira/ui/assets/kira-mascot.png":
         "dea48d04e0e98f719ebaf425d90ebfc8a0373ba5f5d9a2d1d0b54bd099c8f134",
     # The application icon picture (512x512); every packaged size is rendered from it.
@@ -23,31 +27,31 @@ REVIEWED_BINARY = {
     # Documentation and showcase media rendered by scripts/render_doc_screenshots.py
     # and scripts/render_showcase_media.py from synthetic fixture data.
     "docs/images/chat-dark.png":
-        "9ece8dacaf69d4ed552adbd1ab06fdedda73175c21146a6edd7b5f1626fa2937",
+        "8865d7692e08779b91fbd79431f91586587c13ac4c81b02421e82ab2fab2429a",
     "docs/images/chat-light.png":
-        "36b92d1eb3adc0a67a0d99cb134d18ab4c4172e91e1878956839faecfa603953",
+        "b603865cbd85464c4a7bc5139754dbdd6a08c3af42c67d5c2ca5bd53008fc0e0",
     "docs/images/model-popover.png":
-        "2bcc37328ff1881f1ae3d6218f82b1f0107fac4465b8577a3524506bd041b06c",
+        "5bdc0db05b75ec9211b62e870a90d17fd5a35b62e0251cd0e6f5ac1f92063bf5",
     "docs/images/models.png":
-        "ce437e18b56d3798540820bbfd09d5f56a07d70d2ee7d1406da2b6dbb653984a",
+        "4eb00fd521be40401355c99c3824cc9a3dd37234b5c808d4b0c17043df654f2a",
     "docs/images/settings.png":
-        "f8fb69b353a8c5c85eb51657a34f34d2141f947bcdc4c4320b6b4eda351c647c",
+        "a04ba0066c90e72f8fd3d0c84a062e4aa0504892a18d3a3752f0faa216ea4df2",
     "docs/images/model-filters.png":
-        "09956fb9b76a92b93d91c02b983fe7c189717ebccfcb6596f08d8e672a5cb582",
+        "54186b00ff4f8f93aceff8ddf7863ec417fc17738a4afbfea1665a9740153fbe",
     "docs/images/model-filters-en.png":
-        "b624fac26e04ae00e50b44ad8803d7515fd7db3825bf1d59769fcd0a9536a6a5",
+        "c348a499824eb4f2e8f3f6b0a9f2c44b09d2d3d9d7821251ae8f9ab8554528e3",
     "docs/images/settings-en.png":
-        "0bf77727e6ed5b4cdb8e00e90e18c93e1cd0e0fa2d5c4f481de066daab022a71",
+        "5064865c55a427dcfcdf772d89711256dd9aad1e1853676afb35d4332bebfc2f",
     "docs/images/chat-dark-en.png":
-        "aa16fbc41885930517eb05f3358783e4571071daad25d94168732dd78fcb4564",
+        "dccf6573e3cc6b48b18a8c47c4cf999a07a13599970a9ddf51f158ac152608c3",
     "docs/images/chat-browser-en.png":
-        "57145b08bf60dacc56688e2157b8ef23ad8a88dbc4e54b4e85f6ff714927413b",
+        "0137c05230703f4e209cd8d899519ff9c30cd044c54960104f82d9896256c78f",
     "docs/images/models-en.png":
-        "04c457fce80776edb4e012e4eb55166c99961b91c04edd336552325481c05d7f",
+        "77b62646969ec1b6f988aef01e73a5920a3e68ee30e99ec811e59224839d49eb",
     "docs/images/model-popover-en.png":
-        "974a747f82e4a2e4f9ab1ef676e0beb15e8956c4e0808e4fa52461a623a33755",
+        "c5a6c97ea2f4e5b3a8a0ff2b360b4f8b3f11e010aaf02ff3f967bbeeca5ef21a",
     "docs/images/kira-showcase.gif":
-        "d98310938d8858a8a034a71587422ae4ecceace971fb61c080d1ae5d07633cf2",
+        "62d355b62c1a022f4b17c8c1c944f570ca14052c23fc1a1448092b99102828f2",
     # Windows installer artwork rendered from the mascot, and the packaged icons
     # rendered from the icon picture, by scripts/render_installer_images.py.
     "packaging/windows/installer-welcome.bmp":
@@ -84,6 +88,7 @@ HISTORICAL_REVIEWED_BINARY = {
         "31e8bc78d7885b209567d9e7d08b0b2114f6aeaf010760e4049c3a8a3cc999e5",
     },
     "docs/images/chat-dark.png": {
+        "9ece8dacaf69d4ed552adbd1ab06fdedda73175c21146a6edd7b5f1626fa2937",
         "04a33083480a04ac7df40d42c5d55a64f0ffc275d50a9500f28e5c6479247e23",
         "0d532259365ba6f5a4e94e2a2419548b31395b80017c4103bdc5dd4d58837c7e",
         "456accb29144ce12c4ca6bf46c468d0c6c0a7b89a5549b1ba804fa4e1ddeac32",
@@ -91,6 +96,7 @@ HISTORICAL_REVIEWED_BINARY = {
         "fc7cd61486277c2ac363ac7860bc178b4dbbd5e240bb80a2c99e9b9a3b64f30b",
     },
     "docs/images/chat-light.png": {
+        "36b92d1eb3adc0a67a0d99cb134d18ab4c4172e91e1878956839faecfa603953",
         "240e2f371e600b55e0a39017a096a52d056aa16082cd248765400cd8401be40c",
         "2e7c51153914b10e35042ab6af12701ee1a85fd0d3405ae1e1bdac8a06fae987",
         "6cebf557c02e5c50150c9ff9759e572af2f8eb4e45f51ead1006ad293d0878c7",
@@ -98,12 +104,14 @@ HISTORICAL_REVIEWED_BINARY = {
         "ce291f4c961216a10724abc4428e8fd977bb719188e3e14da89257f23bf18e55",
     },
     "docs/images/model-popover.png": {
+        "2bcc37328ff1881f1ae3d6218f82b1f0107fac4465b8577a3524506bd041b06c",
         "145a641e8ee47c57eaf3dcd876599419c0ea2bb538c4358e3faff726845d7852",
         "32d0b4c388298cafb24de25ad73f9f2992b5d3a55d2b5902b36577da6de7317c",
         "e6bf5b48f7be6f1dcd4e4b685613fc15f28081febc77021b1d9bf59e6379c79b",
         "f8d0e29924051e13e02e2d3ae753441a50c5636dcb7e33ce03b30e8819d4fd09",
     },
     "docs/images/models.png": {
+        "ce437e18b56d3798540820bbfd09d5f56a07d70d2ee7d1406da2b6dbb653984a",
         "94fc57d7caeb0341a7fdfe858abe4bd35fa953f1e8803cb9f5351bc64987f243",
         "95460fada5d95a6d2a2b6e0c9651f3d6fae68b4520c363367320c618f83c175d",
         "97c53165d644643a967e84fdcc4a7672711de40dd48e2b080a0df26654e1578b",
@@ -111,6 +119,7 @@ HISTORICAL_REVIEWED_BINARY = {
         "fad14491b799abe415824a674166bbec04ba733837215e5d00daa5085b3acafd",
     },
     "docs/images/settings.png": {
+        "f8fb69b353a8c5c85eb51657a34f34d2141f947bcdc4c4320b6b4eda351c647c",
         "746eb94edf506a091c32a163bfc488ceb4979fecb3039916c634516b0bcc0026",
         "81e33f26a43c0ecfb0306963a1ee7beb5202b3d8be01163009356cfbdf4a18e4",
         "b125f1aad891d9cd51404fb8e00caad585422bc61ceb78ee050cac3a36e3e3fe",
@@ -118,39 +127,47 @@ HISTORICAL_REVIEWED_BINARY = {
         "d921946b0ac3fde61699a148411e2c09e763d30fb6ea6f83659dd8ad028effb1",
     },
     "docs/images/model-filters.png": {
+        "09956fb9b76a92b93d91c02b983fe7c189717ebccfcb6596f08d8e672a5cb582",
         "9a9ccf144d1a846c84319f38c0e61e6089e071d7f1346926aa462c96956b6036",
         "bedd04286cbf5e07e04398128dc5eda16ad6315fcf17253fec3dd1a2b3f5379d",
     },
     "docs/images/chat-dark-en.png": {
+        "aa16fbc41885930517eb05f3358783e4571071daad25d94168732dd78fcb4564",
         "0c70426300cc0eb0a813228110cdde19fdfb111909575fafd5eaa9d343516b4b",
         "0e52d967085c03715b860095e0dff5c4b711efe6a6460676b3c3224ea3dd5fee",
         "5aaa14d8513f9e677e1504505df6015fa8cd4fbaa402178a4f3776e7edad2a4b",
         "73ae8389bb5aa7554d564a81380eba84706db9668273b33d6fcd6b982035ac62",
     },
     "docs/images/chat-browser-en.png": {
+        "57145b08bf60dacc56688e2157b8ef23ad8a88dbc4e54b4e85f6ff714927413b",
         "543125b22a8c17b6a2dd85d48e31b3009bc863a7470a327fdf41b408557e8b75",
         "f10d73711ba0e5aca2aa728d22e8888dc16debd4833ae6d2b22d54ad22af64df",
     },
     "docs/images/models-en.png": {
+        "04c457fce80776edb4e012e4eb55166c99961b91c04edd336552325481c05d7f",
         "133652d7eff37fb304e6fc651acd1731e7dfafd87b2497f38b186a97f2cae754",
         "2adca707b2c6ba5df1333aa7c0540050b3a9acdefc728ed9cc71edee47d815aa",
         "9f40b5b7aedfc3da1e0221938a01ac615279fd181bf7e45d5f9cca15e4b08fb7",
         "e65140886a452a9765e5a084734c2b2b2e5076e8e68bafece010a77bec9b1c57",
     },
     "docs/images/model-popover-en.png": {
+        "974a747f82e4a2e4f9ab1ef676e0beb15e8956c4e0808e4fa52461a623a33755",
         "03c9687caef873f39b0440b0ce879014527bf0e0d6a78efa2c5114604c9b0c03",
         "6700fa06fd33ec6bc62c7f782015637f6aa789fc0b520dccc3f40f04f573b1e6",
     },
     "docs/images/kira-showcase.gif": {
+        "d98310938d8858a8a034a71587422ae4ecceace971fb61c080d1ae5d07633cf2",
         "1761dca7cf89e76ae5c40cd49ce019c05845c47dac1022cee96c07371907e70d",
         "66727c5d27bc6cc8873cd44e5bda976cb221d15d6e35baf7a43f1564d31c9d3c",
         "7cb23ae5845f51ab22cb2f70ccffc0428c5cd07fd5b2bec70262f70bd5f4f824",
         "d5989b31e67305584b72054345ee455f89706114b03036da31d92941112c6b3d",
     },
     "docs/images/model-filters-en.png": {
+        "b624fac26e04ae00e50b44ad8803d7515fd7db3825bf1d59769fcd0a9536a6a5",
         "85f12e858a29f6c39814b5900286f0c43260f9418dcf8b77753c29ce8273c961",
     },
     "docs/images/settings-en.png": {
+        "0bf77727e6ed5b4cdb8e00e90e18c93e1cd0e0fa2d5c4f481de066daab022a71",
         "8dedefab64bc181eee74e738b5d7094185ede04367c5597e4b2cbfc4ef10bbeb",
     },
     "packaging/windows/kira.ico": {

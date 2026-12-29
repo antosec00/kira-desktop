@@ -15,10 +15,17 @@ alto a destra nella barra principale. Il tema iniziale è quello scuro.
 
 ## Temi e colori
 
-Il menu **Tema** offre tre preset, ognuno con una tavolozza chiara e una scura:
+Aurora è il tema iniziale dei nuovi profili. Puoi scegliere la densità
+**Comoda** o **Compatta** in **Aspetto**. **Kira viva** anima delicatamente
+il ritratto quando Kira lavora. **Luce ambientale**, disponibile con Aurora,
+adatta lo sfondo alla fase del lavoro. Puoi disattivare i due effetti
+separatamente. Con movimento ridotto gli indicatori cambiano senza animazioni.
+
+Il menu **Tema** offre quattro preset, ognuno con una tavolozza chiara e una scura:
 
 | Preset | Scuro | Chiaro |
 | --- | --- | --- |
+| **Aurora** | blu notte con accento pesca | grigio perla con accento rame |
 | **Kira** | grafite calda con accento ambra | fondo avorio, accento ambra più scuro |
 | **Neutro** | grigio neutro con accento violetto | bianco neutro, accento violetto |
 | **Caldo** | bruno scuro con accento ambra chiaro | fondo crema, accento bruno-arancio |

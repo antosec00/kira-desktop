@@ -219,8 +219,81 @@ ColumnLayout {
         }
     }
 
+    component ModeCard: Button {
+        id: card
+        required property string mode
+        readonly property var colors: appearance.modePreviews[mode]
+        Layout.fillWidth: true
+        Layout.preferredWidth: 240
+        Layout.minimumWidth: 0
+        implicitHeight: 104 + appearance.uiFont.pixelSize
+        hoverEnabled: true
+        checked: appearance.values.mode === mode
+        onClicked: appearance.setOption("mode", mode)
+        Accessible.name: text
+        HoverHandler { cursorShape: appearance.pointerCursors ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        background: Rectangle {
+            radius: 14
+            color: card.checked ? appearance.colors.accentSoft : appearance.colors.surface
+            border.width: card.checked || card.visualFocus ? 2 : 1
+            border.color: card.checked || card.hovered || card.visualFocus
+                ? appearance.colors.accent : appearance.colors.border
+        }
+        padding: 10
+        contentItem: ColumnLayout {
+            spacing: 7
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                radius: 8
+                color: card.colors.background
+                border.color: card.colors.border
+                Rectangle {
+                    anchors { left: parent.left; top: parent.top; bottom: parent.bottom; margins: 1 }
+                    width: parent.width * 0.25
+                    color: card.colors.sidebar
+                    radius: 7
+                    Rectangle {
+                        anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 13 }
+                        width: parent.width * 0.72
+                        height: 10
+                        radius: 5
+                        color: card.colors.accent
+                    }
+                }
+                Column {
+                    x: parent.width * 0.29
+                    width: parent.width * 0.65
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 7
+                    Rectangle { width: parent.width * 0.6; height: 6; radius: 3; color: card.colors.text }
+                    Rectangle { width: parent.width; height: 4; radius: 2; color: card.colors.muted }
+                    Rectangle { width: parent.width * 0.8; height: 4; radius: 2; color: card.colors.muted }
+                    Rectangle { width: parent.width; height: 13; radius: 6; color: card.colors.surfaceRaised }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Caption { text: card.text }
+                KIcon {
+                    visible: card.checked
+                    name: "check"
+                    ink: appearance.colors.accent
+                    Layout.preferredWidth: 16
+                    Layout.preferredHeight: 16
+                }
+            }
+        }
+    }
+
     SectionHeading { text: qsTr("Aspetto"); Layout.topMargin: 0 }
     Description { text: qsTr("Colori, caratteri e dettagli si applicano subito, anche durante il lavoro.") }
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 12
+        ModeCard { objectName: "appearanceDarkCard"; mode: "dark"; text: qsTr("Scura") }
+        ModeCard { objectName: "appearanceLightCard"; mode: "light"; text: qsTr("Chiara") }
+    }
     GridLayout {
         Layout.fillWidth: true
         columns: pane.narrow ? 1 : 2
@@ -236,6 +309,35 @@ ColumnLayout {
             onActivated: appearance.setOption("mode", ["system", "light", "dark"][currentIndex])
             Accessible.name: qsTr("Modalità chiara o scura")
         }
+    }
+    GridLayout {
+        Layout.fillWidth: true
+        columns: pane.narrow ? 1 : 2
+        columnSpacing: 18
+        rowSpacing: 8
+        Caption { text: qsTr("Densità dell’interfaccia") }
+        KComboBox {
+            objectName: "appearanceDensityChoice"
+            Layout.fillWidth: pane.narrow
+            Layout.preferredWidth: 264
+            model: [qsTr("Comoda"), qsTr("Compatta")]
+            currentIndex: workspace.density === "compact" ? 1 : 0
+            onActivated: workspace.setDensity(currentIndex === 1 ? "compact" : "comfortable")
+            Accessible.name: qsTr("Densità dell’interfaccia")
+        }
+    }
+    CheckRow {
+        title: qsTr("Kira viva")
+        note: qsTr("Anima il ritratto di Kira durante il lavoro.")
+        option: "live_avatar"
+        controlName: "liveAvatarChoice"
+    }
+    CheckRow {
+        visible: appearance.style.theme === "aurora"
+        title: qsTr("Luce ambientale")
+        note: qsTr("Adatta la luce allo stato della conversazione.")
+        option: "ambient_light"
+        controlName: "ambientLightChoice"
     }
     CheckRow {
         title: qsTr("Personalizza chiaro e scuro separatamente")
@@ -270,9 +372,9 @@ ColumnLayout {
             objectName: "appearanceThemeChoice"
             Layout.fillWidth: pane.narrow
             Layout.preferredWidth: 264
-            model: ["Kira", qsTr("Neutro"), qsTr("Caldo")]
-            currentIndex: ["kira", "neutral", "warm"].indexOf(appearance.style.theme)
-            onActivated: appearance.setStyle("theme", ["kira", "neutral", "warm"][currentIndex])
+            model: ["Kira", qsTr("Neutro"), qsTr("Caldo"), "Aurora"]
+            currentIndex: ["kira", "neutral", "warm", "aurora"].indexOf(appearance.style.theme)
+            onActivated: appearance.setStyle("theme", ["kira", "neutral", "warm", "aurora"][currentIndex])
             Accessible.name: qsTr("Tema dei colori")
         }
     }

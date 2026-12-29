@@ -67,6 +67,25 @@ ApplicationWindow {
     readonly property bool canvasFocused: workspace.canvas.paneVisible && (workspace.canvas.expanded || window.width < 1120)
     readonly property bool visualFocused: browserFocused || studioFocused || canvasFocused
     readonly property bool motionEnabled: !appearance.reduceMotion && window.visible && window.visibility !== Window.Minimized
+    readonly property bool auroraTheme: appearance.style.theme === "aurora"
+    AuroraState {
+        id: aura
+        objectName: "auroraState"
+        connected: workspace.connected
+        recording: ambient.recording
+        needsDecision: !!workspace.approval.approval_id || workspace.browserControlWaiting
+        teamWorking: teams.busy || assistant.teamActive
+        activity: workspace.activityPhase
+        statusText: workbench.activityLabel
+    }
+    AuroraLight {
+        anchors.fill: parent
+        anchors.leftMargin: sidebar.visible ? sidebar.width : 0
+        anchors.topMargin: appMenuBar.height + projectHeader.height
+        visible: window.auroraTheme && appearance.values.ambient_light && !window.imageEditorShown
+        tint: aura.light
+        changing: window.motionEnabled
+    }
     readonly property bool chatMotionEnabled: motionEnabled && page === 0 && !projectsOverview
     readonly property var chatIndicators: workspace.chatStatusIndicators
     readonly property bool browserPresented: window.visible && window.visibility !== Window.Minimized && page === 0 && !projectsOverview
@@ -718,20 +737,11 @@ ApplicationWindow {
                     Layout.topMargin: 10
                     Layout.bottomMargin: window.compact ? 10 : 20
                     spacing: 10
-                    Rectangle {
-                        width: 44; height: 44; radius: 14
-                        color: "transparent"
-                        Image {
-                            objectName: "kiraMascot"
-                            anchors.fill: parent
-                            source: "image://kira-mascot/default"
-                            sourceSize.width: Math.max(44, Math.round(width * Screen.devicePixelRatio))
-                            sourceSize.height: Math.max(44, Math.round(height * Screen.devicePixelRatio))
-                            fillMode: Image.PreserveAspectFit
-                            smooth: true; mipmap: false
-                            Accessible.role: Accessible.Graphic
-                            Accessible.name: qsTr("Kira, mascotte dell'applicazione")
-                        }
+                    AuroraPortrait {
+                        Layout.preferredWidth: sidebar.rail ? 40 : 44
+                        Layout.preferredHeight: Layout.preferredWidth
+                        status: aura
+                        animate: window.motionEnabled && appearance.values.live_avatar
                     }
                     Text {
                         objectName: "appVersionLabel"
@@ -773,13 +783,18 @@ ApplicationWindow {
                     enabled: hasProject
                     checked: hasProject && !workspace.sessionId && window.page === 0 && !window.projectsOverview
                     quietSelection: true
-                    tint: appearance.colors.accent
+                    primary: window.auroraTheme
+                    tint: primary ? "transparent" : appearance.colors.accent
                     background: Rectangle {
                         radius: 10
-                        color: newChatNav.down ? appearance.colors.pressed
+                        color: newChatNav.primary
+                            ? (newChatNav.down ? Qt.darker(appearance.colors.accent, 1.12)
+                                : newChatNav.hovered ? Qt.lighter(appearance.colors.accent, 1.06) : appearance.colors.accent)
+                            : newChatNav.down ? appearance.colors.pressed
                             : Qt.rgba(appearance.colors.accent.r, appearance.colors.accent.g, appearance.colors.accent.b, newChatNav.hovered ? 0.24 : 0.15)
+                        opacity: newChatNav.enabled ? 1 : 0.24
                         border.width: newChatNav.visualFocus ? 2 : 1
-                        border.color: newChatNav.visualFocus ? appearance.colors.accent : Qt.rgba(appearance.colors.accent.r, appearance.colors.accent.g, appearance.colors.accent.b, 0.30)
+                        border.color: newChatNav.visualFocus ? appearance.colors.text : Qt.rgba(appearance.colors.accent.r, appearance.colors.accent.g, appearance.colors.accent.b, 0.30)
                     }
                     TextMetrics { id: newChatLabelMetrics; text: newChatNav.text; font: newChatNav.font }
                     Text {
@@ -791,7 +806,7 @@ ApplicationWindow {
                         text: appearance.shortcutLabel("Ctrl+Shift+N")
                         font.family: appearance.uiFont.family
                         font.pixelSize: Math.max(9, appearance.uiFont.pixelSize - 3)
-                        color: appearance.colors.muted
+                        color: newChatNav.primary ? newChatNav.foreground : appearance.colors.muted
                         textFormat: Text.PlainText
                     }
                     onClicked: { workspace.newChat(); window.showChat() }
@@ -1134,6 +1149,11 @@ ApplicationWindow {
                     font.family: appearance.uiFont.family
                     font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2)
                 }
+                AuroraCloud {
+                    Layout.fillWidth: true
+                    visible: !sidebar.rail && !window.compact && kiraCloudAccount.connected
+                    onClicked: accountCard.clicked()
+                }
                 // The account, once: initial, name, plan and balance, the service dot, and Settings.
                 RowLayout {
                     objectName: "sidebarAccountCard"
@@ -1415,10 +1435,17 @@ ApplicationWindow {
                 Item {
                     ColumnLayout {
                         anchors.centerIn: parent
-                        width: Math.min(parent.width - 70, 540)
-                        spacing: 18
+                        width: Math.min(parent.width - 70, firstCover.visible ? 740 : 540)
+                        spacing: window.compact ? 12 : 18
                         visible: !hasProject && workspace.projects.length === 0
-                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Uno spazio per lavorare.\nUn filo da ritrovare."); color: appearance.colors.text; font.pixelSize: appearance.uiFont.pixelSize + (window.width < 1000 ? 16 : 20); font.weight: Font.Medium; lineHeight: 1.2; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                        AuroraWelcome {
+                            id: firstCover
+                            headline: qsTr("Da dove iniziamo?")
+                            visible: window.auroraTheme && !window.compact && workspaceStack.width >= 650
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(196, workspaceStack.height * 0.255)
+                        }
+                        Text { visible: !firstCover.visible; font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Uno spazio per lavorare.\nUn filo da ritrovare."); color: appearance.colors.text; font.pixelSize: appearance.uiFont.pixelSize + (window.width < 1000 ? 16 : 20); font.weight: Font.Medium; lineHeight: 1.2; Layout.fillWidth: true; wrapMode: Text.Wrap }
                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Scegli una cartella, collega un modello e porta avanti il lavoro. Conversazioni, strumenti e risultati restano nel progetto, anche quando chiudi questa finestra."); color: muted; font.pixelSize: appearance.uiFont.pixelSize + 2; lineHeight: 1.45; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                         KButton { objectName: "firstProjectButton"; text: qsTr("Crea il primo progetto  →"); primary: true; implicitHeight: 44 + Math.max(0, appearance.uiFont.pixelSize - 13); Layout.topMargin: 12; onClicked: newProject.open() }
                         KButton { text: qsTr("Come funziona Kira"); subtle: true; visible: !workspace.onboardingComplete; onClicked: onboardingDialog.open() }
@@ -1437,11 +1464,20 @@ ApplicationWindow {
                             readonly property real sideMargin: appearance.fullWidth ? 28 : (projectsOverviewScroll.availableWidth < 900 ? 24 : Math.max(28, (projectsOverviewScroll.availableWidth - 960) / 2))
                             width: projectsOverviewScroll.availableWidth
                             spacing: 14
+                            AuroraWelcome {
+                                id: projectCover
+                                visible: window.auroraTheme && !window.compact && projectsOverviewScroll.availableWidth >= 630
+                                Layout.fillWidth: true
+                                Layout.leftMargin: projectsOverviewColumn.sideMargin
+                                Layout.rightMargin: projectsOverviewColumn.sideMargin
+                                Layout.topMargin: 22
+                                Layout.preferredHeight: Math.min(208, width * 0.26)
+                            }
                             RowLayout {
                                 Layout.fillWidth: true
                                 Layout.leftMargin: projectsOverviewColumn.sideMargin
                                 Layout.rightMargin: projectsOverviewColumn.sideMargin
-                                Layout.topMargin: 28
+                                Layout.topMargin: projectCover.visible ? 4 : 28
                                 ColumnLayout {
                                     Layout.fillWidth: true; spacing: 6
                                     Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Progetti"); color: appearance.colors.text; font.pixelSize: appearance.uiFont.pixelSize + 11; font.weight: Font.DemiBold; font.letterSpacing: -0.2; Layout.fillWidth: true; wrapMode: Text.WordWrap }
@@ -2070,7 +2106,7 @@ ApplicationWindow {
                                                             font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); font.weight: Font.DemiBold
                                                         }
                                                     }
-                                                    Image { visible: entry.kind === "assistant"; source: "image://kira-mascot/default"; sourceSize.width: Math.max(20, Math.round(20 * Screen.devicePixelRatio)); sourceSize.height: Math.max(20, Math.round(20 * Screen.devicePixelRatio)); Layout.preferredWidth: 20; Layout.preferredHeight: 20; fillMode: Image.PreserveAspectFit; smooth: true; mipmap: false; Accessible.ignored: true }
+                                                    Image { visible: entry.kind === "assistant"; source: "image://kira-face/default"; sourceSize.width: Math.max(20, Math.round(20 * Screen.devicePixelRatio)); sourceSize.height: Math.max(20, Math.round(20 * Screen.devicePixelRatio)); Layout.preferredWidth: 20; Layout.preferredHeight: 20; fillMode: Image.PreserveAspectFit; smooth: true; mipmap: false; Accessible.ignored: true }
                                                     Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic; visible: entry.kind !== "state" && entry.kind !== "user"; textFormat: Text.PlainText; text: entry.kind === "tool" ? "⌘  " + entry.title : entry.kind === "assistant" ? "Kira" : entry.title; color: entry.kind === "assistant" ? appearance.colors.text : accent; font.pixelSize: entry.kind === "assistant" ? appearance.uiFont.pixelSize : Math.max(8, appearance.uiFont.pixelSize - 2); font.weight: Font.DemiBold; Layout.fillWidth: entry.kind !== "assistant"; elide: Text.ElideRight }
                                                     Item { visible: entry.kind === "user"; Layout.fillWidth: true }
                                                     Item { visible: entry.kind === "state"; Layout.fillWidth: true }
@@ -2173,11 +2209,17 @@ ApplicationWindow {
                                     ColumnLayout {
                                         id: emptyConversationHint
                                         objectName: "emptyConversationHint"
-                                        width: Math.min(emptyConversationScroll.width, 520)
+                                        width: Math.min(emptyConversationScroll.width, window.auroraTheme ? 760 : 520)
                                         x: Math.max(0, (emptyConversationScroll.width - width) / 2)
                                         y: Math.max(0, (emptyConversationScroll.height - implicitHeight) / 2)
                                         spacing: 12
-                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Ripartiamo da qui."); color: appearance.colors.text; font.pixelSize: appearance.uiFont.pixelSize + 12; font.weight: Font.Medium; Layout.fillWidth: true; wrapMode: Text.WordWrap }
+                                        AuroraWelcome {
+                                            id: chatCover
+                                            visible: window.auroraTheme && emptyConversationScroll.height >= 390 && emptyConversationScroll.width >= 540
+                                            Layout.fillWidth: true
+                                            Layout.preferredHeight: Math.min(206, width * 0.27)
+                                        }
+                                        Text { visible: !chatCover.visible; font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Ripartiamo da qui."); color: appearance.colors.text; font.pixelSize: appearance.uiFont.pixelSize + 12; font.weight: Font.Medium; Layout.fillWidth: true; wrapMode: Text.WordWrap }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Chiedi di leggere un file, applicare una modifica e controllare il risultato. Vedrai le chiamate agli strumenti e gli esiti confermati dal servizio."); color: muted; font.pixelSize: appearance.uiFont.pixelSize; wrapMode: Text.WordWrap; lineHeight: 1.45; Layout.fillWidth: true }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; text: qsTr("Seleziona modello e permessi prima di iniziare."); color: accent; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); Layout.fillWidth: true; wrapMode: Text.WordWrap }
                                     }

@@ -192,6 +192,17 @@ Item {
                 id: agentsScroll; objectName: "teamRosterScroll"; clip: true; contentWidth: availableWidth
                 ColumnLayout {
                     width: Math.max(0, agentsScroll.availableWidth - 12); spacing: 8
+                    TeamMap {
+                        id: mapView
+                        draftText: messageDraft.text
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        onCompose: function(recipientId) {
+                            teams.setRecipientDraft(recipientId)
+                            tabs.currentIndex = 1
+                            messageDraft.forceActiveFocus()
+                        }
+                    }
                     Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; text: qsTr("AGENTI"); textFormat: Text.PlainText; color: accent; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3) }
                     Repeater {
                         model: teamMembersModel
@@ -199,6 +210,7 @@ Item {
                             id: memberRow
                             required property var record
                             objectName: "teamAgentRow_" + record.id
+                            visible: !mapView.current || mapView.selected === record.id
                             Layout.fillWidth: true; implicitHeight: agentRow.implicitHeight + 24
                             color: "transparent"
                             Rectangle { anchors.left: parent.left; anchors.bottom: parent.bottom; width: parent.width; height: 1; color: appearance.colors.border }
@@ -217,13 +229,14 @@ Item {
                             }
                         }
                     }
-                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; objectName: "teamStepsHeading"; text: { const completed = teams.steps.filter(function(s) { return s.state === "completed" }).length; return localization.format(completed === 1 ? qsTr("INCARICHI · %1 completato su %2") : qsTr("INCARICHI · %1 completati su %2"), [completed, teams.steps.length]) } textFormat: Text.PlainText; color: accent; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.topMargin: 10 }
+                    Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; objectName: "teamStepsHeading"; text: { const completed = mapView.filteredSteps.filter(function(s) { return s.state === "completed" }).length; return localization.format(completed === 1 ? qsTr("INCARICHI · %1 completato su %2") : qsTr("INCARICHI · %1 completati su %2"), [completed, mapView.filteredSteps.length]) } textFormat: Text.PlainText; color: accent; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.topMargin: 10 }
                     Repeater {
                         model: teamStepsModel
                         delegate: Rectangle {
                             id: taskRow
                             required property var record
                             objectName: "teamTaskRow_" + record.id
+                            visible: !mapView.current || mapView.selected === record.member_id
                             Layout.fillWidth: true; implicitHeight: taskColumn.implicitHeight + 20
                             color: "transparent"
                             Rectangle { x: 15; y: 0; width: 1; height: parent.height; color: appearance.colors.border }

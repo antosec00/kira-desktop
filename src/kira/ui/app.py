@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEvent, QSize, QStandardPaths, Qt, QTimer, QUrl
-from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QIcon, QImage, QPixmap
+from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QIcon, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider, QQuickWindow
@@ -45,9 +45,20 @@ NETWORK_FACTORY = LocalOnlyNetworkFactory()
 class MascotImageProvider(QQuickImageProvider):
     """Smooth-scaled mascot textures matching physical screen pixels without GPU mipmap blur."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, portrait: bool = False) -> None:
         super().__init__(QQuickImageProvider.ImageType.Image)
         self._source = QImage(str(path))
+        if portrait and not self._source.isNull():
+            # Antialias once at source resolution, including on the Qt software backend.
+            face = QImage(self._source.size(), QImage.Format.Format_ARGB32_Premultiplied)
+            face.fill(Qt.GlobalColor.transparent)
+            with QPainter(face) as painter:
+                painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+                mask = QPainterPath()
+                mask.addEllipse(0, 0, face.width(), face.height())
+                painter.setClipPath(mask)
+                painter.drawImage(0, 0, self._source)
+            self._source = face
         self._cache: dict[tuple[int, int], QImage] = {}
 
     def requestImage(self, _id: str, _size: QSize, requested_size: QSize) -> QImage:
@@ -160,6 +171,7 @@ def create_engine(workspace: Workspace) -> QQmlApplicationEngine:
         # Displayed content never contacts a host by being displayed.
         engine.setNetworkAccessManagerFactory(NETWORK_FACTORY)
         engine.addImageProvider("kira-mascot", MascotImageProvider(assets / "kira-mascot.png"))
+        engine.addImageProvider("kira-face", MascotImageProvider(assets / "kira-face.png", portrait=True))
         engine.addImageProvider("kira-tray", TrayImageProvider())
         engine.addImageProvider("kira-browser", BrowserFrames(workspace.web.frames))
         engine.addImageProvider("kira-canvas", BrowserFrames(workspace.canvas.frames))
@@ -231,6 +243,9 @@ def create_engine(workspace: Workspace) -> QQmlApplicationEngine:
         for root in engine.rootObjects():
             if isinstance(root, QQuickWindow):
                 _apply_window_icon(root)
+                if sys.platform == "win32":
+                    from kira.ui.windows_caption import WindowCaption
+                    WindowCaption(root, appearance)
     return engine
 
 

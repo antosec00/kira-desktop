@@ -1593,6 +1593,11 @@ with DeepSeek Web the Computer is not available.
 
 ## Agent teams
 
+Under **Collaboration**, select an agent to filter assignments. Arrows link
+agents whose tasks depend on one another in the same round. **All agents**
+clears the filter. **Message** opens a draft addressed to the agent. You
+decide when to send it.
+
 A **Team** makes several agents work together on a goal: a coordinator assigns
 tasks, the members carry them out and write to each other through a message
 box managed by Kira. Independent analyses proceed in parallel; file changes
@@ -1803,6 +1808,11 @@ missing, Kira says so instead of trying alternatives.
 
 ## Settings
 
+When signed in, the expanded sidebar at comfortable density shows monthly
+and daily Eco usage or remaining credits, depending on your plan. Select the
+Kira Cloud card for account details. In short windows and at compact density,
+use the account button.
+
 The **Settings** are divided into four sections; unsaved fields remain when
 switching from one to another.
 
@@ -1810,7 +1820,7 @@ switching from one to another.
 
 ### Appearance
 
-**Light**, **Dark** or **Follow system** mode; Kira, Neutral or Warm theme;
+**Light**, **Dark** or **Follow system** mode; Aurora, Kira, Neutral or Warm theme;
 custom accent, background and text colors (hexadecimal code, **Auto** restores
 the theme color); font and style among those installed with separate sizes for
 interface (12–18 px), conversation (12–20 px) and code (10–20 px); **Customize

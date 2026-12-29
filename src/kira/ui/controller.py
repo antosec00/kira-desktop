@@ -2361,6 +2361,23 @@ class Workspace(QObject):
             return tr("Sto rispondendo…")
         return tr("Sto pensando…")
 
+    @qt_property(str, notify=changed)
+    def activityPhase(self) -> str:
+        """A language-independent visual phase scoped to the current chat."""
+        state = self.activityOutcome
+        if state != "running":
+            return state
+        run_id = self.selectedActiveRunId
+        if not run_id:
+            return state
+        if self._approval.get("run_id") == run_id or self.browserControlWaiting:
+            return "waiting"
+        if self._active_tools.get(run_id):
+            return "tools"
+        if self._streaming_items.get(run_id):
+            return "reply"
+        return "thinking"
+
     @qt_property(bool, notify=changed)
     def activityAnimating(self) -> bool:
         if not self.connected or self._chat_loading or self._chat_failed:

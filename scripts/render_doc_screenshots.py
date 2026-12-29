@@ -33,6 +33,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtTest import QTest
 
 from kira.domain.paths import Paths
+from kira.domain.providers import PROVIDER_SWITCHES
 from kira.ui.app import create_engine
 from kira.ui.controller import Workspace
 from kira.ui.presentation import tr
@@ -247,6 +248,9 @@ def render(profile: Path, data: dict, *, mode: str = "dark", page: int = 0,
     if cloud:
         workspace._catalogs["kira_cloud"] = data["cloud"]
         workspace.kiraCloudAccount._status = dict(data["cloud"]["account"])
+    # Mirror the service snapshot using only the catalogs supplied by this fixture.
+    workspace._settings.update({flag: name in workspace._catalogs
+                                for name, flag in PROVIDER_SWITCHES.items()})
     workspace._preferences.update(language=data["language"], onboarding_complete=True,
                                   resume_hint_visible=False, sidebar_mode=sidebar)
     workspace._preferences["appearance"]["mode"] = mode

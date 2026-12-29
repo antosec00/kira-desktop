@@ -14,7 +14,7 @@ from kira.domain.providers import PROVIDERS
 from kira.ui.language_catalog import supported_language
 
 STYLE_DEFAULTS: dict[str, str] = {
-    "theme": "kira", "accent": "", "background": "", "foreground": "",
+    "theme": "aurora", "accent": "", "background": "", "foreground": "",
     "ui_family": "system" if sys.platform == "darwin" else "Noto Sans",
     "content_family": "interface", "code_family": "monospace",
     "ui_style": "normal", "content_style": "normal", "code_style": "normal",
@@ -22,6 +22,7 @@ STYLE_DEFAULTS: dict[str, str] = {
 APPEARANCE_DEFAULTS: dict[str, Any] = {
     "mode": "dark", "separate": False,
     "ui_size": 13, "content_size": 14, "code_size": 12,
+    "live_avatar": True, "ambient_light": True,
     "motion": "legacy", "sidebar_translucent": False, "contrast": 45,
     "smart_punctuation": False, "full_width": False,
     "diff_indicators": "color", "pointer_cursors": True,
@@ -40,7 +41,7 @@ def valid_style_value(key: str, value: object) -> bool:
     if not isinstance(value, str):
         return False
     if key == "theme":
-        return value in {"kira", "neutral", "warm"}
+        return value in {"kira", "neutral", "warm", "aurora"}
     if key in {"accent", "background", "foreground"}:
         return value == "" or re.fullmatch(r"#[0-9a-fA-F]{6}", value) is not None
     if key in {"ui_family", "content_family", "code_family"}:
@@ -51,7 +52,7 @@ def valid_style_value(key: str, value: object) -> bool:
 
 
 def valid_appearance_option(key: str, value: object) -> bool:
-    if key in {"separate", "sidebar_translucent", "smart_punctuation", "full_width", "pointer_cursors"}:
+    if key in {"live_avatar", "ambient_light", "separate", "sidebar_translucent", "smart_punctuation", "full_width", "pointer_cursors"}:
         return type(value) is bool
     ranges = {"ui_size": (12, 18), "content_size": (12, 20), "code_size": (10, 20), "contrast": (0, 100)}
     if key in ranges:
@@ -60,6 +61,14 @@ def valid_appearance_option(key: str, value: object) -> bool:
     enums = {"mode": {"light", "dark", "system"}, "motion": {"legacy", "system", "on", "off"},
              "diff_indicators": {"color", "signs"}}
     return isinstance(value, str) and value in enums.get(key, set())
+
+
+def upgrade_appearance(value: Any) -> Any:
+    """Upgrade only the complete pre-Aurora shape, retaining every saved style."""
+    additions = {"live_avatar", "ambient_light"}
+    if isinstance(value, dict) and value.keys() == APPEARANCE_DEFAULTS.keys() - additions:
+        return {**value, **{key: APPEARANCE_DEFAULTS[key] for key in additions}}
+    return value
 
 
 def valid_appearance(value: object) -> bool:
@@ -162,6 +171,8 @@ def read_preferences(directory: Path) -> dict[str, object]:
         value = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(value, dict):
             return deepcopy(DEFAULTS)
+        if "appearance" in value:
+            value["appearance"] = upgrade_appearance(value["appearance"])
         preferences = {key: value[key] if key in value and valid_preference(key, value[key]) else deepcopy(default)
                        for key, default in DEFAULTS.items()}
         if value.get("reading_column") is not True:

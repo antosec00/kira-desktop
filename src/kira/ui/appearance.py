@@ -22,6 +22,7 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QGuiApplication, QKeySeq
 from kira.ui.presentation import refresh_ui, tr
 from kira.ui.preferences import (
     APPEARANCE_DEFAULTS,
+    upgrade_appearance,
     valid_appearance,
     valid_appearance_option,
     valid_font_family,
@@ -35,6 +36,10 @@ _STYLE_KEYS = {"shared", "light", "dark"}
 _CONTINUOUS_OPTIONS = {"contrast", "ui_size", "content_size", "code_size"}
 _PERSIST_DELAY_MS = 300
 _THEMES = {
+    "aurora": {
+        True: ("#111520", "#f3f5fc", "#ffbb89"),
+        False: ("#f5f7fc", "#192136", "#994315"),
+    },
     # Kira: anthracite ground, warm off-white in light mode, amber accent after the mascot.
     "kira": {
         True: ("#15181b", "#e9ecef", "#e0a06a"),
@@ -108,6 +113,10 @@ def palette(style: dict[str, str], dark: bool, contrast: int) -> dict[str, str]:
         "inlineCodeBackground": _mix(base, text, 0.095 if dark else 0.08),
         "inlineCodeText": _mix(accent, ink, 0.16) if dark else _mix(accent, "#000000", 0.24),
     }
+    if style["theme"] == "aurora":
+        if not style["background"]:
+            colors["sidebar"] = "#0d101a" if dark else "#edf0f7"
+        colors["success"] = "#77e1cd" if dark else "#007464"
     for name in ("danger", "warning", "success"):
         colors[name + "Background"] = _mix(base, colors[name], 0.12)
     return colors
@@ -305,6 +314,14 @@ class Appearance(QObject):
     def colors(self) -> dict[str, str]:
         return dict(self._colors)
 
+    @qt_property("QVariantMap", notify=changed)
+    def modePreviews(self) -> dict[str, dict[str, str]]:
+        return {
+            mode: palette(self._config[mode if self._config["separate"] else "shared"],
+                          mode == "dark", self._config["contrast"])
+            for mode in ("light", "dark")
+        }
+
     @qt_property(bool, constant=True)
     def isMac(self) -> bool:
         return sys.platform == "darwin"
@@ -494,6 +511,8 @@ class Appearance(QObject):
             if len(text.encode("utf-8")) > 16384:
                 raise ValueError("too large")
             value = json.loads(text, object_pairs_hook=unique_keys)
+            if isinstance(value, dict) and "appearance" in value:
+                value["appearance"] = upgrade_appearance(value["appearance"])
             if (not isinstance(value, dict) or set(value) != {"format", "version", "appearance"}
                     or value["format"] != "kira-desktop-appearance" or type(value["version"]) is not int
                     or value["version"] != 1 or not valid_appearance(value["appearance"])

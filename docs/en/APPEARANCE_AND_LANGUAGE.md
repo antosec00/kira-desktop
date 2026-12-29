@@ -17,10 +17,17 @@ main bar. The initial theme is the dark one.
 
 ## Themes and colors
 
-The **Theme** menu offers three presets, each with a light and a dark palette:
+New profiles start with Aurora. Choose **Comfortable** or **Compact** density
+under **Appearance**. **Living Kira** gently animates the portrait during work.
+With Aurora, **Ambient light** adapts the background to the current activity.
+You can turn the two effects off independently. With reduced motion, indicators
+change without animation.
+
+The **Theme** menu offers four presets, each with a light and a dark palette:
 
 | Preset | Dark | Light |
 | --- | --- | --- |
+| **Aurora** | midnight blue with a peach accent | pearl gray with a copper accent |
 | **Kira** | warm graphite with an amber accent | ivory background, darker amber accent |
 | **Neutral** | neutral gray with a violet accent | neutral white, violet accent |
 | **Warm** | dark brown with a light amber accent | cream background, brown-orange accent |

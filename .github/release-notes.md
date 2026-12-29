@@ -1,22 +1,22 @@
-## Novità in Kira Desktop 0.51.3
+## Novità in Kira Desktop 0.52.0 — Aurora
 
-Aggiornamento di sicurezza consigliato per Kira Desktop e Kira Terminal.
+Aurora è il nuovo tema predefinito per i nuovi profili. Se usi già Kira, mantieni il tema salvato e puoi provare Aurora da **Impostazioni → Aspetto → Tema**.
 
-- Kira controlla la destinazione delle credenziali dei provider e richiede di nuovo i permessi quando cambia una connessione MCP.
-- Le letture dei file di progetto e le anteprime salvate in Canvas hanno controlli di isolamento aggiuntivi.
-- Su Windows, Kira verifica che il servizio locale sia in esecuzione con lo stesso account dell’utente.
-- Kira controlla versione ed edizione dei pacchetti di aggiornamento. Su Ubuntu verifica anche la copia privata prima dell’installazione.
+- Il ritratto di Kira e la luce di sfondo indicano quando Kira elabora una richiesta, usa uno strumento o attende una decisione. Puoi regolare separatamente i due effetti e ridurre il movimento.
+- La barra laterale estesa mostra i consumi Kira Cloud o il credito residuo in base al piano. Apri la scheda per i dettagli.
+- In **Team → Agenti e incarichi**, seleziona un agente per filtrare il lavoro, seguire le dipendenze tra incarichi e preparare un messaggio.
+- In **Aspetto** puoi confrontare le anteprime chiara e scura, scegliere la densità e personalizzare colori e caratteri. Sulle versioni di Windows compatibili anche la barra del titolo segue il tema.
 
 ---
 
-## What's New in Kira Desktop 0.51.3
+## What's New in Kira Desktop 0.52.0 — Aurora
 
-Recommended security update for Kira Desktop and Kira Terminal.
+New profiles start with Aurora. Existing profiles keep their saved theme. To try Aurora, open **Settings → Appearance → Theme**.
 
-- Kira checks where provider credentials are sent and asks for permission again when an MCP connection changes.
-- Project file reads and saved Canvas previews have additional isolation checks.
-- On Windows, Kira checks that the local service runs under the same Windows account.
-- Kira checks the version and edition of update packages. On Ubuntu it also verifies the private copy before installation.
+- Kira’s portrait and the ambient light show when a request is being processed, a tool is running or a decision is needed. Control each effect independently or reduce motion.
+- The expanded sidebar shows Kira Cloud usage or remaining credit according to your plan. Open the card for details.
+- In **Team**, select an agent to filter assignments, follow task dependencies and draft a message.
+- In **Appearance**, compare light and dark previews, adjust density and customize colors and fonts. On supported Windows versions the title bar follows the theme too.
 
 ---
 

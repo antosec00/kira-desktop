@@ -59,13 +59,13 @@ def test_destroyed_appearance_cancels_queued_portal_start(
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
-def test_defaults_and_real_font_catalog_preserve_original_theme(appearance):
+def test_defaults_and_real_font_catalog_use_aurora(appearance):
     assert appearance.dark and not appearance.fullWidth and appearance.pointerCursors
     assert not appearance.reduceMotion
     assert appearance.values["motion"] == "off"
-    assert appearance.colors["background"] == "#15181b"
-    assert appearance.colors["text"] == "#e9ecef"
-    assert appearance.colors["accent"] == "#e0a06a"
+    assert appearance.colors["background"] == "#111520"
+    assert appearance.colors["text"] == "#f3f5fc"
+    assert appearance.colors["accent"] == "#ffbb89"
     assert [font.pixelSize() for font in (appearance.uiFont, appearance.contentFont, appearance.codeFont)] == [13, 14, 12]
     expected = (QFontDatabase.systemFont(QFontDatabase.SystemFont.GeneralFont).family()
                 if sys.platform == "darwin" else "Noto Sans")
@@ -77,7 +77,7 @@ def test_defaults_and_real_font_catalog_preserve_original_theme(appearance):
     values, style, colors = appearance.values, appearance.style, appearance.colors
     values["ui_size"], style["accent"], colors["text"] = 99, "unsafe", "unsafe"
     assert appearance.values["ui_size"] == 13 and appearance.style["accent"] == ""
-    assert appearance.colors["text"] == "#e9ecef"
+    assert appearance.colors["text"] == "#f3f5fc"
 
 
 @pytest.mark.parametrize("key,value", [
@@ -155,7 +155,7 @@ def test_changes_are_live_signalled_and_repeated_values_do_not_write(appearance)
     appearance.changed.connect(lambda: notifications.append(appearance.revision))
     before = appearance.revision
     appearance.setOption("mode", "light")
-    assert not appearance.dark and appearance.colors["background"] == "#f6f5f2"
+    assert not appearance.dark and appearance.colors["background"] == "#f5f7fc"
     assert notifications == [before + 1]
     appearance.setOption("mode", "light")
     assert notifications == [before + 1]

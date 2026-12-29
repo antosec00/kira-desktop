@@ -1640,6 +1640,11 @@ immagini; con DeepSeek Web il Computer non è disponibile.
 
 ## Team di agenti
 
+In **Collaborazioni**, seleziona un agente per filtrare gli incarichi.
+Le frecce collegano gli agenti che hanno incarichi dipendenti nello stesso
+ciclo. **Tutti gli agenti** rimuove il filtro. **Scrivi a** apre una bozza
+indirizzata all’agente e lascia a te la conferma dell’invio.
+
 Un **Team** fa lavorare insieme più agenti su un obiettivo: un coordinatore
 assegna incarichi, i membri li eseguono e si scrivono tramite una casella di
 messaggi gestita da Kira. Le analisi indipendenti procedono in parallelo; le
@@ -1853,6 +1858,11 @@ il comando `code`; se manca, Kira lo segnala invece di tentare alternative.
 
 ## Impostazioni
 
+Con un account collegato, la barra laterale estesa in modalità comoda mostra
+i consumi mensili e giornalieri Eco oppure i crediti residui, secondo il piano.
+Seleziona la scheda Kira Cloud per aprire i dettagli dell’account. Nelle finestre
+basse e nella modalità compatta usa il pulsante dell’account.
+
 Le **Impostazioni** sono divise in quattro sezioni; passando da una all'altra i
 campi non salvati restano presenti.
 
@@ -1860,7 +1870,7 @@ campi non salvati restano presenti.
 
 ### Aspetto
 
-Modalità **Chiara**, **Scura** o **Segui il sistema**; tema Kira, Neutro o
+Modalità **Chiara**, **Scura** o **Segui il sistema**; tema Aurora, Kira, Neutro o
 Caldo; colori personalizzati di accento, sfondo e testo (codice esadecimale,
 **Auto** ripristina il colore del tema); carattere e stile tra quelli installati
 con dimensioni separate per interfaccia (12–18 px), conversazione (12–20 px) e
