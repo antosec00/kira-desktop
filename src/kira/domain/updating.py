@@ -174,6 +174,22 @@ def prune_packages(paths: Paths, version: str) -> list[str]:
     folder = paths.data / "updates"
     if current is None or active(paths):
         return []
+    if folder.is_symlink():
+        return []
+    return _prune(folder, current) + _prune(folder / "automatic", current)
+
+
+def prune_prefetch(paths: Paths, verified: Path) -> list[str]:
+    """Rotate only older automatic downloads of the same edition and platform."""
+    folder = paths.data / "updates"
+    match = _PACKAGE.fullmatch(verified.name)
+    if (verified.parent != folder / "automatic" or not match or verified.name.startswith(".")
+            or folder.is_symlink() or active(paths)):
+        return []
+    return _prune(verified.parent, (int(match[1]), int(match[2]), int(match[3])), keep=match)
+
+
+def _prune(folder: Path, current: tuple[int, int, int], *, keep: re.Match[str] | None = None) -> list[str]:
     try:
         if folder.is_symlink() or not folder.is_dir():
             return []
@@ -185,6 +201,11 @@ def prune_packages(paths: Paths, version: str) -> list[str]:
         found = _PACKAGE.match(entry.name)
         if found is None or (int(found[1]), int(found[2]), int(found[3])) > current:
             continue
+        if keep is not None:
+            if (entry.name == keep.string
+                    or found.string[:found.start(1)].lstrip(".") != keep.string[:keep.start(1)]
+                    or not found.string[found.end(3):].startswith(keep.string[keep.end(3):])):
+                continue
         try:
             if not stat.S_ISREG(entry.lstat().st_mode):
                 continue

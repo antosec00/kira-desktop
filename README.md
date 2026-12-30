@@ -21,7 +21,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea043" alt="MIT License"></a>
   <a href="docs/en/INSTALLATION.md"><img src="https://img.shields.io/badge/Linux-Ubuntu%2024.04%20%7C%2026.04%20(.deb)-3b82f6" alt="Ubuntu 24.04 and 26.04 packages"></a>
   <a href="docs/en/INSTALLATION.md#native-installation-on-windows-10-and-11"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-0ea5e9" alt="Windows 10 and 11 installer"></a>
-  <a href="#providers"><img src="https://img.shields.io/badge/providers-11%20local%20%26%20cloud-8b5cf6" alt="11 local and cloud providers"></a>
+  <a href="#providers"><img src="https://img.shields.io/badge/providers-12%20local%20%26%20cloud-8b5cf6" alt="12 local and cloud providers"></a>
 </p>
 
 <p align="center">

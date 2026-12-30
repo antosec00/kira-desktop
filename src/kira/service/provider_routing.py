@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from kira.backends.claude_code import BACKEND as CLAUDE_CODE_BACKEND, require_sdk as require_claude_code
 from kira.domain.contracts import Json, KiraError
-from kira.domain.providers import WEB_BACKENDS
+from kira.domain.providers import MANAGED_TOOL_BACKENDS, WEB_BACKENDS
 from kira.domain.web import WEB_SETTINGS
 from kira.service.direct_accounts import BACKEND as DIRECT_BACKEND
 from kira.service.project_context import ProjectChats
@@ -61,7 +61,8 @@ PROVIDER_SETTINGS: dict[str, frozenset[str]] = {
     backend: settings | (WEB_SETTINGS if backend in WEB_BACKENDS else frozenset())
     for backend, settings in _OWN_SETTINGS.items()
 }
-CHAT_SETTINGS = frozenset({"chat_title", "handoff", "chat_pinned", "chat_unread", "chat_deleted"})
+BUDGET_SETTINGS = frozenset({"token_budget", "cost_budget_usd"})
+CHAT_SETTINGS = BUDGET_SETTINGS | frozenset({"chat_title", "handoff", "chat_pinned", "chat_unread", "chat_deleted"})
 MAX_TRANSITIONS = 100
 
 
@@ -246,12 +247,8 @@ class ProviderRouting:
         allowed = PROVIDER_SETTINGS[backend] if previous else SHARED_SETTINGS
         config = {key: value for key, value in source.items() if key in allowed}
         config.update({key: value for key, value in session["settings"].items() if key in CHAT_SETTINGS})
-        if backend in {DEEPSEEK_BACKEND, OPENROUTER_BACKEND, KIRA_CLOUD_BACKEND}:
-            # DeepSeek and OpenRouter runs install Kira's service-owned tool loop;
-            # do not inherit an Ollama-only tools-off preference.
-            config["tools"] = True
-        elif backend == DEEPSEEK_WEB_BACKEND:
-            # Kira wraps the text-only web transport in a validated tool loop.
+        if backend in MANAGED_TOOL_BACKENDS:
+            # Keep the saved switch consistent with the effective service-owned loop.
             config["tools"] = True
         if effort and "reasoning_effort" in PROVIDER_SETTINGS[backend]:
             config["reasoning_effort"] = effort

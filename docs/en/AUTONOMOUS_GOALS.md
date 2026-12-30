@@ -41,12 +41,12 @@ application commands and does not send to the provider; `/obbiettivo` and
 | `/obiettivo riprendi` | Reactivates a stopped goal after the necessary checks |
 
 Send the command without attached images (the files stay in the draft); it is
-not available in an archived chat. From the interface and with `/obiettivo` a
-goal starts with no cycle limit and no implicit time limit. A cap can be set
-only with the `goal.start` IPC method (`max_cycles`, see
-[Contracts](CONTRACTS.md)) and is not a promise that the goal will be reached
-within that number. The panel shows **Cycles: N · unlimited** or **Cycles:
-N/limit**.
+not available in an archived chat. In the chat goal panel, choose **Maximum
+cycles** before clicking **Start autonomously**. You can select 1, 3, 5, 10 or
+20 cycles. The initial setting **No limit** corresponds to `max_cycles=0` for
+`goal.start`. The `/obiettivo` command also starts without a cycle limit. A cycle
+can require several model calls. The cycle count does not determine the cost
+or duration of the work.
 
 ## What a cycle does
 
@@ -110,8 +110,17 @@ is needed (browser consent, manual sign-in, approval of a command); when the
 provider fails for authentication, quota or protocol reasons, or the cleanup
 of a turn is uncertain; when several consecutive cycles produce no useful
 recorded progress (**A change is needed to continue**, instead of an endless
-stream of continuation text); when the cycle limit, if set, is reached
-(**Cycle limit reached**).
+stream of continuation text).
+
+At the cycle limit you can select another limit and click **Start new goal**.
+The count starts again at zero. Previous runs remain in the chat history.
+
+Kira also checks the chat's token and cost thresholds before the first and
+each subsequent cycle. A running cycle can finish after a threshold is reached.
+To continue from the same checkpoint, adjust the threshold in **Usage and
+resources** and click **Resume autonomously**. Thresholds use recorded usage
+and can include estimates. Pinning the chat or marking it unread does not
+interrupt the goal.
 
 **Pause goal** (or `/obiettivo pausa`) prevents new cycles and lets the
 operation in progress finish. **Stop** interrupts the current turn and also
@@ -146,10 +155,15 @@ repeated command does not create a second goal or a duplicate cycle.
 | **Claude Code · personal use** (experimental) | Yes |
 | **DeepSeek Web** (experimental) | No |
 | **OpenRouter with your own key** | Yes |
+| **Kira Local** (preview) | Yes |
+| **OpenAI-compatible** | Yes |
+| **Claude API** | Yes |
 
-An old preference that disables Ollama's tools does not disable the tools
-managed by Kira that DeepSeek Account, Google Cloud, Kira Cloud or OpenRouter
-with your own key use.
+The selected model must support Kira tools. If tools are disabled for the chat
+or the provider cannot submit checkpoints, the panel explains why and manual
+goals remain available. The old Ollama tools-off preference does not apply
+to the managed tool loops of DeepSeek Account, Google Cloud, Kira Cloud,
+Claude API and OpenRouter.
 
 ## Tips for continuous research goals
 

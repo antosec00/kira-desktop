@@ -120,7 +120,6 @@
   "Una fonte documenta un’origine, non garantisce una conclusione. Supportato o contraddetto richiede ambito, criterio e almeno una fonte.": "A source establishes provenance, not the truth of a conclusion. Supported or contradicted requires a scope, criterion and at least one source.",
   "Valutazione": "Assessment",
   "Valuto esplicitamente questa revisione": "Explicitly assess this revision",
-  "Verifica ricevuta": "Check receipt",
   "← Indietro": "← Back",
   "← Registro": "← Registry",
   "← Scheda": "← Record",
@@ -138,5 +137,12 @@
   "Chat": "Chat",
   "Accetta": "Accept",
   "Accetta la scheda nel registro condivisibile senza aprirla": "Accept this record for project sharing without opening it",
-  "Accettata dall’elenco delle proposte": "Accepted from the proposals list"
+  "Accettata dall’elenco delle proposte": "Accepted from the proposals list",
+  "I percorsi sono cambiati. Registra le impronte dei file o rimuovi i riferimenti prima di salvare.": "File paths changed. Use Capture file hashes or remove references before saving.",
+  "Nessuna scheda corrisponde alla ricerca in questa vista.": "No records match your search in this view.",
+  "Riprova a disattivare la condivisione": "Retry disabling sharing",
+  "Riprova ad attivare la condivisione": "Retry enabling sharing",
+  "Riprova il controllo": "Retry check",
+  "Riprova il salvataggio": "Retry save",
+  "Senza titolo": "Untitled"
 }

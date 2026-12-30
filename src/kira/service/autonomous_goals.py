@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Any
 
 from kira.domain.autonomous_goals import GOAL_INSTRUCTIONS, GOAL_TOOL_NAMES, goal_tool_specs
 from kira.domain.contracts import Json, KiraError
-from kira.domain.providers import WEB_BACKENDS
+from kira.domain.providers import GOAL_BACKENDS, WEB_BACKENDS
 from kira.service.history_tools import mirrors_kira_tool
+from kira.service.provider_routing import BUDGET_SETTINGS
 from kira.service.storage import encode, new_id, now
 from kira.service.teams import fields, fingerprint, integer, text
 from kira.service.tool_policy import kira_tools_enabled
@@ -72,6 +73,8 @@ class AutonomousGoals:
         value = {key: row.get(key) for key in ("id", "project_id", "session_id", "objective", "status",
             "cycle_count", "max_cycles", "summary", "next_step", "error", "last_run_id", "waiting_reason",
             "evidence", "completion_basis", "created_at", "updated_at", "no_progress_count")}
+        if row["status"] == "paused" and row["waiting_reason"] == "budget_exceeded":
+            value["pause_reason"] = "budget_exceeded"
         value.update(automatic=True, source="kira_service", objective_achievement="model_assessed"
                      if row["status"] == "completed" and row.get("completion_basis") else "not_established")
         cycles = self.store.db.execute("SELECT r.id,r.session_id,r.request_id,r.state,r.created_at,r.updated_at,r.last_seq,"
@@ -108,8 +111,7 @@ class AutonomousGoals:
     def _binding(self, project: Json, session: Json) -> Json:
         if not kira_tools_enabled(session):
             raise KiraError("UNSUPPORTED", "Autonomous goals require the selected model's Kira tools")
-        if session["backend"] not in {"codex", "openai_chatgpt", "ollama", "deepseek_account",
-                                      "claude_code", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api", "kira_local"}:
+        if session["backend"] not in GOAL_BACKENDS:
             raise KiraError("UNSUPPORTED", "This provider does not expose Kira goal tools")
         if self.store.db.execute("SELECT 1 FROM session_workbench WHERE session_id=? AND archived=1",
                                  (session["id"],)).fetchone():
@@ -120,21 +122,22 @@ class AutonomousGoals:
     def _check_binding(self, row: Json) -> tuple[Json, Json]:
         project, session = self._scope(row["project_id"], row["session_id"])
         current = self._binding(project, session)
-        # A cosmetic chat title is not execution identity. All other settings are
-        # frozen so changes require an explicit resume using the new selection.
+        # Presentation flags do not affect admission. Session thresholds are
+        # live controls and must take effect before the next cycle.
+        live = BUDGET_SETTINGS | {"chat_title", "chat_pinned", "chat_unread"}
         policy = current["settings"].get("browser_action_approval", "ask")
         frozen_policy = row["binding"]["settings"].get("browser_action_approval", "ask")
         allow_live_browser_policy = (session["backend"] in WEB_BACKENDS
             and isinstance(policy, str) and policy in {"ask", "always"}
             and isinstance(frozen_policy, str) and frozen_policy in {"ask", "always"})
         def clean(settings: Json) -> Json:
-            return {key: value for key, value in settings.items() if key != "chat_title"
+            return {key: value for key, value in settings.items() if key not in live
                     and not (allow_live_browser_policy and key == "browser_action_approval")}
         actual = {**current, "settings": clean(current["settings"])}
         frozen = {**row["binding"], "settings": clean(row["binding"]["settings"])}
         if actual != frozen:
             raise KiraError("CONFLICT", "Goal provider, account, model, effort or execution scope changed; explicitly resume")
-        settings = dict(row["binding"]["settings"])
+        settings = dict(session["settings"])
         if allow_live_browser_policy:
             settings["browser_action_approval"] = current["settings"].get("browser_action_approval", "ask")
         return project, {**session, "settings": settings}
@@ -259,9 +262,22 @@ class AutonomousGoals:
         except BaseException:
             self.store.db.execute("ROLLBACK")
             raise
-        self._notify(self._one(goal_id))
+        # A goal paused before cycle one has no run to publish a state event
+        # on. Return that pause in the initiating command's snapshot.
+        updated = self._one(goal_id)
+        if not (updated["status"] == "active" and self._pause_if_limited(updated, session)):
+            self._notify(updated)
         self.wake()
         return {**self.snapshot(session_id), "receipt": result}
+
+    def _pause_if_limited(self, row: Json, session: Json) -> bool:
+        if not self.service.providers.enabled(session["backend"]):
+            self._state(row, "paused", "The chat's provider is off")
+            return True
+        if self.service.triggers.session_budget_status(session)["exceeded"]:
+            self._state(row, "paused", "The chat budget is exhausted", "budget_exceeded")
+            return True
+        return False
 
     def recover(self) -> None:
         # A durable active row is authorization, not evidence that the prior
@@ -355,8 +371,7 @@ class AutonomousGoals:
             self._state(row, "paused", "The explicit cycle budget is exhausted")
             return
         project, session = self._check_binding(row)
-        if not self.service.providers.enabled(session["backend"]):
-            self._state(row, "paused", "The chat's provider is off")
+        if self._pause_if_limited(row, session):
             return
         self.admissions.add(session["id"])
         try:
@@ -367,6 +382,8 @@ class AutonomousGoals:
             if self._closing or self.service._closing or self.service.stopping.is_set() or row["status"] != "active" or not row["current"]:
                 return
             project, session = self._check_binding(row)
+            if session["backend"] == "openai_chatgpt" and self._pause_if_limited(row, session):
+                return
             reason = self._waiting(row)
             if reason:
                 self._set_wait(row, reason)

@@ -272,6 +272,8 @@ LangString CloseKira ${LANG_ITALIAN} "${TEXT_CloseKira_IT}"
 LangString CloseKira ${LANG_ENGLISH} "${TEXT_CloseKira_EN}"
 LangString ErrorRunning ${LANG_ITALIAN} "${PRODUCT} è ancora in esecuzione: non ho cambiato nulla. Chiudila e riprova."
 LangString ErrorRunning ${LANG_ENGLISH} "${PRODUCT} is still running: nothing was changed. Close it and try again."
+LangString ErrorRecovery ${LANG_ITALIAN} "Ripristino incompleto. Conserva le cartelle .old in $INSTDIR e segui le istruzioni di ripristino prima di riprovare."
+LangString ErrorRecovery ${LANG_ENGLISH} "Recovery incomplete. Keep the .old folders in $INSTDIR and follow the recovery instructions before retrying."
 LangString ErrorInUse ${LANG_ITALIAN} "Alcuni file di ${PRODUCT} sono in uso: la versione installata è rimasta com'era. Chiudi Kira e riprova."
 LangString ErrorInUse ${LANG_ENGLISH} "Some ${PRODUCT} files are in use: the installed version was left as it was. Close Kira and try again."
 LangString ErrorReplace ${LANG_ITALIAN} "Non sono riuscito a togliere ${OTHER_PRODUCT} (codice $1): non ho installato nulla. Chiudi Kira e riprova."
@@ -862,61 +864,53 @@ Function WaitForKira
   ${EndIf}
 FunctionEnd
 
-; Move the new runtime and app folders into place. The earlier ones are moved
-; aside first, so a failure leaves the installed version as it was.
+; Each successful move has a matching undo. Never update a locked app in
+; place: a partial copy could leave code and runtime from different builds.
 Function SwapFolders
-  RMDir /r "$INSTDIR\runtime.old"
-  RMDir /r "$INSTDIR\app.old"
   ClearErrors
-  ${If} ${FileExists} "$INSTDIR\runtime\*.*"
-    Rename "$INSTDIR\runtime" "$INSTDIR\runtime.old"
-    ${If} ${Errors}
-      Goto in_use
-    ${EndIf}
-  ${EndIf}
-  ${If} ${FileExists} "$INSTDIR\app\*.*"
-    Rename "$INSTDIR\app" "$INSTDIR\app.old"
-    ${If} ${Errors}
-      ; An earlier Kira that is waiting for this update may keep a source file
-      ; open: its folder is then refreshed in place.
-      ClearErrors
-      RMDir /r "$INSTDIR\app"
-      CopyFiles /SILENT "$INSTDIR\app.new\*.*" "$INSTDIR\app"
-      ${If} ${Errors}
-        ${If} ${FileExists} "$INSTDIR\runtime.old\*.*"
-          Rename "$INSTDIR\runtime.old" "$INSTDIR\runtime"
-        ${EndIf}
-        Goto in_use
-      ${EndIf}
-      RMDir /r "$INSTDIR\app.new"
-    ${EndIf}
-  ${EndIf}
-  ClearErrors
+  IfFileExists "$INSTDIR\runtime\*.*" 0 save_app
+  Rename "$INSTDIR\runtime" "$INSTDIR\runtime.old"
+  IfErrors failed
+  save_app:
+  IfFileExists "$INSTDIR\app\*.*" 0 put_runtime
+  Rename "$INSTDIR\app" "$INSTDIR\app.old"
+  IfErrors restore_runtime
+
+  put_runtime:
   Rename "$INSTDIR\runtime.new" "$INSTDIR\runtime"
-  ${If} ${FileExists} "$INSTDIR\app.new\*.*"
-    Rename "$INSTDIR\app.new" "$INSTDIR\app"
-  ${EndIf}
-  ${If} ${Errors}
-  ${OrIfNot} ${FileExists} "$INSTDIR\runtime\Scripts\KiraDesktop.exe"
+  IfErrors restore_app
+  Rename "$INSTDIR\app.new" "$INSTDIR\app"
+  IfErrors undo_runtime
+  ${IfNot} ${FileExists} "$INSTDIR\runtime\Scripts\KiraDesktop.exe"
   ${OrIfNot} ${FileExists} "$INSTDIR\app\src\kira\__init__.py"
-    ; Put the earlier version back if it was moved aside.
-    ${If} ${FileExists} "$INSTDIR\runtime.old\*.*"
-    ${AndIfNot} ${FileExists} "$INSTDIR\runtime\*.*"
-      Rename "$INSTDIR\runtime.old" "$INSTDIR\runtime"
-    ${EndIf}
-    ${If} ${FileExists} "$INSTDIR\app.old\*.*"
-    ${AndIfNot} ${FileExists} "$INSTDIR\app\*.*"
-      Rename "$INSTDIR\app.old" "$INSTDIR\app"
-    ${EndIf}
-    Goto in_use
+    Rename "$INSTDIR\app" "$INSTDIR\app.new"
+    IfErrors incomplete
+    Goto undo_runtime
   ${EndIf}
   RMDir /r "$INSTDIR\runtime.old"
   RMDir /r "$INSTDIR\app.old"
   Return
-  in_use:
+
+  undo_runtime:
+    Rename "$INSTDIR\runtime" "$INSTDIR\runtime.new"
+    IfErrors incomplete
+  restore_app:
+    IfFileExists "$INSTDIR\app.old\*.*" 0 restore_runtime
+    Rename "$INSTDIR\app.old" "$INSTDIR\app"
+    IfErrors incomplete
+  restore_runtime:
+    IfFileExists "$INSTDIR\runtime.old\*.*" 0 failed
+    Rename "$INSTDIR\runtime.old" "$INSTDIR\runtime"
+    IfErrors incomplete
+  failed:
     RMDir /r "$INSTDIR\runtime.new"
     RMDir /r "$INSTDIR\app.new"
     StrCpy $0 "$(ErrorInUse)"
+    Call Fail
+  incomplete:
+    ; Preserve all remaining folders and suppress automatic relaunch.
+    StrCpy $Update 0
+    StrCpy $0 "$(ErrorRecovery)"
     Call Fail
 FunctionEnd
 
@@ -974,7 +968,9 @@ Function WriteRegistry
   WriteRegStr HKCU "${UNINSTALL_KEY}" "HelpLink" "https://kiradesktop.com"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
-  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  ; The single installation section already contains the unpacked size
+  ; in KiB. Avoid traversing the entire installation after the swap.
+  SectionGetSize 0 $0
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "EstimatedSize" "$0"
   WriteRegStr HKCU "${SETTINGS_KEY}" "InstallDir" "$INSTDIR"
@@ -998,6 +994,14 @@ Section "-${PRODUCT}"
     Call Fail
   ${EndIf}
   SetOutPath "$INSTDIR"
+  ; An interrupted previous swap may have left the only copy of the old
+  ; program here. Do not remove it or another edition before recovery.
+  ${If} ${FileExists} "$INSTDIR\runtime.old\*.*"
+  ${OrIf} ${FileExists} "$INSTDIR\app.old\*.*"
+    StrCpy $Update 0
+    StrCpy $0 "$(ErrorRecovery)"
+    Call Fail
+  ${EndIf}
   Call WaitForKira
   ; The other edition goes first: one Kira at a time, with the same profile.
   SetOutPath "$TEMP"
@@ -1109,7 +1113,7 @@ Function .onInstSuccess
   ${EndIf}
 FunctionEnd
 
-; A failed update leaves the earlier version in place: start it again. A failure after the other
+; Relaunch only if the swap was not left incomplete. A failure after the other
 ; edition was removed says so, also when NSIS stopped by itself (for example a full disk).
 Function .onInstFailed
   ${If} $OtherRemoved == 1

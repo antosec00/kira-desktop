@@ -43,6 +43,11 @@ apri **Impostazioni → Lavoro → Le mie Kira**. Il pannello si apre a destra
 nella scheda **Anima**; la bozza dell'editor sopravvive alla chiusura del
 pannello e al cambio di chat.
 
+Quando rinomini un’identità già scelta per una nuova chat, il nome si aggiorna
+anche negli altri progetti che l’hanno selezionata. Se la archivi, Kira rimuove
+quella scelta per le nuove chat. Al cambio di chat, riapri i ricordi per vedere
+quelli pertinenti alla conversazione corrente.
+
 ### Creare un'identità
 
 1. Premi **Crea una Kira**.

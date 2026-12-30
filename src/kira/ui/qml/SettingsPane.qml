@@ -676,6 +676,18 @@ Item {
                             onToggled: updates.setEnabled(checked)
                             Accessible.name: qsTr("Cerca aggiornamenti all’avvio e ogni giorno")
                         }
+                        Label {
+                            visible: updates.kind === "package"
+                            text: qsTr("Scarica gli aggiornamenti in background e chiedi prima di installare")
+                        }
+                        Toggle {
+                            objectName: "prefetchUpdatesChoice"
+                            visible: updates.kind === "package"
+                            enabled: updates.enabled
+                            checked: updates.prefetchEnabled
+                            onToggled: updates.setPrefetchEnabled(checked)
+                            Accessible.name: qsTr("Download automatico degli aggiornamenti")
+                        }
                         Label { text: qsTr("Statistiche anonime di versione (ID casuale, versione e sistema operativo)") }
                         Toggle {
                             objectName: "anonymousTelemetryChoice"
@@ -698,7 +710,7 @@ Item {
                             objectName: "settingsCheckUpdates"
                             text: updates.state === "checking" ? qsTr("Controllo in corso…") : qsTr("Cerca aggiornamenti")
                             iconName: "refresh"
-                            enabled: updates.state !== "checking" && updates.state !== "updating"
+                            enabled: !updates.downloading && updates.state !== "checking" && updates.state !== "updating" && updates.state !== "manual"
                             onClicked: updates.check()
                         }
                         KButton {

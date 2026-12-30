@@ -10,6 +10,14 @@ Dialog {
     font: appearance.uiFont
     property string section: "queue"
     property string contextStamp: ""
+    property bool goalEdited: false
+    onContextStampChanged: {
+        goalEdited = false
+        goalText.text = workbench.goal.objective || ""
+        goalLimit.resetForGoal()
+        triggerPromptField.text = ""
+        goalScroll.contentItem.contentY = 0
+    }
     property var sections: ["queue", "history", "chat", "archives", "changes", "codeindex", "goal"]
     function activate(name) {
         section = name
@@ -28,7 +36,15 @@ Dialog {
         target: workspace
         function onChatChanged() { if (dialog.visible && dialog.contextStamp !== JSON.stringify([workspace.project.id || "", workspace.sessionId])) dialog.close() }
     }
-    Connections { target: workbench; function onGoalChanged() { if (!goalText.activeFocus) goalText.text = workbench.goal.objective || "" } function onOperationCompleted(method) { if (method === "queue.edit") queueEditor.close() } }
+    Connections {
+        target: workbench
+        function onGoalChanged() {
+            if (workbench.autonomousGoal.status === "active") dialog.goalEdited = false
+            if (!dialog.goalEdited && !goalText.activeFocus) goalText.text = workbench.goal.objective || ""
+            if (goalLimit.goalId !== (workbench.autonomousGoal.id || "")) goalLimit.resetForGoal()
+        }
+        function onOperationCompleted(method) { if (method === "queue.edit") queueEditor.close() }
+    }
     background: Rectangle { color: appearance.colors.surface; radius: 14; border.color: appearance.colors.border }
     contentItem: ColumnLayout {
         spacing: 10
@@ -257,19 +273,57 @@ Dialog {
                     ReadText { objectName: "codeIndexGraphView"; width: parent.width; text: workbench.codeIndexGraphText; font: appearance.codeFont; wrapMode: TextEdit.Wrap }
                 }
             }
-            ColumnLayout {
+            ScrollView {
+                id: goalScroll
+                implicitWidth: 0
+                objectName: "goalScroll"
+                clip: true
+                contentWidth: availableWidth
+                rightPadding: 12
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ColumnLayout {
+                width: goalScroll.availableWidth
                 spacing: 8
                 Text { text: qsTr("Kira prosegue per cicli fino all’obiettivo, senza un limite predefinito. Mantiene un riepilogo e le evidenze; si ferma se serve il tuo intervento. Il completamento è una valutazione del modello."); font: appearance.uiFont; color: appearance.colors.muted; wrapMode: Text.Wrap; Layout.fillWidth: true; textFormat: Text.PlainText }
                 Text { objectName: "autonomousGoalStatus"; text: workbench.goalStatusLabel; font: appearance.uiFont; color: appearance.colors.accent; wrapMode: Text.Wrap; Layout.fillWidth: true; textFormat: Text.PlainText }
                 Text { visible: text.length > 0; text: workbench.goalCycleLabel; font: appearance.uiFont; color: appearance.colors.muted; Layout.fillWidth: true; textFormat: Text.PlainText }
-                ScrollView { Layout.fillWidth: true; Layout.preferredHeight: 82; Layout.minimumHeight: 72; clip: true; TextArea { id: goalText; objectName: "goalObjective"; width: parent.width; font: appearance.uiFont; wrapMode: TextEdit.Wrap; selectByMouse: true; textFormat: TextEdit.PlainText; placeholderText: qsTr("Descrivi il risultato che vuoi ottenere…"); readOnly: workbench.autonomousGoal.status === "active" } }
+                ScrollView { Layout.fillWidth: true; Layout.preferredHeight: 82; Layout.minimumHeight: 72; clip: true; TextArea { id: goalText; implicitWidth: 0; objectName: "goalObjective"; onTextChanged: if (activeFocus) dialog.goalEdited = true; width: parent.width; font: appearance.uiFont; wrapMode: TextEdit.Wrap; selectByMouse: true; textFormat: TextEdit.PlainText; placeholderText: qsTr("Descrivi il risultato che vuoi ottenere…"); readOnly: workbench.autonomousGoal.status === "active" } }
                 ScrollView { visible: workbench.goalProgress.length > 0; Layout.fillWidth: true; Layout.preferredHeight: visible ? Math.min(110, goalProgress.implicitHeight) : 0; clip: true; ReadText { id: goalProgress; objectName: "autonomousGoalProgress"; width: parent.width; text: workbench.goalProgress; font: appearance.uiFont; wrapMode: TextEdit.Wrap } }
-                Text { objectName: "autonomousGoalStopReason"; visible: text.length > 0; text: workbench.goalStopReason; font: appearance.uiFont; color: appearance.colors.warning; wrapMode: Text.Wrap; Layout.fillWidth: true; maximumLineCount: 4; elide: Text.ElideRight; textFormat: Text.PlainText; KToolTip { visible: reasonHover.hovered; text: parent.text } HoverHandler { id: reasonHover } }
+                Text { objectName: "autonomousGoalStopReason"; visible: text.length > 0; text: workbench.goalUnavailableReason || workbench.goalStopReason; font: appearance.uiFont; color: appearance.colors.warning; wrapMode: Text.Wrap; Layout.fillWidth: true; maximumLineCount: 4; elide: Text.ElideRight; textFormat: Text.PlainText; KToolTip { visible: reasonHover.hovered; text: parent.text } HoverHandler { id: reasonHover } }
                 Flow {
                     Layout.fillWidth: true; spacing: 8
-                    KButton { objectName: "startAutonomousGoalButton"; text: qsTr("Avvia autonomamente"); primary: true; visible: !workbench.autonomousGoal.id || workbench.autonomousGoal.status === "completed"; enabled: workspace.connected && goalText.text.trim().length > 0 && !workbench.loading && !workbench.sessionArchived; onClicked: workbench.startAutonomousGoal(goalText.text) }
+                    RowLayout {
+                        visible: startGoal.visible
+                        Text { text: qsTr("Cicli massimi"); font: appearance.uiFont; color: appearance.colors.text }
+                        KComboBox {
+                            id: goalLimit; objectName: "goalCycleLimit"
+                            Accessible.name: qsTr("Cicli massimi")
+                            property string goalId: ""
+                            property var limits: [0, 1, 3, 5, 10, 20]
+                            function resetForGoal() {
+                                const goal = workbench.autonomousGoal
+                                goalId = goal.id || ""
+                                const previous = goal.max_cycles || 0
+                                const options = [0, 1, 3, 5, 10, 20]
+                                if (previous > 0 && options.indexOf(previous) === -1) options.push(previous)
+                                limits = options
+                                currentIndex = options.indexOf(previous)
+                            }
+                            model: limits.map(function(limit) { return limit ? String(limit) : qsTr("Senza limite") })
+                            enabled: !workbench.loading
+                        }
+                    }
+                    KButton {
+                        id: startGoal; objectName: "startAutonomousGoalButton"
+                        text: workbench.goalLimitReached ? qsTr("Avvia nuovo obiettivo") : qsTr("Avvia autonomamente")
+                        primary: true
+                        visible: !workbench.autonomousGoal.id || workbench.autonomousGoal.status === "completed" || workbench.goalLimitReached
+                        enabled: workspace.connected && !workbench.goalUnavailableReason && goalText.text.trim().length > 0
+                                 && !workbench.loading && !workbench.sessionArchived && goalLimit.currentIndex >= 0
+                        onClicked: workbench.startAutonomousGoal(goalText.text, goalLimit.limits[goalLimit.currentIndex])
+                    }
                     KButton { objectName: "pauseAutonomousGoalButton"; text: qsTr("Pausa obiettivo"); visible: workbench.autonomousGoal.status === "active"; enabled: workspace.connected && !workbench.loading; toolTipText: qsTr("Impedisce nuovi cicli. Lo strumento in corso può terminare."); onClicked: workbench.pauseGoal() }
-                    KButton { objectName: "resumeAutonomousGoalButton"; text: qsTr("Riprendi autonomamente"); primary: true; visible: !!workbench.autonomousGoal.id && ["paused", "blocked", "interrupted"].indexOf(workbench.autonomousGoal.status) >= 0; enabled: workspace.connected && !workbench.loading && !workbench.sessionArchived; onClicked: workbench.resumeGoal() }
+                    KButton { objectName: "resumeAutonomousGoalButton"; text: qsTr("Riprendi autonomamente"); primary: true; visible: !workbench.goalLimitReached && !!workbench.autonomousGoal.id && ["paused", "blocked", "interrupted"].indexOf(workbench.autonomousGoal.status) >= 0; enabled: workspace.connected && !workbench.goalUnavailableReason && !workbench.loading && !workbench.sessionArchived; onClicked: workbench.resumeGoal() }
                     KButton { objectName: "saveGoalButton"; text: qsTr("Salva senza avviare"); visible: !workbench.autonomousGoal.id; enabled: workspace.sessionId.length > 0 && goalText.text.trim().length > 0 && !workspace.busy && !teams.busy && !workbench.loading; onClicked: workbench.saveGoal(goalText.text, "active") }
                     KButton { text: workbench.goal.status === "paused" ? qsTr("Riprendi obiettivo") : qsTr("Pausa obiettivo"); visible: !workbench.autonomousGoal.id; enabled: Boolean(workbench.goal.objective) && !workspace.busy && !teams.busy && !workbench.loading; onClicked: workbench.saveGoal(workbench.goal.objective, workbench.goal.status === "paused" ? "active" : "paused") }
                     KButton { text: qsTr("Segna completato"); visible: !workbench.autonomousGoal.id; enabled: Boolean(workbench.goal.objective) && !workspace.busy && !teams.busy && !workbench.loading; onClicked: workbench.saveGoal(workbench.goal.objective, "completed") }
@@ -339,7 +393,8 @@ Dialog {
                 }
                 ListView {
                     id: triggersList; objectName: "triggersList"
-                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 90
+                    Layout.preferredHeight: count ? Math.max(90, Math.min(280, contentHeight)) : 36
+                    Layout.fillWidth: true; Layout.minimumHeight: count ? 90 : 36
                     model: workbench.triggers; spacing: 6; clip: true
                     ScrollBar.vertical: KScrollBar {}
                     delegate: Rectangle {
@@ -371,6 +426,7 @@ Dialog {
                         }
                     }
                     Text { anchors.centerIn: parent; visible: triggersList.count === 0; text: qsTr("Nessun trigger attivo per questa chat."); font: appearance.uiFont; color: appearance.colors.muted; textFormat: Text.PlainText }
+                }
                 }
             }
         }

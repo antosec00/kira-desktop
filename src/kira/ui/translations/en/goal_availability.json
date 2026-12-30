@@ -1,0 +1,11 @@
+{
+  "Attiva il provider della chat in Modelli prima di avviare un obiettivo.": "Enable this chat’s provider in Models before starting a goal.",
+  "Avvia nuovo obiettivo": "Start new goal",
+  "Cicli massimi": "Maximum cycles",
+  "Gli obiettivi autonomi richiedono gli strumenti di Kira. Scegli una chat con gli strumenti attivi.": "Autonomous goals require Kira tools. Choose a chat with tools enabled.",
+  "Limite di cicli raggiunto. Per proseguire, avvia un nuovo obiettivo.": "Cycle limit reached. Start a new goal to continue.",
+  "Questo provider non supporta gli obiettivi autonomi. Puoi salvare un obiettivo manuale.": "This provider does not support autonomous goals. You can save a manual goal.",
+  "Seleziona un modello per avviare un obiettivo autonomo.": "Select a model to start an autonomous goal.",
+  "Senza limite": "No limit",
+  "Soglia della chat raggiunta. Controlla Uso e risorse prima di riprendere.": "Chat threshold reached. Check Usage and resources before resuming."
+}

@@ -64,6 +64,18 @@ def link_like(info: os.stat_result) -> bool:
     return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0) == MOUNT_POINT_TAG
 
 
+def stable_file(entry: os.stat_result, before: os.stat_result,
+                after: os.stat_result, current: os.stat_result) -> bool:
+    """Compare path and handle identity, keeping platform-specific clocks separate."""
+    def identity(info: os.stat_result) -> tuple[int, ...]:
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+
+    return (identity(entry) == identity(before) == identity(after) == identity(current)
+            and before.st_ctime_ns == after.st_ctime_ns
+            and entry.st_ctime_ns == current.st_ctime_ns
+            and not link_like(entry) and not link_like(current) and stat.S_ISREG(current.st_mode))
+
+
 def entry_kind(mode: int) -> str:
     if stat.S_ISLNK(mode):
         return "symlink"
@@ -678,6 +690,9 @@ class FileTools:
             try:
                 if before.st_size > self.max_bytes:
                     raise KiraError("OUTPUT_LIMIT", f"File exceeds {self.max_bytes} bytes")
+                # On Windows, stat and fstat may report different ctimes for the
+                # same stable file. Compare each clock only against its own baseline.
+                entry = os.stat(parts[-1], dir_fd=parent, follow_symlinks=False) if WINDOWS else before
                 result = hashlib.sha256()
                 size = 0
                 while block := os.read(descriptor, min(131072, self.max_bytes - size + 1)):
@@ -687,9 +702,8 @@ class FileTools:
                     result.update(block)
                 after = os.fstat(descriptor)
                 current = os.stat(parts[-1], dir_fd=parent, follow_symlinks=False)
-                def identity(info: os.stat_result) -> tuple[int, ...]:
-                    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-                if identity(before) != identity(after) or identity(after) != identity(current):
+
+                if not stable_file(entry, before, after, current):
                     raise KiraError("CONFLICT", "File changed while calculating its reference hash")
                 return {"path": self._reported_path(parts), "sha256": result.hexdigest(),
                         "bytes": size}

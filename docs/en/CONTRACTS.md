@@ -323,6 +323,8 @@ Convention: `method {parameters} → {result}`; `?` marks an optional field.
 | `session.browser.watch` / `.unwatch` | `{project_id, session_id}` → `{input_stream_id, ...}` | Subscribes the client to `browser_event` frames; the input stream is bound to client and actor and dies with the connection. |
 | `session.browser.command` | `{project_id, session_id, stream_id, sequence, request_id, action, arguments}` | Manual input (mouse, keys, text, copy) during **Take control**. `sequence` is monotonic; the last 128 receipts plus a high-water mark reject duplicate, stale or uncertain input. The command must refer to the displayed `surface_id`. |
 
+The optional thresholds in `session.create.settings` are `token_budget` (integer from 0 to 100,000,000) and `cost_budget_usd` (finite number from 0 to 100,000). Zero disables that threshold. To update thresholds, `session.configure` also accepts `{project_id, session_id, token_budget?, cost_budget_usd?}` with at least one threshold, separately from model configuration. It returns `{session}` and preserves omitted keys. Automatic pausing applies to subsequent starts. Each Cron launch is identified by its schedule ID and UTC minute and recorded in the same transaction as its counter.
+
 ### Runs
 
 For Kira Cloud, `run.start` checks the model before creating a turn.
@@ -390,6 +392,8 @@ access goes through the provider's login flow.
 | `goal.update` | `{project_id, session_id, objective?, status?}` → `{goal}` | The chat's manual goal; `status` ∈ `active\|paused\|completed`. The active goal enters the context of subsequent turns; it starts nothing. |
 | `goal.start` | `{project_id, session_id, request_id, objective, max_cycles?}` → `{goal}` | Arms the autonomous goal; `max_cycles` 0 (default) = no cap. Preserves provider, account, model, effort and permission. |
 | `goal.pause` / `goal.resume` | `{project_id, session_id, request_id}` → `{goal}` | Pausing lets the current cycle finish; resuming is a new admission check. A service restart does not resume an uncertain cycle on its own. |
+
+When a chat threshold is reached, the public status is `paused` with `pause_reason` and `waiting_reason` set to `budget_exceeded`. The service checks thresholds before every new cycle.
 
 ### Teams
 

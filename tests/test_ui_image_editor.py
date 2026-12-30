@@ -327,10 +327,13 @@ def test_the_card_opens_the_editor_over_the_chat_and_escape_goes_back(app, qtbot
     assert ui.find("openImage_" + ui.picture["id"]).isVisible()
     page = ui.find("imageEditorPage")
     assert not page.isVisible()
+    assert ui.find("imageEditorContent") is None
 
     click(ui.window, button)
     qtbot.waitUntil(page.isVisible)
     assert ui.editor.property("open") is True
+    editor = ui.find("imageEditorContent")
+    assert editor is not None
     # A page over the chat area, not a window: the sidebar stays, as icons.
     sidebar = ui.find("sidebar")
     assert sidebar.property("rail") is True
@@ -352,6 +355,7 @@ def test_the_card_opens_the_editor_over_the_chat_and_escape_goes_back(app, qtbot
     QTest.keyClick(ui.window, Qt.Key.Key_Escape)
     qtbot.waitUntil(lambda: not page.isVisible())
     assert ui.editor.property("open") is False and sidebar.property("rail") is False
+    assert ui.find("imageEditorContent") is editor
     qtbot.waitUntil(lambda: prompt.hasActiveFocus())
 
 

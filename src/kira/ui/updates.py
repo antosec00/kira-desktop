@@ -65,6 +65,7 @@ class Updates(QObject):
         self._package: Path | None = None
         self._package_digest = ""
         self._generation = 0
+        self._downloading = False
         self._timer = QTimer(self)
         self._timer.setInterval(CHECK_INTERVAL_MS)
         self._timer.timeout.connect(self._automatic_check)
@@ -97,9 +98,19 @@ class Updates(QObject):
     def _deliver(self, message: tuple[str, int, tuple[bool, Any]]) -> None:
         kind, generation, (ok, value) = message
         if generation != self._generation:
+            if kind == "prefetch":
+                # Skip invalidates the offer, but its transfer may still be finishing.
+                self._downloading = False
+                self.changed.emit()
             return
         if kind in {"check", "auto"}:
             self._checked(ok, value, automatic=kind == "auto")
+        elif kind == "prefetch":
+            self._downloading = False
+            if ok:
+                self._set(message=tr("Download verificato. Scegli quando installare."))
+            else:
+                self._set(message=tr("Download in background non riuscito. Riprova con Aggiorna ora."))
         elif kind == "prepare":
             self._prepared(ok, value)
         elif kind == "install":
@@ -158,7 +169,43 @@ class Updates(QObject):
 
     @qt_property(bool, notify=changed)
     def canInstall(self) -> bool:
-        return self.kind in {"package", "source"} and self._state in {"available", "failed"}
+        return not self._downloading and self.kind in {"package", "source"} and self._state in {"available", "failed"}
+
+    @qt_property(bool, notify=changed)
+    def downloading(self) -> bool:
+        return self._downloading
+
+    @qt_property(bool, notify=changed)
+    def prefetchEnabled(self) -> bool:
+        return (self.kind == "package" and self.enabled
+                and self._workspace.uiPreferences.get("prefetch_updates") is True)
+
+    @Slot(bool)
+    def setPrefetchEnabled(self, enabled: bool) -> None:
+        if self.kind == "package":
+            self._workspace.setUiPreference("prefetch_updates", enabled)
+            if enabled and self._state == "available":
+                self._prefetch()
+
+    def _prefetch(self) -> None:
+        if (not self.prefetchEnabled or self._downloading or not self._latest
+                or self.latestVersion == self._workspace.uiPreferences.get("skipped_update_version")
+                or self._latest.get("blocked") or updating.active(self._workspace.paths)):
+            return
+        release = dict(self._latest)
+        version_id = releases.ubuntu_version()
+        paths = self._workspace.paths
+        cache = paths.data / "updates"
+        self._downloading = True
+        self._set(message=tr("Scarico e verifico l’aggiornamento. Puoi continuare a lavorare."))
+
+        def work() -> releases.Prepared:
+            with releases.http_client() as client:
+                prepared = releases.prepare_package(client, release, version_id, cache, edition(), background=True)
+            updating.prune_prefetch(paths, prepared.path)
+            return prepared
+
+        self._run("prefetch", work)
 
     @qt_property("QVariantList", notify=changed)
     def steps(self) -> list[Json]:
@@ -180,12 +227,12 @@ class Updates(QObject):
 
     @Slot()
     def _automatic_check(self) -> None:
-        if self.enabled and self._state in {"idle", "current", "error"}:
+        if self.enabled and not self._downloading and self._state in {"idle", "current", "error", "available"}:
             self._check(automatic=True)
 
     @Slot()
     def check(self) -> None:
-        if self._state not in {"updating", "checking"}:
+        if not self._downloading and self._state not in {"updating", "checking", "manual"}:
             self._check(automatic=False)
 
     def _check(self, *, automatic: bool) -> None:
@@ -218,6 +265,9 @@ class Updates(QObject):
     def _checked(self, ok: bool, value: Any, *, automatic: bool) -> None:
         self._last_checked = time.strftime("%Y-%m-%d %H:%M")
         if not ok:
+            if self._latest and self.kind == "package":
+                self._set(state="available", message=tr("Controllo non riuscito. Mostro l’ultima versione rilevata."))
+                return
             self._latest = {}
             message = str(value) if isinstance(value, UpdateError) else tr("Controllo degli aggiornamenti non riuscito.")
             self._set(state="error", message=message)
@@ -239,9 +289,14 @@ class Updates(QObject):
             return
         self._latest = release
         self._set(state="available", message=str(release.get("blocked", "")))
+        if automatic:
+            self._prefetch()
 
     @Slot()
     def skip(self) -> None:
+        if self._state != "available":
+            return
+        self._generation += 1
         if self._latest and self._kind != "source":
             self._workspace.setUiPreference("skipped_update_version", self.latestVersion)
         self._latest = {}

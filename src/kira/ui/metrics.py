@@ -452,7 +452,7 @@ def present_context_gauge(
                 "cached_input_tokens": thread.get("cachedInputTokens", 0),
                 "output_tokens": thread.get("outputTokens", 0),
                 "total_tokens": thread.get("totalTokens"),
-                "charged_usd": thread.get("chargedUsd"),
+                "charged_usd": thread.get("budgetUsd", thread.get("chargedUsd")),
                 "charged_eur": thread.get("chargedEur"),
                 "quota_month_pct": thread.get("quotaMonthPct"),
                 "quota_eco_pct": thread.get("quotaEcoPct"),
@@ -559,7 +559,7 @@ def present_telemetry(
                 "cached_input_tokens": thread.get("cachedInputTokens", 0),
                 "output_tokens": thread.get("outputTokens", 0),
                 "total_tokens": thread.get("totalTokens"),
-                "charged_usd": thread.get("chargedUsd"),
+                "charged_usd": thread.get("budgetUsd", thread.get("chargedUsd")),
                 "charged_eur": thread.get("chargedEur"),
                 "quota_month_pct": thread.get("quotaMonthPct"),
                 "quota_eco_pct": thread.get("quotaEcoPct"),
@@ -694,7 +694,7 @@ def present_telemetry(
     team_trace_obj = {
         "available": bool(team_spans),
         "title": tr("Telemetria e Timeline"),
-        "note": tr("Calcolo basato sui listini ufficiali per 1M token (ingresso, cache e uscita)."),
+        "note": tr("Importi comunicati dal provider, con stime da listino quando mancano."),
         "wall_duration_label": duration_ms_text(team_data.get("wall_duration_ms", 0)),
         "total_tokens_label": count(team_data.get("total_tokens", 0)),
         "total_cost_label": usd_text(
@@ -707,7 +707,7 @@ def present_telemetry(
     return {
         "cost_card": {
             "title": tr("Telemetria dei costi al centesimo"),
-            "note": tr("Calcolo basato sui listini ufficiali per 1M token (ingresso, cache e uscita)."),
+            "note": tr("Importi comunicati dal provider, con stime da listino quando mancano."),
             "rows": cost_rows,
         },
         "caching_card": {
@@ -720,7 +720,7 @@ def present_telemetry(
         },
         "budget_card": {
             "title": tr("Token e Cost Budgeting"),
-            "note": tr("Imposta una soglia per ricevere avvisi visivi e mettere in pausa i cicli autonomi dei Team al raggiungimento del budget."),
+            "note": tr("Soglie della chat e dei nuovi Team. Alla soglia si fermano i prossimi avvii automatici e i nuovi cicli del Team. I messaggi manuali e il lavoro già avviato possono superarla."),
             "active": budget["active"],
             "exceeded": budget["exceeded"],
             "warning": budget["warning"],

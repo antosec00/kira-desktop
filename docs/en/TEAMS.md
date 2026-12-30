@@ -33,6 +33,9 @@ or a sequential task an ordinary chat is simpler and cheaper.
 | **DeepSeek Account** (experimental) | Yes |
 | **DeepSeek Web** (experimental) | No |
 | **Claude Code · personal use** (experimental) | No |
+| **Kira Local** (preview) | No |
+| **Claude API** | No |
+| **OpenAI-compatible** | No |
 | **OpenRouter with your own key** | Yes (tools depend on the chosen model) |
 
 Provider, model and reasoning level are chosen once for the Team and apply to
@@ -183,6 +186,9 @@ execution permissions.
 
 ## Messages between members
 
+When switching teams, a draft keeps its recipient. Wait for the member list
+to confirm the selection before sending.
+
 Each member has a message inbox managed by Kira and has two tools:
 `team.send_message` to write to a specific colleague or to everyone, and
 `team.read_messages` to read its own inbox during a turn. A message can
@@ -217,6 +223,9 @@ recipient; you, as the project owner, see the whole shared history.
   model, reasoning, account, constraints and previous results. **Continue
   team** opens a follow-up starting from an already concluded result, with the
   previous proof.
+- Kira checks the provider and account again before resuming. If access
+  fails, restore access and try again. If automatic planning failed before
+  choosing the members, the coordinator can still assemble the team.
 - **Rounds on resume · 0 = unlimited** sits next to the resume buttons, in the
   **Team** view and in the chat's **TEAM** card. It starts from the value of
   the selected Team; if you leave it alone, the continuation inherits that

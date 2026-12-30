@@ -1,22 +1,26 @@
-## Novità in Kira Desktop 0.52.0 — Aurora
+## Novità in Kira Desktop e Terminal 0.52.1
 
-Aurora è il nuovo tema predefinito per i nuovi profili. Se usi già Kira, mantieni il tema salvato e puoi provare Aurora da **Impostazioni → Aspetto → Tema**.
+Questa versione migliora la ripresa del lavoro, soprattutto nelle chat lunghe e nei progetti con più agenti.
 
-- Il ritratto di Kira e la luce di sfondo indicano quando Kira elabora una richiesta, usa uno strumento o attende una decisione. Puoi regolare separatamente i due effetti e ridurre il movimento.
-- La barra laterale estesa mostra i consumi Kira Cloud o il credito residuo in base al piano. Apri la scheda per i dettagli.
-- In **Team → Agenti e incarichi**, seleziona un agente per filtrare il lavoro, seguire le dipendenze tra incarichi e preparare un messaggio.
-- In **Aspetto** puoi confrontare le anteprime chiara e scura, scegliere la densità e personalizzare colori e caratteri. Sulle versioni di Windows compatibili anche la barra del titolo segue il tema.
+- **Obiettivi autonomi.** In **Obiettivo della chat → Cicli massimi** scegli 1, 3, 5, 10 o 20 cicli, oppure lascia **Senza limite**. Kira controlla le soglie della chat prima di avviare un nuovo ciclo o un’automazione. Le richieste manuali e il lavoro già avviato possono superarle.
+- **Team.** Kira Cloud compare nel selettore dei provider compatibili. Se il primo piano fallisce, alla ripresa il coordinatore può ancora formare il gruppo. Le bozze dei messaggi conservano il destinatario.
+- **Ricerca e memoria.** Puoi riprendere anche una bozza senza titolo. Cambiando progetto si azzera la ricerca. Su Windows è stato corretto un falso allarme durante la verifica di file già salvati.
+- **Chat lunghe.** Kira aggiorna i consumi e l’indice delle risposte senza rileggere tutta la cronologia a ogni nuovo messaggio.
+- **Download facoltativo.** In **Impostazioni → Dati locali → Aggiornamenti** puoi far scaricare a Kira Desktop le prossime versioni mentre lavori. La funzione è disattivata in partenza. Per installare premi **Aggiorna ora**.
+- **Aggiornamenti.** Su Windows, se la sostituzione delle cartelle del programma fallisce, l’installer tenta di ripristinare la versione precedente. Su Ubuntu lo script di installazione controlla il servizio anche quando manca il comando di avvio.
 
 ---
 
-## What's New in Kira Desktop 0.52.0 — Aurora
+## What's new in Kira Desktop and Terminal 0.52.1
 
-New profiles start with Aurora. Existing profiles keep their saved theme. To try Aurora, open **Settings → Appearance → Theme**.
+This release improves how Kira resumes work, especially in long chats and projects with multiple agents.
 
-- Kira’s portrait and the ambient light show when a request is being processed, a tool is running or a decision is needed. Control each effect independently or reduce motion.
-- The expanded sidebar shows Kira Cloud usage or remaining credit according to your plan. Open the card for details.
-- In **Team**, select an agent to filter assignments, follow task dependencies and draft a message.
-- In **Appearance**, compare light and dark previews, adjust density and customize colors and fonts. On supported Windows versions the title bar follows the theme too.
+- **Autonomous goals.** In the chat goal panel, use **Maximum cycles** to choose 1, 3, 5, 10 or 20 cycles, or leave **No limit** selected. Kira checks chat thresholds before starting a new cycle or automation. Manual requests and work already underway can exceed them.
+- **Teams.** Kira Cloud appears in the list of compatible providers. If the first plan fails, the coordinator can still assemble the team on resume. Message drafts keep their intended recipient.
+- **Research and memory.** Resume untitled drafts and start with a clear search when switching projects. Windows file verification no longer reports a false conflict for previously saved files.
+- **Long chats.** Kira updates usage and the reply index without scanning the entire chat after every new message.
+- **Optional downloads.** In **Settings → Local data → Updates**, Kira Desktop can download future versions while you work. This option is off by default. Click **Update now** to install.
+- **Updates.** If the Windows installer cannot replace the program folders, it tries to restore the previous version. The Ubuntu installation script checks the service even when the launcher is missing.
 
 ---
 

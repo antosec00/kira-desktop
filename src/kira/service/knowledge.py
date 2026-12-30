@@ -221,15 +221,18 @@ class Knowledge:
             elif identity == "canvas" and surface == SURFACE_TERMINAL:
                 allowed = False
                 reason = "Kira Terminal shows no Canvas: artifacts are visible only in the Kira Desktop window."
-            status = ("disabled" if not enabled else "blocked" if not allowed else
+            # Ollama may register the isolated browser without enabling project tools.
+            web = identity in {"browser", "computer"}
+            effective = enabled or (web and session["backend"] == "ollama")
+            status = ("disabled" if not effective else "blocked" if not allowed else
                       "registered" if registered else "unknown")
-            if not registered and identity in {"browser", "computer"} and allowed:
+            if web and allowed:
                 unavailable = self._web_unavailable(identity, session)
                 if unavailable is not None:
-                    status, reason = "disabled", unavailable
+                    status, reason, allowed = "disabled", unavailable, False
             capability = {"id": identity, "label": label, "status": status, "reason": reason,
                 "source": "service_registration" if registration else "configuration",
-                "registered": bool(registered), "allowed": bool(enabled and allowed),
+                "registered": bool(registered), "allowed": bool(effective and allowed),
                 "registered_tools": registered, "observed_tools": confirmed,
                 "transport": "confirmed_per_call" if confirmed else "unknown",
                 "ref": "capability:" + identity}

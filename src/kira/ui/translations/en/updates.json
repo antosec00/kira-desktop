@@ -54,7 +54,7 @@
   "Salta questa versione": "Skip this version",
   "Ultimo controllo: %1": "Last check: %1",
   "Versione installata %1 · cartella dei sorgenti, aggiornata con git e uv": "Installed version %1 · source folder, updated with git and uv",
-  "Versione installata %1 · pacchetto firmato dalla release ufficiale": "Installed version %1 · signed package from the official release",
+  "Versione installata %1": "Installed version %1",
   "git non è disponibile.": "git is not available.",
   "uv non è disponibile.": "uv is not available.",
   "È disponibile Kira %1.": "Kira %1 is available.",

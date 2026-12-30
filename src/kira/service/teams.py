@@ -197,6 +197,16 @@ class Teams:
         self.stops[team_id] = asyncio.Event()
         self.tasks[team_id] = asyncio.create_task(self._drive(team_id))
 
+    async def _prepare_provider(self, config: Json) -> None:
+        """Check the same account and provider on both initial and continued work."""
+        backend = config["backend"]
+        if backend == "openai_chatgpt":
+            # Keep the Team's existing account binding, including on continuation.
+            self.service.providers.require(backend)
+            config["settings"] = await self.service.direct_accounts.prepare(config["settings"])
+        else:
+            config["settings"] = await self.service.prepare_provider(backend, config["settings"])
+
     async def dispatch(self, method: str, params: Json, client: "Client | None" = None, *,
                        before_resume: Callable[[], None] | None = None,
                        continuation_sender: tuple[str, str] | None = None) -> Json:
@@ -214,17 +224,7 @@ class Teams:
                 return {"team": self.snapshot(previous["id"])}
             config, project, roster = self._config(params)
             origin, origin_signature = self._origin_session(params, project)
-            self.service.providers.require(config["backend"])
-            if config["backend"] == "openai_chatgpt":
-                config["settings"] = await self.service.direct_accounts.prepare(config["settings"])
-            elif config["backend"] == "deepseek_account":
-                await self.service.deepseek_accounts.prepare()
-            elif config["backend"] == "google_cloud":
-                await self.service.google_accounts.prepare()
-            elif config["backend"] == "openrouter":
-                await self.service.openrouter_accounts.prepare()
-            elif config["backend"] == "kira_cloud":
-                await self.service.kira_cloud_accounts.prepare()
+            await self._prepare_provider(config)
             previous = self.store.db.execute("SELECT id,fingerprint FROM team_runs WHERE request_id=?", (request,)).fetchone()
             if previous:
                 if previous["fingerprint"] != digest:
@@ -237,6 +237,7 @@ class Teams:
                     or str(Path(current_project["root"]).resolve(strict=True)) != project["root"]):
                 raise KiraError("CONFLICT", "Project scope changed while preparing the Team")
             origin, _ = self._origin_session(params, project, origin_signature)
+            self.service.providers.require(config["backend"])
             team = self.data.create(project, config, digest, roster)
             if origin is not None:
                 self.service.assistant.followups.arm_manual(team, origin)
@@ -327,15 +328,7 @@ class Teams:
                                           "concurrency", "round_limit")}
             config["request_id"] = request
             config.update(round_override)
-            self.service.providers.require(config["backend"])
-            if config["backend"] == "openai_chatgpt":
-                config["settings"] = await self.service.direct_accounts.prepare(config["settings"])
-            elif config["backend"] == "deepseek_account":
-                await self.service.deepseek_accounts.prepare()
-            elif config["backend"] == "google_cloud":
-                await self.service.google_accounts.prepare()
-            elif config["backend"] == "openrouter":
-                await self.service.openrouter_accounts.prepare()
+            await self._prepare_provider(config)
             # Cleanup/account preparation yielded: revalidate idempotency and admission at
             # the final synchronous boundary before creating a new reserved execution.
             previous = self.store.db.execute("SELECT id,fingerprint FROM team_runs WHERE request_id=?",
@@ -360,6 +353,7 @@ class Teams:
             if before_resume is not None:
                 before_resume()
             origin, _ = self._origin_session(params, project, origin_signature)
+            self.service.providers.require(config["backend"])
             created = self.data.create(project, config, digest, members, parent=team_id,
                                        instruction=instruction, continuation_sender=continuation_sender)
             if hasattr(self.service, "assistant"):

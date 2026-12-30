@@ -286,7 +286,7 @@ def test_all_combo_popups_show_string_and_object_model_labels(workspace, qtbot):
                   if item.inherits("QQuickComboBox") and item.property("count") > 0]
         # The work panel's two Ollama lists exist only while the panel is open: each is
         # looked up when its turn comes, with the panel shown.
-        assert len(combos) == 37
+        assert len(combos) == 38
         combos += WORK_PANEL_COMBOS
         for index, combo in enumerate(combos):
             panel_list = combo if isinstance(combo, str) else ""
@@ -304,7 +304,8 @@ def test_all_combo_popups_show_string_and_object_model_labels(workspace, qtbot):
                 evaluate(window, "modelPopover.open()")
             if combo.objectName().startswith("switchProvider"):
                 evaluate(window, "providerSwitchDialog.open()")
-            section = {"workbenchSection": "queue", "forkRunChoice": "chat", "changedFileChoice": "changes"}.get(combo.objectName())
+            section = {"workbenchSection": "queue", "forkRunChoice": "chat", "changedFileChoice": "changes",
+                       "goalCycleLimit": "goal"}.get(combo.objectName())
             if section:
                 evaluate(window, 'workbenchDialog.openSection("' + section + '")')
             settings_pane = combo.parentItem()
@@ -388,6 +389,7 @@ def test_all_combo_popups_show_string_and_object_model_labels(workspace, qtbot):
             *("appearanceFontStyle_" + role for role in ("ui", "content", "code")),
         }
         assert observed == font_lists | {
+            ("Senza limite", "1", "3", "5", "10", "20"),
             ("Tutto", "Guida di Kira", "Capacità", "Chat", "Progetto", "Strumenti", "Anima di Kira"),
             ("Italiano", "English"), ("Manuale", "Suggerimenti", "Adattiva"),
             ("Esegui", "Pianifica", "Revisione", "Riepiloga"),
@@ -505,7 +507,7 @@ def settled_row_center(combo):
 measurements = []
 try:
     combos = [item for item in window.findChildren(QQuickItem) if item.inherits("QQuickComboBox") and item.property("count") > 0]
-    assert len(combos) == 37
+    assert len(combos) == 38
     combos += WORK_PANEL_COMBOS
     for number, combo in enumerate(combos):
         panel_list = combo if isinstance(combo, str) else ""
@@ -523,7 +525,8 @@ try:
             evaluate(window, "modelPopover.open()")
         if combo.objectName().startswith("switchProvider"):
             evaluate(window, "providerSwitchDialog.open()")
-        section = {"workbenchSection": "queue", "forkRunChoice": "chat", "changedFileChoice": "changes"}.get(combo.objectName())
+        section = {"workbenchSection": "queue", "forkRunChoice": "chat", "changedFileChoice": "changes",
+                       "goalCycleLimit": "goal"}.get(combo.objectName())
         if section:
             evaluate(window, 'workbenchDialog.openSection("' + section + '")')
         settings_pane = combo.parentItem()
@@ -652,5 +655,5 @@ finally:
              "QT_QUICK_CONTROLS_STYLE": "Basic"}, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
-    assert len(report["measurements"]) == report["combo_count"] * 4 == 156
+    assert len(report["measurements"]) == report["combo_count"] * 4 == 160
     (tmp_path / "combo-contrast.json").write_text(json.dumps(report, indent=2) + "\n")

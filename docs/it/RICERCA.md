@@ -223,16 +223,23 @@ in modo rilevante, la valutazione va rifatta come per ogni altra scheda.
 
 ## Bozze del registro
 
-Quello che scrivi nel registro è una bozza separata dal messaggio della chat:
-resta disponibile se chiudi il pannello, cambi chat all'interno del progetto o
-riavvii Kira, e **Riprendi la bozza** la riapre. Cambiare progetto scarta le
-risposte in sospeso ma non la bozza.
+Il registro conserva le modifiche locali separatamente per progetto. Puoi chiudere
+il pannello, cambiare chat e riavviare Kira. Nell’elenco trovi **Riprendi la bozza**
+per ogni scheda con modifiche in sospeso, compresa la nuova scheda ancora senza
+titolo. Al cambio di progetto la ricerca si azzera e torni a **Cosa sappiamo**.
 
-Se un salvataggio resta senza conferma, il pannello mostra **Richieste da
-verificare** e **Verifica ricevuta** controlla l'esito di quella stessa
-richiesta senza inviarne un'altra; completa questa verifica prima di salvare una
-modifica diversa. **Scarta questa bozza** e **Ricarica versione salvata**
-chiedono conferma e non cancellano le revisioni già conservate.
+**Rimuovi** elimina il riferimento e la riga corrispondente dai percorsi. Gli altri
+percorsi che hai scritto restano disponibili. Se hai modificato l’elenco, premi
+**Registra le impronte dei file** prima di salvare. Per togliere tutti i riferimenti
+usa **Rimuovi** su ciascuno. I file originali restano sul disco.
+
+Se manca una conferma, il pulsante indica l’azione che ripeterai, per esempio
+**Riprova il salvataggio**. Kira invia di nuovo la richiesta originale con lo
+stesso identificativo. Se il servizio l’aveva già completata, restituisce la
+ricevuta. Altrimenti può eseguirla ora, anche se riguarda l’attivazione della
+condivisione. Le modifiche scritte nel frattempo restano nella bozza. Risolvi la
+richiesta prima di inviarne una diversa. **Scarta questa bozza** e **Ricarica
+versione salvata** richiedono conferma e conservano le revisioni precedenti.
 
 ## Limiti
 

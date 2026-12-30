@@ -89,7 +89,9 @@ What it does, in short:
   `curl … | sudo sh`): then it stops the Kira service of whoever ran `sudo` as
   that person would, and stops if Kira is on for another user. It switches
   edition only with `--terminal`/`--desktop`, and asks before removing Kira
-  Desktop.
+  Desktop. On Ubuntu, if the installed edition's command is missing and its
+  service is still running, the script stops before invoking APT. Wait for
+  work to finish, quit Kira and try again.
 - **It sends no data**: it only downloads from GitHub. Kira Desktop, once
   installed, sends anonymous version statistics when it checks for updates (at
   start and every day), as when you install it by hand; turn them off in
@@ -957,13 +959,30 @@ upgrade.
 
 ### Updating from Kira
 
-Kira checks for updates 8 seconds after it starts and then every 24 hours while
-it stays open. In **Settings → Local data → Updates** the
-**Check for updates at launch and every day** switch turns the automatic
-checks on or off and **Check for updates** runs one right away. When a newer
-version exists, **Update to <version>** appears in the sidebar and opens the
-**Kira update** window with what is new. A check installs nothing: the update
-starts only when you press **Update now**.
+By default, Kira Desktop checks for updates 8 seconds after launch and then
+every 24 hours while it stays open. Turn off automatic checks in **Settings →
+Local data → Updates**. For a manual check, use **Check for updates** or
+**Help → Check for updates**.
+
+With an official Windows or Ubuntu package, Kira offers the latest stable
+release of the same edition for your system directly. You can skip intermediate
+releases. If the matching package is missing or verification fails, installation
+stops.
+
+**Download updates in the background and ask before installing** is off by
+default, including when you upgrade an older installation. Keep automatic checks
+on to use it. When an automatic check finds an update, Kira can download and
+verify it while you work. Turning on this option when an update is already
+available can start the download immediately. Turning it off prevents new
+automatic downloads. A transfer in progress may finish. Preparation leaves the
+service running and creates no backups.
+
+Choose **Update to <version>** in the sidebar to read the release notes.
+Installation starts only when you choose **Update now**. Even with a package ready, Kira
+needs a connection to recheck the checksum file and its signature. Kira reuses
+the local copy if its checksum, version and edition also match. If the check
+for new releases fails, the window may show the last known release with a
+warning. Try again when your connection returns.
 
 What is checked and how the update works depends on the installation:
 
@@ -985,8 +1004,9 @@ What is checked and how the update works depends on the installation:
   installer waits for Kira to close, shows only its progress window, replaces
   program, Python and libraries with those of the new version, keeps folder,
   shortcuts, data and the choice about the installation count, and opens Kira
-  again. If something goes wrong it shows the error, leaves the installed
-  version as it was and opens it again.
+  again. If replacing the `runtime` and `app` folders fails, the installer tries
+  to restore both previous folders together. It suppresses automatic relaunch
+  if [recovery is incomplete](#incomplete-recovery-on-windows).
 - **Source checkout** (a git clone with Kira's `pyproject.toml`): Kira runs
   `git fetch` and shows the subjects of the new commits on the remote branch the
   checkout tracks. It updates with `git merge --ff-only` and `uv sync --frozen`,
@@ -1028,15 +1048,15 @@ starts the service of the installed version again. If the installation fails
 the previous version stays, its service starts again and **Try again** repeats
 the update.
 
-**Skip this version** (package only) hides that version from the automatic
-checks; **Check for updates** still shows it. **Later** closes the window
-without changing anything. Steps 1-3 of the manual procedure (finishing the
-work, pausing the queue, closing the browser) are still useful here, because
-they keep the service from refusing to stop.
+**Skip this version** (package only) excludes this release from automatic
+checks and downloads. A manual check still shows it. **Later** closes the panel
+and keeps scheduled checks active if enabled. Before installing, finish your
+work, pause the queue and close the browser. On Windows, wait for the installer
+to replace files and reopen Kira. Even a package already downloaded takes
+time to unpack and install.
 
-The checks contact only `api.github.com` (a checkout, its git remote) and the
-downloads only the GitHub addresses that serve the release files; apart from the
-User-Agent `Kira-Desktop/<version>` no data about you is sent.
+Kira contacts GitHub for releases and their files. Source checkouts use the Git
+remote. **Anonymous version statistics** is separate from background downloads.
 
 ### Manual procedure
 
@@ -1085,6 +1105,20 @@ This procedure applies to both the package and the source.
    preferences and drafts.
 9. **Resume the queue** with **Queue → Resume queue** after checking the
    interrupted work. The queue stays paused until you do it.
+
+### Incomplete recovery on Windows
+
+If you see **Recovery incomplete**, close Kira and wait for the installer to
+exit. Keep a copy of the installation folder indicated in the message,
+including `runtime.old` and `app.old` if present. After verifying the service
+has stopped, keep a separate copy of the profile as well. The program folders
+do not contain a backup of your chats.
+
+With Kira closed, move the `.old` folders outside the installation folder and
+keep them with the copy. If Windows reports files in use, restart the computer
+and quit Kira before retrying. Run the verified installer for the same edition
+again to complete the replacement. Avoid starting files manually from folders
+belonging to different versions.
 
 ### Rolling back to a previous version
 

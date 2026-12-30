@@ -172,6 +172,15 @@ def test_team_store_waterfall_telemetry_and_tool_spans(tmp_path):
     assert span["tool_spans"][0]["name"] == "read_file"
     assert span["tool_spans"][0]["status"] == "completed"
     assert telemetry["budget"]["active"] and not telemetry["budget"]["exceeded"]
+
+    # A second request with a reported amount must not re-price the first request.
+    store.event(run_id, "usage", {"input_tokens": 1, "output_tokens": 2, "charged_usd": 0.6})
+    updated = teams_db.telemetry(team["id"])
+    total = telemetry["total_cost_usd"] + 0.6
+    assert updated["total_tokens"] == 41_503
+    assert updated["total_cost_usd"] == pytest.approx(total)
+    assert updated["spans"][0]["cost_usd"] == pytest.approx(total)
+    assert updated["budget"]["cost_exceeded"]
     store.db.close()
 
 

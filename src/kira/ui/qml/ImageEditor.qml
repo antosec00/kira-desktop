@@ -6,7 +6,7 @@ import QtQuick.Layouts
 // imageEditor's state and forwards what the user does; every edit is a turn of the same chat.
 FocusScope {
     id: page
-    objectName: "imageEditorPage"
+    objectName: "imageEditorContent"
     readonly property var colors: appearance.colors
     // A smaller window shows the tools as icons (their names in tooltips).
     readonly property bool narrow: width < 1180
@@ -36,6 +36,7 @@ FocusScope {
             event.accepted = true
         }
     }
+    Component.onCompleted: if (visible) textField.forceActiveFocus()
     onVisibleChanged: if (visible) textField.forceActiveFocus()
 
     // Nothing under the page reacts while it is open.

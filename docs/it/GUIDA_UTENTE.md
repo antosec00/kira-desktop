@@ -294,8 +294,9 @@ giorno, se c'è una versione nuova e lo dice con una riga; segue l'impostazione
 **Cerca aggiornamenti all'avvio e ogni giorno** della finestra, e una versione
 saltata nella finestra non viene annunciata. `/aggiorna` controlla subito;
 `/aggiorna spento` e `/aggiorna acceso` spengono o riaccendono il controllo.
-`kira update` scarica il file della tua edizione e del tuo sistema e ne
-verifica firma, impronta, edizione e versione. Su Ubuntu mostra il comando di
+Kira Terminal scarica il pacchetto soltanto su richiesta. `kira update` scarica o
+riusa il pacchetto della stessa edizione e del tuo sistema, verificando firma,
+impronta, edizione e versione. Su Ubuntu mostra il comando di
 installazione e lo esegue dopo la tua conferma e l'arresto del servizio
 inattivo. L'installatore verifica di nuovo l'impronta sulla propria copia
 privata prima di passare il pacchetto ad APT con `--no-remove`. Senza un terminale
@@ -332,9 +333,13 @@ nessuno. Al primo avvio si apre **Benvenuto in Kira**:
   che serve per usarlo (account, chiave, un server tuo…).
 - **Inizia** (attivo con almeno un provider acceso): se un provider acceso
   chiede accesso, chiave o indirizzo, si apre **Modelli** su quel provider per
-  completarlo; altrimenti si va alla chat. **Salta per ora** (o Esc) lascia
-  tutto spento: la finestra si riapre al prossimo avvio finché non accendi un
-  provider.
+  completarlo. Altrimenti si va alla chat. **Salta per ora** (o Esc) chiude
+  la finestra e mantiene le tue scelte. Se non hai mai acceso un
+  provider, la finestra si riapre al prossimo avvio.
+
+Con **Tab** e **Maiusc+Tab** puoi scorrere i comandi in entrambe le direzioni.
+Anche su uno schermo piccolo, la finestra porta in vista il controllo selezionato.
+Premi **Invio** o **Spazio** sull’interruttore per cambiare la scelta.
 
 Puoi riaprirla quando vuoi da **Aiuto → Scegli i provider…** o dal pulsante
 **Scegli i provider** che il campo di scrittura mostra quando nessun provider è
@@ -1178,7 +1183,8 @@ Per lasciare che Kira porti avanti l'obiettivo da sola, scrivi `/obiettivo`
 seguito dal risultato desiderato (valgono anche `/obbiettivo` e `/goal`) oppure
 scegli **Avvia autonomamente** nel pannello. Kira prosegue a cicli, conserva un
 riepilogo dei progressi, attende i risultati dei Team e consulta la cronologia
-quando le servono dettagli, senza un limite di cicli. `/obiettivo stato`,
+quando le servono dettagli. Nel pannello puoi impostare **Cicli massimi**
+prima dell'avvio. Il comando testuale non imposta un limite. `/obiettivo stato`,
 `/obiettivo pausa` e `/obiettivo riprendi` mostrano l'avanzamento, fermano i
 cicli successivi e riattivano un obiettivo fermo; valgono anche le forme inglesi
 `status`, `pause` e `resume` con ciascuno dei tre comandi, per esempio
@@ -1508,6 +1514,23 @@ riportato. La capacità del contesto non è una misura dei token rimasti e le
 risorse del computer non indicano il consumo di un modello remoto. **Dati
 originali** mostra il JSON.
 
+**Soglie della chat.** Puoi scegliere una soglia di token e una di costo in USD.
+Kira le salva con la chat e le mantiene se cambi provider. I nuovi Team creati
+dal modulo di configurazione copiano le soglie della chat al momento dell’avvio.
+Ogni Team conta i propri consumi separatamente. Una modifica successiva nella
+chat lascia invariati i Team già avviati.
+
+Prima di avviare un’automazione, Kira controlla i consumi registrati della chat.
+Quando raggiungi una delle due soglie, l’automazione passa in pausa. Aumenta la
+soglia o seleziona **Illimitato**, poi riattiva l’automazione. I Team controllano
+il proprio budget tra i cicli. Gli invii manuali restano possibili e il lavoro
+in corso può superare la soglia. Il calcolo usa gli importi in USD comunicati
+per richiesta oppure stime da listino quando mancano. I consumi assenti dai
+resoconti possono rendere il totale incompleto.
+
+Le pianificazioni Cron usano UTC. Un riavvio del servizio nello stesso minuto
+mantiene la registrazione di un avvio già effettuato per quella scadenza.
+
 **Utilizzo dell'account** (da **Uso** o **Gestisci utilizzo**) mostra i dati del
 provider selezionato; il selettore serve a consultare e non cambia il provider
 della chat. Per **Codex**: percentuali residue, periodo, data di ripristino e
@@ -1827,14 +1850,25 @@ i progetti, le chat e i messaggi salvati, le identità e le lezioni accettate
 dell'Anima, le schede del Registro di Ricerca, gli artefatti del Canvas e le
 azioni native del desktop, permettendoti di saltare direttamente a una chat, a
 un'Anima o a un artefatto anche di un altro progetto senza alcun consumo di
-token. Le azioni native usano applicazioni fisse di KDE
-Plasma e Firefox: cartella, terminale ed editor del progetto (Dolphin, Konsole,
-Kate), Firefox, impostazioni di Plasma, Monitor di sistema, Discover per gli
-aggiornamenti, Déjà Dup per i backup, una schermata con Spectacle e una ricerca
-Google in Firefox. Un'applicazione mancante o una sessione grafica non
-disponibile viene segnalata; «Apertura richiesta» significa che la richiesta è
-stata inviata all'applicazione. I confini delle azioni native sono in
-[Permessi e sicurezza](PERMESSI_E_SICUREZZA.md).
+token.
+
+Le azioni disponibili dipendono dal sistema e dalle applicazioni installate.
+
+- **Windows** apre la cartella in Esplora file, il terminale del progetto in
+  Windows Terminal o PowerShell e l’editor in Visual Studio Code o Blocco
+  note. Per il web usa il browser predefinito. Puoi anche aprire Gestione
+  attività, Impostazioni, Windows Update e le impostazioni di backup, oppure
+  acquisire lo schermo principale e associare la schermata al progetto.
+- **Linux** usa Dolphin, Konsole e Kate per il progetto, Firefox per il web,
+  Spectacle per le schermate, le impostazioni di KDE Plasma, Monitor di
+  sistema, Discover e Déjà Dup.
+- **macOS** offre Finder e Terminale per il progetto, il browser predefinito,
+  Impostazioni di Sistema e Monitoraggio Attività.
+
+La ricerca sul web apre Google nel browser indicato. Kira segnala se manca
+un’applicazione o una sessione grafica. «Apertura richiesta» indica che Kira
+ha trasmesso la richiesta all’applicazione. Per i limiti delle azioni native
+vedi [Permessi e sicurezza](PERMESSI_E_SICUREZZA.md).
 
 ### File di riferimento e Schermate
 
@@ -2052,17 +2086,22 @@ correnti.
 
 ### Aggiornamenti in breve
 
-Kira controlla gli aggiornamenti all'avvio e ogni giorno; con il pacchetto o da
-un checkout dei sorgenti può anche installarli. **Aggiorna a <versione>** nella
-barra laterale (o il pulsante omonimo in **Impostazioni → Dati locali**) apre
-**Aggiornamento di Kira** con le novità. **Aggiorna ora** scarica e verifica la
-firma del pacchetto (o controlla i sorgenti), fa un backup coerente del
-database, ferma il servizio solo se non ha lavoro in corso, installa e riavvia
-Kira; se c'è lavoro attivo non cambia nulla. Se Kira non può chiedere la
-password (per esempio in WSL) ti mostra un comando che verifica e installa il
-pacchetto con `sudo`. Copia tutto il comando nel terminale, poi scegli
-**Riavvia Kira**. **Salta questa versione** la nasconde ai
-controlli automatici, **Più tardi** chiude la finestra. I dettagli sono in
+In **Impostazioni → Dati locali → Aggiornamenti** puoi scegliere se controllare
+le novità all'avvio e ogni giorno. I controlli sono attivi in partenza. Con il
+pacchetto Windows o Ubuntu puoi anche attivare **Scarica gli aggiornamenti in
+background e chiedi prima di installare**. Questa seconda opzione è disattivata
+in partenza e richiede i controlli automatici. Kira prepara direttamente
+l'ultima versione stabile della tua edizione mentre lavori.
+
+**Aggiorna a <versione>** mostra le novità. **Più tardi** rimanda la decisione.
+**Salta questa versione** esclude solo quella versione dai controlli automatici.
+Puoi ritrovarla tramite **Aiuto → Controlla aggiornamenti**.
+
+Quando scegli **Aggiorna ora**, Kira ricontrolla online la firma delle impronte
+e verifica il pacchetto, anche se già scaricato. Salva le bozze, crea un backup
+del database e chiede al servizio di fermarsi quando è inattivo. Su Ubuntu può
+servire la password di amministratore. Su Windows il programma di installazione
+mostra l'avanzamento e riapre Kira. Per i sorgenti e le altre modalità vedi
 [Installazione → Aggiornare da Kira](INSTALLAZIONE.md#aggiornare-da-kira).
 
 Per aggiornare a mano: finisci il lavoro, metti in pausa la coda, chiudi il

@@ -149,8 +149,8 @@ Item {
         // Preserve the tab content and both continuation controls on short windows with large fonts.
         readonly property bool shortView: page.height < 34 * appearance.uiFont.pixelSize
         anchors.fill: parent
-        anchors.margins: shortView || workspace.density === "compact" ? 14 : 22
-        spacing: shortView ? 5 : 10
+        anchors.margins: shortView ? 10 : workspace.density === "compact" ? 14 : 22
+        spacing: shortView ? 4 : 10
         RowLayout {
             Layout.fillWidth: true
             KComboBox {
@@ -281,12 +281,15 @@ Item {
                         Layout.preferredWidth: 160
                         model: teamRecipientModel
                         textRole: "label"; valueRole: "recordId"
-                        currentIndex: Math.max(0, indexOfValue(teams.recipientDraft))
+                        readonly property bool rosterReady: teams.team.id === teams.selectedId
+                        readonly property bool matchesDraft: rosterReady && currentValue === teams.recipientDraft
+                        enabled: rosterReady
+                        currentIndex: rosterReady ? indexOfValue(teams.recipientDraft) : -1
                         onActivated: teams.setRecipientDraft(String(currentValue))
                         Accessible.name: qsTr("Destinatario del messaggio")
                     }
-                    TextArea { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; font.pixelSize: appearance.uiFont.pixelSize; id: messageDraft; objectName: "teamMessageDraft"; Layout.fillWidth: true; Layout.preferredHeight: 80; text: teams.messageDraft; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; selectByMouse: true; placeholderText: qsTr("Messaggio al team…"); onTextChanged: if (activeFocus) teams.setMessageDraft(text); Accessible.name: qsTr("Messaggio al team"); Keys.onPressed: function(event) { if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) { teams.sendMessage(String(recipient.currentValue || "all")); event.accepted = true } } }
-                    KButton { objectName: "sendTeamMessageButton"; text: teams.messagePending ? qsTr("In attesa…") : qsTr("Invia"); primary: true; enabled: workspace.connected && teams.selectedId.length > 0 && !teams.messagePending && messageDraft.text.trim().length > 0; onClicked: teams.sendMessage(String(recipient.currentValue || "all")) }
+                    TextArea { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; font.pixelSize: appearance.uiFont.pixelSize; id: messageDraft; objectName: "teamMessageDraft"; Layout.fillWidth: true; Layout.preferredHeight: 80; text: teams.messageDraft; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; selectByMouse: true; placeholderText: qsTr("Messaggio al team…"); onTextChanged: if (activeFocus) teams.setMessageDraft(text); Accessible.name: qsTr("Messaggio al team"); Keys.onPressed: function(event) { if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ControlModifier)) { if (recipient.matchesDraft) teams.sendMessage(String(recipient.currentValue)); event.accepted = true } } }
+                    KButton { objectName: "sendTeamMessageButton"; text: teams.messagePending ? qsTr("In attesa…") : qsTr("Invia"); primary: true; enabled: workspace.connected && recipient.matchesDraft && !teams.messagePending && messageDraft.text.trim().length > 0; onClicked: teams.sendMessage(String(recipient.currentValue)) }
                 }
             }
             ScrollView {

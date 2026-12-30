@@ -330,6 +330,8 @@ Convenzione: `metodo {parametri} → {risultato}`; `?` indica un campo opzionale
 | `session.browser.watch` / `.unwatch` | `{project_id, session_id}` → `{input_stream_id, ...}` | Iscrive il client ai frame `browser_event`; lo stream di input è legato a client e attore e muore con la connessione. |
 | `session.browser.command` | `{project_id, session_id, stream_id, sequence, request_id, action, arguments}` | Input manuale (mouse, tasti, testo, copia) durante **Prendi il controllo**. `sequence` è monotona; le ultime 128 ricevute più una soglia alta rifiutano input duplicati, vecchi o incerti. Il comando deve riferirsi al `surface_id` mostrato. |
 
+Le soglie facoltative in `session.create.settings` sono `token_budget` (intero da 0 a 100.000.000) e `cost_budget_usd` (numero finito da 0 a 100.000). Zero disattiva la singola soglia. Per aggiornarle, `session.configure` accetta anche `{project_id, session_id, token_budget?, cost_budget_usd?}` con almeno una soglia, separatamente dalla configurazione del modello. Restituisce `{session}` e conserva le chiavi omesse. La pausa automatica si applica ai prossimi avvii. Ogni avvio Cron è identificato dalla pianificazione e dal minuto UTC e viene registrato insieme al contatore nella stessa transazione.
+
 ### Esecuzioni
 
 Per Kira Cloud, `run.start` verifica il modello prima di creare il turno.
@@ -397,6 +399,8 @@ sono rifiutate: l'accesso passa dal flusso di login del provider.
 | `goal.update` | `{project_id, session_id, objective?, status?}` → `{goal}` | Obiettivo manuale della chat; `status` ∈ `active\|paused\|completed`. L'obiettivo attivo entra nel contesto dei turni successivi; non avvia nulla. |
 | `goal.start` | `{project_id, session_id, request_id, objective, max_cycles?}` → `{goal}` | Arma l'obiettivo autonomo; `max_cycles` 0 (predefinito) = nessun tetto. Conserva provider, account, modello, sforzo e permesso. |
 | `goal.pause` / `goal.resume` | `{project_id, session_id, request_id}` → `{goal}` | La pausa lascia finire il ciclo in corso; la ripresa è un nuovo controllo di ammissione. Un riavvio del servizio non riprende da solo un ciclo incerto. |
+
+Quando una soglia della chat è raggiunta, lo stato pubblico è `paused` con `pause_reason` e `waiting_reason` pari a `budget_exceeded`. Prima di ogni nuovo ciclo il servizio ricontrolla le soglie.
 
 ### Team
 

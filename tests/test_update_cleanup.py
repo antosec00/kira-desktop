@@ -56,6 +56,10 @@ def test_a_name_with_a_line_break_is_not_a_package(tmp_path):
     paths = profile(tmp_path)
     folder = paths.data / "updates"
     odd = ["kira-desktop_0.47.0_ubuntu24.04_amd64.deb\n", "kira-desktop_0.47.0_ubuntu24.04_amd64.deb\r"]
+    # Windows refuses these names even before the updater sees the directory.
+    assert all(updating._PACKAGE.match(name) is None for name in odd)
+    if os.name == "nt":
+        return
     packages(folder, odd)
     assert updating.prune_packages(paths, "0.48.0") == []
     assert sorted(path.name for path in folder.iterdir()) == sorted(odd)

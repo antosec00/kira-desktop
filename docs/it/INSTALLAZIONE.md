@@ -85,6 +85,9 @@ Cosa fa, in breve:
   ferma il servizio di Kira di chi ha lanciato `sudo` come lo fermerebbe quella
   persona, e si ferma se Kira è accesa per un altro utente. Cambia edizione solo
   con `--terminal`/`--desktop`, e chiede prima di togliere Kira Desktop.
+  Su Ubuntu, se manca il comando dell’edizione installata e il suo servizio
+  è ancora attivo, lo script si ferma prima di APT. Attendi che il lavoro
+  finisca, esci da Kira e riprova.
 - **Non invia dati**: scarica da GitHub e basta. Kira Desktop, una volta
   installata, quando cerca gli aggiornamenti (all'avvio e ogni giorno) invia
   statistiche anonime di versione, come quando la installi a mano; le spegni in
@@ -960,14 +963,31 @@ l'aggiornamento.
 
 ### Aggiornare da Kira
 
-Kira controlla se ci sono aggiornamenti 8 secondi dopo l'avvio e poi ogni 24
-ore finché resta aperta. In **Impostazioni → Dati locali → Aggiornamenti**
-l'interruttore **Cerca aggiornamenti all'avvio e ogni giorno** attiva o
-disattiva i controlli automatici e **Cerca aggiornamenti** ne esegue uno
-subito. Quando c'è una versione più nuova, nella barra laterale compare
-**Aggiorna a <versione>**, che apre la finestra **Aggiornamento di Kira** con le
-novità. Un controllo non installa niente: l'aggiornamento parte solo quando
-premi **Aggiorna ora**.
+Per impostazione predefinita Kira Desktop controlla gli aggiornamenti 8 secondi
+dopo l'avvio e poi ogni 24 ore finché resta aperta. In **Impostazioni → Dati
+locali → Aggiornamenti** puoi disattivare i controlli automatici. Per un controllo
+manuale usa **Cerca aggiornamenti** o **Aiuto → Controlla aggiornamenti**.
+
+Se hai installato il pacchetto ufficiale per Windows o Ubuntu, Kira propone
+direttamente l'ultima versione stabile della stessa edizione per il tuo sistema.
+Puoi saltare le versioni intermedie. Se manca il pacchetto adatto o la verifica
+fallisce, l'installazione si ferma.
+
+**Scarica gli aggiornamenti in background e chiedi prima di installare** è
+disattivato in partenza, anche quando aggiorni una vecchia installazione. Per
+usarlo lascia attivi i controlli automatici. Quando uno di questi controlli trova
+un aggiornamento, Kira può scaricarlo e verificarlo mentre lavori. Attivare
+l'opzione quando una versione è già disponibile può avviare subito il download.
+Disattivarla evita nuovi download automatici. Un trasferimento in corso può
+terminare. Durante la preparazione Kira lascia attivo il servizio e non crea
+backup.
+
+Per leggere le novità premi **Aggiorna a <versione>** nella barra laterale.
+Per avviare l’installazione devi premere **Aggiorna ora**. Anche con il pacchetto già pronto,
+serve la rete per ricontrollare il file delle impronte e la sua firma. Kira
+riusa la copia locale se corrispondono anche impronta, versione ed edizione.
+Se il controllo delle novità non riesce, la finestra può mostrare l'ultima
+versione rilevata con un avviso. Riprova quando torna la connessione.
 
 Che cosa controlla e come aggiorna dipende dall'installazione:
 
@@ -989,8 +1009,10 @@ Che cosa controlla e come aggiorna dipende dall'installazione:
   installazione aspetta che Kira sia chiusa, mostra solo la finestra di
   avanzamento, sostituisce programma, Python e librerie con quelli della nuova
   versione, conserva cartella, collegamenti, dati e la scelta sul conteggio
-  anonimo, e riapre Kira. Se qualcosa va storto mostra l'errore, lascia la
-  versione installata com'era e la riapre.
+  anonimo, e riapre Kira. Se la sostituzione delle cartelle `runtime` e
+  `app` fallisce, il programma di installazione prova a ripristinare insieme
+  quelle precedenti. In caso di [ripristino incompleto](#ripristino-incompleto-su-windows)
+  interrompe il riavvio automatico.
 - **Checkout dei sorgenti** (un clone git con il `pyproject.toml` di Kira): Kira
   esegue `git fetch` e mostra gli oggetti dei nuovi commit del ramo remoto che il
   checkout segue. Aggiorna con `git merge --ff-only` e `uv sync --frozen`,
@@ -1033,16 +1055,17 @@ rinuncia per ora e fa ripartire il servizio della versione installata. Se
 l'installazione non riesce resta la versione precedente, il suo servizio
 riparte e **Riprova** ripete l'aggiornamento.
 
-**Salta questa versione** (solo per il pacchetto) nasconde quella versione ai
-controlli automatici; **Cerca aggiornamenti** la mostra comunque. **Più tardi**
-chiude la finestra senza cambiare nulla. I passi 1-3 della procedura manuale
-(finire il lavoro, mettere in pausa la coda, chiudere il browser) restano utili
-anche qui, perché evitano che il servizio rifiuti l'arresto.
+**Salta questa versione** (solo per il pacchetto) esclude questa versione dai
+controlli e dai download automatici. Un controllo manuale la mostra comunque.
+**Più tardi** chiude il pannello e lascia attivi i controlli programmati se li
+hai abilitati. Prima di installare, termina il lavoro, metti in pausa la coda
+e chiudi il browser. Su Windows attendi che il programma di installazione
+sostituisca i file e riapra Kira. Anche un pacchetto già scaricato richiede
+tempo per l'estrazione e la sostituzione.
 
-I controlli contattano soltanto `api.github.com` (un checkout, il suo remoto
-git) e i download soltanto gli indirizzi di GitHub che servono i file delle
-release; oltre allo User-Agent `Kira-Desktop/<versione>` non parte alcun dato su
-di te.
+Kira consulta GitHub per le release e i relativi file. Per i sorgenti consulta
+il remoto Git. L'opzione **Statistiche anonime di versione** è separata dai
+download in background.
 
 ### Procedura manuale
 
@@ -1094,6 +1117,20 @@ Questa procedura vale sia per il pacchetto sia per il sorgente.
    ragionamento, preferenze e bozze.
 9. **Riprendi la coda** con **Coda → Riprendi coda** dopo aver controllato il
    lavoro interrotto. La coda resta in pausa finché non lo fai tu.
+
+### Ripristino incompleto su Windows
+
+Se compare **Ripristino incompleto**, chiudi Kira e attendi la fine del
+programma di installazione. Conserva una copia della cartella di installazione
+indicata nel messaggio, comprese `runtime.old` e `app.old` se presenti. Dopo
+aver verificato che il servizio è fermo, conserva anche una copia del profilo.
+Le cartelle del programma non contengono il backup delle chat.
+
+Con Kira chiusa, sposta le cartelle `.old` fuori dalla cartella di installazione
+e conservale insieme alla copia. Se Windows segnala file in uso, riavvia il PC
+e chiudi Kira prima di riprovare. Esegui di nuovo il programma di installazione
+verificato della stessa edizione per completare la sostituzione. Evita di
+avviare manualmente file da cartelle appartenenti a versioni diverse.
 
 ### Tornare a una versione precedente
 

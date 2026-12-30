@@ -30,8 +30,9 @@ from kira.domain.paths import Paths
 from kira.domain.pricing import register_catalog_pricing
 from kira.domain.provider_choice import SETUP_KEY, SETUP_NEW, setup_state
 from kira.domain.providers import (LOCAL_MODEL_BACKENDS, PROVIDER_SWITCHES, WEB_BACKENDS,
-                                   provider_request_allowed)
+                                   effective_tools, provider_request_allowed)
 from kira.ui.i18n import current_language, locale
+from kira.ui.session_usage import SessionUsage
 from kira.ui.presentation import join_ui, refresh_ui, tr
 from kira.ui.input_controller import InputController
 from kira.ui.assistant_controller import AssistantController, delegation_card, delegation_identity
@@ -571,6 +572,7 @@ CLOUD_CATALOG_COALESCE_SECONDS = 30
 class Workspace(QObject):
     changed = Signal()
     transcriptChanged = Signal()
+    usageChanged = Signal()
     eventApplied = Signal(dict)
     promptAccepted = Signal()
     projectCreated = Signal()
@@ -668,6 +670,7 @@ class Workspace(QObject):
         self._shared_context = ""
         self._shared_context_loading = False
         self._shared_context_generation = 0
+        self._memory_updates: dict[str, bool | None] = {}
         self._draft_store = DraftStore(self.paths.config)
         self._drafts = self._draft_store.drafts.copy()
         self._draft_images = deepcopy(self._draft_store.images)
@@ -676,6 +679,7 @@ class Workspace(QObject):
         self._model_kind, self._model_group, self._model_query = "all", "", ""
         self._model_zero_only = False
         self.changed.connect(self.modelViewChanged)
+        self.changed.connect(self.usageChanged)
         self.preferencesChanged.connect(self.modelViewChanged)
         self.preferencesChanged.connect(self.providersChanged)
         self._prompt_history = self._draft_store.history.copy()
@@ -717,15 +721,15 @@ class Workspace(QObject):
         self._settings: Json = {}
         self._resources: Json = {}
         self._usage: Json = {}
-        self._session_usage_rounds: dict[tuple[str, int | str], Json] = {}
+        self._session_usage = SessionUsage()
         self._usage_total_pending = False
         # Events applied together (one read from the service, one page of history) notify the
         # views once: thousands of them must not re-evaluate the whole window thousands of times.
         self._live_hold = 0
+        self._live_usage_pending = False
         self._live_pending = False
         self._live_transcript_pending = False
-        self._token_budget: int = 0
-        self._cost_budget_usd: float = 0.0
+        self._draft_budgets: dict[str, Json] = {}
         self._context: str = tr("Nessun contesto ancora inviato.")
         self._approval: Json = {}
         self._pending_approvals: set[tuple[str, str]] = set()
@@ -1670,7 +1674,14 @@ class Workspace(QObject):
         self.flushDrafts()
 
     @qt_property(bool, notify=changed)
+    def memorySaving(self) -> bool:
+        return self._project.get("id", "") in self._memory_updates
+
+    @qt_property(bool, notify=changed)
     def sharedSessionMemoryEnabled(self) -> bool:
+        pending = self._memory_updates.get(self._project.get("id", ""))
+        if pending is not None:
+            return pending
         return self._project.get("memory", {}).get("share_session_summaries", True) is not False
 
     @qt_property(str, notify=changed)
@@ -1681,7 +1692,7 @@ class Workspace(QObject):
     def sharedContextLoading(self) -> bool:
         return self._shared_context_loading
 
-    @qt_property("QVariantMap", notify=changed)
+    @qt_property("QVariantMap", notify=usageChanged)
     def usageData(self) -> Json:
         return dict(self._usage)
 
@@ -1689,24 +1700,57 @@ class Workspace(QObject):
     def resourcesData(self) -> Json:
         return dict(self._resources)
 
+    def _budget_settings(self) -> Json:
+        if self.sessionId:
+            return self._session.get("settings") or {}
+        return self._draft_budgets.get(str(self._project.get("id", "")), {})
+
     @qt_property(int, notify=changed)
     def tokenBudget(self) -> int:
-        return self._token_budget
+        return int(self._budget_settings().get("token_budget", 0))
 
     @qt_property(float, notify=changed)
     def costBudgetUsd(self) -> float:
-        return self._cost_budget_usd
+        return float(self._budget_settings().get("cost_budget_usd", 0))
+
+    def _set_budget(self, key: str, value: int | float) -> None:
+        project = str(self._project.get("id", ""))
+        session = self.sessionId
+        if not session:
+            self._draft_budgets.setdefault(project, {})[key] = value
+            self.changed.emit()
+            return
+
+        def failed(error: Json) -> None:
+            if self.sessionId == session and self._project.get("id") == project:
+                self._problem(service_error_text(error, tr("Operazione non riuscita.")))
+
+        def saved(result: Json) -> None:
+            row = result.get("session", {})
+            if (row.get("id") != session or row.get("project_id") != project
+                    or (row.get("settings") or {}).get(key) != value):
+                failed({})
+                return
+            if self._project.get("id") != project:
+                return
+            # A late reply must not replace a more recent model choice or another chat.
+            for chat in [self._session, *self._sessions]:
+                if chat.get("id") == session:
+                    chat["settings"] = {**(chat.get("settings") or {}), key: row["settings"][key]}
+            self.refreshSessions()
+            self.changed.emit()
+
+        self.client.request("session.configure", {"project_id": project, "session_id": session,
+                                                  key: value}, saved, failed)
 
     @Slot(int)
     def setTokenBudget(self, limit: int) -> None:
-        self._token_budget = max(0, min(100_000_000, int(limit or 0)))
-        self.changed.emit()
+        self._set_budget("token_budget", max(0, min(100_000_000, limit)))
 
     @Slot(float)
     def setCostBudgetUsd(self, limit: float) -> None:
-        val = float(limit or 0.0)
-        self._cost_budget_usd = round(max(0.0, min(100_000.0, val if math.isfinite(val) else 0.0)), 4)
-        self.changed.emit()
+        if math.isfinite(limit):
+            self._set_budget("cost_budget_usd", round(max(0.0, min(100_000.0, limit)), 4))
 
     @qt_property(int, notify=transcriptChanged)
     def transcriptTokenEstimate(self) -> int:
@@ -1985,7 +2029,10 @@ class Workspace(QObject):
 
     @qt_property(bool, notify=changed)
     def toolsEnabled(self) -> bool:
-        return self._tools
+        if self.sessionId:
+            settings = self._session.get("settings") or {}
+            return effective_tools(self._backend, settings.get("tools", True) is not False)
+        return effective_tools(self._backend, self._tools)
 
     @qt_property("QVariantList", notify=changed)
     def models(self) -> list[Json]:
@@ -2731,7 +2778,7 @@ class Workspace(QObject):
     def memoryText(self) -> str:
         return formatted(self._project.get("memory", {}))
 
-    @qt_property(str, notify=changed)
+    @qt_property(str, notify=usageChanged)
     def usageText(self) -> str:
         if not self._usage:
             return tr("Token, costo e throughput: non misurati.\nNessuna stima inventata.")
@@ -2751,7 +2798,7 @@ class Workspace(QObject):
     def contextText(self) -> str:
         return self._context
 
-    @qt_property(str, notify=changed)
+    @qt_property(str, notify=usageChanged)
     def contextEstimateText(self) -> str:
         # The breakdown of the last request to the model (providers without a thread).
         return str(request_estimate_line(self._usage))
@@ -3065,9 +3112,7 @@ class Workspace(QObject):
         self._configuring_session = False
         self._configuration_generation += 1
         self._chat_generation += 1
-        self._shared_context_generation += 1
-        self._shared_context_loading = False
-        self._shared_context = ""
+        self._clear_shared_context()
         if self._notice == tr("Cronologia limitata alle ultime 60 esecuzioni; esporta per la cronologia completa."):
             self._notice = ""
         self._set_chat_loading(False)
@@ -3083,7 +3128,7 @@ class Workspace(QObject):
         self._waiting_browser_tools.clear()
         self._tool_issues.clear()
         self._usage = {}
-        self._session_usage_rounds.clear()
+        self._session_usage = SessionUsage()
         self._usage_total_pending = False
         self._context = tr("Nessun contesto ancora inviato.")
         self._subscribe_pending.clear()
@@ -3117,7 +3162,7 @@ class Workspace(QObject):
             "runs": {str(r["id"]): dict(r) for r in selected_runs},
             "cursors": {str(r["id"]): self._cursors.get(str(r["id"]), 0) for r in selected_runs},
             "usage": dict(self._usage),
-            "session_usage_rounds": deepcopy(self._session_usage_rounds),
+            "session_usage": self._session_usage.snapshot(),
             "context": self._context,
             "artifacts": [dict(a) for a in self._artifacts],
             "tool_issues": {
@@ -3281,7 +3326,7 @@ class Workspace(QObject):
                 self._runs[r_id] = dict(r_row)
             self._cursors.update(cached["cursors"])
             self._usage = dict(cached["usage"])
-            self._session_usage_rounds = deepcopy(cached["session_usage_rounds"])
+            self._session_usage = cached["session_usage"].snapshot()
             self._context = str(cached["context"])
             self._artifacts = [dict(a) for a in cached["artifacts"] if self._is_project_artifact(a)]
             self._artifact_paths = {a.get("path") for a in self._artifacts}
@@ -3392,7 +3437,7 @@ class Workspace(QObject):
         self._model = session["model"]
         settings = session.get("settings", {})
         self._effort = settings.get("reasoning_effort", "")
-        self._tools = bool(settings.get("tools", False))
+        self._tools = effective_tools(self._backend, settings.get("tools", True) is not False)
         self._num_ctx = settings.get("num_ctx", 0)
         self._think = _think_setting(settings.get("think"))
         self.ensure_direct_catalog()
@@ -3743,12 +3788,18 @@ class Workspace(QObject):
             failed,
         )
 
+    def _clear_shared_context(self) -> None:
+        self._shared_context_generation += 1
+        self._shared_context_loading = False
+        self._shared_context = ""
+
     @Slot()
     def refreshSharedContext(self) -> None:
-        if not self._project:
+        if not self._project or self.memorySaving:
             return
         self._shared_context_generation += 1
         generation = self._shared_context_generation
+        self._shared_context = ""
         self._shared_context_loading = True
         self.changed.emit()
         def done(result: Json) -> None:
@@ -3770,16 +3821,40 @@ class Workspace(QObject):
 
     @Slot(bool)
     def setSharedSessionMemory(self, enabled: bool) -> None:
-        if not self._project:
+        self._save_memory({"share_session_summaries": enabled})
+
+    def _save_memory(self, changes: Json) -> None:
+        project_id = self._project.get("id")
+        if not project_id or self.memorySaving:
             return
-        project_id = self._project["id"]
-        def done(result: Json) -> None:
+        sharing = "share_session_summaries" in changes
+        self._memory_updates[project_id] = changes.get("share_session_summaries")
+        # Invalidate any excerpt already in flight before changing its sharing policy.
+        self._clear_shared_context()
+        self.changed.emit()
+
+        def failed(error: Json) -> None:
+            self._memory_updates.pop(project_id, None)
             if self._project.get("id") == project_id:
-                self._project = result["project"]
-                self.refreshSharedContext()
+                self._problem(service_error_text(error, tr("Operazione non riuscita.")))
+
+        def done(result: Json) -> None:
+            project = result.get("project", {})
+            if project.get("id") != project_id:
+                failed({})
+                return
+            self._memory_updates.pop(project_id, None)
+            self._projects = [project if row.get("id") == project_id else row for row in self._projects]
+            if self._project.get("id") != project_id:
                 self.changed.emit()
-        self.client.request("project.update", {"project_id": project_id,
-                            "share_session_summaries": enabled}, done)
+                return
+            self._project = project
+            if sharing:
+                self.refreshSharedContext()
+            else:
+                self._problem(tr("Memoria e istruzioni salvate. Le conclusioni richiedono riferimenti alle prove."))
+
+        self.client.request("project.update", {"project_id": project_id, **changes}, done, failed)
 
     @Slot(str)
     def setBackend(self, backend: str) -> None:
@@ -4240,6 +4315,7 @@ class Workspace(QObject):
         def created(result: Json) -> None:
             self._creating_session = False
             self._session = result["session"]
+            self._clear_shared_context()
             self.consume_new_chat_soul(draft_project, draft_soul)
             self._sessions.append(self._session)
             self._remember_session()
@@ -4299,7 +4375,7 @@ class Workspace(QObject):
         caller consumes exactly that selection once the chat exists.
         """
         soul = self._soul_controller.newChatSoulId if self._soul_controller is not None else ""
-        settings: Json = {"tools": self._tools}
+        settings: Json = {"tools": self._tools, **self._draft_budgets.get(str(self._project["id"]), {})}
         if self._effort:
             settings["reasoning_effort"] = self._effort
         if self._num_ctx and self._backend in {"ollama", "kira_local"}:
@@ -4334,6 +4410,7 @@ class Workspace(QObject):
                                                   "model": self._model, "voice": wanted}, done, failed)
 
     def consume_new_chat_soul(self, project_id: str, soul: str) -> None:
+        self._draft_budgets.pop(project_id, None)
         if soul and self._soul_controller is not None:
             self._soul_controller.consumeNewChatSelection(project_id, soul)
 
@@ -4749,13 +4826,20 @@ class Workspace(QObject):
                 round_key = merged.get("round")
                 if round_key is None:
                     round_key = merged.get("measurement_id") or event.get("seq", 0)
-                self._session_usage_rounds[(run_id, round_key)] = merged
-                # The chat's totals sum every request: while a long chat is replayed, or a burst
-                # of events is applied, they are computed once at the end, not for every request.
+                self._session_usage.record((run_id, round_key), merged, self._backend, self._model)
+                # Publish once per burst, respecting a provider's own thread total.
                 self._usage_total_pending = not isinstance(merged.get("thread_total"), dict)
                 if self._usage_total_pending and not self._chat_loading and not self._live_hold:
                     self._add_session_usage_total(merged)
                 self._usage = merged
+                # A measurement changes the gauge and usage panel, not the transcript
+                # or every project, model and tool control in the workspace.
+                if not self._chat_loading:
+                    if self._live_hold:
+                        self._live_usage_pending = True
+                    else:
+                        self.usageChanged.emit()
+                return
         elif kind == "context.supplied":
             self._context = str(payload.get("content", ""))
         elif kind == "approval.requested":
@@ -4818,86 +4902,24 @@ class Workspace(QObject):
     @Slot()
     def _release_live(self) -> None:
         self._live_hold = max(0, self._live_hold - 1)
-        if self._live_hold or not self._live_pending:
+        if self._live_hold or not (self._live_pending or self._live_usage_pending):
             return
+        usage_only = self._live_usage_pending and not self._live_pending
+        self._live_usage_pending = False
         transcript = self._live_transcript_pending
         self._live_pending = self._live_transcript_pending = False
         if self._usage_total_pending and self._usage and not self._chat_loading:
             self._add_session_usage_total(self._usage)
-        self._notify_live(transcript=transcript)
+        if usage_only:
+            if not self._chat_loading:
+                self.usageChanged.emit()
+        else:
+            self._notify_live(transcript=transcript)
 
     def _add_session_usage_total(self, merged: Json) -> None:
         """Add the chat's totals over all recorded requests to the latest usage."""
         self._usage_total_pending = False
-        tot_in = 0
-        tot_cached = 0
-        tot_out = 0
-        tot_reasoning = 0
-        tot_all = 0
-        valid_rounds = 0
-        tot_charged = 0.0
-        charged_rounds = 0
-        tot_charged_eur = 0.0
-        charged_eur_rounds = 0
-        tot_quota_month = 0.0
-        tot_quota_eco = 0.0
-        quota_rounds = 0
-        for r_usage in self._session_usage_rounds.values():
-            r_in = r_usage.get("input_tokens")
-            r_out = r_usage.get("output_tokens")
-            if type(r_in) is int and type(r_out) is int:
-                valid_rounds += 1
-                tot_in += r_in
-                tot_out += r_out
-                r_cached = r_usage.get("cached_input_tokens")
-                if type(r_cached) is int:
-                    tot_cached += r_cached
-                r_reason = r_usage.get("reasoning_output_tokens")
-                if type(r_reason) is int:
-                    tot_reasoning += r_reason
-                r_charged = r_usage.get("charged_usd")
-                if isinstance(r_charged, (int, float)) and not isinstance(r_charged, bool) and r_charged >= 0:
-                    tot_charged += float(r_charged)
-                    charged_rounds += 1
-                r_charged_eur = r_usage.get("charged_eur")
-                if (isinstance(r_charged_eur, (int, float)) and not isinstance(r_charged_eur, bool)
-                        and r_charged_eur >= 0):
-                    tot_charged_eur += float(r_charged_eur)
-                    charged_eur_rounds += 1
-                r_month = r_usage.get("quota_month_pct")
-                r_eco = r_usage.get("quota_eco_pct")
-                if any(isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
-                       for value in (r_month, r_eco)):
-                    quota_rounds += 1
-                    for value, share in ((r_month, "month"), (r_eco, "eco")):
-                        if (isinstance(value, (int, float)) and not isinstance(value, bool)
-                                and 0 <= value <= 100):
-                            if share == "month":
-                                tot_quota_month += float(value)
-                            else:
-                                tot_quota_eco += float(value)
-                r_tot = r_usage.get("total_tokens")
-                tot_all += r_tot if type(r_tot) is int else (r_in + r_out)
-        if valid_rounds > 0:
-            merged["thread_total"] = {
-                "totalTokens": tot_all,
-                "inputTokens": tot_in,
-                "cachedInputTokens": tot_cached,
-                "outputTokens": tot_out,
-                "reasoningOutputTokens": tot_reasoning,
-                "requests": valid_rounds,
-            }
-            if charged_rounds == valid_rounds:
-                # Every request reported its exact charge: show the sum, not an estimate.
-                merged["thread_total"]["chargedUsd"] = round(tot_charged, 6)
-            if charged_eur_rounds == valid_rounds:
-                merged["thread_total"]["chargedEur"] = round(tot_charged_eur, 6)
-            if quota_rounds:
-                # Counted by quota: the chat's share of it, never an amount.
-                merged["thread_total"]["quotaMonthPct"] = round(tot_quota_month, 4)
-                merged["thread_total"]["quotaEcoPct"] = round(tot_quota_eco, 4)
-            if "requests" not in merged:
-                merged["requests"] = valid_rounds
+        self._session_usage.publish(merged)
 
     @Slot()
     def _flush(self) -> None:
@@ -4979,17 +5001,10 @@ class Workspace(QObject):
             self._problem(tr("Memoria non valida: {error}", error=str(exc)))
             return
 
-        project_id = self._project["id"]
-
-        def done(result: Json) -> None:
-            if self._project.get("id") == project_id:
-                self._project = result["project"]
-            self._problem(tr("Memoria e istruzioni salvate. Le conclusioni richiedono riferimenti alle prove."))
-
-        params = {"project_id": project_id, "instructions": instructions, "memory": memory}
+        changes: Json = {"instructions": instructions, "memory": memory}
         if permission != self._project.get("permission"):
-            params["permission"] = permission
-        self.client.request("project.update", params, done)
+            changes["permission"] = permission
+        self._save_memory(changes)
 
     @Slot(str)
     def copy(self, content: str) -> None:

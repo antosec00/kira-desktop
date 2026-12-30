@@ -21,7 +21,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licenza-MIT-2ea043" alt="Licenza MIT"></a>
   <a href="docs/it/INSTALLAZIONE.md"><img src="https://img.shields.io/badge/Linux-Ubuntu%2024.04%20%7C%2026.04%20(.deb)-3b82f6" alt="Pacchetti Ubuntu 24.04 e 26.04"></a>
   <a href="docs/it/INSTALLAZIONE.md#installazione-nativa-su-windows-10-e-11"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-0ea5e9" alt="Installer Windows 10 e 11"></a>
-  <a href="#provider"><img src="https://img.shields.io/badge/provider-11%20locali%20e%20cloud-8b5cf6" alt="11 provider locali e cloud"></a>
+  <a href="#provider"><img src="https://img.shields.io/badge/provider-12%20locali%20e%20cloud-8b5cf6" alt="12 provider locali e cloud"></a>
 </p>
 
 ![Kira Desktop: una chat di progetto con le ricevute degli strumenti, tabelle e il campo di scrittura](docs/images/chat-dark.png)

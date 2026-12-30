@@ -133,6 +133,12 @@ thread has already received in existing conversations. Earlier responses are
 context, not verified facts: the block labels them as recorded requests and
 assistant statements.
 
+When changing sharing settings, wait for confirmation before using the switch
+again. If the service rejects the change, the switch returns to its confirmed
+state. Kira hides the previous excerpt if loading fails. Save changes to memory,
+instructions and permissions before switching projects. The form closes when
+you select another project.
+
 ## 4. Important chat notes
 
 In **Context and memory** (the **Context** button under the chat, or **Manage

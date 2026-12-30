@@ -285,8 +285,9 @@ by hand: `rm ~/.config/autostart/kira-desktop.desktop`.
 is a new version and says so in one line; it follows the window's **Check for
 updates at launch and every day** setting, and a version skipped in the window
 is not announced. `/update` checks right away; `/update off` and `/update on`
-turn the check off or on again. `kira update` downloads the file for your
-edition and system and checks its signature, checksum, edition and version.
+turn the check off or on again. Kira Terminal downloads packages only on request.
+`kira update` downloads or reuses the package for the same edition and system
+and verifies the signature, checksum, edition and version.
 On Ubuntu it shows the installation command and runs it after you confirm and
 the idle service has stopped. The installer checks the checksum again on its
 private administrative copy before passing the package to APT with `--no-remove`.
@@ -322,8 +323,13 @@ the first start **Welcome to Kira** opens:
   (account, key, a server of yours…).
 - **Start** (available with at least one provider on): when a provider that is
   on asks for a sign-in, a key or an address, **Models** opens on it to complete
-  it; otherwise you go to the chat. **Skip for now** (or Esc) leaves everything
-  off: the window opens again at the next start until you turn a provider on.
+  it. Otherwise you go to the chat. **Skip for now** (or Esc) closes the window
+  and keeps your choices. If you have never enabled a provider, it opens
+  again the next time you start Kira.
+
+Use **Tab** and **Shift+Tab** to move between controls in either direction.
+The window brings each focused control into view even on a small screen.
+Press **Enter** or **Space** on a switch to change your selection.
 
 Open it again at any time from **Help → Choose providers…** or from the **Choose
 providers** button the composer shows when no provider is on. Upgrading from an
@@ -1140,8 +1146,9 @@ status without replacing **Stop** for a turn already started.
 To let Kira carry the goal forward on its own, write `/obiettivo` followed by
 the desired result (`/obbiettivo` and `/goal` also work) or choose **Start
 autonomously** in the panel. Kira proceeds in cycles, keeps a progress summary,
-waits for Team results and consults the history when it needs details, with no
-cycle limit. `/obiettivo stato`, `/obiettivo pausa` and `/obiettivo riprendi`
+waits for Team results and consults the history when it needs details.
+Use **Maximum cycles** in the panel to set a limit before starting. The text
+command does not set a limit. `/obiettivo stato`, `/obiettivo pausa` and `/obiettivo riprendi`
 show the progress, stop the following cycles and reactivate a stopped goal; the
 English forms `status`, `pause` and `resume` work with each of the three command
 words, for example `/goal pause`. The command without text opens the controls.
@@ -1461,6 +1468,22 @@ is reported. The context capacity is not a measure of the remaining tokens and
 the computer's resources do not indicate the consumption of a remote model.
 **Original data** shows the JSON.
 
+**Chat thresholds.** You can choose a token threshold and a USD cost threshold.
+Kira saves them with the chat and keeps them when you switch providers. Teams
+created from the setup form copy the chat thresholds at launch. Each team tracks
+its own usage separately. Later changes in the chat leave existing teams unchanged.
+
+Before starting an automation, Kira checks the usage recorded in the chat.
+Reaching either threshold pauses the automation. Raise the threshold or choose
+**Unlimited**, then enable the automation again. Teams check their own budgets
+between rounds. Manual messages remain available and ongoing work can exceed
+the threshold. Kira uses reported USD charges per request and estimates from
+list prices when charges are unavailable. Missing usage reports can leave
+totals incomplete.
+
+Cron schedules use UTC. Restarting the service in the same minute preserves
+the record of a launch already made for that occurrence.
+
 **Account usage** (from **Usage** or **Manage usage**) shows the data of the
 selected provider; the selector is for consulting and does not change the
 chat's provider. For **Codex**: remaining percentages, period, reset date and
@@ -1778,14 +1801,25 @@ operations are never repeated automatically.
 across all projects, saved chats and messages, Soul identities and accepted
 lessons, Research records, Canvas artifacts and native desktop actions, letting
 you jump straight to a chat, a Soul or an artifact even in another project with
-zero token overhead. Native actions use fixed KDE Plasma
-and Firefox applications: the project's folder, terminal and editor (Dolphin,
-Konsole, Kate), Firefox, Plasma settings, System Monitor, Discover for
-updates, Déjà Dup for backups, a screenshot with Spectacle and a Google search
-in Firefox. A missing application or an unavailable graphical session is
-reported; "Launch requested" means that the request was sent to the
-application. The boundaries of native actions are in [Permissions and
-security](PERMISSIONS_AND_SECURITY.md).
+zero token overhead.
+
+Available actions depend on your system and installed applications.
+
+- **Windows** opens the folder in File Explorer, the project terminal in
+  Windows Terminal or PowerShell, and the editor in Visual Studio Code or
+  Notepad. It uses your default browser for the web. You can also open Task
+  Manager, Settings, Windows Update and backup settings, or capture the
+  primary screen and attach the screenshot to the project.
+- **Linux** uses Dolphin, Konsole and Kate for the project, Firefox for the
+  web, Spectacle for screenshots, KDE Plasma settings, System Monitor,
+  Discover and Déjà Dup.
+- **macOS** offers Finder and Terminal for the project, your default browser,
+  System Settings and Activity Monitor.
+
+Web search opens Google in the browser listed above. Kira reports a missing
+application or an unavailable graphical session. “Launch requested” means
+Kira sent the request to the application. For limits on native actions see
+[Permissions and security](PERMISSIONS_AND_SECURITY.md).
 
 ### Reference files and Screenshots
 
@@ -1998,17 +2032,22 @@ the WAL. Test the restore on a separate copy before replacing the current data.
 
 ### Updates at a glance
 
-Kira checks for updates at launch and every day; with the package or from a
-source checkout it can also install them. **Update to <version>** in the
-sidebar (or the button of the same name in **Settings → Local data**) opens
-**Kira update** with what is new. **Update now** downloads the package and
-verifies its signature (or checks the sources), makes a consistent database
-backup, stops the service only if it has no work in progress, installs and
-restarts Kira; if work is active nothing changes. If Kira cannot ask for the
-password (for example in WSL) it shows a command that verifies and installs
-the package with `sudo`. Copy the whole command into a terminal and then
-choose **Restart Kira**. **Skip this version** hides it from
-the automatic checks, **Later** closes the window. The details are in
+In **Settings → Local data → Updates**, choose whether to check for releases at
+launch and every day. Checks are on by default. With a Windows or Ubuntu
+package, you can also turn on **Download updates in the background and ask
+before installing**. This option is off by default and requires automatic
+checks. Kira prepares the latest stable version of your edition directly while
+you work.
+
+**Update to <version>** shows the release notes. **Later** postpones the
+decision. **Skip this version** excludes only that release from automatic
+checks. You can still find it through **Help → Check for updates**.
+
+When you choose **Update now**, Kira rechecks the signed checksums online and
+verifies the package even if already downloaded. It saves drafts, backs up the
+database and asks the service to stop when idle. Ubuntu may require the
+administrator password. On Windows the installer shows progress and reopens
+Kira. For source checkouts and other methods, see
 [Installation → Updating from Kira](INSTALLATION.md#updating-from-kira).
 
 To update by hand: finish the work, pause the queue, close the browser, make the

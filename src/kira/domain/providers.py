@@ -20,6 +20,22 @@ WEB_BACKENDS = frozenset({"codex", "openai_chatgpt", "ollama", "deepseek_account
 TEAM_BACKENDS = frozenset({"codex", "openai_chatgpt", "ollama", "deepseek_account",
                            "google_cloud", "openrouter", "kira_cloud"})
 
+#: Provider routes admitted for autonomous goals. A model must also support
+#: the Kira tools used to record progress.
+GOAL_BACKENDS = frozenset({"codex", "openai_chatgpt", "ollama", "deepseek_account", "claude_code",
+                           "google_cloud", "openrouter", "kira_cloud", "openai_compatible",
+                           "claude_api", "kira_local"})
+
+#: These adapters normalize the legacy per-chat tools switch at run time.
+#: Model capabilities and project permissions are still evaluated separately.
+MANAGED_TOOL_BACKENDS = frozenset({"deepseek_account", "deepseek_web", "google_cloud",
+                                   "openrouter", "kira_cloud", "claude_api"})
+
+
+def effective_tools(backend: str, enabled: bool) -> bool:
+    return backend in MANAGED_TOOL_BACKENDS or enabled
+
+
 #: Local model servers whose chat context Kira keeps and compacts before the window fills up
 #: (backends/local_context), with the threshold of Settings → Connections.
 LOCAL_MODEL_BACKENDS = frozenset({"ollama", "openai_compatible", "kira_local"})

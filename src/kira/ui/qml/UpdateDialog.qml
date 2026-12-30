@@ -79,7 +79,9 @@ KiraPanel {
                         textFormat: Text.PlainText; wrapMode: Text.Wrap
                         color: appearance.colors.text
                         font: Qt.font({family: appearance.uiFont.family, pixelSize: appearance.uiFont.pixelSize + 5, weight: Font.DemiBold})
-                        text: updates.latestVersion.length
+                        text: updates.state === "checking" ? qsTr("Controllo in corso…")
+                              : updates.state === "error" ? qsTr("Controllo degli aggiornamenti non riuscito.")
+                              : updates.latestVersion.length
                               ? (updates.kind === "source" ? qsTr("Nuove modifiche per Kira %1").arg(updates.latestVersion)
                                                            : qsTr("Kira %1 è disponibile").arg(updates.latestVersion))
                               : qsTr("Kira è aggiornata")
@@ -90,7 +92,7 @@ KiraPanel {
                         color: appearance.colors.muted; font: appearance.uiFont
                         text: updates.kind === "source"
                               ? qsTr("Versione installata %1 · cartella dei sorgenti, aggiornata con git e uv").arg(updates.currentVersion)
-                              : qsTr("Versione installata %1 · pacchetto firmato dalla release ufficiale").arg(updates.currentVersion)
+                              : qsTr("Versione installata %1").arg(updates.currentVersion)
                     }
                 }
             }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 import math
 import re
 from typing import Any
@@ -91,6 +92,12 @@ def resolve_model_pricing(backend: str, model: str = "") -> ModelPricing:
     if dynamic is not None:
         return dynamic
 
+    return _fallback_pricing(b, m)
+
+
+@lru_cache(maxsize=256)
+def _fallback_pricing(b: str, m: str) -> ModelPricing:
+    """Only static prices are cached. Live catalog entries take precedence on every lookup."""
     if b == "ollama":
         return ModelPricing(
             family=m or "ollama-local",
@@ -253,11 +260,53 @@ def claude_api_cost_usd(model: str, usage: Json) -> float | None:
     return round(cost, 8)
 
 
-def calculate_cost_telemetry(usage: Json, backend: str = "", model: str = "") -> Json:
-    """Compute exact USD cost, prompt-caching hit rate, and cache savings from a usage mapping."""
+def _usage_pricing(usage: Json, backend: str, model: str) -> tuple[str, str, ModelPricing]:
     resolved_backend = str(usage.get("source") or backend or "").strip()
     resolved_model = str(usage.get("model") or model or "").strip()
-    pricing = resolve_model_pricing(resolved_backend, resolved_model)
+    return resolved_backend, resolved_model, resolve_model_pricing(resolved_backend, resolved_model)
+
+
+def _input_split(inputs: int | None, reads: int | None, writes: int | None) -> tuple[int, int, int]:
+    if inputs is None:
+        return reads or 0, writes or 0, 0
+    cached = min(inputs, reads or 0)
+    written = min(inputs - cached, writes or 0)
+    return cached, written, inputs - cached - written
+
+
+def _token_costs(pricing: ModelPricing, uncached_tokens: int, cached_tokens: int,
+                 write_tokens: int, output_tokens: int) -> tuple[float, float, float, float]:
+    input_cost = (uncached_tokens / 1_000_000.0) * pricing.input_per_m
+    cached_cost = (cached_tokens / 1_000_000.0) * pricing.cached_input_per_m
+    write_cost = (write_tokens / 1_000_000.0) * pricing.cache_write_per_m
+    output_cost = (output_tokens / 1_000_000.0) * pricing.output_per_m
+    return input_cost, cached_cost, write_cost, output_cost
+
+
+def usage_amounts(event: Json, backend: str, model: str) -> tuple[int, float]:
+    """Count one recorded request, falling back to its own rates only when no charge was reported."""
+    usage = event.get("usage")
+    if not isinstance(usage, dict):
+        usage = event
+    tokens = _valid_int(usage.get("total_tokens"))
+    if not tokens:
+        tokens = (_valid_int(usage.get("input_tokens")) or 0) + (_valid_int(usage.get("output_tokens")) or 0)
+    charged = _valid_number(usage.get("charged_usd"))
+    if charged is None:
+        # Session totals need no UI labels, percentages, savings or rates table.
+        inputs = _valid_int(usage.get("input_tokens"))
+        outputs = _valid_int(usage.get("output_tokens")) or 0
+        cached, written, uncached = _input_split(inputs, _valid_int(usage.get("cached_input_tokens")),
+                                                 _valid_int(usage.get("cache_creation_input_tokens")))
+        _, _, pricing = _usage_pricing(usage, backend, model)
+        parts = _token_costs(pricing, uncached, cached, written, outputs)
+        charged = round(parts[0] + parts[1] + parts[2] + parts[3], 6)
+    return tokens, float(charged)
+
+
+def calculate_cost_telemetry(usage: Json, backend: str = "", model: str = "") -> Json:
+    """Compute exact USD cost, prompt-caching hit rate, and cache savings from a usage mapping."""
+    resolved_backend, resolved_model, pricing = _usage_pricing(usage, backend, model)
 
     raw_in = _valid_int(usage.get("input_tokens"))
     raw_cached = _valid_int(usage.get("cached_input_tokens"))
@@ -267,16 +316,12 @@ def calculate_cost_telemetry(usage: Json, backend: str = "", model: str = "") ->
 
     measured = raw_in is not None or raw_out is not None
     input_tokens = raw_in or 0
-    cached_tokens = min(input_tokens, raw_cached or 0) if raw_in is not None else (raw_cached or 0)
-    write_tokens = min(max(0, input_tokens - cached_tokens), raw_write or 0) if raw_in is not None else (raw_write or 0)
-    uncached_tokens = max(0, input_tokens - cached_tokens - write_tokens)
+    cached_tokens, write_tokens, uncached_tokens = _input_split(raw_in, raw_cached, raw_write)
     output_tokens = raw_out or 0
     total_tokens = raw_total if raw_total is not None else (input_tokens + output_tokens if measured else 0)
 
-    input_cost = (uncached_tokens / 1_000_000.0) * pricing.input_per_m
-    cached_cost = (cached_tokens / 1_000_000.0) * pricing.cached_input_per_m
-    write_cost = (write_tokens / 1_000_000.0) * pricing.cache_write_per_m
-    output_cost = (output_tokens / 1_000_000.0) * pricing.output_per_m
+    input_cost, cached_cost, write_cost, output_cost = _token_costs(
+        pricing, uncached_tokens, cached_tokens, write_tokens, output_tokens)
     total_cost = input_cost + cached_cost + write_cost + output_cost
     # A provider that reports what it actually charged is authoritative: list prices cannot know
     # cache-write surcharges, tiered rates or rounding.

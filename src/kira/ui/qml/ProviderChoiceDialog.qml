@@ -26,8 +26,24 @@ Dialog {
     header: Item {}
 
     // Keyboard: Tab moves through the cards, Space or Enter turns one on, Esc is «Salta per ora».
-    onOpened: { providerChoice.check(); (startButton.enabled ? startButton : skipButton).forceActiveFocus() }
+    onOpened: {
+        scroller.contentItem.contentY = 0
+        providerChoice.check();
+        (startButton.enabled ? startButton : skipButton).forceActiveFocus()
+    }
     background: Rectangle { color: appearance.colors.surface; radius: 16; border.color: appearance.colors.border }
+
+    // Tab can reach a control outside the clipped viewport. Include the provider
+    // name and description whenever the whole card fits.
+    function reveal(control, card) {
+        const view = scroller.contentItem
+        const target = card.height + 16 <= view.height ? card : control
+        const top = target.mapToItem(view, 0, 0).y
+        const bottom = top + target.height
+        const delta = top < 8 ? top - 8 : Math.max(0, bottom + 8 - view.height)
+        if (delta !== 0)
+            view.contentY = Math.max(0, Math.min(view.contentHeight - view.height, view.contentY + delta))
+    }
 
     function toggle(backend, on) {
         workspace.setProviderEnabled(backend, on)
@@ -205,6 +221,7 @@ Dialog {
                                     Layout.fillWidth: true; spacing: 8
                                     KButton {
                                         objectName: "downloadOllamaButton"
+                                        onVisualFocusChanged: if (visualFocus) dialog.reveal(this, card)
                                         visible: card.modelData.action === "download"
                                         text: qsTr("Scarica Ollama"); iconName: "external"
                                         toolTipText: qsTr("Apre ollama.com/download nel browser")
@@ -215,6 +232,7 @@ Dialog {
                                     }
                                     KButton {
                                         objectName: "recommendedToggle_" + card.modelData.id
+                                        onVisualFocusChanged: if (visualFocus) dialog.reveal(this, card)
                                         enabled: !dialog.waiting
                                         text: card.modelData.on ? qsTr("Acceso ✓") : qsTr("Accendi")
                                         checkable: false
@@ -269,6 +287,7 @@ Dialog {
                                 }
                                 Toggle {
                                     objectName: "otherToggle_" + row.modelData.id
+                                    onVisualFocusChanged: if (visualFocus) dialog.reveal(this, row)
                                     checked: row.modelData.on
                                     Accessible.name: row.modelData.name + ": " + row.modelData.need
                                     onToggled: { dialog.toggle(row.modelData.id, checked); checked = Qt.binding(function() { return row.modelData.on }) }

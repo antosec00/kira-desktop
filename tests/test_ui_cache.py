@@ -101,10 +101,17 @@ def test_real_qt_upgrade_uses_changed_payload_despite_same_mtime_and_size(tmp_pa
     environment.update(QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software",
                        XDG_CACHE_HOME=str(tmp_path / "cache"))
 
+    legacy = tmp_path / "cache/Kira/CacheRegression/qmlcache"
+
     def run(strategy):
+        # Windows Qt ignores XDG_CACHE_HOME. Keep the unkeyed control local
+        # to this test as well, instead of writing to the user's Qt cache.
+        env = environment.copy()
+        if strategy == "legacy" and sys.platform == "win32":
+            env["QML_DISK_CACHE_PATH"] = str(legacy)
         process = subprocess.run(
             [sys.executable, "-c", RUNNER, strategy, str(source)],
-            env=environment, text=True, capture_output=True, timeout=15, check=True,
+            env=env, text=True, capture_output=True, timeout=15, check=True,
         )
         assert process.stderr == ""
         return json.loads(process.stdout)
@@ -116,7 +123,6 @@ def test_real_qt_upgrade_uses_changed_payload_despite_same_mtime_and_size(tmp_pa
     update("sage")
     stat_before = marker.stat()
     assert run("legacy")["payload"] == "sage"
-    legacy = tmp_path / "cache/Kira/CacheRegression/qmlcache"
     warmed = hashes(legacy)
     assert len(warmed) == 3, "Main, imported Marker and deferred Late must really be cached"
     update("blue")

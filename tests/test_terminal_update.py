@@ -522,8 +522,14 @@ def test_two_downloads_never_write_into_the_same_partial_file(signer, terminal, 
     files = signed_files(signer, {"kira-terminal_ubuntu24.04_amd64.deb": b"package"})
     with ReleaseServer(files, version=newer()) as server:
         monkeypatch.setenv("KIRA_UPDATE_RELEASE_URL", server.url)
-        for _ in range(2):
-            assert update.main(ask=lambda question: "n", paths=terminal) == 0
+        assert update.main(ask=lambda question: "n", paths=terminal) == 0
+        # A retry rechecks the verified file without fetching the same payload.
+        assert update.main(ask=lambda question: "n", paths=terminal) == 0
+        assert len(names) == 1
+        # Force an actual second transfer to exercise exclusive partial paths.
+        target, = (terminal.data / "updates").glob("*.deb")
+        target.unlink()
+        assert update.main(ask=lambda question: "n", paths=terminal) == 0
     assert len(names) == 2 and names[0] != names[1]
 
 

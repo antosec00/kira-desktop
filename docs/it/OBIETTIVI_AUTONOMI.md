@@ -39,12 +39,12 @@ alias equivalenti, e con ciascuno dei tre valgono anche le forme inglesi
 | `/obiettivo riprendi` | Riattiva un obiettivo fermo dopo i controlli necessari |
 
 Invia il comando senza immagini allegate (i file restano nella bozza); non è
-disponibile in una chat archiviata. Dall'interfaccia e con `/obiettivo` un
-obiettivo parte senza limite di cicli e senza un limite di tempo implicito. Un
-tetto si imposta solo con il metodo IPC `goal.start` (`max_cycles`, vedi
-[Contratti](CONTRATTI.md)) e non promette che l'obiettivo sia raggiunto entro
-quel numero. Il pannello mostra **Cicli: N · senza limite** oppure **Cicli:
-N/limite**.
+disponibile in una chat archiviata. Nel pannello **Obiettivo della chat** scegli
+**Cicli massimi** prima di premere **Avvia autonomamente**. Puoi scegliere
+1, 3, 5, 10 o 20 cicli. Il valore iniziale **Senza limite** corrisponde a
+`max_cycles=0` del metodo `goal.start`. Anche il comando `/obiettivo` parte
+senza limite di cicli. Un ciclo può richiedere più chiamate al modello.
+Il numero di cicli non determina il costo o la durata del lavoro.
 
 ## Che cosa fa un ciclo
 
@@ -109,8 +109,18 @@ quando mancano permessi, serve una tua decisione o un requisito esterno
 provider fallisce per autenticazione, quota o protocollo, o la pulizia di un
 turno è incerta; quando più cicli di seguito non producono progressi registrati
 utili (**Serve un cambiamento per proseguire**, invece di un flusso infinito di
-testo di continuazione); quando il limite di cicli, se impostato, è raggiunto
-(**Limite di cicli raggiunto**).
+testo di continuazione).
+
+Quando raggiungi il limite di cicli, puoi scegliere un altro limite e premere
+**Avvia nuovo obiettivo**. Il conteggio riparte da zero e le esecuzioni
+precedenti restano nella cronologia.
+
+Kira controlla anche le soglie di token e costo della chat prima del primo
+ciclo e dei successivi. Se raggiungi una soglia, il ciclo in corso può
+terminare. Per continuare dallo stesso punto, modifica la soglia in **Uso e
+risorse** e premi **Riprendi autonomamente**. Le soglie si basano sui
+consumi registrati e possono comprendere stime. Fissare una chat o segnarla
+da leggere non interrompe l’obiettivo.
 
 **Pausa obiettivo** (o `/obiettivo pausa`) impedisce nuovi cicli e lascia finire
 l'operazione in corso. **Ferma** interrompe il turno corrente e mette in pausa
@@ -145,10 +155,16 @@ Un comando ripetuto non crea un secondo obiettivo né un ciclo duplicato.
 | **Claude Code · uso personale** (sperimentale) | Sì |
 | **DeepSeek Web** (sperimentale) | No |
 | **OpenRouter con chiave propria** | Sì |
+| **Kira Local** (anteprima) | Sì |
+| **Compatibile OpenAI** | Sì |
+| **Claude API** | Sì |
 
-Una vecchia preferenza che disattiva gli strumenti di Ollama non disattiva gli
-strumenti gestiti da Kira usati da DeepSeek Account, Google Cloud, Kira Cloud
-o OpenRouter con chiave propria.
+Il modello scelto deve poter usare gli strumenti di Kira. Se gli strumenti
+sono disabilitati nella chat o il provider non supporta i punti di controllo,
+il pannello indica il motivo e lascia disponibili gli obiettivi manuali.
+La vecchia scelta di disattivare gli strumenti in Ollama non si applica
+agli strumenti gestiti da DeepSeek Account, Google Cloud, Kira Cloud,
+Claude API e OpenRouter.
 
 ## Consigli per obiettivi di ricerca continua
 

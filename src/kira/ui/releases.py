@@ -669,7 +669,7 @@ class Prepared(NamedTuple):
 
 
 def prepare_package(client: httpx.Client, release: Json, version_id: str, cache: Path,
-                    edition: str = DESKTOP) -> Prepared:
+                    edition: str = DESKTOP, *, background: bool = False) -> Prepared:
     """Download this system's file of ``edition``; accept it only with a valid signature and checksum.
 
     The signed checksum comes back with the file: :func:`still_verified` compares the file
@@ -709,6 +709,25 @@ def prepare_package(client: httpx.Client, release: Json, version_id: str, cache:
         if identity != (product, version):
             raise UpdateError(tr("Il pacchetto non corrisponde alla versione e all'edizione richieste."))
 
+    # A previous download is only a candidate. The signed manifest above is
+    # fetched again, and the cached package must pass the same identity checks.
+    private_folder(cache)
+    staged = cache / "automatic" / target.name
+    for candidate in (target, staged):
+        try:
+            if (candidate.parent.is_symlink() or candidate.is_symlink() or not candidate.is_file()
+                    or candidate.stat().st_size > MAX_PACKAGE_BYTES):
+                continue
+            verify(candidate)
+            if background:
+                return Prepared(candidate, expected)
+            if candidate != target:
+                os.replace(candidate, target)
+            return Prepared(target, expected)
+        except (OSError, UpdateError):
+            continue  # Replace a damaged copy only after verifying the fresh download.
+    if background:
+        target = staged
     download(client, assets[name]["url"], MAX_PACKAGE_BYTES, target, verify=verify)
     return Prepared(target, expected)
 

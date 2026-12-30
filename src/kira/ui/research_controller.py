@@ -82,6 +82,7 @@ class ResearchController(QObject):
         self.workspace = workspace
         self._store = DraftStore(workspace.paths.state / "research-ui")
         self._states: dict[str, Json] = {}
+        self._attempts: dict[str, object] = {}
         self._error = ""
         self._load_drafts()
         self._identity = self._stamp()
@@ -186,6 +187,8 @@ class ResearchController(QObject):
         if self._stamp() == self._identity:
             return
         self.flushDrafts()
+        if self._identity[0] != self._stamp()[0]:
+            self._query, self._view = "", "knowledge"
         self._identity = self._stamp()
         self._generation += 1
         self._busy = False
@@ -246,6 +249,36 @@ class ResearchController(QObject):
                     item["path"] for item in draft["record"].get("dependencies", []))),
                 "expected_revision": draft.get("expected_revision"),
                 "existing": self._state()["active"] != "new"}
+
+    @qt_property("QVariantList", notify=changed)
+    def drafts(self) -> list[Json]:
+        return [{"key": key, "title": str(draft["record"].get("title") or "").strip() or tr("Senza titolo")}
+                for key, draft in self._state()["drafts"].items() if draft.get("dirty", True)]
+
+    @Slot(str)
+    def resumeDraft(self, key: str) -> None:
+        state = self._state()
+        draft = state["drafts"].get(key)
+        if self.busy or not draft or not draft.get("dirty", True):
+            return
+        self._drop_pristine()
+        state["active"] = key
+        self._history = {"revisions": [], "has_more": False}
+        self._history_detail = {}
+        self._timer.start()
+        self.editorChanged.emit()
+        self.changed.emit()
+
+    @qt_property(str, notify=changed)
+    def retryLabel(self) -> str:
+        intent: Json = next(iter(self._state()["pending"].values()), {})
+        if intent.get("method") == "research.configure":
+            if intent["params"].get("enabled"):
+                return tr("Riprova ad attivare la condivisione")
+            return tr("Riprova a disattivare la condivisione")
+        if intent.get("method") == "research.recheck":
+            return tr("Riprova il controllo")
+        return tr("Riprova il salvataggio")
 
     @qt_property("QVariantMap", notify=changed)
     def report(self) -> Json:
@@ -381,6 +414,9 @@ class ResearchController(QObject):
             params = _copy(pending[fingerprint]["params"])
             if not self.flushDrafts():
                 return
+        attempt = object()
+        if mutation:
+            self._attempts[project] = attempt
         self._busy, self._error = True, ""
         self.changed.emit()
 
@@ -392,7 +428,18 @@ class ResearchController(QObject):
                 self._states[project]["pending"].pop(fingerprint, None)
                 self.flushDrafts()
 
+        def claim_reply() -> bool:
+            # A retried write has the same durable request ID but owns a new callback.
+            if not mutation:
+                return True
+            if self._attempts.get(project) is not attempt:
+                return False
+            del self._attempts[project]
+            return True
+
         def failed(error: Json) -> None:
+            if not claim_reply():
+                return
             if error.get("code") != "DISCONNECTED":
                 settle()
             if current():
@@ -407,6 +454,8 @@ class ResearchController(QObject):
             scoped = [result, result.get("record"), result.get("provenance"), *result.get("records", [])]
             if any(isinstance(item, dict) and item.get("project_id", project) != project for item in scoped):
                 failed({"code": "DISCONNECTED", "message": tr("La risposta appartiene a un altro progetto.")})
+                return
+            if not claim_reply():
                 return
             if method == "research.save":
                 self._adopt_saved(project, extra, result.get("record", {}))
@@ -492,8 +541,9 @@ class ResearchController(QObject):
             return
         edited = {field: old["record"].get(field, value) for field, value in empty_record().items()}
         delta = {field: value for field, value in edited.items() if value != submitted.get("record", {}).get(field)}
-        changed = bool(delta)
         record = {**saved, **delta}
+        # Edits to the input after a disconnect are not part of the submitted record.
+        changed = bool(delta) or self._paths_pending(old)
         state["drafts"][saved["id"]] = {"record": record, "expected_revision": saved["revision"],
                                          "reason": old.get("reason", "") if changed else "",
                                          "reassess": False, "dirty": changed,
@@ -611,12 +661,23 @@ class ResearchController(QObject):
             self.editorChanged.emit()
         self._request("research.get", {"record_id": record_id}, received)
 
+    @staticmethod
+    def _paths_pending(draft: Json) -> bool:
+        if "dependency_paths" not in draft:
+            return False
+        typed = [line.strip() for line in draft["dependency_paths"].splitlines() if line.strip()]
+        return typed != [item["path"] for item in draft["record"].get("dependencies", [])]
+
     @Slot()
     def save(self) -> None:
         draft = _copy(self._draft())
         record = {key: draft["record"].get(key, value) for key, value in empty_record().items()}
         if not str(record["title"]).strip():
             self._error = tr("Aggiungi un titolo alla scheda.")
+            self.changed.emit()
+            return
+        if self._paths_pending(draft):
+            self._error = tr("I percorsi sono cambiati. Registra le impronte dei file o rimuovi i riferimenti prima di salvare.")
             self.changed.emit()
             return
         extra: Json = {"record": record}
@@ -692,10 +753,14 @@ class ResearchController(QObject):
     @Slot(str, int)
     def removeItem(self, field: str, index: int) -> None:
         if field in {"sources", "dependencies", "links"} and self.canEdit:
-            values = _copy(self._draft()["record"].get(field, []))
+            draft = _copy(self._draft())
+            values = draft["record"].get(field, [])
             if 0 <= index < len(values):
-                values.pop(index)
-                self.setField(field, values)
+                removed = values.pop(index)
+                if field == "dependencies" and "dependency_paths" in draft:
+                    draft["dependency_paths"] = "\n".join(
+                        line for line in draft["dependency_paths"].splitlines() if line.strip() != removed["path"])
+                self._put_draft(draft)
                 self.editorChanged.emit()
 
     @Slot()

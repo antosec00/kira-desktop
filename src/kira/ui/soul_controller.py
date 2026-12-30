@@ -61,14 +61,16 @@ class SoulController(QObject):
         self._import_text = ""
         self._new_chats: dict[str, Json] = {}
         self._pending: Json = {}
+        self._mutation_attempt = 0
         self._load()
         workspace.changed.connect(self._context_changed)
         workspace.chatChanged.connect(self._context_changed)
         workspace.preferencesChanged.connect(self.changed)
         workspace.workbench.goalChanged.connect(self.changed)
 
-    def _stamp(self) -> tuple[str, str, bool]:
-        return str(self.workspace.project.get("id", "")), self.workspace.sessionId, self.workspace.connected
+    def _stamp(self) -> tuple[str, str, bool, bool]:
+        return (str(self.workspace.project.get("id", "")), self.workspace.sessionId,
+                self.workspace.connected, bool(self.workspace._session.get("team_id")))
 
     def _load(self) -> None:
         try:
@@ -128,6 +130,27 @@ class SoulController(QObject):
         self._storage_error = ""
         return True
 
+    def _clear_collections(self) -> None:
+        self._source = {}
+        for collection in self._collections:
+            self._collections[collection] = []
+            self._pages.pop(collection, None)
+
+    def _sync_choices(self, profiles: list[Json]) -> bool:
+        """Keep upcoming chats aligned with confirmed profile renames and retirements."""
+        changed = False
+        for profile in profiles:
+            for project, choice in list(self._new_chats.items()):
+                if choice["soul_id"] != profile.get("id"):
+                    continue
+                if profile.get("archived"):
+                    del self._new_chats[project]
+                    changed = True
+                elif isinstance(profile.get("name"), str) and profile["name"] != choice["name"]:
+                    choice["name"] = profile["name"]
+                    changed = True
+        return changed
+
     @Slot()
     def _context_changed(self) -> None:
         stamp = self._stamp()
@@ -135,8 +158,9 @@ class SoulController(QObject):
             self._identity = stamp
             self._generation += 1
             self._busy = False
-            self._snapshot = self._source = {}
-            self._collections = {"memories": [], "proposals": [], "history": []}
+            self._snapshot = {}
+            self._error = self._notice = ""
+            self._clear_collections()
             # Authored drafts belong to the global identity, never to a chat.
             if self.available:
                 self._snapshot_timer.start()
@@ -307,15 +331,29 @@ class SoulController(QObject):
         if not self.available or self._busy:
             return
         generation = self._generation
+        if mutation:
+            self._mutation_attempt += 1
+        attempt = self._mutation_attempt
         self._busy, self._error = True, ""
         self.changed.emit()
 
-        def settle() -> None:
+        def settle(confirmed: Json | None = None) -> None:
             if mutation:
+                # A retry may already have completed or a later write may own the receipt.
+                if attempt != self._mutation_attempt or self._pending.get("params") != params:
+                    return
+                if confirmed is not None:
+                    self._sync_choices([confirmed])
+                    if method == "soul.preference":
+                        self._preference_drafts.get(params["soul_id"], {}).pop(params["key"], None)
+                    if method in {"soul.create", "soul.update"}:
+                        self._drafts.pop("new" if method == "soul.create" else params["soul_id"], None)
                 previous = self._pending
                 self._pending = {}
                 if not self._persist():
                     self._pending = previous
+                if generation != self._generation:
+                    self.changed.emit()
 
         def failed(error: Json) -> None:
             if error.get("code") not in UNCERTAIN:
@@ -340,7 +378,7 @@ class SoulController(QObject):
                         result["snapshot"].get(key) != params.get(key) for key in ("project_id", "session_id"))):
                     failed({"code": "UNKNOWN_OUTCOME", "message": tr("Risposta non valida: verifica la stessa richiesta.")})
                     return
-                settle()
+                settle(candidate)
             if generation != self._generation:
                 return
             self._busy = False
@@ -372,12 +410,6 @@ class SoulController(QObject):
                     self._snapshot = result["snapshot"]
             else:
                 self._accept_soul(result["soul"])
-                if method == "soul.preference":
-                    self._preference_drafts.get(params["soul_id"], {}).pop(params["key"], None)
-                    self._persist()
-                if method in {"soul.create", "soul.update"}:
-                    self._drafts.pop("new" if method == "soul.create" else params["soul_id"], None)
-                    self._persist()
             self._notice = tr("Salvato. Le modifiche saranno disponibili dal prossimo turno nelle chat associate.")
             self.refresh()
 
@@ -388,7 +420,7 @@ class SoulController(QObject):
             raise ValueError
         self._selected = soul
         self._editing = str(soul["id"])
-        self._source = {}
+        self._clear_collections()
         self._draft_preview = {}
 
     @Slot()
@@ -405,6 +437,8 @@ class SoulController(QObject):
     def refresh(self) -> None:
         def received(result: Json) -> None:
             self._items = rows(result.get("souls"))
+            if self._sync_choices(self._items):
+                self._persist()
             self._pages["souls"] = result.get("next_offset") if result.get("has_more") else None
             self.refreshSnapshot()
         self._request("soul.list", {}, received)
@@ -447,7 +481,8 @@ class SoulController(QObject):
             if soul.get("id") != soul_id:
                 raise ValueError
             self._accept_soul(soul)
-            self._collections = {"memories": [], "proposals": [], "history": []}
+            if self._sync_choices([soul]):
+                self._persist()
             if self._view != "identity":
                 self._load_view()
         self._request("soul.get", {"soul_id": soul_id}, received)
@@ -456,7 +491,8 @@ class SoulController(QObject):
     def newIdentity(self) -> None:
         if self.busy:
             return
-        self._selected, self._source, self._draft_preview = {}, {}, {}
+        self._selected, self._draft_preview = {}, {}
+        self._clear_collections()
         self._editing, self._view = "new", "identity"
         self._notice = ""
         self.changed.emit()
@@ -582,6 +618,8 @@ class SoulController(QObject):
 
         def received(result: Json) -> None:
             self._items = rows(result.get("souls"))
+            if self._sync_choices(self._items):
+                self._persist()
             self._pages["souls"] = result.get("next_offset") if result.get("has_more") else None
             if soul_id:
                 self.select(soul_id)
@@ -716,7 +754,10 @@ class SoulController(QObject):
                 params.update(self._scope())
         def received(result: Json) -> None:
             target = self._items if collection == "souls" else self._collections[collection]
-            target.extend(rows(result.get(collection)))
+            page = rows(result.get(collection))
+            target.extend(page)
+            if collection == "souls" and self._sync_choices(page):
+                self._persist()
             self._pages[collection] = result.get("next_offset") if result.get("has_more") else None
         self._request("soul.list" if collection == "souls" else "soul." + collection, params, received)
 

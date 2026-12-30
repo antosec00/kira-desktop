@@ -225,16 +225,23 @@ substantially, the assessment must be redone as for any other record.
 
 ## Registry drafts
 
-What you write in the registry is a draft separate from the chat message: it
-stays available if you close the panel, switch chats within the project or
-restart Kira, and **Resume draft** reopens it. Switching projects discards
-pending replies but not the draft.
+The registry keeps local edits separate for each project. You can close the
+panel, switch chats and restart Kira. The list shows **Resume draft** for
+each record with unsaved edits, including an untitled new record. Switching
+projects clears the search and returns to **What we know**.
 
-If a save is left without confirmation, the panel shows **Receipts to check**
-and **Check receipt** checks the outcome of that same request without sending
-another one; complete this check before saving a different change. **Discard
-this draft** and **Reload saved version** ask for confirmation and do not
-delete the revisions already stored.
+**Remove** deletes the reference and the matching line in the path list. Other
+paths you typed remain available. If you edit the list, use **Capture file
+hashes** before saving. To clear all references, use **Remove** on each
+one. The original files stay on disk.
+
+If a confirmation is missing, the button names the action you will retry, such
+as **Retry save**. Kira resends the original request with the same identifier.
+If the service already completed it, it returns the receipt. Otherwise it can
+perform the action now, including enabling sharing. Edits made in the meantime
+stay in the draft. Resolve the request before sending a different one.
+**Discard this draft** and **Reload saved version** require confirmation and
+preserve earlier revisions.
 
 ## Limits
 

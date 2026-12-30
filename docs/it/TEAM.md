@@ -30,6 +30,9 @@ breve o un compito sequenziale una chat ordinaria è più semplice ed economica.
 | **DeepSeek Account** (sperimentale) | Sì |
 | **DeepSeek Web** (sperimentale) | No |
 | **Claude Code · uso personale** (sperimentale) | No |
+| **Kira Local** (anteprima) | No |
+| **Claude API** | No |
+| **Compatibile OpenAI** | No |
 | **OpenRouter con chiave propria** | Sì (gli strumenti dipendono dal modello scelto) |
 
 Provider, modello e livello di ragionamento si scelgono una volta per il Team e
@@ -189,6 +192,9 @@ permessi di esecuzione di un membro.
 
 ## Messaggi tra i membri
 
+Quando cambi Team, la bozza conserva il destinatario. Per inviarla, attendi
+che la lista dei membri confermi la selezione.
+
 Ogni membro ha una casella messaggi gestita da Kira e dispone di due strumenti:
 `team.send_message` per scrivere a un collega preciso o a tutti, e
 `team.read_messages` per leggere la propria casella durante un turno. Un
@@ -224,6 +230,10 @@ tu, come proprietario del progetto, vedi tutta la cronologia condivisa.
   precedente. Mantiene modello, ragionamento, account, vincoli e risultati
   precedenti. **Continua team** apre un seguito a partire da un risultato già
   concluso, con le prove precedenti.
+- Prima della ripresa Kira verifica di nuovo il provider e l’account. Se
+  l’accesso fallisce puoi riprovare dopo averlo ripristinato. Se il primo
+  piano automatico era fallito prima della scelta dei membri, il coordinatore
+  può ancora formare il gruppo.
 - **Round alla ripresa · 0 = illimitati** si trova accanto ai pulsanti di
   ripresa, nella vista **Team** e nella scheda **TEAM** della chat. Parte dal
   valore del Team selezionato; se non lo tocchi, la continuazione eredita quel

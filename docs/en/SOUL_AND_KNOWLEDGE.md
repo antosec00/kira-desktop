@@ -45,6 +45,11 @@ Choose **+ → More → Soul** in the composer, or open **Settings → Work
 → My Kiras**. The panel opens on the right in the **Soul** tab; the editor's
 draft survives closing the panel and switching chats.
 
+Renaming an identity selected for a new chat updates its name in other projects
+where it is selected. Archiving it clears that selection for new chats. After
+switching chats, reopen memories to see the ones relevant to the current
+conversation.
+
 ### Creating an identity
 
 1. Press **Create a Kira**.

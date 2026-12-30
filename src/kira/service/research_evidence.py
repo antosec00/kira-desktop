@@ -10,6 +10,7 @@ from typing import Any
 from kira.domain.contracts import Json, KiraError
 from kira.domain.research import MAX_FILE_BYTES, MAX_SOURCE_BYTES, integer, source_ref, text
 from kira.service.storage import Store, encode
+from kira.tools.filesystem import WINDOWS, stable_file
 
 SOURCE_EVENTS = frozenset({"message.user", "message.completed", "tool.started", "tool.completed",
     "run.state", "artifact.created", "input.requested", "input.answered", "input.delivered",
@@ -49,6 +50,7 @@ def _read_registered(plan: Json) -> tuple[bytes, str]:
             raise KiraError("PATH_DENIED", "Service artifact is not private")
         if before.st_size > MAX_FILE_BYTES:
             raise KiraError("OUTPUT_LIMIT", "Artifact exceeds the research read bound")
+        entry = os.stat(path.name, dir_fd=parent, follow_symlinks=False) if WINDOWS else before
         data = bytearray()
         while block := os.read(descriptor, min(131072, MAX_FILE_BYTES - len(data) + 1)):
             data.extend(block)
@@ -56,9 +58,7 @@ def _read_registered(plan: Json) -> tuple[bytes, str]:
                 raise KiraError("OUTPUT_LIMIT", "Artifact exceeds the research read bound")
         after = os.fstat(descriptor)
         current = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
-        def identity(info: os.stat_result) -> tuple[int, ...]:
-            return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-        if identity(before) != identity(after) or identity(after) != identity(current):
+        if not stable_file(entry, before, after, current):
             raise KiraError("CONFLICT", "Artifact changed during verification")
         return bytes(data), hashlib.sha256(data).hexdigest()
     finally:

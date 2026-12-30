@@ -113,10 +113,9 @@ class TranscriptModel(Receipts, QAbstractListModel):
         self._latest_assistant = -1
         # Row of Kira's first reply to each run: it carries the run's reasoning.
         self._first_replies: dict[str, int] = {}
-        for change in (self.rowsInserted, self.rowsRemoved, self.modelReset):
-            change.connect(self._refresh_latest_assistant)
-        for change in (self.rowsInserted, self.rowsRemoved, self.modelReset):
-            change.connect(self._refresh_first_replies)
+        self.rowsInserted.connect(self._rows_inserted)
+        self.rowsRemoved.connect(self._refresh_replies)
+        self.modelReset.connect(self._refresh_replies)
         # A block's refresh can change hundreds of rows; only a change of what a row is (or a
         # sentence becoming a heading inside a block) moves Kira's latest or first reply.
         self.dataChanged.connect(self._rows_changed)
@@ -202,15 +201,37 @@ class TranscriptModel(Receipts, QAbstractListModel):
         self._view_rows = self._visible_rows()
         self.endResetModel()
 
+    @Slot(QModelIndex, int, int)
+    def _rows_inserted(self, parent: QModelIndex, first: int, last: int) -> None:
+        # Appending at the end cannot shift existing view indices. Opening a
+        # block in the middle, on the other hand, can move any later reply.
+        self._index_replies(first if last + 1 == len(self._view_rows) else 0)
+
     @Slot()
-    def _refresh_latest_assistant(self) -> None:
-        # A row of the view, as the delegates' index counts it.
-        rows = self._view_rows
-        latest = next((row for row in range(len(rows) - 1, -1, -1)
-                       if rows[row].get("kind") == "assistant"), -1)
+    def _refresh_replies(self) -> None:
+        self._index_replies(0)
+
+    def _index_replies(self, start: int) -> None:
+        first = self._first_replies if start else {}
+        old_count = len(first)
+        latest = self._latest_assistant if start else -1
+        for position in range(start, len(self._view_rows)):
+            row = self._view_rows[position]
+            if row.get("kind") != "assistant":
+                continue
+            latest = position
+            run_id = row.get("runId")
+            # An assistant sentence inside a block is a heading. Its reasoning
+            # belongs to the first reply shown outside the block.
+            if run_id and not row.get("stepHeading"):
+                first.setdefault(str(run_id), position)
+        changed = len(first) != old_count if start else first != self._first_replies
+        self._first_replies = first
         if latest != self._latest_assistant:
             self._latest_assistant = latest
             self.latestAssistantChanged.emit()
+        if changed:
+            self.replyRowsChanged.emit()
 
     REPLY_ROLES = frozenset({"kind", "runId", "stepHeading"})
 
@@ -219,27 +240,11 @@ class TranscriptModel(Receipts, QAbstractListModel):
         user = int(Qt.ItemDataRole.UserRole)
         if not roles or any(0 <= role - user < len(self.FIELDS) and self.FIELDS[role - user] in self.REPLY_ROLES
                             for role in roles):
-            self._refresh_latest_assistant()
-            self._refresh_first_replies()
+            self._refresh_replies()
 
     @qt_property(int, notify=latestAssistantChanged)
     def latestAssistantRow(self) -> int:
         return self._latest_assistant
-
-    @Slot()
-    def _refresh_first_replies(self) -> None:
-        rows = self._view_rows
-        first: dict[str, int] = {}
-        for row, value in enumerate(rows):
-            run_id = value.get("runId")
-            # A sentence inside the turn's block is a heading there: the reasoning goes
-            # with the first reply shown outside it.
-            if (value.get("kind") == "assistant" and run_id and run_id not in first
-                    and not value.get("stepHeading")):
-                first[str(run_id)] = row
-        if first != self._first_replies:
-            self._first_replies = first
-            self.replyRowsChanged.emit()
 
     @qt_property("QVariantMap", notify=replyRowsChanged)
     def firstReplyRows(self) -> dict[str, int]:
@@ -399,6 +404,7 @@ class TranscriptModel(Receipts, QAbstractListModel):
         self.omitted = 0
         self._find_index.clear()
         self._tool_group_states.clear()
+        self._latest_headers.clear()
         self.endResetModel()
 
     def retranslate(self) -> None:
@@ -417,8 +423,8 @@ class TranscriptModel(Receipts, QAbstractListModel):
         body = row["body"]
         preview = body
         if row["kind"] == "tool":
-            preview = "".join(body.splitlines(keepends=True)[:cls.PREVIEW_LINES])
-            preview = preview[:cls.PREVIEW_CHARS]
+            # Split only the prefix the delegate can show, even for large logs.
+            preview = "".join(body[:cls.PREVIEW_CHARS].splitlines(keepends=True)[:cls.PREVIEW_LINES])
             # Keep a CRLF pair intact when the character bound falls between it.
             if preview.endswith("\r") and body[len(preview):len(preview) + 1] == "\n":
                 preview = preview[:-1]
@@ -749,7 +755,12 @@ class TranscriptModel(Receipts, QAbstractListModel):
             del self.rows[:count]
             if not self._batch_depth:
                 self._hide_shown(evicted)
-            for row in evicted:
+            for absolute, row in enumerate(evicted, self.omitted):
+                # Multiple messages in one run can share a key. Keep the latest
+                # mapping if it still points into the retained window.
+                key = (str(row["runId"]), str(row["kind"]), str(row["toolId"]))
+                if self._find_index.get(key) == absolute:
+                    del self._find_index[key]
                 self._count_evicted(row)
             self.omitted += count
         position = len(self.rows)

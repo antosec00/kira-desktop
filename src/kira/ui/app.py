@@ -163,7 +163,8 @@ def create_engine(workspace: Workspace) -> QQmlApplicationEngine:
             font = QFont("Noto Sans", 10)
             font.setStyleHint(QFont.StyleHint.SansSerif)
         app.setFont(font)
-        app.setWindowIcon(_app_icon())
+        if app.windowIcon().isNull():
+            app.setWindowIcon(_app_icon())
     directory = Path(__file__).parent / "qml"
     assets = Path(__file__).parent / "assets"
     with qml_disk_cache(directory, "Kira Desktop"):

@@ -35,11 +35,11 @@ KiraPanel {
     }
     function editField(name, value) { if (!synchronizing) projectResearch.setField(name, value) }
     function showSource(ref, back) { sourceReturn = back; projectResearch.readSource(ref); page = "source" }
-    onOpened: { pendingAction = ""; syncEditor(); projectResearch.open() }
+    onOpened: { pendingAction = ""; searchInput.text = projectResearch.report.query; syncEditor(); projectResearch.open() }
     onClosed: { pendingAction = ""; projectResearch.hide() }
     Connections {
         target: projectResearch
-        function onDismissed() { dialog.page = "list"; dialog.advanced = false; dialog.close() }
+        function onDismissed() { searchInput.text = projectResearch.report.query; dialog.page = "list"; dialog.advanced = false; dialog.close() }
         function onEditorChanged() { dialog.syncEditor() }
     }
     footer: RowLayout {
@@ -85,7 +85,7 @@ KiraPanel {
         RowLayout {
             visible: projectResearch.report.pending_count > 0
             ReadText { text: qsTr("Richieste da verificare: %1").arg(projectResearch.report.pending_count); Layout.fillWidth: true; color: appearance.colors.warning }
-            KButton { text: qsTr("Verifica ricevuta"); enabled: projectResearch.canEdit; onClicked: projectResearch.retryPending() }
+            KButton { objectName: "researchRetry"; text: projectResearch.retryLabel; enabled: projectResearch.canEdit; onClicked: projectResearch.retryPending() }
         }
         ScrollView {
             id: scroll; objectName: "researchScroll"
@@ -119,12 +119,33 @@ KiraPanel {
                     GridLayout {
                         Layout.fillWidth: true
                         columns: dialog.compactPanel ? 2 : 3
-                        TextField { id: searchInput; objectName: "researchSearch"; Layout.fillWidth: true; placeholderText: qsTr("Cerca nel registro"); font: appearance.uiFont; onAccepted: projectResearch.search(text) }
+                        TextField { id: searchInput; objectName: "researchSearch"; Layout.fillWidth: true; placeholderText: qsTr("Cerca nel registro"); enabled: !projectResearch.busy; font: appearance.uiFont; onAccepted: projectResearch.search(text) }
                         KButton { text: qsTr("Cerca"); enabled: !projectResearch.busy; onClicked: projectResearch.search(searchInput.text) }
                         KButton { objectName: "researchNew"; text: qsTr("Nuova scheda di ricerca"); primary: true; Layout.columnSpan: dialog.compactPanel ? 2 : 1; enabled: projectResearch.canEdit; onClicked: { projectResearch.newRecord(); dialog.page = "editor"; dialog.syncEditor() } }
                     }
-                    KButton { text: qsTr("Riprendi la bozza"); visible: projectResearch.editor.title.length > 0; enabled: !projectResearch.busy; onClicked: { dialog.page = "editor"; dialog.syncEditor() } }
-                    ReadText { objectName: "researchEmpty"; visible: projectResearch.report.records.length === 0; text: qsTr("Nessuna scheda in questa vista. Inizia da un obiettivo o da una domanda, poi collega le prove disponibili."); color: appearance.colors.muted; Layout.fillWidth: true }
+                    Repeater {
+                        model: dialog.page === "list" ? projectResearch.drafts : []
+                        delegate: RowLayout {
+                            required property var modelData
+                            required property int index
+                            Layout.fillWidth: true
+                            Text {
+                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                text: modelData.title; textFormat: Text.PlainText
+                                elide: Text.ElideRight; color: appearance.colors.text; font: appearance.uiFont
+                            }
+                            KButton {
+                                objectName: "researchResumeDraft_" + index
+                                text: qsTr("Riprendi la bozza"); enabled: !projectResearch.busy
+                                Accessible.name: text + " · " + modelData.title
+                                onClicked: {
+                                    projectResearch.resumeDraft(modelData.key)
+                                    dialog.page = "editor"
+                                }
+                            }
+                        }
+                    }
+                    ReadText { objectName: "researchEmpty"; visible: projectResearch.report.records.length === 0; text: projectResearch.report.query ? qsTr("Nessuna scheda corrisponde alla ricerca in questa vista.") : qsTr("Nessuna scheda in questa vista. Inizia da un obiettivo o da una domanda, poi collega le prove disponibili."); color: appearance.colors.muted; Layout.fillWidth: true }
                     Repeater {
                         model: projectResearch.report.records
                         delegate: Rectangle {

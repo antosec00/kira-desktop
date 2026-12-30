@@ -623,7 +623,7 @@ ApplicationWindow {
             { id: "menuHelpUsage", label: qsTr("Uso e risorse misurati"), shortcut: "", icon: "usage", enabled: true, action: function() { metricsDialog.open() } },
             { id: "menuHelpDiagnostics", label: qsTr("Diagnostica di sistema"), shortcut: "", icon: "details", enabled: true, action: function() { diagnosticsDialog.open() } },
             { id: "menuHelpFeedback", label: qsTr("Invia feedback…"), shortcut: "", icon: "feedback", enabled: true, action: function() { feedbackDialog.open() } },
-            { id: "menuHelpUpdates", label: qsTr("Controlla aggiornamenti"), shortcut: "", icon: "update", enabled: true, action: function() { updateDialog.open() } }
+            { id: "menuHelpUpdates", label: qsTr("Controlla aggiornamenti"), shortcut: "", icon: "update", enabled: true, action: function() { updates.check(); updateDialog.open() } }
         ]
     }
 
@@ -3736,15 +3736,23 @@ ApplicationWindow {
         }
     }
 
-    ImageEditor {
-        id: imageEditorPage
+    Loader {
+        // Keep the editor alive once opened so returning from another page
+        // preserves selection, focus and unsent edits.
+        objectName: "imageEditorPage"
+        active: false
+        sourceComponent: ImageEditor {}
+        Component.onCompleted: if (visible) active = true
         x: mainRow.x + workspaceColumn.x
         y: mainRow.y + workspaceColumn.y
         width: workspaceColumn.width
         height: workspaceColumn.height
         visible: window.imageEditorShown
         focus: visible
-        onVisibleChanged: if (!visible && window.page === 0) prompt.forceActiveFocus()
+        onVisibleChanged: {
+            if (visible) active = true
+            else if (window.page === 0) prompt.forceActiveFocus()
+        }
     }
 
     Popup {
@@ -4352,6 +4360,15 @@ ApplicationWindow {
         id: memoryDialog; objectName: "projectPermissionDialog"; title: qsTr("Memoria e istruzioni del progetto"); modal: true
         anchors.centerIn: parent; width: Math.min(780, window.width - 60); height: Math.min(720, window.height - 70)
         background: Rectangle { color: appearance.colors.surfaceAlt; radius: 12; border.color: appearance.colors.border }
+        property string editingProject: ""
+        readonly property bool sameProject: editingProject !== "" && editingProject === workspace.project.id
+        onAboutToShow: editingProject = workspace.project.id || ""
+        Connections {
+            target: workspace
+            function onChanged() {
+                if (memoryDialog.visible && !memoryDialog.sameProject) memoryDialog.close()
+            }
+        }
         onOpened: { memoryInput.text = workspace.memoryText; editInstructions.text = workspace.project.instructions || ""; editPermission.currentIndex = ["read_only", "project_write", "trusted_host", "full_access"].indexOf(workspace.project.permission) }
         ColumnLayout {
             anchors.fill: parent; spacing: 12
@@ -4376,7 +4393,7 @@ ApplicationWindow {
                 }
                 Item { Layout.fillWidth: true }
                 KButton { text: qsTr("Chiudi"); subtle: true; onClicked: memoryDialog.close() }
-                KButton { objectName: "projectPermissionSave"; text: qsTr("Salva"); primary: true; enabled: workspace.connected; onClicked: workspace.updateProject(editInstructions.text, ["read_only", "project_write", "trusted_host", "full_access"][editPermission.currentIndex], memoryInput.text) }
+                KButton { objectName: "projectPermissionSave"; text: qsTr("Salva"); primary: true; enabled: workspace.connected && memoryDialog.sameProject && !workspace.memorySaving; onClicked: workspace.updateProject(editInstructions.text, ["read_only", "project_write", "trusted_host", "full_access"][editPermission.currentIndex], memoryInput.text) }
             }
         }
     }
@@ -5004,14 +5021,14 @@ ApplicationWindow {
         contentItem: ColumnLayout {
             spacing: 12
             Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; font.pixelSize: appearance.uiFont.pixelSize; text: qsTr("Le chat hanno cronologie separate. Kira condivide le note di questo progetto e brevi estratti recenti delle sue altre chat."); textFormat: Text.PlainText; wrapMode: Text.Wrap; color: appearance.colors.text; Layout.fillWidth: true }
-            Switch { HoverHandler { cursorShape: appearance.pointerCursors && parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }  font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; font.pixelSize: appearance.uiFont.pixelSize; objectName: "shareChatsSwitch"; id: shareChatControl; Layout.fillWidth: true; text: qsTr("Usa estratti delle altre chat di questo progetto"); contentItem: Text { text: shareChatControl.text; font: appearance.uiFont; color: appearance.colors.text; textFormat: Text.PlainText; wrapMode: Text.Wrap; leftPadding: shareChatControl.indicator.width + 10; verticalAlignment: Text.AlignVCenter } checked: workspace.sharedSessionMemoryEnabled; onToggled: workspace.setSharedSessionMemory(checked) }
+            Switch { HoverHandler { cursorShape: appearance.pointerCursors && parent.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }  font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; font.pixelSize: appearance.uiFont.pixelSize; objectName: "shareChatsSwitch"; id: shareChatControl; enabled: workspace.connected && !workspace.memorySaving; Layout.fillWidth: true; text: qsTr("Usa estratti delle altre chat di questo progetto"); contentItem: Text { text: shareChatControl.text; font: appearance.uiFont; color: appearance.colors.text; textFormat: Text.PlainText; wrapMode: Text.Wrap; leftPadding: shareChatControl.indicator.width + 10; verticalAlignment: Text.AlignVCenter } checked: workspace.sharedSessionMemoryEnabled; onToggled: workspace.setSharedSessionMemory(checked) }
             Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; text: qsTr("Massimo 5 chat e 6.000 caratteri di estratti. Le risposte precedenti non sono fatti verificati. Disattivare la condivisione evita nuovi invii, ma non rimuove ciò che il provider ha già ricevuto."); textFormat: Text.PlainText; wrapMode: Text.Wrap; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); Layout.fillWidth: true }
             ScrollView {
                 Layout.fillWidth: true; Layout.fillHeight: true; clip: true
                 ReadText { objectName: "sharedMemoryText"; width: parent.width; text: workspace.sharedContextLoading ? qsTr("Caricamento…") : workspace.sharedContextText; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1) }
             }
             RowLayout {
-                KButton { text: qsTr("Modifica note del progetto"); onClicked: { sharedMemoryDialog.close(); memoryDialog.open() } }
+                KButton { text: qsTr("Modifica note del progetto"); enabled: !workspace.memorySaving; onClicked: { sharedMemoryDialog.close(); memoryDialog.open() } }
                 Item { Layout.fillWidth: true }
                 KButton { text: qsTr("Chiudi"); onClicked: sharedMemoryDialog.close() }
             }

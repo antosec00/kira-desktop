@@ -377,8 +377,19 @@ class ProviderChoice(QObject):
     def setupTarget(self) -> str:
         """After «Inizia»: the first provider turned on that still asks for access, a key or a server."""
         enabled = self.workspace.enabledBackends
-        order = [row["id"] for row in self.recommended] + [row["id"] for row in self.others]
-        return next((name for name in order if name in enabled and name in NEEDS_SETUP), "")
+        # Reading the hardware recommendations must not change the destination of Start.
+        for name in dict.fromkeys((*CARD_ORDER, *PROVIDERS)):
+            if name not in enabled or name not in NEEDS_SETUP:
+                continue
+            if name == "kira_cloud":
+                if self.workspace.kiraCloudAccount.connected:
+                    continue
+            else:
+                catalog = self.workspace.provider_catalog(name) or {}
+                if catalog.get("available") and catalog.get("models"):
+                    continue
+            return name
+        return ""
 
     @Slot()
     def downloadOllama(self) -> None:

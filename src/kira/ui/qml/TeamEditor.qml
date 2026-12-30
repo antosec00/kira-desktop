@@ -106,40 +106,35 @@ Dialog {
                 KComboBox {
                     id: teamBackendBox
                     objectName: "teamBackendInput"
-                    readonly property var allTeamBackends: ["codex", "ollama", "openai_chatgpt", "deepseek_account", "google_cloud", "openrouter"]
-                    readonly property var availableTeamBackends: {
-                        workspace.disabledBackends
-                        const enabled = workspace.enabledBackends || []
-                        // Only providers that are on: one that is off is never offered or shown as chosen.
-                        return allTeamBackends.filter(function(b) { return enabled.indexOf(b) >= 0 })
-                    }
-                    function labelFor(backend) {
-                        if (backend === "codex") return "Codex"
-                        if (backend === "ollama") return "Ollama"
-                        if (backend === "openai_chatgpt") return qsTr("OpenAI diretto · ChatGPT")
-                        if (backend === "deepseek_account") return qsTr("DeepSeek Account")
-                        if (backend === "google_cloud") return qsTr("Google Cloud · Vertex AI")
-                        if (backend === "openrouter") return qsTr("OpenRouter")
-                        return backend
-                    }
+                    readonly property bool matchesDraft: currentIndex >= 0 && currentValue === teams.draft.backend
                     Layout.fillWidth: true
-                    model: availableTeamBackends.map(function(b) { return teamBackendBox.labelFor(b) })
-                    currentIndex: availableTeamBackends.indexOf(teams.draft.backend)
-                    displayText: currentIndex < 0 ? (availableTeamBackends.length > 0 ? qsTr("Scegli un provider…") : qsTr("Nessun provider acceso")) : currentText
-                    onActivated: teams.setBackend(availableTeamBackends[currentIndex])
-                    enabled: !workspace.busy && !teams.busy && availableTeamBackends.length > 0
+                    model: teams.providerChoices
+                    textRole: "name"
+                    valueRole: "id"
+                    // ComboBox resets the index to zero when its model is replaced.
+                    function syncSelection() { currentIndex = indexOfValue(teams.draft.backend) }
+                    Component.onCompleted: syncSelection()
+                    onModelChanged: syncSelection()
+                    Connections {
+                        target: teams
+                        function onDraftChanged() { teamBackendBox.syncSelection() }
+                    }
+                    displayText: matchesDraft ? currentText : (count > 0 ? qsTr("Scegli un provider…") : qsTr("Nessun provider acceso"))
+                    onActivated: function(index) { teams.setBackend(valueAt(index)) }
+                    enabled: !workspace.busy && !teams.busy && count > 0
                     Accessible.name: qsTr("Provider condiviso dal team")
                 }
                 Text {
                     objectName: "teamNoProviderHint"
-                    visible: teamBackendBox.availableTeamBackends.length === 0
-                    text: qsTr("Nessun provider adatto ai team è acceso. Accendine uno in Modelli (Codex, Ollama, OpenAI · ChatGPT, DeepSeek API, Google Cloud o OpenRouter).")
+                    visible: teamBackendBox.count === 0
+                    text: qsTr("Nessun provider adatto ai team è acceso. Accendine uno in Modelli.")
                     textFormat: Text.PlainText; wrapMode: Text.Wrap; Layout.fillWidth: true
                     color: appearance.colors.warning; font: appearance.uiFont
                 }
                 KComboBox {
                     palette.dark: appearance.colors.muted
                     id: model; objectName: "teamModelInput"
+                    enabled: teamBackendBox.matchesDraft
                     Layout.fillWidth: true; model: teams.models; textRole: "name"; valueRole: "id"; editable: true
                     currentIndex: indexOfValue(teams.draft.model)
                     displayText: currentIndex < 0 ? (teams.draft.model || qsTr("Scegli un modello…")) : currentText
@@ -151,6 +146,7 @@ Dialog {
                     Connections { target: model.contentItem; function onTextEdited() { teams.setDraftText("model", model.contentItem.text) } }
                 }
                 RowLayout {
+                    visible: teamBackendBox.matchesDraft
                     Layout.fillWidth: true
                     KComboBox {
                         palette.dark: appearance.colors.muted
@@ -170,14 +166,15 @@ Dialog {
                     }
                 }
                 RowLayout {
+                    visible: teamBackendBox.matchesDraft
                     KButton { text: qsTr("Aggiorna catalogo"); subtle: true; onClicked: workspace.discoverForTeam(teams.draft.backend) }
                     KButton { text: qsTr("Accedi con Codex"); visible: teams.draft.backend === "codex"; subtle: true; onClicked: workspace.login() }
                 }
-                DirectAccountPane { objectPrefix: "teamChatGPT"; visible: teams.draft.backend === "openai_chatgpt" }
-                DeepSeekAccountPane { visible: teams.draft.backend === "deepseek_account" }
-                GoogleCloudPane { visible: teams.draft.backend === "google_cloud" }
-                OpenRouterPane { visible: teams.draft.backend === "openrouter" }
-                Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; text: teams.providerText; textFormat: Text.PlainText; color: muted; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2) }
+                DirectAccountPane { objectPrefix: "teamChatGPT"; visible: teamBackendBox.matchesDraft && teams.draft.backend === "openai_chatgpt" }
+                DeepSeekAccountPane { visible: teamBackendBox.matchesDraft && teams.draft.backend === "deepseek_account" }
+                GoogleCloudPane { visible: teamBackendBox.matchesDraft && teams.draft.backend === "google_cloud" }
+                OpenRouterPane { visible: teamBackendBox.matchesDraft && teams.draft.backend === "openrouter" }
+                Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; visible: teamBackendBox.matchesDraft; text: teams.providerText; textFormat: Text.PlainText; color: muted; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2) }
                 GridLayout {
                     Layout.fillWidth: true; columns: form.availableWidth < 540 ? 1 : 2
                     columnSpacing: 15; rowSpacing: 9
@@ -192,7 +189,14 @@ Dialog {
         RowLayout {
             Item { Layout.fillWidth: true }
             KButton { text: qsTr("Chiudi"); subtle: true; onClicked: dialog.close() }
-            KButton { objectName: "startTeamButton"; text: teams.busy ? qsTr("Team in corso") : qsTr("Avvia team"); primary: true; enabled: workspace.connected && teams.hasProject && !teams.busy && !workspace.busy; onClicked: teams.startTeam() }
+            KButton {
+                objectName: "startTeamButton"
+                text: teams.busy ? qsTr("Team in corso") : qsTr("Avvia team")
+                primary: true
+                enabled: workspace.connected && teams.hasProject && !teams.busy && !workspace.busy
+                         && teamBackendBox.matchesDraft && teams.draft.model.trim().length > 0
+                onClicked: teams.startTeam()
+            }
         }
     }
 }

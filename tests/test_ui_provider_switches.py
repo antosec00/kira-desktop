@@ -348,3 +348,17 @@ def test_the_account_panel_says_that_signing_in_turns_kira_cloud_on(window, qtbo
     qtbot.waitUntil(lambda: hint.property("visible") is False, timeout=3000)
     messages = [record.message for record in qtlog.records]
     assert not [m for m in messages if "KiraCloudPane" in m or "TypeError" in m], messages
+
+
+def test_start_ignores_hardware_order_and_already_connected_cloud(workspace):
+    instance, requests = workspace
+    instance._settings.update({**ALL_OFF, "kira_cloud_enabled": True, "claude_api_enabled": True})
+    choice = instance.providerChoice
+    assert choice.setupTarget() == "kira_cloud"
+    choice._machine = Machine(ram=32 * 1024**3, ollama_installed=False)
+    assert choice.setupTarget() == "kira_cloud"
+    instance.kiraCloudAccount._status = {"connected": True}
+    assert choice.setupTarget() == "claude_api"
+    instance._catalogs["claude_api"] = {"available": True, "models": [{"id": "test"}]}
+    assert choice.setupTarget() == ""
+    assert not requests

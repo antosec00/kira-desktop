@@ -649,9 +649,20 @@ stop_installed() {
   if [ -z "$INSTALLED" ]; then return 0; fi
   check_closed "$( [ -n "$REPLACING" ] && echo switch || echo update)"
   if [ "$INSTALLED" = desktop ]; then
-    command=$(command -v kira-desktop) || return 0
+    launcher=kira-desktop
   else
-    command=$(command -v kira) || return 0
+    launcher=kira
+  fi
+  command=$(command -v "$launcher") || command=''
+  if [ -z "$command" ]; then
+    # A missing launcher must not let apt replace an active service. An
+    # idle, damaged installation can still be repaired by reinstalling it.
+    for process in /proc/[0-9]*; do
+      if [ "$(process_kind "$process" "/opt/kira-$INSTALLED")" = service ]; then
+        fail "$(m not_stopped)"
+      fi
+    done
+    return 0
   fi
   update_flag=''
   if [ "$INSTALLED" = desktop ] && [ "$(version_compare "$INSTALLED_VERSION" "$KIRA_STOP_FOR_UPDATE")" != -1 ]; then

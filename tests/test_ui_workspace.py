@@ -506,16 +506,23 @@ for tab in tabs:
     assert foreground.name() == appearance.colors["text"]
     assert background.name() in {appearance.colors["background"], appearance.colors["sidebar"]}
     assert contrast(foreground, background) >= 4.5
-combos = [item for item in window.findChildren(QQuickItem)
-          if item.property("indicator") is not None
-          and isinstance(item.property("currentIndex"), int)]
-# 46 before 0.34.0, plus the four lists of the «Voce» bar (voice filter, voice, second voice, language),
-# less the four Ollama lists of the details panel and drawer: the work panel that replaces them
-# is built only while shown (its lists are checked in test_ui_work_panel.py); plus the model list of
-# the picture editor and the density selector in Appearance.
-assert len(combos) == 48, len(combos)
-assert {combo.objectName() for combo in combos} >= {"soulPicker", "soulMode", "reasoningSummaryHistory",
-                                                    "imageEditorModel", "appearanceDensityChoice"}
+# The image editor now loads on first use. Check both the initial window
+# (including the goal limit) and the additional model selector after loading.
+editor = window.findChild(QQuickItem, "imageEditorPage")
+assert editor is not None and not editor.property("active")
+def selectors():
+    return [item for item in window.findChildren(QQuickItem)
+            if item.property("indicator") is not None
+            and isinstance(item.property("currentIndex"), int)]
+initial = selectors()
+assert len(initial) == 48, len(initial)
+assert {item.objectName() for item in initial} >= {
+    "soulPicker", "soulMode", "reasoningSummaryHistory", "goalCycleLimit", "appearanceDensityChoice"}
+assert editor.setProperty("active", True)
+QTest.qWait(100)
+combos = selectors()
+assert len(combos) == 49, len(combos)
+assert "imageEditorModel" in {item.objectName() for item in combos}
 for combo in combos:
     foreground = combo.property("indicator").property("color")
     background = combo.property("background").property("color")

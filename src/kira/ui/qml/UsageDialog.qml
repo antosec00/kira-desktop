@@ -13,8 +13,9 @@ KiraPanel {
     signal contextRequested()
     onOpened: { accountUsage.open(); if (typeof chatContext !== "undefined" && chatContext.available) chatContext.refresh() }
     onClosed: accountUsage.hide()
-    readonly property var summary: { localization.revision; return metricsPresenter.present(workspace.usageData, workspace.resourcesData, typeof chatContext !== "undefined" ? chatContext.metricsContext : {}) }
+    readonly property var summary: { if (!visible) return { cards: [], note: "" }; localization.revision; return metricsPresenter.present(workspace.usageData, workspace.resourcesData, typeof chatContext !== "undefined" ? chatContext.metricsContext : {}) }
     readonly property var telemetry: {
+        if (!visible) return {}
         localization.revision
         return metricsPresenter.presentTelemetry(
             workspace.usageData,
@@ -26,7 +27,7 @@ KiraPanel {
             typeof teams !== "undefined" ? teams.rawTelemetry : {}
         )
     }
-    readonly property string originalText: qsTr("UTILIZZO DELL’ACCOUNT") + "\n" + accountUsage.rawText + "\n\n" + qsTr("USO DEL PROVIDER") + "\n" + workspace.usageText + "\n\n" + qsTr("RISORSE OSSERVATE") + "\n" + workspace.resourcesText
+    readonly property string originalText: !visible || !rawVisible ? "" : qsTr("UTILIZZO DELL’ACCOUNT") + "\n" + accountUsage.rawText + "\n\n" + qsTr("USO DEL PROVIDER") + "\n" + workspace.usageText + "\n\n" + qsTr("RISORSE OSSERVATE") + "\n" + workspace.resourcesText
     footer: RowLayout {
         spacing: 8
         Item { Layout.fillWidth: true }

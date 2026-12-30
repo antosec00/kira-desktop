@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
+from kira.domain.providers import TEAM_BACKENDS
 from kira.domain.teams import (
     DEFAULT_CONCURRENCY,
     DEFAULT_MAX_AGENTS,
@@ -88,6 +89,7 @@ class TeamController(QObject):
     changed = Signal()
     draftChanged = Signal()
     catalogChanged = Signal()
+    providerChoicesChanged = Signal()
     messagesChanged = Signal()
     teamStarted = Signal()
     messageAccepted = Signal()
@@ -134,7 +136,8 @@ class TeamController(QObject):
         self._continuations: dict[str, str] = {}
         self._continuation_limits: dict[tuple[str, str], int] = {}
         self._pending: dict[str, Json] = {}
-        self._inflight: set[str] = set()
+        self._inflight: dict[str, object] = {}
+        self._list_attempt = 0
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(100)
@@ -144,6 +147,7 @@ class TeamController(QObject):
         self._list_timer.setInterval(150)
         self._list_timer.timeout.connect(self.refreshTeams)
         workspace.changed.connect(self._workspace_changed)
+        workspace.providersChanged.connect(self.providerChoicesChanged)
         self.client.teamEvent.connect(self._event)
         self.client.ready.connect(self._ready)
         self.client.disconnected.connect(self._disconnected)
@@ -161,11 +165,12 @@ class TeamController(QObject):
             *[{"id": row["id"], "label": row["name"]} for row in self.members]])
         self.changed.emit()
         self.catalogChanged.emit()
+        self.providerChoicesChanged.emit()
         self.messagesChanged.emit()
         self.evidenceChanged.emit()
 
     def _new_draft(self) -> Json:
-        supported = self.workspace.backend in {"codex", "openai_chatgpt", "ollama", "deepseek_account", "google_cloud", "openrouter", "kira_cloud"}
+        supported = self.workspace.backend in TEAM_BACKENDS
         return {"mode": "automatic", "goal": "", "max_agents": DEFAULT_MAX_AGENTS,
                 "backend": self.workspace.backend if supported else "codex",
                 "concurrency": DEFAULT_CONCURRENCY, "round_limit": DEFAULT_ROUND_LIMIT,
@@ -362,7 +367,7 @@ class TeamController(QObject):
         ]
         return {
             "available": bool(self._team.get("id")),
-            "note": tr("Calcolo basato sui listini ufficiali per 1M token (ingresso, cache e uscita)."),
+            "note": tr("Importi comunicati dal provider, con stime da listino quando mancano."),
             "summary_rows": summary_rows,
             "wall_duration_label": duration_ms_text(raw.get("wall_duration_ms", 0)),
             "cumulative_duration_label": duration_ms_text(raw.get("cumulative_duration_ms", 0)),
@@ -384,6 +389,14 @@ class TeamController(QObject):
             "members": members_out,
             "spans": spans_out,
         }
+
+    @qt_property("QVariantList", notify=providerChoicesChanged)
+    def providerChoices(self) -> list[Json]:
+        return [{"id": backend, "name": self.workspace._backend_label_for(backend)}
+                for backend in self.workspace.enabledBackends if backend in TEAM_BACKENDS]
+
+    def _provider_enabled(self, backend: str) -> bool:
+        return backend in TEAM_BACKENDS and self.workspace.isProviderEnabled(backend)
 
     @qt_property("QVariantList", notify=catalogChanged)
     def models(self) -> list[Json]:
@@ -418,6 +431,11 @@ class TeamController(QObject):
                 return str(refresh_ui((catalog or {}).get("error",
                                        tr("Configura Google Cloud dal pannello Modelli per caricare il catalogo."))))
             return tr("Scegli un modello Google Cloud · Vertex AI dal catalogo per il team.")
+        if backend == "kira_cloud":
+            if catalog is None or not catalog.get("available"):
+                return str(refresh_ui((catalog or {}).get("error") or
+                                       tr("Aggiorna il catalogo Kira Cloud o verifica l’accesso in Modelli.")))
+            return tr("Scegli un modello dal catalogo o mantieni la tua scelta salvata.")
         if backend == "openrouter":
             if catalog is None or not catalog.get("available"):
                 return str(refresh_ui((catalog or {}).get("error",
@@ -655,7 +673,7 @@ class TeamController(QObject):
     @Slot()
     def prepareDraft(self) -> None:
         """Inherit the current conversation choice until the user edits that team field."""
-        if self.workspace.backend not in {"codex", "openai_chatgpt", "ollama", "deepseek_account", "google_cloud", "openrouter", "kira_cloud"}:
+        if self.workspace.backend not in TEAM_BACKENDS:
             return
         defaults = self._new_draft()
         edited = self._config_edits.get(self._project_id, set())
@@ -674,7 +692,7 @@ class TeamController(QObject):
 
     @Slot(str)
     def setBackend(self, backend: str) -> None:
-        if backend not in {"codex", "openai_chatgpt", "ollama", "deepseek_account", "google_cloud", "openrouter", "kira_cloud"} or self.busy or self.workspace.busy:
+        if not self._provider_enabled(backend) or self.busy or self.workspace.busy:
             return
         self._config_edits.setdefault(self._project_id, set()).add("backend")
         if self._draft["backend"] == backend:
@@ -773,16 +791,26 @@ class TeamController(QObject):
         if not self._project_id or not self.workspace.connected:
             return
         generation, project_id = self._generation, self._project_id
+        self._list_attempt += 1
+        attempt = self._list_attempt
         def done(result: Json) -> None:
-            if generation != self._generation or project_id != self._project_id:
+            if generation != self._generation or attempt != self._list_attempt:
                 return
-            self._teams = result.get("teams", [])
+            # A newer snapshot can arrive while the history list is in flight.
+            known = {row["id"]: row for row in self._teams}
+            rows = []
+            for row in result.get("teams", []):
+                if row.get("project_id") != project_id:
+                    continue
+                prior = known.get(row["id"])
+                rows.append(prior if prior and prior.get("last_seq", 0) > row.get("last_seq", 0) else row)
+            self._teams = rows
             self.teamListModel.sync(self.teams)
             if not self._selected_id and self._teams:
                 self.selectTeam(str(self._teams[0]["id"]))
             self.changed.emit()
         def failed(error: Json) -> None:
-            if generation == self._generation:
+            if generation == self._generation and attempt == self._list_attempt:
                 self._problem(str(error.get("message", tr("Team non disponibili."))))
         self.client.request("team.list", {"project_id": project_id}, done, failed)
 
@@ -793,6 +821,7 @@ class TeamController(QObject):
         self._generation += 1
         self._clear_selection()
         self._selected_id = team_id
+        self._error = ""
         self._cursors[team_id] = 0
         self.changed.emit()
         self.draftChanged.emit()
@@ -941,23 +970,44 @@ class TeamController(QObject):
         if key in self._inflight or not self.workspace.connected:
             return
         command = self._pending[key]
-        self._inflight.add(key)
+        # A reconnected client can retry the same durable command. Only the
+        # active attempt owns its receipt, even if a later command reuses key.
+        attempt = object()
+        self._inflight[key] = attempt
         self.changed.emit()
         def done(result: Json) -> None:
+            if self._inflight.get(key) is not attempt:
+                return
             if result.get("ok") is False:
                 error = result.get("error")
                 failed(error if isinstance(error, dict) else {
                     "code": "COMMAND_FAILED", "message": str(error or tr("Richiesta team non riuscita."))})
                 return
-            self._inflight.discard(key)
+            if command["method"] in {"team.start", "team.resume"}:
+                snapshot = result.get("team") or {}
+                if (not snapshot.get("id") or snapshot.get("project_id") != command["project_id"]
+                        or (command["method"] == "team.resume"
+                            and snapshot.get("parent_team_id") != command["params"]["team_id"])):
+                    failed({"code": "DELIVERY_UNKNOWN", "message": tr("Richiesta team non riuscita.")})
+                    return
+            del self._inflight[key]
             self._pending.pop(key, None)
             if command["method"] == "team.resume":
                 self._continuation_limits.pop((command["project_id"], command["params"]["team_id"]), None)
+            if command["method"] == "team.send_message":
+                team_id = command["params"]["team_id"]
+                if (self._message_drafts.get(team_id) == command["params"]["content"]
+                        and self._recipients.get(team_id, "all") == command["params"]["recipient_id"]):
+                    self._message_drafts[team_id] = ""
+                    if team_id == self._selected_id and command["project_id"] == self._project_id:
+                        self.draftChanged.emit()
+                        self.messageAccepted.emit()
             if command["project_id"] != self._project_id:
                 return
+            if command["selection"] == self._selected_id:
+                self._error = ""
             if command["method"] in {"team.start", "team.resume"}:
-                snapshot = result.get("team", {})
-                if snapshot.get("id") and self._selected_id in {command["selection"], snapshot["id"]}:
+                if self._selected_id in {command["selection"], snapshot["id"]}:
                     if self._selected_id != snapshot["id"]:
                         self._generation += 1
                         self._clear_selection()
@@ -968,25 +1018,22 @@ class TeamController(QObject):
                     self.teamStarted.emit()
                     self.draftChanged.emit()
                 self.refreshTeams()
-            elif command["method"] == "team.send_message":
-                team_id = command["params"]["team_id"]
-                if self._message_drafts.get(team_id) == command["params"]["content"]:
-                    self._message_drafts[team_id] = ""
-                    if team_id == self._selected_id:
-                        self.draftChanged.emit()
-                        self.messageAccepted.emit()
-                self.refresh()
-            else:
+            elif command["selection"] == self._selected_id:
                 self.refresh()
             self.changed.emit()
         def failed(error: Json) -> None:
-            self._inflight.discard(key)
+            if self._inflight.get(key) is not attempt:
+                return
+            del self._inflight[key]
             uncertain = {"DISCONNECTED", "INTERRUPTED", "DELIVERY_UNKNOWN"} \
                 if command["method"] == "team.resume" else {"DISCONNECTED"}
             if error.get("code") not in uncertain:
                 self._pending.pop(key, None)
             if command["project_id"] == self._project_id:
-                self._problem(service_error_text(error, tr("Richiesta team non riuscita.")))
+                if command["selection"] == self._selected_id or command["method"] == "team.start":
+                    self._problem(service_error_text(error, tr("Richiesta team non riuscita.")))
+                else:
+                    self.changed.emit()
         self.client.request(command["method"], command["params"], done, failed)
 
     @Slot()
@@ -995,6 +1042,9 @@ class TeamController(QObject):
             self._problem(tr("Scegli un progetto connesso e attendi la fine del lavoro attivo."))
             return
         config = copy.deepcopy(self._draft)
+        if not self._provider_enabled(config["backend"]):
+            self._problem(tr("Scegli un provider attivo compatibile con i team."))
+            return
         if not config["goal"].strip() or not config["model"].strip():
             self._problem(tr("Scrivi l'obiettivo e scegli esplicitamente un modello."))
             return
@@ -1032,7 +1082,9 @@ class TeamController(QObject):
     @Slot(str)
     def sendMessage(self, recipient_id: str) -> None:
         content = self.messageDraft
-        if not self._selected_id or not self.workspace.connected or not content.strip():
+        if (not self._selected_id or not self.workspace.connected or not content.strip()
+                or self._team.get("id") != self._selected_id or recipient_id != self.recipientDraft
+                or (recipient_id != "all" and not any(member["id"] == recipient_id for member in self.members))):
             return
         if len(content.encode()) > MAX_TEAM_MESSAGE_BYTES:
             self._problem(tr("Il messaggio supera il limite di 8.000 byte."))

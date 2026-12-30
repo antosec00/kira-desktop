@@ -45,7 +45,7 @@ from kira.domain import provider_choice
 from kira.domain import service_stop
 from kira.domain import updating
 from kira.domain.provider_choice import SETUP_KEY
-from kira.domain.providers import IN_PROCESS_BACKENDS, LOCAL_MODEL_BACKENDS, PROVIDER_SWITCHES
+from kira.domain.providers import IN_PROCESS_BACKENDS, LOCAL_MODEL_BACKENDS, MANAGED_TOOL_BACKENDS, PROVIDER_SWITCHES
 from kira.service.provider_switches import (LOCAL_WHILE_OFF, OFF_MESSAGE as PROVIDER_OFF_MESSAGE,
                                              ProviderSwitches)
 from kira.backends.local_progress import (MAX_MAX_OUTPUT_TOKENS, MAX_SILENCE_MINUTES, MIN_MAX_OUTPUT_TOKENS,
@@ -59,7 +59,7 @@ from kira.service.account_usage import AccountUsage
 from kira.service.direct_context_service import DirectContexts, METHODS as CONTEXT_METHODS
 from kira.service.research import METHODS as RESEARCH_METHODS, Research
 from kira.service.provider_routing import (
-    CHAT_SETTINGS, PROVIDER_SETTINGS, ProviderRouting, METHODS as PROVIDER_METHODS,
+    BUDGET_SETTINGS, CHAT_SETTINGS, PROVIDER_SETTINGS, ProviderRouting, METHODS as PROVIDER_METHODS,
 )
 from kira.service.image_attachments import MAX_IMAGE_BYTES, MIN_IMAGE_BYTES, ImageAttachments
 from kira.service.attachment_inputs import AttachmentInputs
@@ -1061,13 +1061,22 @@ class Service:
                                           (identifier, project["id"], soul_id, now()))
             return {"session": ProjectChats(self.store).enrich(self.store.one("sessions", identifier))}
         if method == "session.configure":
-            fields(params, {"project_id", "session_id", "model", "reasoning_effort", "num_ctx", "think", "voice"})
+            fields(params, {"project_id", "session_id", "model", "reasoning_effort", "num_ctx", "think", "voice"}
+                   | set(BUDGET_SETTINGS))
             project_id = string(params, "project_id", maximum=128)
             configured_session_id = string(params, "session_id", maximum=128)
             chats = ProjectChats(self.store)
             session = chats.owned_session(project_id, configured_session_id)
             if chats.enrich(session)["archived"]:
                 raise KiraError("ARCHIVED", "Restore this chat before changing its model")
+            if BUDGET_SETTINGS.intersection(params):
+                # An independent patch never replaces the model or the other threshold.
+                fields(params, {"project_id", "session_id"} | set(BUDGET_SETTINGS))
+                limits = {key: params[key] for key in BUDGET_SETTINGS if key in params}
+                self._validate_session_settings(limits)
+                self.store.db.execute("UPDATE sessions SET settings=? WHERE id=? AND project_id=?",
+                                      (encode({**session["settings"], **limits}), configured_session_id, project_id))
+                return {"session": chats.enrich(self.store.one("sessions", configured_session_id))}
             if "voice" in params:
                 # A voice model's choices (voice, speed, style) change only what the next
                 # message sounds like: no provider state, no queue or browser to settle.
@@ -2531,8 +2540,7 @@ class Service:
     async def _run(self, run_id: str, project: Json, session: Json, cancel: asyncio.Event, *,
                    context_options: Json | None = None, additional_context: str = "",
                    cloud_detail: Json | None = None) -> None:
-        if session["backend"] in {"deepseek_account", "deepseek_web", GOOGLE_CLOUD_BACKEND, OPENROUTER_BACKEND, KIRA_CLOUD_BACKEND,
-                                  CLAUDE_API_BACKEND}:
+        if session["backend"] in MANAGED_TOOL_BACKENDS:
             session = {**session, "settings": {**session["settings"], "tools": True}}
         backend: Backend | None = None
         selected_mode = self._mode(run_id)

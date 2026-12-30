@@ -190,6 +190,7 @@ def test_every_provider_appears_once_in_the_window(qtbot):
     class Workspace(QObject):
         providersChanged = Signal()
         enabledBackends = ["kira_cloud"]
+        kiraCloudAccount = type("Account", (), {"connected": False})()
 
         def _backend_label_for(self, name):
             return name

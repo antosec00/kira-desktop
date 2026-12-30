@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 from contextlib import suppress
 from datetime import UTC, datetime
+from functools import partial
 import json
 from pathlib import Path
 import time
 from typing import TYPE_CHECKING, Any
 
 from kira.domain.contracts import Json, KiraError
-from kira.domain.pricing import calculate_cost_telemetry, evaluate_budget
+from kira.domain.pricing import evaluate_budget, usage_amounts
 from kira.domain.triggers import (
     TRIGGER_KINDS,
     cron_matches,
@@ -73,7 +74,6 @@ class TriggerService:
         self._closing = False
         self._file_baselines: dict[str, dict[str, int]] = {}
         self._git_baselines: dict[str, str] = {}
-        self._cron_last_minute: dict[str, str] = {}
         self._pending_events: dict[str, dict[str, Any]] = {}
         self._project_cooldown_until: dict[str, float] = {}
         self._ensure_schema()
@@ -184,7 +184,7 @@ class TriggerService:
                 self._prime_baseline(trig, root)
                 self._pending_events.pop(trig["id"], None)
 
-    def _session_budget_status(self, session: Json) -> Json:
+    def session_budget_status(self, session: Json) -> Json:
         raw_settings = session.get("settings")
         settings: Json = raw_settings if isinstance(raw_settings, dict) else {}
         raw_nested = settings.get("budget")
@@ -193,39 +193,21 @@ class TriggerService:
         cost_budget_usd = float(settings.get("cost_budget_usd") or nested_budget.get("max_cost_usd") or 0.0)
         if token_budget <= 0 and cost_budget_usd <= 0.0:
             return {"active": False, "exceeded": False}
-        # Sum usage events in this session
         rows = self.store.db.execute(
             "SELECT e.payload FROM events e JOIN runs r ON r.id=e.run_id "
             "WHERE r.session_id=? AND e.type='usage'",
             (session["id"],),
-        ).fetchall()
-        tot_in = 0
-        tot_cache = 0
-        tot_out = 0
-        tot_all = 0
-        for r in rows:
-            with suppress(ValueError, TypeError):
-                p = json.loads(r["payload"])
-                u = p.get("usage") if isinstance(p.get("usage"), dict) else p
-                in_tok = int(u.get("input_tokens") or 0)
-                out_tok = int(u.get("output_tokens") or 0)
-                tot_in += in_tok
-                tot_cache += int(u.get("cached_input_tokens") or 0)
-                tot_out += out_tok
-                tot_all += int(u.get("total_tokens") or (in_tok + out_tok))
-        cost = calculate_cost_telemetry(
-            {
-                "input_tokens": tot_in,
-                "cached_input_tokens": tot_cache,
-                "output_tokens": tot_out,
-                "total_tokens": tot_all,
-            },
-            backend=str(session.get("backend") or "codex"),
-            model=str(session.get("model") or ""),
         )
+        tokens, cost = 0, 0.0
+        for row in rows:
+            with suppress(ValueError, TypeError):
+                event = json.loads(row["payload"])
+                if isinstance(event, dict):
+                    count, usd = usage_amounts(event, session["backend"], session["model"])
+                    tokens += count
+                    cost += usd
         return evaluate_budget(
-            tot_all,
-            cost["total_cost_usd"],
+            tokens, round(cost, 6),
             token_budget=token_budget,
             cost_budget_usd=cost_budget_usd,
         )
@@ -335,7 +317,6 @@ class TriggerService:
             self.store.db.execute("DELETE FROM automation_triggers WHERE id=?", (tid,))
             self._file_baselines.pop(tid, None)
             self._git_baselines.pop(tid, None)
-            self._cron_last_minute.pop(tid, None)
             self._pending_events.pop(tid, None)
             return {"deleted": tid, "triggers": self.list_for_project(trig["project_id"], trig["session_id"])}
 
@@ -405,6 +386,34 @@ class TriggerService:
             with suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), 1.5)
 
+    def _cron_recorded(self, trigger: Json, slot: str, due: datetime) -> bool:
+        # runs.request_id is unique and persists across service restarts.
+        if self.store.db.execute("SELECT 1 FROM runs WHERE request_id=?", (slot,)).fetchone():
+            return True
+        # A service upgraded within the firing minute may have recorded the
+        # previous count-based request ID. Never rewrite historical receipts.
+        if str(trigger["last_fired_at"]).startswith(due.strftime("%Y-%m-%dT%H:%M")):
+            row = self.store.db.execute(
+                "SELECT request_id FROM runs WHERE id=?", (trigger["last_run_id"],)
+            ).fetchone()
+            return row is not None and str(row[0]).startswith(
+                f"trigger:{trigger['id']}:{trigger['fire_count']}:"
+            )
+        return False
+
+    def _record_fire(self, trigger: Json, summary: str, run_id: str) -> None:
+        """Commit trigger bookkeeping in the same transaction as the queued run."""
+        count = int(trigger["fire_count"]) + 1
+        limit = int(trigger["max_fires"])
+        completed = 0 < limit <= count
+        stamp = now()
+        self.store.db.execute(
+            "UPDATE automation_triggers SET fire_count=?, enabled=?, status=?, "
+            "last_fired_at=?, last_run_id=?, last_event_summary=?, updated_at=? WHERE id=?",
+            (count, int(not completed), "completed" if completed else "armed",
+             stamp, run_id, summary, stamp, trigger["id"]),
+        )
+
     async def evaluate_tick(
         self,
         *,
@@ -413,6 +422,8 @@ class TriggerService:
     ) -> list[str]:
         """Evaluate all enabled triggers once and return list of launched run_ids."""
         cur_dt = now_dt or datetime.now(UTC)
+        if cur_dt.tzinfo is not None:
+            cur_dt = cur_dt.astimezone(UTC)
         cur_mono = now_mono if now_mono is not None else time.monotonic()
         launched: list[str] = []
 
@@ -444,17 +455,18 @@ class TriggerService:
             # 2. Detect new events from Cron, File Watcher, or Git Commit Watcher
             kind = trig["kind"]
             if kind == "cron":
-                minute_key = cur_dt.strftime("%Y-%m-%dT%H:%M")
-                if self._cron_last_minute.get(tid) != minute_key:
+                # Preserve the scheduled minute if admission is delayed by BUSY.
+                slot = f"trigger:{tid}:cron:{cur_dt:%Y%m%dT%H%M}"
+                if not self._pending_events.get(tid, {}).get("cron_slot"):
                     with suppress(ValueError):
-                        if cron_matches(trig["schedule"], cur_dt):
-                            self._cron_last_minute[tid] = minute_key
+                        if cron_matches(trig["schedule"], cur_dt) and not self._cron_recorded(trig, slot, cur_dt):
                             self.queue_event(
                                 tid,
                                 f"Pianificazione Cron ({trig['schedule']}) alle {cur_dt.strftime('%H:%M UTC')}",
                                 immediate=True,
                                 now_mono=cur_mono,
                             )
+                            self._pending_events[tid]["cron_slot"] = slot
             elif kind == "file_watch":
                 if not in_cooldown:
                     current_mtimes = scan_workspace_mtimes(root, trig["schedule"])
@@ -499,7 +511,7 @@ class TriggerService:
                 continue
 
             # 4. Check Token & Cost Budget before launching background execution
-            budget = self._session_budget_status(session)
+            budget = self.session_budget_status(session)
             if budget.get("exceeded"):
                 self._pending_events.pop(tid, None)
                 reason = "Pausa automatica: budget di token/costi della sessione raggiunto"
@@ -522,9 +534,8 @@ class TriggerService:
 
             # 5. Launch the triggered run!
             event_summary = str(pending["summary"])
-            self._pending_events.pop(tid, None)
             fire_num = int(trig["fire_count"]) + 1
-            request_id = f"trigger:{tid}:{fire_num}:{int(time.time() * 1000)}"
+            request_id = pending.get("cron_slot") or f"trigger:{tid}:{fire_num}:{int(time.time() * 1000)}"
             prompt_text = (
                 f"[Trigger automatico '{trig['name']}' ({event_summary})]\n"
                 f"{trig['prompt']}"
@@ -535,24 +546,15 @@ class TriggerService:
                     request_id,
                     prompt_text,
                     reserve=True,
+                    on_create=partial(self._record_fire, trig, event_summary),
                 )
             except KiraError as exc:
                 if exc.code == "BUSY":
-                    # Re-queue coalesced event for next idle tick
-                    self.queue_event(tid, event_summary, immediate=False)
+                    # Retain this batch and retry on the next idle tick.
                     continue
                 raise
 
-            max_fires = int(trig.get("max_fires") or 0)
-            reached_max = max_fires > 0 and fire_num >= max_fires
-            new_status = "completed" if reached_max else "armed"
-            new_enabled = 0 if reached_max else 1
-            stamp = now()
-            self.store.db.execute(
-                "UPDATE automation_triggers SET fire_count=?, enabled=?, status=?, "
-                "last_fired_at=?, last_run_id=?, last_event_summary=?, updated_at=? WHERE id=?",
-                (fire_num, new_enabled, new_status, stamp, run["id"], event_summary, stamp, tid),
-            )
+            self._pending_events.pop(tid, None)
             for event in initial:
                 self.service._publish(run["id"], event)
             cancel = asyncio.Event()

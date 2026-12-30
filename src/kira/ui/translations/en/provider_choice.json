@@ -36,7 +36,6 @@
   "Modelli gratuiti sul tuo PC. Ollama non è installato: scaricalo dal sito ufficiale, poi accendilo qui.": "Free models on your PC. Ollama is not installed: download it from the official site, then turn it on here.",
   "Modelli pronti e creazione di immagini, senza chiavi da gestire. Serve l’accesso a Kira con il piano Kira.": "Ready-to-use models and image creation, with no keys to manage. Needs a Kira sign-in with the Kira plan.",
   "Nessun provider acceso": "No provider on",
-  "Nessun provider adatto ai team è acceso. Accendine uno in Modelli (Codex, Ollama, OpenAI · ChatGPT, DeepSeek API, Google Cloud o OpenRouter).": "No provider that can run teams is on. Turn one on in Models (Codex, Ollama, OpenAI · ChatGPT, DeepSeek API, Google Cloud or OpenRouter).",
   "Nessun provider è acceso: Kira non può ancora rispondere. Scegli da dove far lavorare i modelli.": "No provider is on: Kira cannot answer yet. Choose where the models should work.",
   "Non rilevata": "Not detected",
   "Non trovato": "Not found",

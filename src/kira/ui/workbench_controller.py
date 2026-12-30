@@ -11,6 +11,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QTimer, QUrl, Signal, Slot
 
+from kira.domain.providers import GOAL_BACKENDS
 from kira.domain.mentions import parse_inline_slash_command
 from kira.ui.presentation import refresh_ui, tr
 from kira.ui.actions import quick_actions
@@ -1567,10 +1568,36 @@ class WorkbenchController(QObject):
             values.append(str(tr("Evidenze registrate")) + ":\n" + text)
         return "\n\n".join(values)
 
+    @qt_property(str, notify=changed)
+    def goalUnavailableReason(self) -> str:
+        workspace = self.workspace
+        if not workspace.project:
+            return ""
+        if workspace.providersKnown and not workspace.providerReady:
+            return tr("Attiva il provider della chat in Modelli prima di avviare un obiettivo.")
+        if workspace.backend not in GOAL_BACKENDS:
+            return tr("Questo provider non supporta gli obiettivi autonomi. Puoi salvare un obiettivo manuale.")
+        if not workspace.selectedModel:
+            return tr("Seleziona un modello per avviare un obiettivo autonomo.")
+        if not workspace.toolsEnabled:
+            return tr("Gli obiettivi autonomi richiedono gli strumenti di Kira. Scegli una chat con gli strumenti attivi.")
+        return ""
+
+    @qt_property(bool, notify=goalChanged)
+    def goalLimitReached(self) -> bool:
+        goal = self.autonomousGoal
+        limit = goal.get("max_cycles", 0)
+        return bool(goal.get("status") in {"paused", "blocked", "interrupted"} and limit
+                    and goal.get("cycle_count", 0) >= limit)
+
     @qt_property(str, notify=goalChanged)
     def goalStopReason(self) -> str:
         goal = self.autonomousGoal
         reason = str(goal.get("waiting_reason") or "")
+        if self.goalLimitReached:
+            return tr("Limite di cicli raggiunto. Per proseguire, avvia un nuovo obiettivo.")
+        if reason == "budget_exceeded" or goal.get("pause_reason") == "budget_exceeded":
+            return tr("Soglia della chat raggiunta. Controlla Uso e risorse prima di riprendere.")
         if goal.get("status") == "paused" and (goal.get("run") or {}).get("state") in {
                 "queued", "running", "awaiting_input", "cancelling"}:
             reason = "user_pause"
@@ -1617,16 +1644,20 @@ class WorkbenchController(QObject):
         else:
             self._start_goal(command, prompt)
 
-    def _start_goal(self, objective: str, prompt: str = "") -> None:
-        if not self.workspace.sessionId:
-            self._create_queued_chat(prompt, "execute", lambda: self._start_goal(objective, prompt))
+    def _start_goal(self, objective: str, prompt: str = "", max_cycles: int = 0) -> None:
+        if not self.workspace.sessionId and self.goalUnavailableReason:
+            self._fail({"message": self.goalUnavailableReason})
             return
-        self._goal_operation("goal.start", objective=objective, prompt=prompt)
+        if not self.workspace.sessionId:
+            self._create_queued_chat(prompt, "execute", lambda: self._start_goal(objective, prompt, max_cycles))
+            return
+        self._goal_operation("goal.start", objective=objective, prompt=prompt, max_cycles=max_cycles)
 
     @Slot(str)
-    def startAutonomousGoal(self, objective: str) -> None:
-        if objective.strip():
-            self._start_goal(objective.strip())
+    @Slot(str, int)
+    def startAutonomousGoal(self, objective: str, max_cycles: int = 0) -> None:
+        if objective.strip() and 0 <= max_cycles <= 1_000_000:
+            self._start_goal(objective.strip(), max_cycles=max_cycles)
 
     @Slot()
     def pauseGoal(self) -> None:
@@ -1636,16 +1667,20 @@ class WorkbenchController(QObject):
     def resumeGoal(self) -> None:
         self._goal_operation("goal.resume")
 
-    def _goal_operation(self, method: str, *, objective: str = "", prompt: str = "") -> None:
+    def _goal_operation(self, method: str, *, objective: str = "", prompt: str = "",
+                        max_cycles: int = 0) -> None:
         if not self.workspace.connected or not self.workspace.sessionId or self.sessionArchived:
             return
         if any(key.startswith("goal.") for key in self._loading):
+            return
+        if method in {"goal.start", "goal.resume"} and self.goalUnavailableReason:
+            self._fail({"message": self.goalUnavailableReason})
             return
         self._goal_anchor_token = None
         project, session = self._context
         params: Json = {"project_id": project, "session_id": session}
         if method == "goal.start":
-            params.update(objective=objective, max_cycles=0)
+            params.update(objective=objective, max_cycles=max_cycles)
         submitted = self._intent(method, params)
         if submitted is None:
             return

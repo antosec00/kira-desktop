@@ -334,7 +334,7 @@ def flow(qapp, tmp_path, monkeypatch):
     package.write_bytes(b"deb")
     signed_digest = hashlib.sha256(b"deb").hexdigest()
     monkeypatch.setattr(releases_module, "prepare_package",
-                        lambda client, release, version, cache, edition:
+                        lambda client, release, version, cache, edition, **kwargs:
                         (chosen.append(edition), releases_module.Prepared(package, signed_digest))[1])
     launched, exits = [], []
     monkeypatch.setattr(updates_module.QProcess, "startDetached",
@@ -458,11 +458,9 @@ def test_windows_hands_the_update_to_the_installer_and_closes(flow, monkeypatch)
     updates.check()
     updates.install()
     answer(requests, "database.backup", {"path": "/synthetic/backup.sqlite3"})
-    monkeypatch.setattr(sys, "platform", "win32")
-    try:
+    with monkeypatch.context() as platform:
+        platform.setattr(sys, "platform", "win32")
         answer(requests, "service.shutdown", {"stopping": True})
-    finally:
-        monkeypatch.setattr(sys, "platform", "linux")
     # The running Kira holds its files open: the installer replaces them after it closes
     # and starts the new Kira itself.
     assert started == [flow["package"]] and flow["exits"] == [0] and not flow["launched"]

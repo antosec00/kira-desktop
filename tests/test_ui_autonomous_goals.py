@@ -146,12 +146,13 @@ def test_goal_state_remains_visible_after_cycle_completed(view):
 
 def test_goal_command_creates_new_chat_with_configured_model(view):
     workspace, calls = view
-    workspace._session = {}
-    workspace.changed.emit()
+    workspace._adopt_session(workspace._session)
+    workspace.newChat()
     workspace.setDraftText("/obiettivo New goal")
     workspace.workbench.submit(workspace.draftText)
     create = request(calls, "session.create")
     assert create[1]["model"] == "explicit-model"
+    assert create[1]["settings"]["tools"]
     assert create[1]["settings"]["reasoning_effort"] == "ultra"
     create[2]({"session": {"id": "new", "project_id": "project", "backend": "codex",
                            "model": "explicit-model", "settings": {"reasoning_effort": "ultra"}}})

@@ -135,6 +135,12 @@ provider con thread persistente ha già ricevuto nelle conversazioni esistenti.
 Le risposte precedenti sono contesto, non fatti verificati: il blocco le
 etichetta come richieste registrate e affermazioni dell'assistente.
 
+Quando cambi la condivisione, attendi la conferma prima di modificare di nuovo
+l’interruttore. Se il servizio rifiuta la modifica, torna il valore confermato.
+Se il caricamento fallisce, Kira nasconde l’estratto precedente. Salva le modifiche
+a memoria, istruzioni e permessi prima di cambiare progetto. Il modulo si chiude
+quando selezioni un altro progetto.
+
 ## 4. Note importanti della chat
 
 In **Contesto e memoria** (pulsante **Contesto** sotto la chat, o **Gestisci

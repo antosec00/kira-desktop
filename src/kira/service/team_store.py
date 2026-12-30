@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 from kira.domain.contracts import Json, KiraError
-from kira.domain.pricing import calculate_cost_telemetry, evaluate_budget
+from kira.domain.pricing import calculate_cost_telemetry, evaluate_budget, usage_amounts
 from kira.service.storage import Store, encode, new_id, now
 
 
@@ -111,6 +111,9 @@ class TeamStore:
         self.db.execute("BEGIN IMMEDIATE")
         try:
             self.store.reserve(project, "team", identifier)
+            # If automatic planning failed before the first valid plan, the sole
+            # coordinator is a placeholder, not a confirmed one-person roster.
+            frozen = self.one(parent)["roster_frozen"] if parent else config["mode"] == "manual"
             self.db.execute("INSERT INTO team_runs "
                 "(id,project_id,request_id,fingerprint,goal,mode,backend,model,settings,permission,"
                 "root,state,phase,round_limit,concurrency,max_agents,parent_team_id,roster_frozen,"
@@ -119,7 +122,7 @@ class TeamStore:
                  config["mode"], config["backend"], config["model"], encode(config["settings"]),
                  project["permission"], project["root"], "planning", "planning", config["round_limit"],
                  config["concurrency"], config["max_agents"], parent,
-                 int(config["mode"] == "manual" or parent is not None), timestamp, timestamp))
+                 int(frozen), timestamp, timestamp))
             for member in members:
                 self.add_member(team, member)
             events = [self.event_in_transaction(identifier, "team.state", {
@@ -231,6 +234,7 @@ class TeamStore:
             out_tok = 0
             tot_tok = 0
             has_usage = False
+            run_cost = 0.0
 
             for ev in self.db.execute(
                 "SELECT type, timestamp, payload FROM events WHERE run_id=? "
@@ -277,12 +281,16 @@ class TeamStore:
                     if payload.get("scope") == "context_compaction":
                         continue
                     has_usage = True
+                    count, amount = usage_amounts(payload, backend, model)
+                    tot_tok += count
+                    run_cost += amount
+                    if isinstance(payload.get("usage"), dict):
+                        payload = payload["usage"]
                     for k_name, acc in (
                         ("input_tokens", "in"),
                         ("cached_input_tokens", "cache"),
                         ("cache_creation_input_tokens", "write"),
                         ("output_tokens", "out"),
-                        ("total_tokens", "tot"),
                     ):
                         val = payload.get(k_name)
                         if isinstance(val, int) and not isinstance(val, bool) and val >= 0:
@@ -294,8 +302,6 @@ class TeamStore:
                                 write_tok += val
                             elif acc == "out":
                                 out_tok += val
-                            elif acc == "tot":
-                                tot_tok += val
 
             for tid, (tname, t_start) in open_tools.items():
                 t_dur = max(0, (end_ms - t_start)) if (end_ms is not None and t_start is not None) else 0
@@ -322,6 +328,7 @@ class TeamStore:
                 model=model,
             )
 
+            cost_info["total_cost_usd"] = round(run_cost, 6)
             m_stat = member_stats.setdefault(
                 member_id,
                 {
@@ -422,6 +429,7 @@ class TeamStore:
             backend=backend,
             model=model,
         )
+        overall_cost["total_cost_usd"] = round(sum(m["cost_usd"] for m in member_stats.values()), 6)
         budget = evaluate_budget(
             tot_all,
             overall_cost["total_cost_usd"],
