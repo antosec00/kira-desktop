@@ -1,17 +1,19 @@
-## Novità in Kira Desktop e Terminal 0.52.2
+## Novità in Kira Desktop e Terminal 0.53.0
 
 - **OpenAI API.** Apri **Modelli → OpenAI API** e attiva il provider per usare la chiave del tuo progetto oppure `OPENAI_API_KEY`. Scegli un modello dal catalogo, tra cui GPT-6.3 Astra se disponibile. Le richieste sono fatturate separatamente dal piano ChatGPT e dai crediti Kira Cloud. Le stime dipendono dal modello e possono escludere costi aggiuntivi.
 - **Immagini e voce.** Le richieste ai modelli multimediali OpenAI sono manuali. Disponibilità e funzioni dipendono dal modello. OpenAI ha annunciato il [ritiro degli attuali modelli Speech](https://developers.openai.com/api/docs/guides/text-to-speech) per il 6 gennaio 2027.
+- **Team.** Se la finestra perde il collegamento al servizio, Kira indica l’ultimo stato noto e recupera gli eventi mancanti alla riconnessione. Le schede distinguono incarichi in coda, lavoro in corso e risultati precedenti.
 - **Aggiornamenti Windows.** In **Impostazioni → Dati locali → Aggiornamenti** puoi ridurre il download con i pacchetti differenziali e installare le versioni stabili all’uscita, quando Kira è inattiva. Entrambe le opzioni sono disattivate in partenza. Scarica il normale file `.exe` per installare a mano. I file `.kdelta` sono riservati all’aggiornamento interno.
 - **Verifica dell’avvio.** Durante un aggiornamento Windows Kira prova la nuova versione in un profilo temporaneo. Se la verifica fallisce, l’installer tenta di ripristinare le cartelle precedenti prima di usare i dati dell’utente.
 - **Cronologia e canali.** Puoi conservare la cronologia locale e includere versioni beta. Il canale stabile resta predefinito. Ogni beta richiede conferma.
 
 ---
 
-## What's new in Kira Desktop and Terminal 0.52.2
+## What's new in Kira Desktop and Terminal 0.53.0
 
 - **OpenAI API.** Enable **Models → OpenAI API** and use your project key or `OPENAI_API_KEY`. Choose a model from the catalog, including GPT-6.3 Astra when available. API requests are billed separately from ChatGPT and Kira Cloud. Estimates depend on the model and may exclude extra fees.
 - **Images and speech.** OpenAI media requests are manual. Availability and features vary by model. OpenAI has announced [retirement of the current Speech models](https://developers.openai.com/api/docs/guides/text-to-speech) on January 6, 2027.
+- **Teams.** If the window loses its connection to the service, Kira shows the last known status and catches up on missed events after reconnecting. Agent cards distinguish queued tasks, current work and previous results.
 - **Windows updates.** Under **Settings → Local data → Updates**, opt into smaller differential downloads and install stable releases on exit when Kira is idle. Both options are off by default. Download the regular `.exe` for manual installations. Kira uses `.kdelta` files internally.
 - **Startup check.** During a Windows upgrade, Kira tests the new version in a temporary profile. If the check fails, the installer attempts to restore the previous folders before opening user data.
 - **History and channels.** You can keep local update history and include beta releases. Stable remains the default. Each beta requires confirmation.
