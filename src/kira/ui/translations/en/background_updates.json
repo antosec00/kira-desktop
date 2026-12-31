@@ -1,8 +1,15 @@
 {
+  "Aggiornamento all’uscita riuscito. Versione {version} in uso.": "Update on exit succeeded. Running version {version}.",
+  "Aggiornamento rimandato.": "Update deferred.",
   "Controllo non riuscito. Mostro l’ultima versione rilevata.": "Check failed. Showing the last known release.",
   "Download automatico degli aggiornamenti": "Download updates automatically",
   "Download in background non riuscito. Riprova con Aggiorna ora.": "Background download failed. Try again with Update now.",
+  "Download verificato. Kira installerà all’uscita. «Più tardi» rimanda al prossimo avvio.": "Download verified. Kira will install on exit. Choose Later to defer until next launch.",
   "Download verificato. Scegli quando installare.": "Download verified. Choose when to install.",
-  "Scarica gli aggiornamenti in background e chiedi prima di installare": "Download updates in the background and ask before installing",
+  "Il pacchetto verificato non è più disponibile.": "The verified package is no longer available.",
+  "Installa all’uscita": "Install on exit",
+  "Installa all’uscita se Kira non sta lavorando, senza riaprirla": "Install on exit when Kira is idle, without reopening it",
+  "La versione {version} non è stata installata all’uscita. Riprova con Aggiorna ora.": "Version {version} was not installed on exit. Try Update now.",
+  "Scarica gli aggiornamenti in background": "Download updates in the background",
   "Scarico e verifico l’aggiornamento. Puoi continuare a lavorare.": "Downloading and verifying the update. You can keep working."
 }

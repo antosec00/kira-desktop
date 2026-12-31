@@ -669,7 +669,7 @@ class Prepared(NamedTuple):
 
 
 def prepare_package(client: httpx.Client, release: Json, version_id: str, cache: Path,
-                    edition: str = DESKTOP, *, background: bool = False) -> Prepared:
+                    edition: str = DESKTOP, *, background: bool = False, cached_only: bool = False) -> Prepared:
     """Download this system's file of ``edition``; accept it only with a valid signature and checksum.
 
     The signed checksum comes back with the file: :func:`still_verified` compares the file
@@ -726,22 +726,24 @@ def prepare_package(client: httpx.Client, release: Json, version_id: str, cache:
             return Prepared(target, expected)
         except (OSError, UpdateError):
             continue  # Replace a damaged copy only after verifying the fresh download.
+    if cached_only:
+        raise UpdateError(tr("Il pacchetto verificato non è più disponibile."))
     if background:
         target = staged
     download(client, assets[name]["url"], MAX_PACKAGE_BYTES, target, verify=verify)
     return Prepared(target, expected)
 
 
-def windows_installer_command(package: Path, pid: int) -> list[str]:
-    """The verified installer in update mode: it waits for this Kira to close, shows its
-    progress, keeps the folder, shortcuts and privacy choice, then starts the new Kira."""
-    return [str(package), "/UPDATE", f"/WAITPID={pid}"]
+def windows_installer_command(package: Path, pid: int, *, on_exit: bool = False) -> list[str]:
+    """Wait for this Kira to close. Manual updates show progress and relaunch the app."""
+    # /S retains existing choices and waits for the PID without relaunching Kira.
+    return [str(package), "/S" if on_exit else "/UPDATE", f"/WAITPID={pid}"]
 
 
-def start_windows_installer(package: Path) -> int:
+def start_windows_installer(package: Path, *, on_exit: bool = False) -> int:
     """Start the verified installer, detached; its process identifier."""
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    process = subprocess.Popen(windows_installer_command(package, os.getpid()), stdin=subprocess.DEVNULL,
+    process = subprocess.Popen(windows_installer_command(package, os.getpid(), on_exit=on_exit), stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
                                creationflags=flags)
     return int(process.pid)

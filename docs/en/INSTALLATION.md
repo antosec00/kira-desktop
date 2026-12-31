@@ -969,7 +969,7 @@ release of the same edition for your system directly. You can skip intermediate
 releases. If the matching package is missing or verification fails, installation
 stops.
 
-**Download updates in the background and ask before installing** is off by
+**Download updates in the background** is off by
 default, including when you upgrade an older installation. Keep automatic checks
 on to use it. When an automatic check finds an update, Kira can download and
 verify it while you work. Turning on this option when an update is already
@@ -977,8 +977,25 @@ available can start the download immediately. Turning it off prevents new
 automatic downloads. A transfer in progress may finish. Preparation leaves the
 service running and creates no backups.
 
+On Windows you can also turn on **Install on exit when Kira is idle, without
+reopening it**. This separate option is off by default. It requires automatic
+checks and background downloads. Turning off either also turns off installation
+on exit.
+
+When you quit Kira Desktop, Kira only considers a package it has already
+downloaded and verified. Hiding the window in the system tray keeps Kira open.
+**Later** defers that version until the next launch. If the service is busy,
+the online check fails, the package changes or the backup fails, Kira defers
+the update. It never downloads another installer on exit. After verification
+and backup, the service must confirm shutdown. The installer waits for Kira
+to close and runs without reopening it.
+
+At the next launch, check **Settings → Local data → Updates** for the result.
+If you are still on the previous version, choose **Update now**. Kira avoids
+further automatic attempts for the same version.
+
 Choose **Update to <version>** in the sidebar to read the release notes.
-Installation starts only when you choose **Update now**. Even with a package ready, Kira
+To install immediately, choose **Update now**. Even with a package ready, Kira
 needs a connection to recheck the checksum file and its signature. Kira reuses
 the local copy if its checksum, version and edition also match. If the check
 for new releases fails, the window may show the last known release with a
@@ -999,7 +1016,7 @@ What is checked and how the update works depends on the installation:
 - **Windows installation** (code in the installation folder, usually
   `%LOCALAPPDATA%\Programs\Kira Desktop`): the same check and the same
   signature and checksum verification. Kira downloads
-  `kira-desktop_windows_amd64_setup.exe` into `updates\`, starts the installer
+  `kira-desktop_windows_amd64_setup.exe` into `updates\`. With **Update now**, Kira starts the installer
   in update mode and closes, because files in use cannot be replaced. The
   installer waits for Kira to close, shows only its progress window, replaces
   program, Python and libraries with those of the new version, keeps folder,
@@ -1051,7 +1068,7 @@ the update.
 **Skip this version** (package only) excludes this release from automatic
 checks and downloads. A manual check still shows it. **Later** closes the panel
 and keeps scheduled checks active if enabled. Before installing, finish your
-work, pause the queue and close the browser. On Windows, wait for the installer
+work, pause the queue and close the browser. On Windows, if you choose **Update now**, wait for the installer
 to replace files and reopen Kira. Even a package already downloaded takes
 time to unpack and install.
 

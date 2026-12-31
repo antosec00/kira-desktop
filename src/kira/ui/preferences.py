@@ -111,6 +111,8 @@ DEFAULTS = {
     "default_permission": "read_only",
     "check_updates": True,
     "prefetch_updates": False,
+    "install_on_exit": False,
+    "last_exit_install": "",
     "anonymous_telemetry": True,
     "skipped_update_version": "",
     # Kira Cloud's quota: the month whose 80% notice was closed (its renewal time), and until
@@ -129,9 +131,9 @@ DEFAULTS = {
 
 def valid_preference(key: str, value: object) -> bool:
     """Accept typed presentation values; bool is never a numeric font size."""
-    if key in {"onboarding_complete", "chatgpt_plan_welcome_seen", "model_controls_visible", "resume_hint_visible", "details_visible", "reduce_motion", "show_reasoning_summaries", "tool_labels", "check_updates", "prefetch_updates", "anonymous_telemetry", "reading_column", "close_question_seen", "tray_notifications"}:
+    if key in {"onboarding_complete", "chatgpt_plan_welcome_seen", "model_controls_visible", "resume_hint_visible", "details_visible", "reduce_motion", "show_reasoning_summaries", "tool_labels", "check_updates", "prefetch_updates", "install_on_exit", "anonymous_telemetry", "reading_column", "close_question_seen", "tray_notifications"}:
         return type(value) is bool
-    if key == "skipped_update_version":
+    if key in {"skipped_update_version", "last_exit_install"}:
         return isinstance(value, str) and (value == "" or re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", value) is not None)
     if key in {"quota_warning_dismissed", "quota_eco_wait"}:
         return isinstance(value, str) and len(value) <= 40

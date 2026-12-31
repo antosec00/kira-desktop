@@ -180,6 +180,7 @@ class DesktopShell(QObject):
         self._quit_lines: list[str] = []
         # Who asked to quit, for the service's log: shortcut, menu, tray, close_button, close_shortcut, installer.
         self._quit_origin = "menu"
+        self.update_before_quit: Callable[[Callable[[], None]], bool] | None = None
         self._close_origin = "close_button"
         self._quit_requested_at = 0.0
         self._service: tuple[int, str] = (0, "")
@@ -428,9 +429,19 @@ class DesktopShell(QObject):
             # No service to stop from here (it is not running, or not reachable).
             self._finish()
             return
+        allow_update = (not self._quit_state and not self.working
+                        and origin in {"menu", "tray", "shortcut", "close_button", "close_shortcut"})
         self._quit_origin = origin
         self._set_quit_state("asking")
-        self._ask_service({})
+        if allow_update and self.update_before_quit and self.update_before_quit(self._continue_quit):
+            return
+        self._continue_quit()
+
+    def _continue_quit(self) -> None:
+        if not self.workspace.connected:
+            self._finish()
+        else:
+            self._ask_service({})
 
     @Slot(str)
     def confirmQuit(self, mode: str) -> None:

@@ -32,7 +32,7 @@ KiraPanel {
             Layout.bottomMargin: 12
             enabled: !dialog.busy
             text: updates.state === "manual" ? qsTr("Annulla") : qsTr("Più tardi")
-            onClicked: dialog.close()
+            onClicked: { updates.defer(); dialog.close() }
         }
         KButton {
             objectName: "updateRestart"
@@ -180,7 +180,9 @@ KiraPanel {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText; wrapMode: Text.Wrap; font: appearance.uiFont
                 color: updates.state === "failed" || updates.state === "error" ? appearance.colors.danger : appearance.colors.textSecondary
-                text: updates.message
+                text: updates.readyOnExit
+                      ? qsTr("Download verificato. Kira installerà all’uscita. «Più tardi» rimanda al prossimo avvio.")
+                      : updates.message
             }
 
             // The command to run when Kira cannot ask for the password itself.

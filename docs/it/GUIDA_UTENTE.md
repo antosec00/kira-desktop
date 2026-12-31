@@ -2089,9 +2089,18 @@ correnti.
 In **Impostazioni → Dati locali → Aggiornamenti** puoi scegliere se controllare
 le novità all'avvio e ogni giorno. I controlli sono attivi in partenza. Con il
 pacchetto Windows o Ubuntu puoi anche attivare **Scarica gli aggiornamenti in
-background e chiedi prima di installare**. Questa seconda opzione è disattivata
+background**. Questa seconda opzione è disattivata
 in partenza e richiede i controlli automatici. Kira prepara direttamente
 l'ultima versione stabile della tua edizione mentre lavori.
+
+Su Windows puoi anche attivare **Installa all’uscita se Kira non sta lavorando,
+senza riaprirla**. È una scelta separata, disattivata in partenza. Richiede
+i controlli automatici e il download in background. Disattivare una delle
+due opzioni disattiva anche l’installazione all’uscita.
+
+Quando esci da Kira Desktop, Kira considera solo un pacchetto già scaricato
+e verificato. Nascondere la finestra accanto all’orologio lascia Kira aperta.
+**Più tardi** rimanda l’installazione di quella versione al prossimo avvio.
 
 **Aggiorna a <versione>** mostra le novità. **Più tardi** rimanda la decisione.
 **Salta questa versione** esclude solo quella versione dai controlli automatici.

@@ -678,7 +678,7 @@ Item {
                         }
                         Label {
                             visible: updates.kind === "package"
-                            text: qsTr("Scarica gli aggiornamenti in background e chiedi prima di installare")
+                            text: qsTr("Scarica gli aggiornamenti in background")
                         }
                         Toggle {
                             objectName: "prefetchUpdatesChoice"
@@ -688,6 +688,18 @@ Item {
                             onToggled: updates.setPrefetchEnabled(checked)
                             Accessible.name: qsTr("Download automatico degli aggiornamenti")
                         }
+                        Label {
+                            visible: updates.supportsExitInstall
+                            text: qsTr("Installa all’uscita se Kira non sta lavorando, senza riaprirla")
+                        }
+                        Toggle {
+                            objectName: "installOnExitChoice"
+                            visible: updates.supportsExitInstall
+                            enabled: updates.prefetchEnabled && updates.state !== "updating"
+                            checked: updates.installOnExit
+                            onToggled: updates.setInstallOnExit(checked)
+                            Accessible.name: qsTr("Installa all’uscita")
+                        }
                         Label { text: qsTr("Statistiche anonime di versione (ID casuale, versione e sistema operativo)") }
                         Toggle {
                             objectName: "anonymousTelemetryChoice"
@@ -695,6 +707,10 @@ Item {
                             onToggled: updates.setTelemetryEnabled(checked)
                             Accessible.name: qsTr("Statistiche anonime di versione")
                         }
+                    }
+                    Note {
+                        visible: updates.lastExitResult.length > 0
+                        text: updates.lastExitResult
                     }
                     Note {
                         text: updates.kind === "source"

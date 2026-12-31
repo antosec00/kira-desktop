@@ -8,9 +8,11 @@ service answers are synthetic.
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -158,7 +160,7 @@ def test_drafts_and_missing_releases_are_not_offered():
             latest_release(client)
 
 
-def test_installation_kind_and_ubuntu_version(tmp_path):
+def test_installation_kind_and_ubuntu_version(tmp_path, monkeypatch):
     # An installation is wherever its launcher is: Linux (launcher.py, lib/) and Windows
     # (launch_kira.pyw, app/src/), in any folder.
     linux = tmp_path / "anywhere" / "kira-terminal"
@@ -178,6 +180,7 @@ def test_installation_kind_and_ubuntu_version(tmp_path):
     assert install_kind(checkout / "src/kira/__init__.py") == ("source", checkout)
     (checkout / "pyproject.toml").write_text('[project]\nname = "other"\n')
     assert install_kind(checkout / "src/kira/__init__.py") == ("other", None)
+    monkeypatch.setattr(releases_module, "sys", SimpleNamespace(platform="linux"))
     release = tmp_path / "os-release"
     release.write_text('NAME="Ubuntu"\nID=ubuntu\nVERSION_ID="24.04"\n')
     assert ubuntu_version(release, python=(3, 14)) == "24.04"
@@ -217,13 +220,22 @@ def checkout(tmp_path, monkeypatch):
     (upstream / "src/kira/__init__.py").write_text('__version__ = "0.2.0"\n')
     git("commit", "-am", "Synthetic improvement", cwd=upstream)
     git("push", "origin", "main", cwd=upstream)
-    tools = tmp_path / "bin"
-    tools.mkdir()
-    uv = tools / "uv"
-    uv.write_text('#!/bin/sh\necho "$@" >> "$UV_LOG"\nexit "${UV_EXIT:-0}"\n')
-    uv.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("UV_LOG", str(tmp_path / "uv.log"))
+    # A POSIX shell stub named uv is ignored by Windows. Never invoke the host uv.
+    original = releases_module.run
+    which = releases_module.shutil.which
+    monkeypatch.setattr(releases_module.shutil, "which", lambda name: "uv" if name == "uv" else which(name))
+
+    def fake_sync(command, **kwargs):
+        if command[0] != "uv":
+            return original(command, **kwargs)
+        with (tmp_path / "uv.log").open("a") as log:
+            print(*command[1:], file=log)
+        if os.environ.get("UV_EXIT") == "1":
+            raise UpdateError("synthetic sync failure")
+        return ""
+
+    monkeypatch.delenv("UV_EXIT", raising=False)
+    monkeypatch.setattr(releases_module, "run", fake_sync)
     return local, tmp_path / "uv.log"
 
 
@@ -401,6 +413,7 @@ def test_a_busy_service_stops_the_update_before_anything_changes(flow):
 
 
 def test_the_password_prompt_installs_and_restarts(flow, monkeypatch):
+    monkeypatch.setattr(updates_module, "sys", SimpleNamespace(platform="linux"))
     calls = []
 
     def fake_run(command, **kwargs):
@@ -420,6 +433,7 @@ def test_the_password_prompt_installs_and_restarts(flow, monkeypatch):
 
 
 def test_without_a_password_prompt_kira_shows_the_command(flow, monkeypatch):
+    monkeypatch.setattr(updates_module, "sys", SimpleNamespace(platform="linux"))
     monkeypatch.setattr(updates_module.shutil, "which", lambda name: None if name == "/usr/bin/pkexec" else name)
     updates, requests = flow["updates"], flow["requests"]
     updates.check()
@@ -428,7 +442,7 @@ def test_without_a_password_prompt_kira_shows_the_command(flow, monkeypatch):
     answer(requests, "service.shutdown", {"stopping": True})
     assert updates.state == "manual"
     assert updates.manualCommand == (f"/usr/bin/sudo /usr/libexec/kira/install-deb terminal {flow['package'].name} "
-                                     f"{hashlib.sha256(b'deb').hexdigest()} < {flow['package']}")
+                                     f"{hashlib.sha256(b'deb').hexdigest()} < {shlex.quote(str(flow['package']))}")
     assert not flow["launched"] and updating.active(flow["workspace"].paths)
     updates.resume()
     assert updates.state == "available" and flow["held"][-1] is False and flow["recovered"]
@@ -436,6 +450,7 @@ def test_without_a_password_prompt_kira_shows_the_command(flow, monkeypatch):
 
 
 def test_a_failed_install_brings_the_installed_service_back(flow, monkeypatch):
+    monkeypatch.setattr(updates_module, "sys", SimpleNamespace(platform="linux"))
     monkeypatch.setattr(updates_module.shutil, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(updates_module.subprocess, "run",
                         lambda command, **kwargs: subprocess.CompletedProcess(command, 100, "", "E: broken"))

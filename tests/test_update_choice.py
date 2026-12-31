@@ -1,5 +1,7 @@
 """Initial defaults and manual checks in a real window with a synthetic release feed."""
 
+import sys
+
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt
 from PySide6.QtTest import QTest
 from kira.domain.paths import Paths
@@ -33,7 +35,16 @@ def test_background_download_switch_is_a_separate_persisted_choice(tmp_path, qap
         assert workspace.uiPreferences["prefetch_updates"] is True
         assert toggle.property("checked")
         updates = engine.rootContext().contextProperty("updates")
+        auto = window.findChild(QObject, "installOnExitChoice")
+        assert auto.isVisible() == (sys.platform == "win32")
+        assert not updates.installOnExit
+        if sys.platform == "win32":
+            auto.forceActiveFocus()
+            QTest.keyClick(window, Qt.Key.Key_Space)
+            qtbot.waitUntil(lambda: updates.installOnExit)
+            assert auto.property("checked")
         updates.setEnabled(False)
+        assert not updates.installOnExit
         assert not toggle.isEnabled() and not updates.prefetchEnabled
     finally:
         window.setProperty("closeConfirmed", True)

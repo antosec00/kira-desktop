@@ -66,6 +66,13 @@ class Updates(QObject):
         self._package_digest = ""
         self._generation = 0
         self._downloading = False
+        self._ready_version = ""
+        self._last_exit = str(workspace.uiPreferences.get("last_exit_install", ""))
+        self._deferred = ""
+        self._continue_quit: Callable[[], None] | None = None
+        self._exit_timer = QTimer(self)
+        self._exit_timer.setSingleShot(True)
+        self._exit_timer.timeout.connect(self._exit_timeout)
         self._timer = QTimer(self)
         self._timer.setInterval(CHECK_INTERVAL_MS)
         self._timer.timeout.connect(self._automatic_check)
@@ -108,6 +115,7 @@ class Updates(QObject):
         elif kind == "prefetch":
             self._downloading = False
             if ok:
+                self._ready_version = self.latestVersion
                 self._set(message=tr("Download verificato. Scegli quando installare."))
             else:
                 self._set(message=tr("Download in background non riuscito. Riprova con Aggiorna ora."))
@@ -183,9 +191,68 @@ class Updates(QObject):
     @Slot(bool)
     def setPrefetchEnabled(self, enabled: bool) -> None:
         if self.kind == "package":
+            if not enabled and self.installOnExit:
+                self.setInstallOnExit(False)
             self._workspace.setUiPreference("prefetch_updates", enabled)
             if enabled and self._state == "available":
                 self._prefetch()
+
+    @qt_property(bool, notify=changed)
+    def supportsExitInstall(self) -> bool:
+        return self.kind == "package" and sys.platform == "win32"
+
+    @qt_property(bool, notify=changed)
+    def installOnExit(self) -> bool:
+        return (self.supportsExitInstall and self.prefetchEnabled
+                and self._workspace.uiPreferences.get("install_on_exit") is True)
+
+    @qt_property(str, notify=changed)
+    def lastExitResult(self) -> str:
+        if not self.supportsExitInstall or not self._last_exit:
+            return ""
+        if self._last_exit == __version__:
+            return tr("Aggiornamento all’uscita riuscito. Versione {version} in uso.", version=self._last_exit)
+        target, current = parse_version(self._last_exit), parse_version(__version__)
+        if target and current and target > current:
+            return tr("La versione {version} non è stata installata all’uscita. Riprova con Aggiorna ora.",
+                      version=self._last_exit)
+        return ""
+
+    @qt_property(bool, notify=changed)
+    def readyOnExit(self) -> bool:
+        return (self.installOnExit and self._state == "available" and not self._downloading
+                and bool(self._ready_version) and self._ready_version == self.latestVersion
+                and self.latestVersion not in {self._deferred, self._last_exit} and not self._latest.get("blocked")
+                and self.latestVersion != self._workspace.uiPreferences.get("skipped_update_version"))
+
+    @Slot(bool)
+    def setInstallOnExit(self, enabled: bool) -> None:
+        if self.supportsExitInstall and (not enabled or self.prefetchEnabled):
+            self._workspace.setUiPreference("install_on_exit", enabled)
+            if enabled:
+                self._deferred = ""
+            self.changed.emit()
+
+    @Slot()
+    def defer(self) -> None:
+        if self._state == "available":
+            self._deferred = self.latestVersion
+            self.changed.emit()
+
+    def before_quit(self, resume: Callable[[], None]) -> bool:
+        """Only an already verified download may delay a user-requested exit."""
+        if not self.readyOnExit or updating.active(self._workspace.paths) or not self._workspace.connected:
+            return False
+        self._continue_quit = resume
+        self._exit_timer.start(8000)
+        self.install()
+        return True
+
+    def _exit_timeout(self) -> None:
+        if self._continue_quit is not None:
+            self._generation += 1
+            step = next((name for name, state in self._steps.items() if state == "running"), "prepare")
+            self._fail(step, tr("Aggiornamento rimandato."), resume_service=step == "stop")
 
     def _prefetch(self) -> None:
         if (not self.prefetchEnabled or self._downloading or not self._latest
@@ -263,6 +330,7 @@ class Updates(QObject):
             self._run("auto" if automatic else "check", work)
 
     def _checked(self, ok: bool, value: Any, *, automatic: bool) -> None:
+        self._ready_version = ""
         self._last_checked = time.strftime("%Y-%m-%d %H:%M")
         if not ok:
             if self._latest and self.kind == "package":
@@ -307,6 +375,8 @@ class Updates(QObject):
         if self._manual_only:
             self.changed.emit()
             return
+        if not enabled and self.installOnExit:
+            self.setInstallOnExit(False)
         self._workspace.setUiPreference("check_updates", bool(enabled))
 
     @Slot(bool)
@@ -333,7 +403,7 @@ class Updates(QObject):
             return
         if updating.active(self._workspace.paths):
             # One update at a time: a «kira update» (or another window) is updating Kira now.
-            self._set(state="failed", message=updating.message())
+            self._fail("prepare", updating.message())
             return
         self._generation += 1
         self._steps = {"prepare": "running"}
@@ -343,7 +413,16 @@ class Updates(QObject):
             version_id = releases.ubuntu_version()
             cache = self._workspace.paths.data / "updates"
 
+            on_exit = self._continue_quit is not None
+
             def work() -> tuple[Path, str]:
+                if on_exit:
+                    with releases.http_client(timeout=2.0) as client:
+                        current = releases.latest_release(client)
+                        if current["version"] != release["version"]:
+                            raise UpdateError(tr("Aggiornamento rimandato."))
+                        return releases.prepare_package(client, current, version_id, cache, edition(),
+                                                        background=True, cached_only=True)
                 # The file and its signed checksum: checked again right before it is installed.
                 with releases.http_client() as client:
                     package, digest = releases.prepare_package(client, release, version_id, cache, edition())
@@ -372,15 +451,25 @@ class Updates(QObject):
             # Another update started while this one was being prepared: it goes first.
             self._fail("prepare", updating.message())
             return
+        if self._continue_quit is not None and not self.installOnExit:
+            self._fail("prepare", tr("Aggiornamento rimandato."))
+            return
         self._steps.update(prepare="done", backup="running")
         self.changed.emit()
         self._workspace.flushDrafts()
-        self._workspace.client.request("database.backup", {"kind": "update"}, self._backed_up, self._backup_failed)
+        generation = self._generation
+        self._workspace.client.request(
+            "database.backup", {"kind": "update"},
+            lambda result: self._backed_up(result) if generation == self._generation else None,
+            lambda error: self._backup_failed(error) if generation == self._generation else None)
 
     def _backup_failed(self, error: Json) -> None:
         self._fail("backup", tr("Backup non riuscito: {error}", error=str(error.get("message", ""))))
 
     def _backed_up(self, result: Json) -> None:
+        if self._continue_quit is not None and (not self.installOnExit or self._workspace.desktop.working):
+            self._fail("backup", tr("Aggiornamento rimandato."))
+            return
         if updating.active(self._workspace.paths):
             # Another update started during the backup: it goes first.
             self._fail("backup", updating.message())
@@ -390,17 +479,26 @@ class Updates(QObject):
         # From here the service is meant to stop: it must not be restarted meanwhile, by this
         # window or by any other client of the profile (another window, a «kira»).
         self._workspace.holdService(True)
-        self._mark_updating(True)
-        self._workspace.client.request("service.shutdown", {}, self._stopped, self._stop_refused)
+        marked = self._mark_updating(True)
+        if self._continue_quit is not None and not marked:
+            self._workspace.holdService(False)
+            self._fail("stop", tr("Aggiornamento rimandato."))
+            return
+        generation = self._generation
+        self._workspace.client.request(
+            "service.shutdown", {},
+            lambda result: self._stopped(result) if generation == self._generation else None,
+            lambda error: self._stop_refused(error) if generation == self._generation else None)
 
-    def _mark_updating(self, on: bool, pid: int | None = None) -> None:
+    def _mark_updating(self, on: bool, pid: int | None = None) -> bool:
         try:
             if on:
                 updating.begin(self._workspace.paths, pid)
             else:
                 updating.end(self._workspace.paths)
         except OSError:
-            pass  # the window still holds its own service; another client could restart it
+            return False  # the window holds its own service, but another client could restart it
+        return True
 
     def _stop_refused(self, error: Json) -> None:
         self._mark_updating(False)
@@ -410,9 +508,14 @@ class Updates(QObject):
                               "Riprova quando ha finito. ({reason})", reason=reason))
 
     def _stopped(self, _result: Json) -> None:
+        self._exit_timer.stop()
+        if self._continue_quit is not None and not self.installOnExit:
+            self._fail("stop", tr("Aggiornamento rimandato."), resume_service=True)
+            return
         self._steps.update(stop="done", install="running")
         self.changed.emit()
         if self._kind == "package":
+            on_exit = self._continue_quit is not None
             package, digest = self._package, self._package_digest
             assert package is not None
 
@@ -420,10 +523,12 @@ class Updates(QObject):
                 releases.still_verified(package, digest)
                 if sys.platform == "win32":
                     # The running Kira holds its own files open: the installer replaces them
-                    # after this Kira has closed, and starts the new version itself.
+                    # after this Kira has closed. Only a manual update relaunches it.
                     try:
                         # The installer holds «updating» until it has finished.
-                        self._mark_updating(True, releases.start_windows_installer(package))
+                        pid = (releases.start_windows_installer(package, on_exit=True) if on_exit
+                               else releases.start_windows_installer(package))
+                        self._mark_updating(True, pid)
                     except OSError as error:
                         raise UpdateError(tr("L'installazione non è riuscita: {error}",
                                              error=type(error).__name__)) from error
@@ -459,6 +564,12 @@ class Updates(QObject):
                        resume_service=True)
             return
         if value == "handoff":
+            if self._continue_quit is not None:
+                self._continue_quit = None
+                # The next launch confirms the version. Never loop on a failed silent install.
+                self._workspace.setUiPreference("last_exit_install", self.latestVersion)
+                QCoreApplication.exit(0)
+                return
             self._steps.update(install="done", restart="running")
             self._set(message=tr("Kira si chiude: il programma di installazione aggiorna i file e la riapre."))
             QCoreApplication.exit(0)
@@ -480,7 +591,11 @@ class Updates(QObject):
         if resume_service:
             self._mark_updating(False)
             self._workspace.holdService(False)
+        self._exit_timer.stop()
+        resume, self._continue_quit = self._continue_quit, None
         self._set(state="failed", message=message)
+        if resume is not None:
+            resume()
 
     @Slot()
     def resume(self) -> None:

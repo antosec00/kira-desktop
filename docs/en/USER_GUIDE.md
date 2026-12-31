@@ -2034,10 +2034,18 @@ the WAL. Test the restore on a separate copy before replacing the current data.
 
 In **Settings → Local data → Updates**, choose whether to check for releases at
 launch and every day. Checks are on by default. With a Windows or Ubuntu
-package, you can also turn on **Download updates in the background and ask
-before installing**. This option is off by default and requires automatic
+package, you can also turn on **Download updates in the background**. This option is off by default and requires automatic
 checks. Kira prepares the latest stable version of your edition directly while
 you work.
+
+On Windows you can also turn on **Install on exit when Kira is idle, without
+reopening it**. This separate option is off by default. It requires automatic
+checks and background downloads. Turning off either also turns off installation
+on exit.
+
+When you quit Kira Desktop, Kira only considers a package it has already
+downloaded and verified. Hiding the window in the system tray keeps Kira open.
+**Later** defers that version until the next launch.
 
 **Update to <version>** shows the release notes. **Later** postpones the
 decision. **Skip this version** excludes only that release from automatic

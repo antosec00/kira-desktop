@@ -973,7 +973,7 @@ direttamente l'ultima versione stabile della stessa edizione per il tuo sistema.
 Puoi saltare le versioni intermedie. Se manca il pacchetto adatto o la verifica
 fallisce, l'installazione si ferma.
 
-**Scarica gli aggiornamenti in background e chiedi prima di installare** è
+**Scarica gli aggiornamenti in background** è
 disattivato in partenza, anche quando aggiorni una vecchia installazione. Per
 usarlo lascia attivi i controlli automatici. Quando uno di questi controlli trova
 un aggiornamento, Kira può scaricarlo e verificarlo mentre lavori. Attivare
@@ -982,8 +982,25 @@ Disattivarla evita nuovi download automatici. Un trasferimento in corso può
 terminare. Durante la preparazione Kira lascia attivo il servizio e non crea
 backup.
 
+Su Windows puoi anche attivare **Installa all’uscita se Kira non sta lavorando,
+senza riaprirla**. È una scelta separata, disattivata in partenza. Richiede
+i controlli automatici e il download in background. Disattivare una delle
+due opzioni disattiva anche l’installazione all’uscita.
+
+Quando esci da Kira Desktop, Kira considera solo un pacchetto già scaricato
+e verificato. Nascondere la finestra accanto all’orologio lascia Kira aperta.
+**Più tardi** rimanda l’installazione di quella versione al prossimo avvio.
+Se il servizio è occupato, il controllo online fallisce, il pacchetto cambia
+o il backup non riesce, Kira rimanda l’aggiornamento. All’uscita non scarica
+un altro installer. Dopo la verifica e il backup, il servizio deve confermare
+l’arresto. L’installer aspetta che Kira si chiuda e lavora senza riaprirla.
+
+Al prossimo avvio puoi verificare l’esito in **Impostazioni → Dati locali →
+Aggiornamenti**. Se è rimasta la versione precedente, usa **Aggiorna ora**.
+Kira evita altri tentativi automatici per la stessa versione.
+
 Per leggere le novità premi **Aggiorna a <versione>** nella barra laterale.
-Per avviare l’installazione devi premere **Aggiorna ora**. Anche con il pacchetto già pronto,
+Per installare subito premi **Aggiorna ora**. Anche con il pacchetto già pronto,
 serve la rete per ricontrollare il file delle impronte e la sua firma. Kira
 riusa la copia locale se corrispondono anche impronta, versione ed edizione.
 Se il controllo delle novità non riesce, la finestra può mostrare l'ultima
@@ -1004,7 +1021,7 @@ Che cosa controlla e come aggiorna dipende dall'installazione:
 - **Installazione Windows** (codice nella cartella di installazione, di solito
   `%LOCALAPPDATA%\Programs\Kira Desktop`): stesso controllo e stessa verifica
   della firma e dell'impronta. Kira scarica `kira-desktop_windows_amd64_setup.exe`
-  in `updates\`, avvia il programma di installazione in modalità aggiornamento e
+  in `updates\`. Con **Aggiorna ora** avvia il programma di installazione in modalità aggiornamento e
   si chiude, perché i file in uso non si possono sostituire. Il programma di
   installazione aspetta che Kira sia chiusa, mostra solo la finestra di
   avanzamento, sostituisce programma, Python e librerie con quelli della nuova
@@ -1059,7 +1076,7 @@ riparte e **Riprova** ripete l'aggiornamento.
 controlli e dai download automatici. Un controllo manuale la mostra comunque.
 **Più tardi** chiude il pannello e lascia attivi i controlli programmati se li
 hai abilitati. Prima di installare, termina il lavoro, metti in pausa la coda
-e chiudi il browser. Su Windows attendi che il programma di installazione
+e chiudi il browser. Su Windows, se scegli **Aggiorna ora**, attendi che il programma di installazione
 sostituisca i file e riapra Kira. Anche un pacchetto già scaricato richiede
 tempo per l'estrazione e la sostituzione.
 

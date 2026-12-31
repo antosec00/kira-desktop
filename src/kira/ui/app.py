@@ -189,6 +189,7 @@ def create_engine(workspace: Workspace) -> QQmlApplicationEngine:
         engine.rootContext().setContextProperty("attachmentInputs", attachment_inputs)
         engine.rootContext().setContextProperty("fileBrowser", FileBrowser(workspace, engine))
         updates = Updates(workspace, engine)
+        workspace.desktop.update_before_quit = updates.before_quit
         localization.changed.connect(updates.changed)
         engine.rootContext().setContextProperty("updates", updates)
         feedback = Feedback(workspace, engine)
