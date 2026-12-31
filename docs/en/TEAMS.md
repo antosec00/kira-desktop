@@ -27,6 +27,7 @@ or a sequential task an ordinary chat is simpler and cheaper.
 | --- | --- |
 | **Codex** | Yes |
 | **Direct OpenAI · ChatGPT** | Yes |
+| **OpenAI API** | Yes |
 | **Google Cloud · Vertex AI** | Yes |
 | **Kira Cloud** | Yes (tools depend on the chosen model) |
 | **Ollama** | Yes (tools depend on the chosen model) |
@@ -85,7 +86,7 @@ useful when you want the discipline of task-based planning.
 
 ## Requesting a Team from the chat
 
-With **Codex**, **Direct OpenAI · ChatGPT**, **Google Cloud · Vertex AI**,
+With **Codex**, **Direct OpenAI · ChatGPT**, **OpenAI API**, **Google Cloud · Vertex AI**,
 **Kira Cloud**, **Ollama**, **DeepSeek Account** or **OpenRouter with your own
 key** and tools enabled, you can ask for a Team directly in the conversation; with **Kira
 Cloud**, **Ollama** and **OpenRouter with your own key** the model must support tools. **Claude Code · personal use** and **DeepSeek

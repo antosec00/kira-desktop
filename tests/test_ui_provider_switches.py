@@ -18,7 +18,7 @@ ALL_OFF = {flag: False for flag in PROVIDER_SWITCHES.values()}
 pytestmark = pytest.mark.fresh_profile
 
 UPGRADED = {**ALL_OFF, **{PROVIDER_SWITCHES[name]: True for name in PROVIDERS
-                          if name not in {"openai_compatible", "claude_api", "kira_local"}}}
+                          if name not in {"openai_api", "openai_compatible", "claude_api", "kira_local"}}}
 
 
 @pytest.fixture
@@ -64,10 +64,10 @@ def test_with_everything_off_startup_asks_no_provider(workspace):
     assert provider_requests(requests) == []
     assert [name for name, _, _ in requests].count("project.list") == 1
     assert instance.providersKnown and instance.firstStartPending
-    assert instance.enabledBackends == [] and len(instance.disabledBackends) == 12
+    assert instance.enabledBackends == [] and len(instance.disabledBackends) == len(PROVIDERS)
     assert not instance.providerReady
     # Panels and timers that ask for an account or a catalog are stopped before the service.
-    for account in (instance.kiraCloudAccount, instance.openrouterAccount, instance.directAccount,
+    for account in (instance.openaiApiAccount, instance.kiraCloudAccount, instance.openrouterAccount, instance.directAccount,
                     instance.deepseekAccount, instance.googleAccount):
         account.refresh()
     instance.discover("ollama")
@@ -84,7 +84,7 @@ def test_an_upgrade_asks_at_startup_what_041_asked(workspace):
                      ("backend.discover", "openai_chatgpt"), ("backend.discover", "deepseek_account"),
                      ("backend.account", "kira_cloud"), ("backend.account", "openrouter")):
         assert expected in asked
-    assert not any(backend in {"openai_compatible", "claude_api", "kira_local"} for _, backend in asked)
+    assert not any(backend in {"openai_api", "openai_compatible", "claude_api", "kira_local"} for _, backend in asked)
     assert not instance.firstStartPending and instance.providerReady
 
 
@@ -284,7 +284,7 @@ def test_the_choice_opens_by_itself_only_on_a_new_profile(window, qtbot, qtlog):
     assert find(root, "providerChoiceOthers").property("columns") == 2
     qtbot.waitUntil(lambda: instance.providerChoice.recommended != [], timeout=8000)
     shown = len(instance.providerChoice.recommended) + len(instance.providerChoice.others)
-    assert shown == 12
+    assert shown == len(PROVIDERS)
     # Esc is «Salta per ora»: everything stays off.
     QTest.keyClick(root, Qt.Key.Key_Escape)
     qtbot.waitUntil(lambda: not dialog.property("opened"), timeout=3000)

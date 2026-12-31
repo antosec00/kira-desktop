@@ -8,6 +8,7 @@ import json
 import time
 from typing import TYPE_CHECKING, Any
 
+from kira.service import openai_media
 from kira.domain.context_policy import ContextPolicy
 from kira.domain.contracts import Json, KiraError, RunContext
 from kira.domain.providers import LOCAL_MODEL_BACKENDS
@@ -43,6 +44,9 @@ class DirectContexts:
         self.statuses: dict[str, Json] = {}
 
     def _provider_account_identity(self, session: Json) -> str:
+        if session.get("backend") == "openai_api":
+            auth = self.service.openai_api_accounts.auth
+            return auth.identity() if auth.connected else "openai-api:disconnected"
         if session.get("backend") != "deepseek_account":
             return ""
         account = self.service.deepseek_accounts.auth
@@ -70,7 +74,9 @@ class DirectContexts:
 
     async def catalog(self, session: Json, provider: Any = None) -> Json:
         backend_name = str(session["backend"])
-        if backend_name not in {"openai_chatgpt", "deepseek_account"}:
+        if backend_name == "openai_api" and (openai_media.kind(session) or not self.service.providers.enabled(backend_name)):
+            return {}
+        if backend_name not in {"openai_chatgpt", "openai_api", "deepseek_account"}:
             return {}
         account_id = self.data.identity(session)["account_id"]
         key = (backend_name + ":" + account_id, session["model"])
@@ -79,7 +85,7 @@ class DirectContexts:
             return dict(cached[1])
         temporary = False
         if provider is None:
-            if backend_name == "openai_chatgpt":
+            if backend_name in {"openai_chatgpt", "openai_api"}:
                 provider = self.service._control_backends.get(backend_name)
                 if provider is None:
                     provider = self.service._backend(backend_name)
@@ -221,7 +227,8 @@ class DirectContexts:
                              else "deepseek_account" if session["backend"] == "deepseek_account" else "")
         return {"backend": session["backend"], "model": session["model"], "account_id": public_account_id,
                 "provider_generation": saved["generation"],
-                "mode": "automatic_maximum" if session["backend"] == "openai_chatgpt" else
+                "mode": "standalone_media" if openai_media.kind(session) else
+                        "automatic_maximum" if session["backend"] in {"openai_chatgpt", "openai_api"} else
                         "automatic_kira" if session["backend"] in {"deepseek_account", "claude_api"}
                         or session["backend"] in LOCAL_MODEL_BACKENDS and self.local_compaction() else "provider_managed",
                 "policy": policy,
@@ -237,7 +244,7 @@ class DirectContexts:
         if self.service._closing or self.service.stopping.is_set() or self.service._settings_changing:
             raise KiraError("BUSY", "Service or provider settings are changing")
         session = ProjectChats(self.store).owned_session(project_id, session_id)
-        if require_direct and (session["backend"] not in MANAGED_BACKENDS
+        if require_direct and (openai_media.kind(session) or session["backend"] not in MANAGED_BACKENDS
                                or session["backend"] in LOCAL_MODEL_BACKENDS and not self.local_compaction()):
             raise KiraError("UNSUPPORTED", "Automatic context maintenance is unavailable for this provider")
         if ProjectChats(self.store).enrich(session)["archived"]:
@@ -290,6 +297,8 @@ class DirectContexts:
             self.service.providers.require(session["backend"])
             if session["backend"] == "openai_chatgpt":
                 await self.service.direct_accounts.prepare(session["settings"])
+            elif session["backend"] == "openai_api":
+                await self.service.openai_api_accounts.prepare()
             elif session["backend"] == "deepseek_account":
                 await self.service.deepseek_accounts.prepare()
             previous = self.store.db.execute("SELECT * FROM direct_context_operations WHERE request_id=?", (request_id,)).fetchone()
@@ -390,7 +399,7 @@ class DirectContexts:
             context = RunContext(run_id="context:" + request_id, project={**project, "permission": "read_only"},
                 session={**session, "provider_generation": self.data.identity(session)["generation"],
                          **({"context_account_id": self.data.identity(session)["account_id"]}
-                            if session["backend"] == "deepseek_account" else {})},
+                            if session["backend"] in {"deepseek_account", "openai_api"} else {})},
                 prompt="", supplied_context="Project instructions:\n" + project["instructions"] +
                     "\nUser project memory:\n" + encode(project["memory"]) + self.notes(session) +
                     ("\n" + soul_context if soul_context else ""),

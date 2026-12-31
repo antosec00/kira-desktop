@@ -115,6 +115,7 @@ DEFAULTS = {
     "delta_updates": False,
     "last_exit_install": "",
     "anonymous_telemetry": True,
+    "openai_api_eur_per_usd": 0.0,
     "skipped_update_version": "",
     # Kira Cloud's quota: the month whose 80% notice was closed (its renewal time), and until
     # when the user chose to wait for Kira Eco to start again.
@@ -138,6 +139,8 @@ def valid_preference(key: str, value: object) -> bool:
         return isinstance(value, str) and (value == "" or re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", value) is not None)
     if key in {"quota_warning_dismissed", "quota_eco_wait"}:
         return isinstance(value, str) and len(value) <= 40
+    if key == "openai_api_eur_per_usd":
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < 100
     if key == "language":
         return supported_language(value)
     if key == "appearance":

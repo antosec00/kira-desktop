@@ -51,7 +51,7 @@ from kira.terminal.connection import error_text
 from kira.terminal.settings import ALERT_SECONDS, TerminalSettings
 from kira.terminal.signals import BUSY, DONE, WAITING, TabSignals
 from kira.terminal.texts import permission_label
-from kira.terminal.workspace import Workspace
+from kira.terminal.workspace import STEERING_BACKENDS, Workspace
 from kira.ui.receipts import Receipts
 from kira.ui.text import current_language, tr
 
@@ -508,8 +508,9 @@ class TerminalUI:
                 # What Kira is doing comes first: the quota only where it fits, if need be short.
                 extras = [[(MUTED_FG, " · " + tr("quota del mese {percent} %", percent=round(quota)))],
                           [(MUTED_FG, " · " + tr("quota {percent} %", percent=round(quota)))]]
-            hints = (tr("Esc interrompe · Invio manda indicazioni") if workspace.backend in STEERING
-                     else tr("Esc interrompe"))
+            steering = (workspace.backend in STEERING_BACKENDS
+                        and not (workspace.backend == "openai_api" and workspace.api_media))
+            hints = tr("Esc interrompe · Invio manda indicazioni") if steering else tr("Esc interrompe")
             short = tr("Esc interrompe")
         else:
             permission = str(workspace.project.get("permission", "")) if workspace.project else ""
@@ -1084,6 +1085,8 @@ class TerminalUI:
             attachments = [str(item["id"]) for item in self.attachments]
             if await workspace.send(text, attachments=attachments):
                 self.attachments = []
+            elif workspace.backend == "openai_api" and workspace.api_media and not self.buffer.text:
+                self.buffer.insert_text(text)
         # A temporary outage needs no change of model. Keep the original slash
         # command or text ready for a manual retry, unless typing has resumed.
         refusal = workspace.cloud_refusal
@@ -1137,8 +1140,6 @@ class TerminalUI:
         self.flush_now()
 
 
-STEERING = frozenset({"openai_chatgpt", "ollama", "deepseek_account", "google_cloud", "openrouter",
-                      "kira_cloud", "openai_compatible", "claude_api", "kira_local"})
 Json = dict[str, Any]
 
 

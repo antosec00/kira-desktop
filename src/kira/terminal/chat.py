@@ -27,6 +27,7 @@ from rich.console import Group, RenderableType
 from rich.text import Text
 
 from kira.domain.contracts import TERMINAL_STATES
+from kira.domain.pricing import openai_api_pricing, usage_amounts
 from kira.terminal import render as rd
 from kira.terminal.texts import backend_label
 from kira.ui.local_runs import is_progress as local_progress_event, progress_text as local_progress_text
@@ -98,9 +99,17 @@ class Step:
     result: Json | None = None
     diff: str = ""
 
+    @property
+    def saved_media_path(self) -> str:
+        if self.name not in {"kira_cloud.image_generation", "kira_cloud.audio_generation",
+                             "openai_api.image_generation", "openai_api.audio_generation"}:
+            return ""
+        path = (self.result or {}).get("path")
+        return rd.clean(path) if self.status == "confermato" and isinstance(path, str) else ""
+
     def target(self, root: str = "") -> str:
         """What the step worked on; a path inside the project is shown from the project's folder."""
-        target = str(self.receipt().get("receiptTarget") or "")
+        target = self.saved_media_path or str(self.receipt().get("receiptTarget") or "")
         base = root.rstrip("/\\")
         if base and target.startswith(base + ("\\" if sys.platform == "win32" else "/")):
             target = target[len(base) + 1:]
@@ -205,6 +214,7 @@ class Turn:
         self.final_text = ""
         self.attachments: list[Json] = []
         self.usage: Json = {}
+        self._api_rounds: dict[int | str, tuple[int, float | None]] = {}
         #: Files read during the turn, so that a later write shows what changed.
         self.read_contents: dict[str, str] = {}
         #: The project's folder: paths inside it are shown relative to it.
@@ -244,6 +254,9 @@ class Turn:
         elif kind == "message.completed":
             self.progress = ""
             content = payload.get("content")
+            audio = payload.get("audio")
+            if not content and isinstance(audio, dict) and audio.get("ai_generated") is True:
+                content = tr("Voce generata con IA.")
             produced = payload.get("attachments")
             if isinstance(produced, list):
                 self.attachments.extend(item for item in produced[:4] if isinstance(item, dict))
@@ -268,10 +281,35 @@ class Turn:
             self._state(payload)
         elif kind == "usage":
             self.usage = dict(payload)
+            if payload.get("source") == "openai_api":
+                # A later measurement for a round replaces its previous value.
+                index = payload.get("round")
+                if not isinstance(index, (int, str)):
+                    index = str(payload.get("measurement_id") or f"seq-{self.cursor}")
+                model = str(payload.get("model") or self.run.get("model") or "")
+                tokens, usd = usage_amounts(payload, "openai_api", model)
+                if tokens:
+                    known = (openai_api_pricing(model) is not None
+                             and all(type(payload.get(field)) is int for field in ("input_tokens", "output_tokens")))
+                    self._api_rounds[index] = (tokens, usd if known else None)
         elif kind == "backend.notice":
             self._notice(payload)
         elif kind.startswith("steering.") or kind == "team.delegation":
             pass
+
+    def api_usage_line(self, eur_per_usd: float = 0.0) -> str:
+        """Token estimate for the whole turn. Avoid reporting an unpriced model as free."""
+        if not self._api_rounds:
+            return ""
+        tokens = sum(count for count, _ in self._api_rounds.values())
+        costs = [cost for _, cost in self._api_rounds.values() if cost is not None]
+        if len(costs) != len(self._api_rounds):
+            return tr("{count} token", count=tokens)
+        usd = sum(costs)
+        line = tr("{count} token · costo token stimato {usd} USD", count=tokens, usd=f"{usd:.6f}")
+        if 0 < eur_per_usd < 100:
+            line += f" (≈ {usd * eur_per_usd:.6f} EUR)"
+        return line
 
     # -- pieces -------------------------------------------------------------------------
     def _user(self, payload: Json) -> None:
@@ -546,8 +584,8 @@ class Turn:
                 detail.append(self.renderer.diff(change["diff"], DIFF_LINES))
         if step.diff:
             detail.append(self.renderer.diff(step.diff, DIFF_LINES))
-        saved = result.get("path") if step.name in {"kira_cloud.image_generation", "kira_cloud.audio_generation"} else None
-        if isinstance(saved, str) and saved:
+        saved = step.saved_media_path
+        if saved:
             detail.append(rd.Renderer.dim(tr("Aprilo con: {command}", command=open_command(saved))))
         line = rd.Renderer.tool_line(state, str(fields.get("receiptLabel") or step.name), step.target(self.root),
                                      code=bool(fields.get("receiptCode")), result=step.summary())

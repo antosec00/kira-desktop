@@ -7,6 +7,7 @@ import hashlib
 import json
 from typing import TYPE_CHECKING, Any
 
+from kira.service import openai_media
 from kira.domain.contracts import Json, KiraError, RunControl, TERMINAL_STATES
 from kira.domain.surfaces import SURFACE_WINDOW, surface
 from kira.service.project_context import ProjectChats
@@ -145,9 +146,12 @@ class PromptQueue:
                 return {"item": item, **self.listing(project_id)}
             if self.store.db.execute("SELECT 1 FROM runs WHERE request_id=?", (request_id,)).fetchone():
                 raise KiraError("CONFLICT", "request_id already belongs to a run")
+            openai_media.require_conversation(session)
             self.service.providers.require(session["backend"])
             if session["backend"] == "openai_chatgpt":
                 await self.service.direct_accounts.prepare(session["settings"])
+            elif session["backend"] == "openai_api":
+                await self.service.prepare_provider("openai_api", session["settings"])
             if self.store.one("sessions", session["id"]) != session:
                 raise KiraError("CONFLICT", "The chat provider changed while preparing the queue; add again")
             if ProjectChats(self.store).enrich(session).get("archived"):
@@ -306,7 +310,7 @@ class TurnControls:
         session = self.store.one("sessions", run["session_id"])
         project = self.store.one("projects", session["project_id"])
         settings = {key: value for key, value in session["settings"].items() if key != "chat_title"}
-        if (session["backend"] in {"openai_chatgpt", "ollama", "deepseek_account", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api", "kira_local"}
+        if (session["backend"] in {"openai_chatgpt", "openai_api", "ollama", "deepseek_account", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api", "kira_local"}
                 and settings.get("browser_action_approval", "ask") in ("ask", "always")):
             # This explicit desktop consent can change during a turn. Web
             # checks the current policy again before each browser effect;
@@ -326,7 +330,7 @@ class TurnControls:
 
     def bind_run(self, run_id: str, session: Json) -> RunControl | None:
         """Open service-owned admission before a boundary provider starts work."""
-        if (session.get("backend") not in {"openai_chatgpt", "ollama", "deepseek_account", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api", "kira_local"} or session.get("team_id")
+        if (session.get("backend") not in {"openai_chatgpt", "openai_api", "ollama", "deepseek_account", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api", "kira_local"} or session.get("team_id")
                 or self.service.teams.data.link(run_id) is not None):
             return None
         scope = self._scope(run_id)

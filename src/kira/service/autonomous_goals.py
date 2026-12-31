@@ -73,8 +73,8 @@ class AutonomousGoals:
         value = {key: row.get(key) for key in ("id", "project_id", "session_id", "objective", "status",
             "cycle_count", "max_cycles", "summary", "next_step", "error", "last_run_id", "waiting_reason",
             "evidence", "completion_basis", "created_at", "updated_at", "no_progress_count")}
-        if row["status"] == "paused" and row["waiting_reason"] == "budget_exceeded":
-            value["pause_reason"] = "budget_exceeded"
+        if row["status"] == "paused" and row["waiting_reason"] in {"budget_exceeded", "price_unavailable"}:
+            value["pause_reason"] = row["waiting_reason"]
         value.update(automatic=True, source="kira_service", objective_achievement="model_assessed"
                      if row["status"] == "completed" and row.get("completion_basis") else "not_established")
         cycles = self.store.db.execute("SELECT r.id,r.session_id,r.request_id,r.state,r.created_at,r.updated_at,r.last_seq,"
@@ -274,7 +274,11 @@ class AutonomousGoals:
         if not self.service.providers.enabled(session["backend"]):
             self._state(row, "paused", "The chat's provider is off")
             return True
-        if self.service.triggers.session_budget_status(session)["exceeded"]:
+        budget = self.service.triggers.session_budget_status(session)
+        if budget.get("pause_reason") == "price_unavailable":
+            self._state(row, "paused", "OpenAI API model price unavailable for the chat USD budget", "price_unavailable")
+            return True
+        if budget["exceeded"]:
             self._state(row, "paused", "The chat budget is exhausted", "budget_exceeded")
             return True
         return False
@@ -377,12 +381,14 @@ class AutonomousGoals:
         try:
             if session["backend"] == "openai_chatgpt":
                 await self.service.direct_accounts.prepare(session["settings"])
+            elif session["backend"] == "openai_api":
+                await self.service.prepare_provider("openai_api", session["settings"])
             # Account preparation yields. Every admission condition must still hold.
             row = self._one(row["id"])
             if self._closing or self.service._closing or self.service.stopping.is_set() or row["status"] != "active" or not row["current"]:
                 return
             project, session = self._check_binding(row)
-            if session["backend"] == "openai_chatgpt" and self._pause_if_limited(row, session):
+            if session["backend"] in {"openai_chatgpt", "openai_api"} and self._pause_if_limited(row, session):
                 return
             reason = self._waiting(row)
             if reason:

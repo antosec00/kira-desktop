@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The picture editor: a page over the chat to change a picture of a Kira Cloud chat. It only shows
+// The picture editor: a page over the chat to change a picture in its original chat. It only shows
 // imageEditor's state and forwards what the user does; every edit is a turn of the same chat.
 FocusScope {
     id: page
@@ -791,10 +791,10 @@ FocusScope {
                         width: Math.min(880, parent.width - 32)
                         spacing: 7
 
-                        // Kira Cloud off: the page opens, nothing leaves until the user turns it on.
+                        // Original provider off: the page opens, nothing leaves until the user turns it on.
                         Rectangle {
                             objectName: "imageEditorKiraCloudOff"
-                            visible: !imageEditor.kiraCloudOn
+                            visible: !imageEditor.providerOn
                             Layout.fillWidth: true
                             implicitHeight: offRow.implicitHeight + 16
                             radius: 10
@@ -811,7 +811,7 @@ FocusScope {
                                     spacing: 2
                                     Text {
                                         Layout.fillWidth: true
-                                        text: qsTr("Kira Cloud è spento")
+                                        text: imageEditor.openaiApi ? qsTr("OpenAI API è disattivato") : qsTr("Kira Cloud è spento")
                                         textFormat: Text.PlainText
                                         wrapMode: Text.WordWrap
                                         color: page.colors.text
@@ -821,7 +821,7 @@ FocusScope {
                                     }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: qsTr("Le modifiche passano da Kira Cloud: finché è spento non parte niente.")
+                                        text: imageEditor.openaiApi ? qsTr("Salva la tua chiave in Modelli → OpenAI API.") : qsTr("Le modifiche passano da Kira Cloud: finché è spento non parte niente.")
                                         textFormat: Text.PlainText
                                         wrapMode: Text.WordWrap
                                         color: page.colors.textSecondary
@@ -831,15 +831,25 @@ FocusScope {
                                 }
                                 KButton {
                                     objectName: "imageEditorTurnOn"
-                                    text: qsTr("Accendi Kira Cloud")
+                                    text: imageEditor.openaiApi ? qsTr("Attiva provider") : qsTr("Accendi Kira Cloud")
                                     implicitHeight: page.controlHeight + 4
-                                    onClicked: imageEditor.turnOnKiraCloud()
+                                    onClicked: imageEditor.turnOnProvider()
                                 }
                             }
                         }
                         Text {
+                            objectName: "imageEditorApiPrice"
+                            visible: imageEditor.providerOn && imageEditor.openaiApi
+                            Layout.fillWidth: true
+                            text: qsTr("OpenAI API · costo non disponibile")
+                            color: page.colors.muted
+                            wrapMode: Text.WordWrap
+                            textFormat: Text.PlainText
+                            font: appearance.uiFont
+                        }
+                        Text {
                             objectName: "imageEditorBlocker"
-                            visible: imageEditor.kiraCloudOn && imageEditor.blocker.length > 0
+                            visible: imageEditor.providerOn && imageEditor.blocker.length > 0
                             Layout.fillWidth: true
                             text: imageEditor.blocker
                             textFormat: Text.PlainText
@@ -966,7 +976,7 @@ FocusScope {
                                     implicitHeight: page.controlHeight + 2
                                     implicitWidth: implicitHeight
                                     cornerRadius: 8
-                                    enabled: imageEditor.referenceRoom > 0 && !imageEditor.busy && imageEditor.kiraCloudOn
+                                    enabled: imageEditor.referenceRoom > 0 && !imageEditor.busy && imageEditor.providerOn
                                     toolTipText: imageEditor.referenceRoom > 0 ? qsTr("Aggiungi immagini di riferimento")
                                         : qsTr("Con questo modello e questo strumento non c'è posto per altre immagini")
                                     Accessible.name: qsTr("Aggiungi immagini di riferimento")

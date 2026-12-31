@@ -24,6 +24,7 @@ breve o un compito sequenziale una chat ordinaria è più semplice ed economica.
 | --- | --- |
 | **Codex** | Sì |
 | **OpenAI diretto · ChatGPT** | Sì |
+| **OpenAI API** | Sì |
 | **Google Cloud · Vertex AI** | Sì |
 | **Kira Cloud** | Sì (gli strumenti dipendono dal modello scelto) |
 | **Ollama** | Sì (gli strumenti dipendono dal modello scelto) |
@@ -85,7 +86,7 @@ valido e utile quando vuoi la disciplina della pianificazione per incarichi.
 
 ## Chiedere un Team dalla chat
 
-Con **Codex**, **OpenAI diretto · ChatGPT**, **Google Cloud · Vertex AI**,
+Con **Codex**, **OpenAI diretto · ChatGPT**, **OpenAI API**, **Google Cloud · Vertex AI**,
 **Kira Cloud**, **Ollama**, **DeepSeek Account** o **OpenRouter con chiave
 propria** e gli strumenti attivi, puoi chiedere un Team direttamente nella conversazione; con
 **Kira Cloud**, **Ollama** e **OpenRouter con chiave propria** il modello deve supportare gli

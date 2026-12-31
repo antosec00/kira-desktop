@@ -31,9 +31,9 @@ def write(path: Path, text: str) -> None:
 
 
 # -- the profile check ------------------------------------------------------------------------
-def test_the_interface_and_the_service_know_the_same_twelve_providers():
-    assert KNOWN_BACKENDS == PROVIDERS and len(PROVIDERS) == 12
-    assert set(OPT_IN_PROVIDERS) == {"openai_compatible", "claude_api", "kira_local"}
+def test_the_interface_and_the_service_know_the_same_providers():
+    assert KNOWN_BACKENDS == PROVIDERS and len(PROVIDERS) == 13
+    assert set(OPT_IN_PROVIDERS) == {"openai_api", "openai_compatible", "claude_api", "kira_local"}
     assert all(PROVIDER_SWITCHES[name] == f"{name}_enabled" for name in PROVIDERS)
 
 
@@ -261,7 +261,7 @@ async def test_a_new_profile_starts_with_every_provider_off_and_contacts_none(fo
             with pytest.raises(KiraError) as refused:
                 await service.prepare_provider(name, {})
             assert refused.value.code == "PROVIDER_DISABLED"
-        for name in ("codex", "openai_chatgpt", "ollama", "claude_code", "google_cloud",
+        for name in ("codex", "openai_chatgpt", "openai_api", "ollama", "claude_code", "google_cloud",
                      "deepseek_account", "openrouter", "kira_cloud"):
             with pytest.raises(KiraError, match="off") as refused:
                 await service.dispatch("backend.usage", {"backend": name})
@@ -270,7 +270,7 @@ async def test_a_new_profile_starts_with_every_provider_off_and_contacts_none(fo
             with pytest.raises(KiraError) as refused:
                 await service.dispatch("backend.account", {"backend": name, "action": "status"})
             assert refused.value.code == "PROVIDER_DISABLED"
-        # Only the files of the endpoint and of Claude API can be prepared while they are off.
+        # The API providers can prepare their local files while they are off.
         status = await service.dispatch("backend.account", {"backend": "claude_api", "action": "status"})
         assert status["api_key_configured"] is False
         project = (await service.dispatch("project.create", {"name": "P", "root": str(folder),
@@ -360,7 +360,7 @@ async def test_an_upgrade_without_preferences_has_the_regular_providers_on(folde
         settings = service.settings()
         assert settings["provider_setup"] == "upgrade"
         assert [name for name in PROVIDERS if not settings[PROVIDER_SWITCHES[name]]] == [
-            "openai_compatible", "kira_local", "claude_api"]
+            "openai_api", "openai_compatible", "kira_local", "claude_api"]
     finally:
         await service.close()
 

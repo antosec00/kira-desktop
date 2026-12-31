@@ -13,7 +13,7 @@ Kira offre quattro cose diverse, che spesso lavorano insieme:
 
 | Funzione | Che cos'è | Disponibilità |
 | --- | --- | --- |
-| Ricerca web ospitata | La ricerca eseguita dal provider sui suoi server, con fonti citate nella risposta | Solo **OpenAI diretto · ChatGPT**; modalità **Accesso live**, **Contenuti indicizzati**, **Ricerca disattivata** |
+| Ricerca web ospitata | La ricerca eseguita dal provider sui suoi server, con fonti citate nella risposta | **OpenAI diretto · ChatGPT** e **OpenAI API** (spenta in partenza per le API); modalità **Accesso live**, **Contenuti indicizzati**, **Ricerca disattivata** |
 | Ricerca web tramite browser | Lo strumento `browser.search`: l'agente apre una ricerca Google nel browser isolato di Kira | Ollama e gli altri provider con browser |
 | Browser integrato | Un Chromium dedicato, con profilo separato, che gira su uno schermo virtuale privato e compare nel pannello **Browser** accanto alla chat | Tutti i provider |
 | Computer di Kira | Il controllo visivo del browser integrato: il modello osserva una schermata e agisce per coordinate | Come il browser, tranne **DeepSeek Web** |
@@ -68,7 +68,7 @@ completo**, con i dialoghi propri del browser, non è disponibile.
 Le opzioni web sono per chat. Aprile con **⚙** nel pannello del browser oppure
 con **+ → Altro → Impostazioni web** nel campo di scrittura:
 
-- **Modalità della ricerca web**: con OpenAI diretto scegli **Accesso live**,
+- **Modalità della ricerca web**: con OpenAI diretto o OpenAI API scegli **Accesso live**,
   **Contenuti indicizzati** o **Ricerca disattivata**;
 - **Consenti il browser per questa chat**;
 - **Conserva il profilo del browser per questa chat** (vedi più avanti);

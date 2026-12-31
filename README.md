@@ -21,7 +21,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea043" alt="MIT License"></a>
   <a href="docs/en/INSTALLATION.md"><img src="https://img.shields.io/badge/Linux-Ubuntu%2024.04%20%7C%2026.04%20(.deb)-3b82f6" alt="Ubuntu 24.04 and 26.04 packages"></a>
   <a href="docs/en/INSTALLATION.md#native-installation-on-windows-10-and-11"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-0ea5e9" alt="Windows 10 and 11 installer"></a>
-  <a href="#providers"><img src="https://img.shields.io/badge/providers-12%20local%20%26%20cloud-8b5cf6" alt="12 local and cloud providers"></a>
+  <a href="#providers"><img src="https://img.shields.io/badge/providers-13%20local%20%26%20cloud-8b5cf6" alt="13 local and cloud providers"></a>
 </p>
 
 <p align="center">
@@ -42,7 +42,7 @@ always see what really happened.
 - **Nothing leaves your computer without you.** Projects, chats, run events,
   screenshots and attachments live in a SQLite database and in private folders
   of your profile. Kira never reads cookies or other applications' credentials;
-  the tokens and API keys of the sign-ins it manages (ChatGPT, Google Cloud,
+  the tokens and API keys of the sign-ins it manages (ChatGPT, OpenAI API, Google Cloud,
   DeepSeek, Claude API, OpenRouter with your own key) stay in private files of your profile (`0600`), outside the
   database, exports and diagnostics. The only external signal is an optional
   anonymous version count during update checks — a random local UUIDv4, the Kira
@@ -51,7 +51,7 @@ always see what really happened.
   toggleable in **Settings → Local data → Updates** — with zero prompts, file paths
   or personal data.
 - **Bring your own model.** Ollama on your computer, OpenAI Codex, your ChatGPT
-  plan, Google Cloud · Vertex AI (with your GCP credits or balance and isolated
+  plan, OpenAI API with your own key, Google Cloud · Vertex AI (with your GCP credits or balance and isolated
   multi-account switching), DeepSeek, the Claude API with your Anthropic key,
   Kira Local (preview: llama.cpp started by Kira with your Ollama models),
   any OpenAI-compatible local server or OpenRouter with your own key (300+ models with
@@ -122,6 +122,7 @@ always see what really happened.
 | **OpenAI-compatible endpoint** | A local server you start yourself, speaking OpenAI Chat Completions (llama.cpp's `llama-server`, LM Studio, Jan, vLLM…); off by default | Kira |
 | **Codex** | OpenAI Codex App Server, with the official sign-in | Codex, with its sandboxes; Kira observes every operation and exposes its isolated browser, Computer and project tools via MCP |
 | **OpenAI · ChatGPT** | Your ChatGPT plan, with the official sign-in | Kira; image input, hosted web search, automatically managed context |
+| **OpenAI API** | [OpenAI project key](docs/en/PROVIDERS.md#openai-api) or `OPENAI_API_KEY`, with separate API billing | Kira · Responses, tools, image input, optional web search and Teams |
 | **Google Cloud · Vertex AI** | Isolated multi-account OAuth2 PKCE in Kira, read-only system `gcloud` ADC, or API Key | Kira; native Google models (`gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.1-pro-preview`) and Vertex AI Partner Claude models, vision, and public reasoning summaries |
 | **Claude API** | Your Anthropic API key (stored in your local `0600` profile), `ANTHROPIC_API_KEY` or `ant auth login`; pay as you go with the Console's API credits; off by default | Kira; adaptive thinking with summaries, prompt caching, append-only history, images |
 | **Kira Cloud** | Kira account with an active plan; sign-in confirmed in the browser, no API keys | Kira; ready-to-use models, image creation and editing (your photos too) in the picture editor, data retention shown for every model |

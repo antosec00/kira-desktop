@@ -12,6 +12,7 @@ QtObject {
         switch (String(backend || "")) {
         case "ollama": return "Ollama"
         case "codex": return "Codex"
+        case "openai_api": return "OpenAI API"
         case "openai_chatgpt": return qsTr("OpenAI diretto · ChatGPT")
         case "deepseek_account": return qsTr("DeepSeek Account")
         case "deepseek_web": return qsTr("DeepSeek Web · sperimentale")

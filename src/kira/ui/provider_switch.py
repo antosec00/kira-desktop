@@ -36,8 +36,14 @@ class ProviderSwitchController(QObject):
         workspace.directAccount.changed.connect(self.changed.emit)
         workspace.deepseekAccount.changed.connect(self._deepseek_account_changed)
         workspace.googleAccount.changed.connect(self._google_account_changed)
+        workspace.openaiApiAccount.credentialChanged.connect(self._openai_api_key_changed)
         workspace.openrouterAccount.changed.connect(self._openrouter_account_changed)
         workspace.client.disconnected.connect(self._disconnected)
+
+    @Slot()
+    def _openai_api_key_changed(self) -> None:
+        if self._context is not None and self._backend == "openai_api":
+            self.refreshCatalog()
 
     @Slot()
     def _openrouter_account_changed(self) -> None:
@@ -152,7 +158,7 @@ class ProviderSwitchController(QObject):
         self._begin(backend, model)
 
     def _begin(self, backend: str, preset: str) -> None:
-        if (backend not in {"codex", "openai_chatgpt", "ollama", "deepseek_account", "deepseek_web",
+        if (backend not in {"codex", "openai_chatgpt", "openai_api", "ollama", "deepseek_account", "deepseek_web",
                             "claude_code", "google_cloud", "openrouter", "kira_cloud"} or not self.workspace.sessionId
                 or not self.workspace.connected or self.workspace.busy or self.workspace.teams.busy
                 or self.workspace.assistant.active or self.workspace._session.get("team_id")):
@@ -209,6 +215,9 @@ class ProviderSwitchController(QObject):
                 self._catalog = {}
                 self._error = tr("Il catalogo ricevuto appartiene a un altro account.")
             else:
+                if self._backend == "openai_api" and not catalog.get("available"):
+                    catalog = self.workspace._translated_catalog(
+                        self._backend, {"error_code": "OPENAI_API_ERROR", **catalog})
                 self._catalog = catalog
                 self._error = "" if catalog.get("available") else str(
                     catalog.get("error") or tr("Provider non disponibile."))

@@ -148,6 +148,7 @@ repeated command does not create a second goal or a duplicate cycle.
 | --- | --- |
 | **Codex** | Yes |
 | **Direct OpenAI · ChatGPT** | Yes |
+| **OpenAI API** | Yes |
 | **Google Cloud · Vertex AI** | Yes |
 | **Kira Cloud** | Yes |
 | **Ollama** | Yes |

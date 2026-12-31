@@ -67,7 +67,7 @@ SAFE_CONFIG: tuple[tuple[str, str], ...] = (
     *((f"protocol.{name}.allow", "never") for name in PROTOCOLS),
 )
 DIFF_COMMANDS = frozenset({"diff", "log", "show", "diff-tree", "diff-index", "diff-files"})
-DROPPED_VARIABLES = frozenset({"PAGER", "SSH_ASKPASS"})
+DROPPED_VARIABLES = frozenset({"PAGER", "SSH_ASKPASS", "OPENAI_API_KEY"})
 _VERSION = re.compile(rb"git version (\d+)\.(\d+)")
 
 

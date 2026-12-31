@@ -20,6 +20,7 @@ from typing import Any
 from rich.console import RenderableType
 
 from kira.backends.kira_cloud import ECO_MODEL, QUOTA_ERRORS
+from kira.backends.openai_media import media_kind
 from kira.domain.cloud_catalog import status_url
 from kira.domain.contracts import TERMINAL_STATES, KiraError
 from kira.domain.edition import window_available
@@ -37,7 +38,7 @@ from kira.ui.run_errors import run_error_presentation
 
 Json = dict[str, Any]
 #: Providers whose turns accept guidance while they work (the window's steeringAvailable).
-STEERING_BACKENDS = frozenset({"openai_chatgpt", "ollama", "deepseek_account", "google_cloud", "openrouter",
+STEERING_BACKENDS = frozenset({"openai_chatgpt", "openai_api", "ollama", "deepseek_account", "google_cloud", "openrouter",
                                "kira_cloud", "openai_compatible", "claude_api", "kira_local"})
 #: Turns of a chat shown again when it is opened; older ones stay in the service.
 REPLAY_TURNS = 10
@@ -114,6 +115,8 @@ class Workspace:
         self.backend = ""
         self.model = ""
         self.effort = ""
+        self.pending_web_search = "disabled"
+        self.pending_voice: Json = {}
         self.models: dict[str, list[Json]] = {}
         #: What each provider's discovery said about its account (Codex: signed in or not).
         self.accounts: dict[str, Json] = {}
@@ -218,6 +221,8 @@ class Workspace:
 
     async def open_project(self, project: Json, *, from_parent: bool = False) -> None:
         self.project = dict(project)
+        self.pending_web_search = "disabled"
+        self.pending_voice = {}
         self.from_parent = from_parent
         self.cloud_refusal = None
         self.session = {}
@@ -262,6 +267,8 @@ class Workspace:
         self.model = ""
 
     def new_chat(self) -> None:
+        self.pending_web_search = "disabled"
+        self.pending_voice = {}
         self.cloud_refusal = None
         if self.session:
             self.backend = str(self.session.get("backend") or self.backend)
@@ -276,6 +283,8 @@ class Workspace:
         result = await self.request("session.snapshot", {"project_id": self.project["id"],
                                                          "session_id": session["id"]})
         self.cloud_refusal = None
+        self.pending_web_search = "disabled"
+        self.pending_voice = {}
         self.session = dict(result.get("session", session))
         self.backend = str(self.session.get("backend") or "")
         self.model = str(self.session.get("model") or "")
@@ -305,6 +314,7 @@ class Workspace:
 
     def _turn(self, run: Json, *, own_prompt: str = "", replay: bool = False) -> Turn:
         turn = Turn(run, self.renderer, self.commit, own_prompt=own_prompt, replay=replay)
+        turn.run.setdefault("model", self.model)
         turn.root = str(self.project.get("root") or "")
         self.turns[turn.id] = turn
         self.order.append(turn.id)
@@ -339,7 +349,14 @@ class Workspace:
     def busy(self) -> bool:
         return self.sending or self.active_turn is not None
 
+    @property
+    def api_media(self) -> str:
+        # Script mode and restored sessions can select a model without discovery.
+        return media_kind(self.model) if self.backend == "openai_api" else ""
+
     def tools_for_new_chat(self) -> bool:
+        if self.api_media:
+            return False
         if self.backend in TOOL_BACKENDS:
             return True
         row = next((m for m in self.models.get(self.backend, []) if m.get("id") == self.model), {})
@@ -352,12 +369,21 @@ class Workspace:
             with contextlib.suppress(KiraError, OSError, ConnectionError, TimeoutError):
                 await asyncio.wait_for(self.discover(self.backend), 15)
         settings: Json = {"tools": self.tools_for_new_chat()}
-        if self.effort:
-            settings["reasoning_effort"] = self.effort
-        result = await self.request("session.create", {
-            "project_id": self.project["id"], "backend": self.backend, "model": self.model,
-            "settings": settings, "handoff": "New session; use explicit project memory as portable context."})
+        params: Json = {"project_id": self.project["id"], "backend": self.backend, "model": self.model,
+                        "settings": settings}
+        if self.api_media:
+            if self.api_media == "audio" and self.pending_voice.get("model") == self.model:
+                settings["voice"] = self.pending_voice
+        else:
+            params["handoff"] = "New session; use explicit project memory as portable context."
+            if self.backend == "openai_api":
+                settings["web_search"] = self.pending_web_search
+            if self.effort:
+                settings["reasoning_effort"] = self.effort
+        result = await self.request("session.create", params)
         self.session = result["session"]
+        self.pending_web_search = "disabled"
+        self.pending_voice = {}
         self.sessions.insert(0, self.session)
 
     def expand_mentions(self, prompt: str) -> str:
@@ -382,6 +408,14 @@ class Workspace:
             self.say(tr("Il provider {provider} è spento: accendilo con /provider.",
                         provider=backend_label(self.backend)), "warning")
             return False
+        media = self.api_media if self.backend == "openai_api" else ""
+        if media:
+            if self.busy or mode != "execute":
+                self.say(tr("Invia una richiesta alla volta in modalità Esegui."), "warning")
+                return False
+            if media == "audio" and (attachments or len(prompt) > 4096):
+                self.say(tr("Per la voce usa solo testo, fino a 4.096 caratteri."), "warning")
+                return False
         active = self.active_turn
         if active is not None:
             if (self.backend in STEERING_BACKENDS and active.state in {"running", "awaiting_input"}
@@ -394,7 +428,9 @@ class Workspace:
         try:
             if not self.session:
                 await self._create_session()
-            effective = self.expand_mentions(prompt)
+            # Media requests take a literal brief or speech text. Never append
+            # local file contents, project history or agent instructions.
+            effective = prompt if media else self.expand_mentions(prompt)
             params: Json = {"session_id": self.session["id"], "prompt": effective, "mode": mode,
                             "request_id": str(uuid.uuid4()), "surface": SURFACE_TERMINAL}
             if attachments:
@@ -558,7 +594,8 @@ class Workspace:
             if turn.state == "completed":
                 seconds = max(0, round((turn.finished or time.monotonic()) - turn.started))
                 month_used = self.month_used() if self.backend == "kira_cloud" else None
-                finale = rd.Renderer.finale(seconds, len(turn.steps), month_used)
+                usage_line = turn.api_usage_line(float(self.preferences.get("openai_api_eur_per_usd") or 0))
+                finale = rd.Renderer.finale(seconds, len(turn.steps), month_used, usage_line)
             self.turn_end(turn, finale)
 
     def _quota_warning(self, quota: Json) -> None:
@@ -660,11 +697,13 @@ class Workspace:
         return models
 
     def account_notice(self) -> str:
-        """Said before the first message: Codex without an account cannot answer.
+        """Warn before sending when the selected provider lacks its credentials.
 
         Only what Codex knows without asking OpenAI: a sign-in that expired still counts as
         signed in here, and the first request explains it.
         """
+        if self.backend == "openai_api" and self.accounts.get(self.backend, {}).get("configured") is False:
+            return tr("Manca la chiave API OpenAI. Apri /provider, scegli OpenAI API e premi Ctrl+A.")
         account = self.accounts.get(self.backend) if self.backend == "codex" else None
         if not account or account.get("connected") is not False or account.get("requires_openai_auth") is False:
             return ""
@@ -682,7 +721,13 @@ class Workspace:
 
     async def choose_model(self, backend: str, model: str, effort: str = "") -> str:
         """Use ``model`` from now on: in this chat when the provider is the same, else in a new chat."""
-        if self.session and backend == self.session.get("backend"):
+        target_media = media_kind(model) if backend == "openai_api" else ""
+        media_switch = bool(self.api_media or target_media)
+        if media_switch and self.busy:
+            return tr("Kira sta lavorando: cambia il modello quando ha finito.")
+        if target_media:
+            effort = ""
+        if self.session and backend == self.session.get("backend") and not media_switch:
             if self.busy:
                 return tr("Kira sta lavorando: cambia il modello quando ha finito.")
             params: Json = {"project_id": self.project["id"], "session_id": self.session["id"], "model": model}
@@ -692,9 +737,21 @@ class Workspace:
             self.session = result.get("session", self.session)
             self.backend, self.model, self.effort = backend, model, effort
             return ""
-        self.backend, self.model, self.effort = backend, model, effort
-        if self.session:
+        if media_switch and (backend, model) == (self.backend, self.model):
+            return ""
+        # new_chat restores the outgoing session's selection. Apply the new
+        # route afterwards so a provider switch cannot use the old account.
+        switched = bool(self.session)
+        if switched:
             self.new_chat()
+        if backend != self.backend or media_switch:
+            self.pending_web_search = "disabled"
+            self.pending_voice = {}
+        self.backend, self.model, self.effort = backend, model, effort
+        if switched and media_switch:
+            return tr("Nuova chat con {model}. Non trasferisco la cronologia della chat precedente.",
+                      model=self.model_label())
+        if switched:
             return tr("Il provider cambia: la conversazione continua in una chat nuova con {model}.",
                       model=self.model_label())
         return ""

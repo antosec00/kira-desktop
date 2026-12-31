@@ -11,8 +11,9 @@ from pathlib import Path
 import time
 from typing import TYPE_CHECKING, Any
 
+from kira.service import openai_media
 from kira.domain.contracts import Json, KiraError
-from kira.domain.pricing import evaluate_budget, usage_amounts
+from kira.domain.pricing import evaluate_budget, missing_api_price, usage_amounts
 from kira.domain.triggers import (
     TRIGGER_KINDS,
     cron_matches,
@@ -37,6 +38,7 @@ METHODS = {
     "trigger.fire",
 }
 
+_UNKNOWN_PRICE = "Pausa automatica: prezzo del modello OpenAI API non disponibile per verificare il budget in USD"
 _TERMINAL_SQL = "('completed','failed','cancelled','interrupted')"
 
 TRIGGER_SCHEMA = """
@@ -104,6 +106,8 @@ class TriggerService:
         d["enabled"] = bool(d.get("enabled"))
         d["webhook_secret"] = str(d.get("schedule") or "") if d.get("kind") == "webhook" else ""
         d["last_detail"] = str(d.get("last_event_summary") or "")
+        if d["status"] == "paused" and d["last_detail"] == _UNKNOWN_PRICE:
+            d["pause_reason"] = "price_unavailable"
         next_fire = None
         if d["enabled"] and d["kind"] == "cron":
             with suppress(ValueError):
@@ -206,11 +210,14 @@ class TriggerService:
                     count, usd = usage_amounts(event, session["backend"], session["model"])
                     tokens += count
                     cost += usd
-        return evaluate_budget(
+        budget = evaluate_budget(
             tokens, round(cost, 6),
             token_budget=token_budget,
             cost_budget_usd=cost_budget_usd,
         )
+        if missing_api_price(session["backend"], session["model"], cost_budget_usd):
+            budget["pause_reason"] = "price_unavailable"
+        return budget
 
     async def handle(self, method: str, params: Json) -> Json:
         if method == "trigger.list":
@@ -230,6 +237,7 @@ class TriggerService:
             session = self.store.one("sessions", session_id)
             if session["project_id"] != project["id"]:
                 raise KiraError("INVALID_ARGUMENT", "Session does not belong to this project")
+            openai_media.require_conversation(session)
             kind = text(params.get("kind"), "kind", 32)
             if kind not in TRIGGER_KINDS:
                 raise KiraError("INVALID_ARGUMENT", f"Unsupported trigger kind: {kind}")
@@ -299,8 +307,9 @@ class TriggerService:
             project = self.store.one("projects", trig["project_id"])
             new_status = "armed" if enabled else "paused"
             self.store.db.execute(
-                "UPDATE automation_triggers SET enabled=?, status=?, updated_at=? WHERE id=?",
-                (1 if enabled else 0, new_status, now(), tid),
+                "UPDATE automation_triggers SET enabled=?, status=?, updated_at=?, "
+                "last_event_summary=CASE WHEN last_event_summary=? THEN '' ELSE last_event_summary END WHERE id=?",
+                (1 if enabled else 0, new_status, now(), _UNKNOWN_PRICE, tid),
             )
             updated = self._one(tid)
             if enabled:
@@ -510,8 +519,25 @@ class TriggerService:
             if in_cooldown and not pending.get("immediate"):
                 continue
 
+            # A trigger can outlive a change of model. A media model never runs on a timer.
+            if openai_media.kind(session):
+                self._pending_events.pop(tid, None)
+                self.store.db.execute(
+                    "UPDATE automation_triggers SET enabled=0, status='paused', "
+                    "last_event_summary=?, updated_at=? WHERE id=?",
+                    ("I modelli di immagini e voce OpenAI richiedono un invio manuale", now(), tid),
+                )
+                continue
             # 4. Check Token & Cost Budget before launching background execution
             budget = self.session_budget_status(session)
+            if budget.get("pause_reason") == "price_unavailable":
+                self._pending_events.pop(tid, None)
+                self.store.db.execute(
+                    "UPDATE automation_triggers SET enabled=0, status='paused', "
+                    "last_event_summary=?, updated_at=? WHERE id=?",
+                    (_UNKNOWN_PRICE, now(), tid),
+                )
+                continue
             if budget.get("exceeded"):
                 self._pending_events.pop(tid, None)
                 reason = "Pausa automatica: budget di token/costi della sessione raggiunto"

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import webbrowser
 from pathlib import Path
 from collections.abc import Callable
@@ -18,11 +19,13 @@ from rich.console import Group, RenderableType
 from rich.text import Text
 
 from kira.backends.kira_cloud import ECO_MODEL
+from kira.backends.openai_media import catalog_entry
 from kira.domain.cloud_catalog import selection_missing, status_url
 from kira.domain.contracts import KiraError
 from kira.domain.edition import window_available
 from kira.domain.mentions import parse_inline_slash_command
 from kira.domain.providers import PROVIDER_SWITCHES, PROVIDERS
+from kira.domain.voice import options_for
 from kira.terminal import look, panels
 from kira.terminal import render as rd
 from kira.terminal.connection import error_text
@@ -30,6 +33,7 @@ from kira.terminal.desktop_only import desktop_only_text
 from kira.terminal.texts import (HOST_PERMISSIONS, PERMISSIONS, backend_label, effort_label, permission_description,
                                  permission_label, provider_need, qt_args)
 from kira.ui import model_catalog
+from kira.ui.preferences import read_preferences, write_preferences
 from kira.ui.text import tr
 from kira.ui.text import current_language
 
@@ -109,6 +113,9 @@ def parse(text: str) -> tuple[str, str] | None:
 async def run(ui: TerminalUI, name: str, argument: str, raw: str) -> None:
     """A command typed in the composer."""
     workspace = ui.workspace
+    if name in {"/plan", "/review", "/recap", "/research"} and workspace.backend == "openai_api" and workspace.api_media:
+        workspace.say(tr("Invia una richiesta alla volta in modalità Esegui."), "warning")
+        return
     if name == "exit":
         ui.leave()
     elif name == "new":
@@ -119,7 +126,11 @@ async def run(ui: TerminalUI, name: str, argument: str, raw: str) -> None:
             workspace.say(tr("Scrivi la richiesta dopo il comando, per esempio: {example}",
                              example=f"{name} …"), "warning")
             return
-        await workspace.send(argument, mode=name[1:], draft=raw)
+        if workspace.backend == "openai_api" and workspace.api_media:
+            if await workspace.send(argument, attachments=[str(item["id"]) for item in ui.attachments]):
+                ui.attachments = []
+        else:
+            await workspace.send(argument, mode=name[1:], draft=raw)
     elif name == "/research":
         if not argument:
             workspace.say(tr("Scrivi il tema dopo il comando, per esempio: {example}", example="/research …"),
@@ -199,6 +210,13 @@ async def attach(ui: TerminalUI, argument: str) -> None:
     from kira.ui.service_errors import attachment_error_text
 
     workspace = ui.workspace
+    if argument.strip() == "--clear":
+        ui.attachments.clear()
+        workspace.say(tr("Allegati rimossi dal prossimo messaggio."))
+        return
+    if workspace.backend == "openai_api" and workspace.api_media == "audio":
+        workspace.say(tr("Per la voce usa solo testo, fino a 4.096 caratteri."), "warning")
+        return
     path = argument.strip().strip("\"'")
     if not path:
         workspace.say(tr("Scrivi il percorso dell’immagine, per esempio: {example}", example="/allega ~/foto.png"),
@@ -362,7 +380,7 @@ def model_detail(workspace: Any, backend: str, row: Json) -> tuple[str, str]:
     lines: list[str] = []
     if eco:
         lines.append(tr("Kira Eco ha un uso libero ogni giorno, che riparte a mezzanotte, ora italiana."))
-    elif usage and workspace.quota() and model_catalog.kind(row) == "text":
+    elif backend == "kira_cloud" and usage and workspace.quota() and model_catalog.kind(row) == "text":
         dots = usage.get("dots")
         if isinstance(dots, (int, float)) and dots >= 1:
             count = min(4, round(dots))
@@ -372,6 +390,17 @@ def model_detail(workspace: Any, backend: str, row: Json) -> tuple[str, str]:
     efforts = [effort for effort in efforts if effort]
     if efforts:
         lines.append(tr("Ragionamento") + ": " + ", ".join(effort_label(effort) for effort in efforts))
+    if backend == "openai_api" and model_catalog.kind(row) == "audio":
+        lines.append(tr("Voce generata con IA. Imposta voce e velocità con /provider e Ctrl+A."))
+    elif backend == "openai_api" and model_catalog.kind(row) == "image":
+        lines.append(tr("Descrivi l’immagine o usa /allega per modificarne una."))
+    elif backend == "openai_api":
+        pricing = row.get("pricing")
+        if isinstance(pricing, dict):
+            rates = [pricing.get(k) for k in ("input_per_1m_usd", "cached_input_per_1m_usd", "output_per_1m_usd")]
+            if all(isinstance(rate, (float, int)) and not isinstance(rate, bool) and rate >= 0 for rate in rates):
+                lines.append(tr("USD per milione di token · ingresso {price_in} · cache {cache} · uscita {price_out}",
+                                price_in=rates[0], cache=rates[1], price_out=rates[2]))
     return "  ".join(words), "\n".join(lines)
 
 
@@ -399,6 +428,8 @@ async def model(ui: TerminalUI) -> None:
                 rows = await workspace.discover(backend, force=True)
             else:
                 rows = await workspace.discover(backend)
+                if backend == "openai_api" and not rows:
+                    failures.append(tr("Nessun modello OpenAI API. Controlla la chiave con /provider e Ctrl+A."))
         except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
             failures.append(f"{backend_label(backend)}: {error_text(exc, tr('Modelli non disponibili'))}")
             continue
@@ -443,7 +474,9 @@ async def model(ui: TerminalUI) -> None:
     if len(efforts) > 1:
         picked = await panels.choose(tr("Ragionamento"), [panels.Item(value, effort_label(value)) for value in efforts],
                                      search=False, selected=workspace.effort or str(row.get("default_reasoning_effort") or ""))
-        effort = picked[1].key if picked else ""
+        if picked is None:
+            return
+        effort = picked[1].key
     message = await workspace.choose_model(backend, str(row["id"]), effort)
     if message:
         workspace.say(message)
@@ -617,7 +650,7 @@ async def providers(ui: TerminalUI) -> None:
         on = set(workspace.enabled)
         items = []
         order = ("kira_cloud", "kira_local", "ollama", "openai_compatible", "claude_api",
-                 "deepseek_account", "openai_chatgpt", "codex", "claude_code", "google_cloud", "deepseek_web",
+                 "deepseek_account", "openai_chatgpt", "openai_api", "codex", "claude_code", "google_cloud", "deepseek_web",
                  "openrouter")
         assert set(order) == set(PROVIDERS)
         for name in order:
@@ -656,7 +689,7 @@ async def providers(ui: TerminalUI) -> None:
             workspace.default_model()
 
 
-ACCOUNT_PROVIDERS = frozenset({"kira_cloud", "openai_compatible", "claude_api", "openrouter"})
+ACCOUNT_PROVIDERS = frozenset({"kira_cloud", "openai_api", "openai_compatible", "claude_api", "openrouter"})
 
 
 async def account(ui: TerminalUI, backend: str) -> None:
@@ -681,6 +714,8 @@ async def account(ui: TerminalUI, backend: str) -> None:
         await workspace.request("backend.account", {"backend": backend, "action": "configure", "url": url,
                                                     "api_key": key})
         workspace.say(tr("Endpoint salvato."))
+    elif backend == "openai_api":
+        await openai_api_account(ui)
     elif backend in {"claude_api", "openrouter"}:
         key = await panels.ask(backend_label(backend), tr("Chiave (resta nascosta mentre la scrivi)"), secret=True)
         if not key or not key.strip():
@@ -704,6 +739,190 @@ async def account(ui: TerminalUI, backend: str) -> None:
     else:
         workspace.say(tr("L’accesso a {provider} si fa dalla finestra di Kira (kira-desktop).",
                          provider=backend_label(backend)), "warning")
+
+
+async def openai_api_account(ui: TerminalUI) -> None:
+    """Keep credentials out of the composer, shell arguments and command history."""
+    workspace = ui.workspace
+
+    async def request(action: str, **fields: str) -> Json:
+        reply = await workspace.request("backend.account", {"backend": "openai_api", "action": action, **fields})
+        account = reply.get("account", reply) if isinstance(reply, dict) else None
+        if not isinstance(account, dict):
+            raise KiraError("OPENAI_API_ERROR", "Missing account status")
+        # Keep only public status, even if a future version adds account fields.
+        public = {key: account[key] for key in ("configured", "source", "checked", "model_count") if key in account}
+        workspace.accounts["openai_api"] = public
+        return public
+
+    try:
+        status = await request("status")
+        source = status.get("source")
+        state = (tr("Chiave salvata in Kira") if source == "saved" else
+                 tr("Chiave da OPENAI_API_KEY") if source == "environment" else tr("Nessuna chiave configurata"))
+        entries = [panels.Item("configure", tr("Sostituisci chiave") if source == "saved" else
+                              tr("Inserisci chiave API OpenAI"), description=state)]
+        if status.get("configured"):
+            entries.append(panels.Item("check", tr("Verifica connessione"),
+                                       description=tr("Legge il catalogo senza inviare messaggi.")))
+        if source == "saved":
+            entries.append(panels.Item("logout", tr("Rimuovi chiave salvata")))
+        if workspace.api_media == "audio":
+            entries.append(panels.Item("voice", tr("Voce")))
+        if not workspace.api_media:
+            entries.append(panels.Item("currency", tr("Euro per 1 USD"),
+                                       description=tr("Cambio manuale per le stime. I budget restano in USD.")))
+        if workspace.backend == "openai_api" and workspace.model and not workspace.api_media:
+            entries.append(panels.Item("search", tr("Ricerca web di questa chat"),
+                                       description=tr("La ricerca di OpenAI può avere un costo aggiuntivo.")))
+        choice = await panels.choose("OpenAI API", entries, search=False,
+                                     info=tr("OpenAI fattura l’uso delle API separatamente da ChatGPT."))
+        if choice is None:
+            return
+        action = choice[1].key
+        if action == "voice":
+            await openai_api_voice(ui)
+            return
+        if action == "currency":
+            await openai_api_currency(ui)
+            return
+        if action == "search":
+            await openai_api_search(ui)
+            return
+        if action == "check":
+            checked = await request("check")
+            count = checked.get("model_count")
+            if checked.get("checked") is True and type(count) is int and count >= 0:
+                workspace.say(tr("Connessione a OpenAI riuscita. Modelli nel catalogo: {count}.",
+                                 count=count))
+            else:
+                workspace.say(tr("Connessione a OpenAI non verificata."), "warning")
+            return
+        if action == "configure":
+            key = await panels.ask("OpenAI API", tr("Chiave API OpenAI"), secret=True)
+            if not key or not key.strip():
+                return
+            saved = await request("configure", api_key=key.strip())
+            if not saved.get("configured"):
+                workspace.say(tr("Chiave non salvata"), "error")
+                return
+            workspace.say(tr("Chiave salvata. Scegli un modello OpenAI API con /modello."))
+        elif action == "logout":
+            remaining = await request("logout")
+            workspace.say(tr("Chiave rimossa. Kira usa OPENAI_API_KEY.") if remaining.get("source") == "environment"
+                          else tr("Chiave rimossa."))
+        workspace.models.pop("openai_api", None)
+    except (KiraError, OSError, ConnectionError, TimeoutError) as exc:
+        # Never echo credential errors: an upstream service might quote the key.
+        if isinstance(exc, KiraError) and exc.code in {"INVALID_ARGUMENT", "AUTH_REQUIRED"}:
+            workspace.say(tr("Controlla la chiave API OpenAI e i permessi del progetto OpenAI."), "error")
+        else:
+            workspace.say(tr("Operazione OpenAI API non riuscita. Controlla la connessione e riprova."), "error")
+
+
+async def openai_api_voice(ui: TerminalUI) -> None:
+    """Collect only declared Speech controls. Cancel leaves all choices intact."""
+    workspace = ui.workspace
+    model = workspace.model
+    if workspace.busy:
+        workspace.say(tr("Kira sta lavorando. Riprova quando ha finito."), "warning")
+        return
+    row = workspace.model_row() or catalog_entry(model)
+    spec = row.get("audio")
+    if not isinstance(spec, dict):
+        return
+    session = workspace.session
+    saved = session.get("settings", {}).get("voice") if session else workspace.pending_voice
+    current = options_for(model, saved)
+    options: Json = {"model": model}
+    if spec.get("show_voice"):
+        voices = [panels.Item("", tr("Voce predefinita"))]
+        voices.extend(panels.Item(voice["id"], voice["name"]) for voice in spec["voices"])
+        choice = await panels.choose(tr("Voce"), voices, selected=current.get("voice", ""))
+        if choice is None:
+            return
+        if choice[1].key:
+            options["voice"] = choice[1].key
+    speed = spec.get("speed")
+    if speed:
+        value = await panels.ask(tr("Velocità del parlato"),
+                                 tr("Velocità da {low} a {high}", low=speed["min"], high=speed["max"]),
+                                 default=str(current.get("speed", 1)))
+        if value is None:
+            return
+        try:
+            number = float(value.strip().replace(",", "."))
+        except ValueError:
+            number = 0.0
+        if not speed["min"] <= number <= speed["max"]:
+            workspace.say(tr("Velocità del parlato non valida."), "warning")
+            return
+        options["speed"] = number
+    if spec.get("instructions"):
+        note = await panels.ask(tr("Voce"), tr("Istruzioni di stile facoltative"),
+                                default=current.get("instructions", ""))
+        if note is None:
+            return
+        if len(note.strip()) > spec["instructions"]:
+            workspace.say(tr("Limite di {count} caratteri.", count=spec["instructions"]), "warning")
+            return
+        if note.strip():
+            options["instructions"] = note.strip()
+    if session:
+        result = await workspace.request("session.configure", {"project_id": workspace.project["id"],
+                                                               "session_id": session["id"], "model": model,
+                                                               "voice": options})
+        workspace.session = result["session"]
+    else:
+        workspace.pending_voice = options
+    workspace.say(tr("Voce configurata per questa chat."))
+
+
+async def openai_api_currency(ui: TerminalUI) -> None:
+    workspace = ui.workspace
+    key = "openai_api_eur_per_usd"
+    current = workspace.preferences.get(key) or ""
+    entry = await panels.ask("OpenAI API", tr("Euro per 1 USD (vuoto per usare solo USD)"), default=str(current))
+    if entry is None:
+        return
+    value = entry.strip().replace(",", ".")
+    if value and not re.fullmatch(r"[0-9]{1,2}(?:[.][0-9]{0,4})?", value):
+        workspace.say(tr("Inserisci un cambio valido con al massimo quattro decimali."), "warning")
+        return
+    try:
+        config = workspace.connection.paths.config
+        preferences = read_preferences(config)
+        preferences[key] = float(value or "0")
+        write_preferences(config, preferences)
+    except (OSError, ValueError):
+        workspace.say(tr("Impostazione non salvata."), "error")
+        return
+    workspace.preferences[key] = preferences[key]
+    workspace.say(tr("Cambio per le stime aggiornato."))
+
+
+async def openai_api_search(ui: TerminalUI) -> None:
+    """Apply hosted search only to the selected chat, including before its first turn."""
+    workspace = ui.workspace
+    if workspace.busy:
+        workspace.say(tr("Kira sta lavorando. Riprova quando ha finito."), "warning")
+        return
+    session = workspace.session
+    current = (session.get("settings", {}).get("web_search", "disabled") if session else workspace.pending_web_search)
+    options = [panels.Item("disabled", tr("Ricerca disattivata")), panels.Item("cached", tr("Contenuti indicizzati")),
+               panels.Item("live", tr("Accesso live"))]
+    choice = await panels.choose(tr("Ricerca web di questa chat"), options, search=False, selected=current,
+                                 info=tr("La ricerca di OpenAI può avere un costo aggiuntivo."))
+    if choice is None:
+        return
+    mode = choice[1].key
+    if session:
+        await workspace.request("session.web.update", {"project_id": workspace.project["id"],
+                                                       "session_id": session["id"], "web_search": mode})
+        session.setdefault("settings", {})["web_search"] = mode
+    else:
+        workspace.pending_web_search = mode
+    workspace.say(tr("Ricerca web di questa chat") + " · " + choice[1].label)
 
 
 async def kira_cloud_account(ui: TerminalUI) -> None:

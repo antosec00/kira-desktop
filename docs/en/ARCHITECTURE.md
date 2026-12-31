@@ -21,7 +21,7 @@ flowchart LR
   Service --> DB[(SQLite in WAL mode)]
   Service --> Artifacts[Artifacts, attachments and private captures]
   Service --> KiraCloud[Kira Cloud: models included in the Kira plan]
-  Service --> Ollama[Ollama: the server's native interface] & OpenAI[Direct OpenAI: Responses HTTP/SSE]
+  Service --> Ollama[Ollama: the server's native interface] & OpenAIApi[OpenAI API · Responses HTTP/SSE] & OpenAI[Direct OpenAI: Responses HTTP/SSE]
   Service --> DSAccount[DeepSeek Account: account sign-in] & DSWeb[DeepSeek Web: web session]
   Service --> GCloud[Google Cloud: Vertex AI / Gemini]
   Service --> Endpoint[OpenAI-compatible endpoint: a server already running, local, on the network or remote] & ClaudeApi[Claude API: the anthropic library]
@@ -29,7 +29,7 @@ flowchart LR
   Service --> OpenRouter[OpenRouter with your own key]
   Service --> Codex[Managed Codex App Server] & Claude[Claude Code via Agent SDK]
   Service --> Browser[Browser worker: Chromium on a private Xvfb display, windowless on Windows]
-  KiraCloud & Ollama & OpenAI & DSAccount & DSWeb & GCloud & Endpoint & ClaudeApi & KiraLocal & OpenRouter -->|validated requests| Tools[Kira tools: files, commands, browser, Computer]
+  KiraCloud & Ollama & OpenAI & OpenAIApi & DSAccount & DSWeb & GCloud & Endpoint & ClaudeApi & KiraLocal & OpenRouter -->|validated requests| Tools[Kira tools: files, commands, browser, Computer]
   Codex -->|temporary MCP bridge| KiraMcp[kira tools via MCP]
   Claude -->|internal MCP server| KiraMcp
   Codex --> NativeTools[Codex native tools]
@@ -66,7 +66,7 @@ with one clear sentence instead of an error (`kira/terminal/desktop_only.py`).
 
 Providers fall into two families:
 
-- **Kira Cloud, Ollama, Direct OpenAI, DeepSeek Account, DeepSeek Web, Google
+- **Kira Cloud, Ollama, Direct OpenAI, OpenAI API, DeepSeek Account, DeepSeek Web, Google
   Cloud, the OpenAI-compatible endpoint, Claude API, Kira Local (preview) and
   OpenRouter with your own key** perform inference while Kira runs a small
   tool loop of its own:

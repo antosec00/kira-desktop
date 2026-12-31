@@ -6,7 +6,7 @@ import math
 from typing import Any
 
 from kira.domain.contracts import Json
-from kira.domain.pricing import usage_amounts
+from kira.domain.pricing import openai_api_pricing, usage_amounts
 
 
 def _amount(value: Any) -> float | None:
@@ -24,6 +24,7 @@ class _Measurement:
     reasoning: int
     usd: float
     estimated: bool
+    unpriced: bool
     eur: float | None
     month: float | None
     eco: float | None
@@ -35,7 +36,7 @@ class SessionUsage:
     def __init__(self) -> None:
         self._rounds: dict[tuple[str, int | str], _Measurement] = {}
         self.inputs = self.outputs = self.total = self.cached = self.reasoning = 0
-        self.estimates = self.eur_count = self.quota_count = 0
+        self.estimates = self.unpriced = self.eur_count = self.quota_count = 0
         self.usd = self.eur = self.month = self.eco = 0.0
 
     def snapshot(self) -> "SessionUsage":
@@ -52,6 +53,7 @@ class SessionUsage:
         self.reasoning += sign * row.reasoning
         self.usd += sign * row.usd
         self.estimates += sign * row.estimated
+        self.unpriced += sign * row.unpriced
         if row.eur is not None:
             self.eur += sign * row.eur
             self.eur_count += sign
@@ -74,11 +76,13 @@ class SessionUsage:
         cached = usage.get("cached_input_tokens")
         reasoning = usage.get("reasoning_output_tokens")
         reported = _amount(usage.get("charged_usd"))
+        unpriced = (reported is None and (usage.get("source") or backend) == "openai_api"
+                    and openai_api_pricing(str(usage.get("model") or model)) is None)
         row = _Measurement(
             inputs, outputs, total if type(total) is int else inputs + outputs,
             cached if type(cached) is int else 0, reasoning if type(reasoning) is int else 0,
             reported if reported is not None else usage_amounts(usage, backend, model)[1],
-            reported is None, _amount(usage.get("charged_eur")),
+            reported is None, unpriced, _amount(usage.get("charged_eur")),
             _amount(usage.get("quota_month_pct")), _amount(usage.get("quota_eco_pct")),
         )
         if old is not None:
@@ -93,8 +97,12 @@ class SessionUsage:
         totals: Json = {
             "totalTokens": self.total, "inputTokens": self.inputs, "cachedInputTokens": self.cached,
             "outputTokens": self.outputs, "reasoningOutputTokens": self.reasoning, "requests": count,
-            "budgetUsd" if self.estimates else "chargedUsd": round(self.usd, 6),
         }
+        if self.unpriced:
+            # A later switch to a priced model must not re-price these earlier rounds.
+            totals["priceUnavailable"] = True
+        else:
+            totals["budgetUsd" if self.estimates else "chargedUsd"] = round(self.usd, 6)
         if self.eur_count == count:
             totals["chargedEur"] = round(self.eur, 6)
         if self.quota_count:

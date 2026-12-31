@@ -24,6 +24,7 @@ import pytest
 from kira.client import Client
 from kira.terminal.app import BARS
 from kira.domain.paths import Paths
+from kira.domain.providers import PROVIDER_SWITCHES
 from test_ui_support import isolated_service_environment, start_service, stop_service
 
 FIXTURE = Path(__file__).parent / "fixtures/terminal_service.py"
@@ -65,9 +66,7 @@ def service(tmp_path, monkeypatch):
                         raise
                     time.sleep(0.1)
             # Only the scripted Ollama stays on: nothing else is ever contacted.
-            call(paths, "settings.update", {f"{name}_enabled": name == "ollama" for name in (
-                "ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code",
-                "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "kira_local", "claude_api")})
+            call(paths, "settings.update", {flag: name == "ollama" for name, flag in PROVIDER_SWITCHES.items()})
             created = call(paths, "project.create", {"name": "sito", "root": str(project), "instructions": "",
                                                      "permission": "trusted_host"})
             yield {"paths": paths, "env": environment, "project": project, "id": created["project"]["id"]}

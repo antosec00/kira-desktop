@@ -319,7 +319,8 @@ def action_summary(item: Json, *, complete: bool) -> Json:
 class HostedWebEvents:
     """Reconcile native web item phases into bounded, idempotent activity events."""
 
-    def __init__(self, ctx: RunContext, round_: int, *, enabled: bool, live: bool):
+    def __init__(self, ctx: RunContext, round_: int, *, enabled: bool, live: bool, provider: str = "openai_chatgpt"):
+        self.provenance = {**PROVENANCE, "provider": provider}
         self.ctx, self.round, self.enabled, self.live = ctx, round_, enabled, live
         self.identities: dict[int, str] = {}
         self.completed: set[int] = set()
@@ -352,7 +353,7 @@ class HostedWebEvents:
             raise ResponsesError("OpenAI returned an unfinished hosted web action")
         summary = action_summary(item, complete=complete)
         tool_id = f"{self.ctx.run_id}:openai:{self.round}:web:{index}"
-        provenance = {**PROVENANCE, "mode": "live" if self.live else "cached"}
+        provenance = {**self.provenance, "mode": "live" if self.live else "cached"}
         if index not in self.identities:
             self.identities[index] = identity
             await self.ctx.emit("tool.started", {"tool_id": tool_id, "name": "web_search",
@@ -373,6 +374,6 @@ class HostedWebEvents:
         for index in self.identities.keys() - self.completed:
             await self.ctx.emit("tool.completed", {
                 "tool_id": f"{self.ctx.run_id}:openai:{self.round}:web:{index}", "name": "web_search",
-                "result": {"ok": False, "status": "unconfirmed", **PROVENANCE,
+                "result": {"ok": False, "status": "unconfirmed", **self.provenance,
                     "error": {"code": "HOSTED_WEB_OUTCOME_UNCONFIRMED",
                               "message": "The provider did not confirm the web action outcome."}}})

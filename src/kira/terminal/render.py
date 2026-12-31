@@ -441,13 +441,15 @@ class Renderer:
         return grid
 
     @staticmethod
-    def finale(seconds: int, tools: int, quota: float | None) -> RenderableType:
+    def finale(seconds: int, tools: int, quota: float | None, usage: str = "") -> RenderableType:
         """«✓ Fatto in N s», then how many tools and, with Kira Cloud, the month's quota."""
         out = Text(look.sign("done") + " ", style=f"bold {SUCCESS}")
         out.append_text(look.gradient(tr("Fatto in {seconds} s", seconds=seconds), look.AMBER, look.PINK))
         parts = []
         if tools:
             parts.append(tr("1 strumento") if tools == 1 else tr("{count} strumenti", count=tools))
+        if usage:
+            parts.append(usage)
         if quota is not None:
             parts.append(tr("quota del mese {percent} %", percent=round(quota)))
         if parts:

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
+from kira.backends.openai_media import media_kind
 from kira.domain.providers import TEAM_BACKENDS
 from kira.domain.teams import (
     DEFAULT_CONCURRENCY,
@@ -27,7 +28,7 @@ from kira.ui.language_catalog import CatalogError, load_catalog
 from kira.ui.models import TranscriptModel
 from kira.ui.evidence_model import EvidenceModel
 from kira.ui.evidence_format import readable_payload
-from kira.ui.metrics import count, decimal, duration_ms_text, mapping, usd_text
+from kira.ui.metrics import count, decimal, duration_ms_text, mapping, price_unavailable, team_charge
 from kira.ui.qt_properties import qt_property
 from kira.ui.service_errors import service_error_text
 from kira.ui.team_models import TeamListModel
@@ -57,6 +58,8 @@ def phase_label(phase: str) -> str:
 
 
 def pause_label(reason: str) -> str:
+    if reason == "price_unavailable":
+        return price_unavailable()
     labels = {"round_limit": "Limite dei cicli raggiunto", "unresolved_work": "Lavoro ancora da risolvere",
               "user_input": "Serve una risposta", "no_progress": "Nessun avanzamento",
               "budget_exceeded": "Budget di token/costi raggiunto"}
@@ -174,7 +177,7 @@ class TeamController(QObject):
         return {"mode": "automatic", "goal": "", "max_agents": DEFAULT_MAX_AGENTS,
                 "backend": self.workspace.backend if supported else "codex",
                 "concurrency": DEFAULT_CONCURRENCY, "round_limit": DEFAULT_ROUND_LIMIT,
-                "model": self.workspace.selectedModel if supported else "",
+                "model": self.workspace.selectedModel if supported and not self.workspace.apiMediaSelected else "",
                 "reasoning_effort": self.workspace.selectedEffort
                 if supported and self.workspace.backend != "ollama" else "",
                 "service_tier": str(self.workspace._session.get("settings", {}).get("service_tier", ""))
@@ -256,6 +259,12 @@ class TeamController(QObject):
         raw = mapping(self._team.get("telemetry"))
         backend = str(raw.get("backend") or self._team.get("backend") or "codex")
         billing_mode = str(raw.get("billing_mode") or ("local" if backend == "ollama" else "subscription" if backend in {"openai_chatgpt", "claude_code", "deepseek_web"} else "api"))
+        rate = float(self.workspace.uiPreferences.get("openai_api_eur_per_usd", 0.0))
+        pricing = {"backend": backend, "model": raw.get("model") or self._team.get("model")}
+
+        def amount(value: Any, *, with_mode: bool = True, saving: bool = False) -> str:
+            return team_charge(value, billing_mode, pricing, with_mode=with_mode, eur_per_usd=rate, saving=saving)
+
         spans_out: list[Json] = []
         spans_val = raw.get("spans")
         raw_spans: list[Any] = list(spans_val) if isinstance(spans_val, list) else []
@@ -319,7 +328,7 @@ class TeamController(QObject):
                 "width_pct": float(s.get("width_pct") or 8.0),
                 "tokens_label": f"{count(s.get('total_tokens', 0))} tok ({count(s.get('input_tokens', 0))} in · {count(s.get('cached_input_tokens', 0))} cache · {count(s.get('output_tokens', 0))} out)",
                 "short_tokens_label": f"{count(s.get('total_tokens', 0))} tok",
-                "cost_label": usd_text(s.get("cost_usd", 0.0), billing_mode, with_mode=False),
+                "cost_label": amount(s.get("cost_usd", 0.0), with_mode=False),
                 "cache_label": f"{decimal(float(s.get('cache_hit_percent') or 0.0), 0)}% cache",
                 "cache_hit_label": f"{decimal(float(s.get('cache_hit_percent') or 0.0), 0)}%",
                 "tool_calls_count": int(s.get("tool_calls_count") or 0),
@@ -344,13 +353,13 @@ class TeamController(QObject):
                 "duration_label": duration_ms_text(m.get("duration_ms", 0)),
                 "tokens_label": count(m.get("total_tokens", 0)),
                 "cache_hit_label": f"{decimal(m_hit, 0)}%",
-                "cost_label": usd_text(m.get("cost_usd", 0.0), billing_mode),
-                "cache_savings_label": f"-{usd_text(m.get('cache_savings_usd', 0.0), billing_mode, with_mode=False)}",
+                "cost_label": amount(m.get("cost_usd", 0.0)),
+                "cache_savings_label": amount(m.get("cache_savings_usd", 0.0), with_mode=False, saving=True),
                 "tool_calls_count": int(m.get("tool_calls_count") or 0),
             })
 
         budget = mapping(raw.get("budget"))
-        budget_status = (
+        budget_status: str = (
             tr("Budget superato")
             if budget.get("exceeded")
             else tr("Vicino alla soglia di budget")
@@ -359,10 +368,12 @@ class TeamController(QObject):
             if budget.get("active")
             else tr("Nessun limite attivo (illimitato)")
         )
+        if self._team.get("pause_reason") == "price_unavailable":
+            budget_status = price_unavailable()
         summary_rows = [
-            {"label": tr("Totale cumulativo sessione"), "value": usd_text(raw.get("total_cost_usd", 0.0), billing_mode)},
+            {"label": tr("Totale cumulativo sessione"), "value": amount(raw.get("total_cost_usd", 0.0))},
             {"label": tr("Efficienza Prompt Caching (Hit Rate)"), "value": f"{decimal(float(raw.get('cache_hit_percent') or 0.0), 1)} % ({count(raw.get('cached_input_tokens', 0))} / {count(raw.get('input_tokens', 0))} tok)"},
-            {"label": tr("Risparmio netto Prompt Caching"), "value": f"-{usd_text(raw.get('cache_savings_usd', 0.0), billing_mode, with_mode=False)}"},
+            {"label": tr("Risparmio netto Prompt Caching"), "value": amount(raw.get("cache_savings_usd", 0.0), with_mode=False, saving=True)},
             {"label": tr("Stato del budget"), "value": budget_status},
         ]
         return {
@@ -376,8 +387,8 @@ class TeamController(QObject):
             "input_tokens_label": count(raw.get("input_tokens", 0)),
             "cached_tokens_label": count(raw.get("cached_input_tokens", 0)),
             "output_tokens_label": count(raw.get("output_tokens", 0)),
-            "total_cost_label": usd_text(raw.get("total_cost_usd", 0.0), billing_mode),
-            "cache_savings_label": f"-{usd_text(raw.get('cache_savings_usd', 0.0), billing_mode, with_mode=False)}",
+            "total_cost_label": amount(raw.get("total_cost_usd", 0.0)),
+            "cache_savings_label": amount(raw.get("cache_savings_usd", 0.0), with_mode=False, saving=True),
             "cache_hit_label": f"{decimal(float(raw.get('cache_hit_percent') or 0.0), 1)} %",
             "budget": {
                 "active": bool(budget.get("active")),
@@ -400,8 +411,10 @@ class TeamController(QObject):
 
     @qt_property("QVariantList", notify=catalogChanged)
     def models(self) -> list[Json]:
-        return list((self.workspace.provider_catalog(self._draft["backend"],
-                     self.workspace.directAccount.activeAccountId) or {}).get("models", []))
+        backend = self._draft["backend"]
+        models = (self.workspace.provider_catalog(backend, self.workspace.directAccount.activeAccountId)
+                  or {}).get("models", [])
+        return [row for row in models if backend != "openai_api" or not media_kind(str(row.get("id") or ""))]
 
     @qt_property(str, notify=catalogChanged)
     def providerText(self) -> str:
@@ -413,6 +426,10 @@ class TeamController(QObject):
             if not catalog.get("available"):
                 return str(refresh_ui(catalog.get("error", tr("Ollama non disponibile: controlla l’endpoint."))))
             return tr("Scegli un modello Ollama installato o inserisci il suo identificatore.")
+        if backend == "openai_api":
+            if catalog is None or not catalog.get("available"):
+                return str(refresh_ui((catalog or {}).get("error") or tr("Salva la tua chiave in Modelli → OpenAI API.")))
+            return tr("Scegli un modello dal catalogo o mantieni la tua scelta salvata.")
         if backend == "openai_chatgpt":
             if catalog is None:
                 return tr("Aggiorna il catalogo OpenAI diretto oppure inserisci il modello già configurato.")
@@ -1042,6 +1059,9 @@ class TeamController(QObject):
             self._problem(tr("Scegli un progetto connesso e attendi la fine del lavoro attivo."))
             return
         config = copy.deepcopy(self._draft)
+        if config["backend"] == "openai_api" and media_kind(config["model"].strip()):
+            self._problem(tr("Per questo modello usa l’invio manuale di testo o immagini."))
+            return
         if not self._provider_enabled(config["backend"]):
             self._problem(tr("Scegli un provider attivo compatibile con i team."))
             return

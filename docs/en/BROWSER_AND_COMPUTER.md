@@ -15,7 +15,7 @@ Kira offers four different things, which often work together:
 
 | Feature | What it is | Availability |
 | --- | --- | --- |
-| Hosted web search | The search run by the provider on its own servers, with sources cited in the response | **Direct OpenAI · ChatGPT** only; modes **Live access**, **Indexed content**, **Search disabled** |
+| Hosted web search | The search run by the provider on its own servers, with sources cited in the response | **Direct OpenAI · ChatGPT** and **OpenAI API** (off by default for the API); modes **Live access**, **Indexed content**, **Search disabled** |
 | Web search through the browser | The `browser.search` tool: the agent opens a Google search in Kira's isolated browser | Ollama and the other providers with a browser |
 | Integrated browser | A dedicated Chromium, with a separate profile, running on a private virtual screen and shown in the **Browser** panel next to the chat | All providers |
 | Kira's Computer | Visual control of the integrated browser: the model observes a screenshot and acts by coordinates | Same as the browser, except **DeepSeek Web** |
@@ -70,7 +70,7 @@ browser's own dialogs, is not available.
 Web options are per chat. Open them with **⚙** in the browser panel or with
 **+ → More → Web settings** in the composer:
 
-- **Web search mode**: with Direct OpenAI choose **Live access**, **Indexed
+- **Web search mode**: with Direct OpenAI or OpenAI API choose **Live access**, **Indexed
   content** or **Search disabled**;
 - **Allow the browser for this chat**;
 - **Keep the browser profile for this chat** (see below);

@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from kira.service import openai_media
 from kira.domain.contracts import Json, KiraError, WRITE_PERMISSIONS
 from kira.service.image_edit import RECOMPOSED
 
@@ -83,7 +84,7 @@ class GeneratedImages:
         self.service = service
 
     def attach(self, session: Json, project: Json, run_id: str, mode: str, options: Json) -> Json:
-        if session["backend"] not in BACKENDS:
+        if session["backend"] not in BACKENDS and openai_media.kind(session) != "image":
             return options
         options = dict(options)
         writable = mode == "execute" and project.get("permission") in WRITE_PERMISSIONS
@@ -121,7 +122,7 @@ class GeneratedImages:
             return record
 
         async def references() -> list[Json]:
-            return await self.references(session["id"])
+            return await self.references(session["id"], run_id)
 
         options["save_generated_image"] = save
         options["generated_image_inputs"] = references
@@ -181,17 +182,22 @@ class GeneratedImages:
             raise OSError("Artifact directory must not be a symlink")
         return _write_new(directory, stem, extension, data, 0o600)
 
-    async def references(self, session_id: str) -> list[Json]:
+    async def references(self, session_id: str, run_id: str) -> list[Json]:
         """Image parts of the latest answer of this chat that produced images.
 
         The current turn counts too: guidance sent while a picture is being made continues
-        from that picture once it exists.
+        from that picture once it exists. An implicit reference never transfers
+        across a provider switch, including a return to a retired generation.
         """
         row = self.service.store.db.execute(
             "SELECT e.payload FROM events e JOIN runs r ON r.id=e.run_id "
+            "JOIN run_provider_bindings b ON b.run_id=r.id "
+            "JOIN run_provider_bindings current ON current.run_id=? AND b.session_id=current.session_id "
+            "AND b.generation=current.generation AND b.backend=current.backend "
+            "AND (b.backend!='openai_api' OR b.model=current.model) "
             "WHERE r.session_id=? AND e.type='message.completed' "
             "AND json_type(e.payload,'$.attachments')='array' "
-            "ORDER BY r.created_at DESC,r.rowid DESC,e.seq DESC LIMIT 1", (session_id,)).fetchone()
+            "ORDER BY r.created_at DESC,r.rowid DESC,e.seq DESC LIMIT 1", (run_id, session_id)).fetchone()
         if row is None:
             return []
         try:

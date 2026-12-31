@@ -36,7 +36,7 @@ PROBE_LIMIT_MS = 6000
 OLLAMA_DOWNLOAD_URL = "https://ollama.com/download"
 
 #: Providers that ask for a sign-in, an account, a key or a project before the first chat.
-NEEDS_SETUP = frozenset({"kira_cloud", "openai_chatgpt", "codex", "claude_code", "google_cloud",
+NEEDS_SETUP = frozenset({"kira_cloud", "openai_chatgpt", "openai_api", "codex", "claude_code", "google_cloud",
                          "claude_api", "openrouter", "deepseek_account", "deepseek_web",
                          "openai_compatible"})
 #: The order of the recommended cards.
@@ -353,6 +353,7 @@ class ProviderChoice(QObject):
             "kira_local": tr("Modelli di Ollama sul PC · anteprima"),
             "kira_cloud": tr("Accesso a Kira · piano Kira"),
             "codex": tr("Programma Codex · account OpenAI"),
+            "openai_api": tr("Chiave API OpenAI"),
             "openai_chatgpt": tr("Account ChatGPT"),
             "claude_code": tr("Programma Claude Code · uso personale"),
             "google_cloud": tr("Progetto Google Cloud · Vertex AI"),
@@ -362,7 +363,7 @@ class ProviderChoice(QObject):
             "deepseek_web": tr("Sessione del sito DeepSeek"),
             "openai_compatible": tr("Un server tuo, con il suo indirizzo"),
         }
-        order = ("openai_chatgpt", "codex", "claude_code", "google_cloud", "claude_api",
+        order = ("openai_chatgpt", "openai_api", "codex", "claude_code", "google_cloud", "claude_api",
                  "deepseek_account", "deepseek_web", "openai_compatible", "kira_cloud", "ollama", "kira_local",
                  "openrouter")
         assert set(order) == set(PROVIDERS)

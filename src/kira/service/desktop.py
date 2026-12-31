@@ -86,7 +86,7 @@ def native_environment() -> dict[str, str]:
     environment = dict(os.environ)
     # The bundled Qt/Python runtime must never be loaded by native KDE programs.
     for key in list(environment):
-        if key.startswith("_PYI_") or key in {
+        if key.upper() == "OPENAI_API_KEY" or key.startswith("_PYI_") or key in {
             "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH", "QT_QPA_PLATFORM",
             "QT_QUICK_BACKEND", "QSG_RHI_BACKEND", "QMLSCENE_DEVICE", "QML2_IMPORT_PATH",
             "QML_IMPORT_PATH", "QML_DISK_CACHE_PATH", "LD_LIBRARY_PATH", "LD_PRELOAD",

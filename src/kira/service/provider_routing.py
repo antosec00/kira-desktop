@@ -26,12 +26,13 @@ METHODS = frozenset({"session.providers", "session.switch"})
 DEEPSEEK_BACKEND = "deepseek_account"
 DEEPSEEK_WEB_BACKEND = "deepseek_web"
 GOOGLE_CLOUD_BACKEND = "google_cloud"
+OPENAI_API_BACKEND = "openai_api"
 OPENROUTER_BACKEND = "openrouter"
 KIRA_CLOUD_BACKEND = "kira_cloud"
 ENDPOINT_BACKEND = "openai_compatible"
 KIRA_LOCAL_BACKEND = "kira_local"
 CLAUDE_API_BACKEND = "claude_api"
-BACKENDS = ("ollama", "codex", DIRECT_BACKEND, DEEPSEEK_BACKEND, DEEPSEEK_WEB_BACKEND,
+BACKENDS = ("ollama", "codex", DIRECT_BACKEND, OPENAI_API_BACKEND, DEEPSEEK_BACKEND, DEEPSEEK_WEB_BACKEND,
             CLAUDE_CODE_BACKEND, GOOGLE_CLOUD_BACKEND, KIRA_CLOUD_BACKEND, ENDPOINT_BACKEND,
             KIRA_LOCAL_BACKEND, CLAUDE_API_BACKEND, OPENROUTER_BACKEND)  # OpenRouter last, as in PROVIDERS
 SHARED_SETTINGS = frozenset({"tools", "max_tool_rounds", "max_output_bytes"})
@@ -40,6 +41,7 @@ _OWN_SETTINGS = {
     # such a choice although its native API does not use it.
     "ollama": SHARED_SETTINGS | {"num_ctx", "temperature", "seed", "think", "reasoning_effort"},
     "codex": SHARED_SETTINGS | {"reasoning_effort", "service_tier"},
+    OPENAI_API_BACKEND: SHARED_SETTINGS | {"reasoning_effort", "voice"},
     DIRECT_BACKEND: SHARED_SETTINGS | {"reasoning_effort", "openai_account_id"},
     DEEPSEEK_BACKEND: SHARED_SETTINGS | {"reasoning_effort"},
     DEEPSEEK_WEB_BACKEND: SHARED_SETTINGS,
@@ -247,6 +249,8 @@ class ProviderRouting:
         allowed = PROVIDER_SETTINGS[backend] if previous else SHARED_SETTINGS
         config = {key: value for key, value in source.items() if key in allowed}
         config.update({key: value for key, value in session["settings"].items() if key in CHAT_SETTINGS})
+        if backend == OPENAI_API_BACKEND:
+            config.setdefault("web_search", "disabled")
         if backend in MANAGED_TOOL_BACKENDS:
             # Keep the saved switch consistent with the effective service-owned loop.
             config["tools"] = True
@@ -295,6 +299,8 @@ class ProviderRouting:
         self.service.providers.require(backend)
         if backend == DIRECT_BACKEND:
             config = await self.service.direct_accounts.prepare(config)
+        elif backend == OPENAI_API_BACKEND:
+            await self.service.openai_api_accounts.prepare()
         elif backend == DEEPSEEK_BACKEND:
             await self.service.deepseek_accounts.prepare()
         elif backend == DEEPSEEK_WEB_BACKEND:

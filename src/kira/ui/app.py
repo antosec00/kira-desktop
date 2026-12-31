@@ -218,6 +218,7 @@ def create_engine(workspace: Workspace) -> QQmlApplicationEngine:
         engine.rootContext().setContextProperty("directAccount", workspace.directAccount)
         engine.rootContext().setContextProperty("deepseekAccount", workspace.deepseekAccount)
         engine.rootContext().setContextProperty("googleAccount", workspace.googleAccount)
+        engine.rootContext().setContextProperty("openaiApiAccount", workspace.openaiApiAccount)
         engine.rootContext().setContextProperty("openrouterAccount", workspace.openrouterAccount)
         engine.rootContext().setContextProperty("kiraCloudAccount", workspace.kiraCloudAccount)
         engine.rootContext().setContextProperty("endpointAccount", workspace.endpointAccount)

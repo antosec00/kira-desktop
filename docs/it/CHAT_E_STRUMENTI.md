@@ -235,7 +235,7 @@ la voce e mette la coda in pausa.
 ### Come i provider ricevono le indicazioni
 
 - **Codex** usa il proprio invio al turno attivo, quando il turno lo consente.
-- **OpenAI diretto · ChatGPT**, **DeepSeek Account**, **Google Cloud · Vertex
+- **OpenAI diretto · ChatGPT**, **OpenAI API**, **DeepSeek Account**, **Google Cloud · Vertex
   AI**, **Kira Cloud**, **Ollama** e **OpenRouter con chiave propria** le ricevono alla **richiesta successiva** al
   modello: la risposta o lo strumento già in corso finisce normalmente, poi il
   testo in attesa viene aggiunto in ordine. Gli strumenti di un gruppo non
@@ -472,6 +472,7 @@ approvano comandi e non avviano o riprendono lavoro.
 | --- | --- |
 | **Codex** | Sì, fino a 4 PNG |
 | **OpenAI diretto · ChatGPT** | Sì |
+| **OpenAI API** | Sì |
 | **Google Cloud · Vertex AI** | Sì |
 | **Kira Cloud** | Sì, con i modelli che nel catalogo dichiarano di accettare immagini |
 | **DeepSeek Account** (sperimentale) | Sì, solo con i modelli che nel catalogo indicano il supporto alle immagini |
@@ -785,7 +786,7 @@ e non toccano permessi dei progetti, modelli o credenziali.
 | **Mostra riepiloghi del ragionamento** | sì / no | Mostra o nasconde la riga **Ragionamento** nelle risposte di Kira (e il riepilogo in arrivo sopra il campo) senza interrompere il lavoro. |
 
 Il **Riepilogo del ragionamento** è il riassunto pubblico che alcuni provider
-(Codex, OpenAI diretto, Google Cloud, Kira Cloud, OpenRouter con chiave propria) forniscono durante
+(Codex, OpenAI diretto, OpenAI API, Google Cloud, Kira Cloud, OpenRouter con chiave propria) forniscono durante
 l'elaborazione, o il ragionamento che DeepSeek Web mostra sul proprio sito con
 DeepSeek Reasoner; non certifica che un'operazione sia avvenuta e non è la
 risposta finale; con Ollama, DeepSeek Account e Claude Code non è disponibile.

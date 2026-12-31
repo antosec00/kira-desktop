@@ -256,6 +256,8 @@ class ContextController(QObject):
     def _managed_backends(self) -> set[str]:
         """Providers whose context Kira keeps and compacts; local model servers unless turned off."""
         managed = {"openai_chatgpt", "deepseek_account", "claude_api"}
+        if not self.workspace.apiMediaSelected:
+            managed.add("openai_api")
         if self.workspace.settings.get("ollama_compact_percent", 75):
             managed |= LOCAL_MODEL_BACKENDS
         return managed

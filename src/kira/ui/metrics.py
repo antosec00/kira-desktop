@@ -1,4 +1,4 @@
-"""Bounded presentation of reported usage and host observations; no cost estimates."""
+"""Bounded presentation of reported usage, estimates and host observations."""
 
 import math
 from typing import Any
@@ -9,6 +9,7 @@ from kira.domain.pricing import (
     calculate_cost_telemetry,
     estimate_context_gauge,
     evaluate_budget,
+    openai_api_pricing,
 )
 from kira.domain.request_layout import PROVIDER_INPUT, apportion
 from kira.ui.i18n import current_language, locale
@@ -222,7 +223,7 @@ def present_metrics(usage: dict[str, Any], resources: dict[str, Any],
     """Keep per-request, cumulative and capacity measures separate, including missing values."""
     source = label(usage.get("source"))
     provider = {"codex": "Codex", "ollama": "Ollama",
-                "openai_chatgpt": tr("OpenAI diretto · ChatGPT"),
+                "openai_chatgpt": tr("OpenAI diretto · ChatGPT"), "openai_api": "OpenAI API",
                 "deepseek_account": tr("DeepSeek Account"), "deepseek_web": tr("DeepSeek Web"),
                 "claude_code": tr("Claude Code"),
                 "google_cloud": tr("Google Cloud · Vertex AI"),
@@ -271,7 +272,7 @@ def present_metrics(usage: dict[str, Any], resources: dict[str, Any],
                      row(tr("Token in uscita"), count(thread.get("outputTokens"))),
                      row(tr("Token di ragionamento"), count(thread.get("reasoningOutputTokens")))],
         })
-    if context and context.get("backend") == "openai_chatgpt":
+    if context and context.get("backend") in {"openai_chatgpt", "openai_api"}:
         cards.append(context_card(context))
     elif claude:
         capacity = number(usage.get("model_context_window"))
@@ -383,14 +384,66 @@ def quota_text(month: Any, eco: Any = None) -> str:
     return " · ".join(parts) if parts else tr(UNKNOWN)
 
 
-def charge_text(cost: dict[str, Any], *, with_mode: bool = True) -> str:
+def price_unavailable() -> str:
+    return tr("Prezzo del modello non disponibile. Impossibile verificare il budget in USD.")
+
+
+def team_charge(value: Any, billing: str, data: dict[str, Any], *, with_mode: bool = True,
+                eur_per_usd: float = 0.0, saving: bool = False) -> str:
+    """Never advertise a zero-cost Team when a model has no published price."""
+    prefix = "-" if saving else ""
+    if data.get("backend") == "openai_api":
+        if openai_api_pricing(str(data.get("model") or "")) is None or number(value) is None:
+            return tr(UNKNOWN)
+        cost = {"backend": "openai_api", "total_cost_usd": value, "billing_mode": "api"}
+        return prefix + charge_text(cost, with_mode=with_mode, eur_per_usd=eur_per_usd)
+    return prefix + usd_text(value, billing, with_mode=with_mode)
+
+
+def _session_cost(thread: dict[str, Any], backend: str, model: str) -> dict[str, Any] | None:
+    if number(thread.get("inputTokens")) is None:
+        return None
+    result = calculate_cost_telemetry(
+        {
+            "input_tokens": thread.get("inputTokens"),
+            "cached_input_tokens": thread.get("cachedInputTokens", 0),
+            "output_tokens": thread.get("outputTokens", 0),
+            "total_tokens": thread.get("totalTokens"),
+            "charged_usd": thread.get("budgetUsd", thread.get("chargedUsd")),
+            "charged_eur": thread.get("chargedEur"),
+            "quota_month_pct": thread.get("quotaMonthPct"),
+            "quota_eco_pct": thread.get("quotaEcoPct"),
+        },
+        backend=backend,
+        model=model,
+    )
+    if thread.get("priceUnavailable") is True:
+        result["price_unavailable"] = True
+    return result
+
+
+def _priced(cost: dict[str, Any]) -> bool:
+    if cost.get("price_unavailable"):
+        return False
+    return cost.get("backend") != "openai_api" or cost.get("family") != "unknown"
+
+
+def charge_text(cost: dict[str, Any], *, with_mode: bool = True, eur_per_usd: float = 0.0) -> str:
     """What a request cost: the share of Kira Cloud's quota for an account counted by quota,
     the euro charge Kira Cloud reports, otherwise the dollar figure."""
     if cost.get("quota_month_pct") is not None or cost.get("quota_eco_pct") is not None:
         return quota_text(cost.get("quota_month_pct"), cost.get("quota_eco_pct"))
     if cost.get("charged_eur") is not None:
         return eur_text(cost["charged_eur"])
-    return usd_text(cost["total_cost_usd"], cost["billing_mode"], with_mode=with_mode)
+    if not _priced(cost):
+        return tr(UNKNOWN)
+    amount = usd_text(cost["total_cost_usd"], cost["billing_mode"], with_mode=with_mode)
+    if cost.get("backend") == "openai_api":
+        amount = "≈ " + amount
+        if 0 < eur_per_usd < 100:
+            converted = "≈ " + eur_text(cost["total_cost_usd"] * eur_per_usd)
+            return amount + " · " + converted if with_mode else converted
+    return amount
 
 
 def compact_tokens(value: Any) -> str:
@@ -426,6 +479,7 @@ def present_context_gauge(
     draft_text: str = "",
     transcript_tokens: int = 0,
     catalog_window: int = 0,
+    eur_per_usd: float = 0.0,
 ) -> dict[str, Any]:
     """Return real-time Context Window fill percentage, cost badge, and caching summary for the composer bar."""
     u = mapping(usage)
@@ -444,22 +498,7 @@ def present_context_gauge(
     session_total_tokens = number(thread.get("totalTokens"))
     if session_total_tokens is None:
         session_total_tokens = number(u.get("total_tokens"))
-    session_cost = None
-    if thread and number(thread.get("inputTokens")) is not None:
-        session_cost = calculate_cost_telemetry(
-            {
-                "input_tokens": thread.get("inputTokens"),
-                "cached_input_tokens": thread.get("cachedInputTokens", 0),
-                "output_tokens": thread.get("outputTokens", 0),
-                "total_tokens": thread.get("totalTokens"),
-                "charged_usd": thread.get("budgetUsd", thread.get("chargedUsd")),
-                "charged_eur": thread.get("chargedEur"),
-                "quota_month_pct": thread.get("quotaMonthPct"),
-                "quota_eco_pct": thread.get("quotaEcoPct"),
-            },
-            backend=gauge["backend"],
-            model=gauge["model"],
-        )
+    session_cost = _session_cost(thread, gauge["backend"], gauge["model"])
     active_cost = session_cost if (session_cost and session_cost["measured"]) else cost
 
     pct_str = f"{decimal(gauge['fill_percent'], 0 if gauge['fill_percent'] >= 10 else 1)}%"
@@ -476,7 +515,8 @@ def present_context_gauge(
         full_label = f"{used_compact} / {cap_compact} · {pct_str}"
         short_label = f"{used_compact} · {pct_str}" if (gauge["used_tokens"] > 0 and u) else pct_str
 
-    cost_badge = charge_text(active_cost, with_mode=False) if active_cost["measured"] else ""
+    cost_badge = (charge_text(active_cost, with_mode=False, eur_per_usd=eur_per_usd)
+                  if active_cost["measured"] and _priced(active_cost) else "")
     quota_measured = active_cost["measured"] and (active_cost.get("quota_month_pct") is not None
                                                   or active_cost.get("quota_eco_pct") is not None)
     cache_pct = active_cost["cache_hit_percent"]
@@ -503,14 +543,14 @@ def present_context_gauge(
         lines.append(
             tr(
                 "Costo ultimo turno: {cost}",
-                cost=charge_text(cost),
+                cost=charge_text(cost, eur_per_usd=eur_per_usd),
             )
         )
         if session_cost and session_cost["measured"]:
             lines.append(
-                f"{tr('Totale cumulativo sessione')}: {charge_text(session_cost)}"
+                f"{tr('Totale cumulativo sessione')}: {charge_text(session_cost, eur_per_usd=eur_per_usd)}"
             )
-        if (active_cost.get("cached_input_tokens") or 0) > 0:
+        if _priced(active_cost) and (active_cost.get("cached_input_tokens") or 0) > 0:
             lines.append(
                 tr(
                     "Prompt Caching: {hit}% in cache · risparmio {saved}",
@@ -541,6 +581,7 @@ def present_telemetry(
     token_budget: int = 0,
     cost_budget_usd: float = 0.0,
     team_telemetry: dict[str, Any] | None = None,
+    eur_per_usd: float = 0.0,
 ) -> dict[str, Any]:
     """Build detailed Cost Telemetry, Prompt Caching savings, Token Budget, and Team Waterfall summary."""
     u = mapping(usage)
@@ -551,22 +592,7 @@ def present_telemetry(
     billing_mode = cost["billing_mode"]
 
     thread = mapping(u.get("thread_total"))
-    session_cost = None
-    if thread and number(thread.get("inputTokens")) is not None:
-        session_cost = calculate_cost_telemetry(
-            {
-                "input_tokens": thread.get("inputTokens"),
-                "cached_input_tokens": thread.get("cachedInputTokens", 0),
-                "output_tokens": thread.get("outputTokens", 0),
-                "total_tokens": thread.get("totalTokens"),
-                "charged_usd": thread.get("budgetUsd", thread.get("chargedUsd")),
-                "charged_eur": thread.get("chargedEur"),
-                "quota_month_pct": thread.get("quotaMonthPct"),
-                "quota_eco_pct": thread.get("quotaEcoPct"),
-            },
-            backend=resolved_backend,
-            model=resolved_model,
-        )
+    session_cost = _session_cost(thread, resolved_backend, resolved_model)
 
     mode_label = (
         tr("Locale · costo zero")
@@ -579,7 +605,7 @@ def present_telemetry(
         row(tr("Modalità di calcolo"), mode_label),
         row(
             tr("Costo ultimo turno / richiesta"),
-            charge_text(cost) if cost["measured"] else tr(UNKNOWN),
+            charge_text(cost, eur_per_usd=eur_per_usd) if cost["measured"] else tr(UNKNOWN),
         ),
         row(
             tr("Ingresso non in cache"),
@@ -598,9 +624,12 @@ def present_telemetry(
         cost_rows.append(
             row(
                 tr("Totale cumulativo sessione"),
-                charge_text(session_cost),
+                charge_text(session_cost, eur_per_usd=eur_per_usd),
             )
         )
+
+    if not _priced(cost):
+        cost_rows = [cost_rows[0], row(tr("Costo ultimo turno / richiesta"), tr(UNKNOWN))]
 
     cache_hit_str = f"{decimal(cost['cache_hit_percent'], 1)} %" if cost["measured"] else tr(UNKNOWN)
     savings_str = (
@@ -618,7 +647,7 @@ def present_telemetry(
         ),
         row(tr("Risparmio netto Prompt Caching"), savings_str),
     ]
-    if session_cost and session_cost["measured"]:
+    if session_cost and session_cost["measured"] and _priced(session_cost):
         caching_rows.append(
             row(
                 tr("Risparmio cumulativo nella sessione"),
@@ -626,13 +655,16 @@ def present_telemetry(
             )
         )
 
+    if not _priced(cost):
+        caching_rows = caching_rows[:3]
+
     active_tokens = (
         int(session_cost["total_tokens"] or 0)
         if session_cost and session_cost["measured"]
         else int(cost["total_tokens"] or 0)
     )
     active_usd = (
-        float(session_cost["total_cost_usd"] or 0.0)
+        (float(session_cost["total_cost_usd"] or 0.0) if _priced(session_cost) else 0.0)
         if session_cost and session_cost["measured"]
         else float(cost["total_cost_usd"] or 0.0)
     )
@@ -667,11 +699,16 @@ def present_telemetry(
         ),
     ]
 
+    if not _priced(session_cost or cost) and budget["cost_budget_usd"] > 0:
+        budget_rows[0] = row(tr("Stato del budget"), tr(UNKNOWN))
+        budget_rows[-1] = row(tr("Budget costo"), tr(UNKNOWN))
+
     team_data = mapping(team_telemetry)
     team_spans = []
+    team_billing = str(team_data.get("billing_mode") or billing_mode)
+    team_total = team_charge(team_data.get("total_cost_usd", 0.0), team_billing, team_data, eur_per_usd=eur_per_usd)
     for span in (team_data.get("spans") or [])[:32] if isinstance(team_data.get("spans"), list) else []:
         s = mapping(span)
-        s_billing = str(team_data.get("billing_mode") or billing_mode)
         team_spans.append({
             "run_id": str(s.get("run_id") or ""),
             "round_index": int(s.get("round_index") or 0),
@@ -680,7 +717,7 @@ def present_telemetry(
             "state": str(s.get("state") or "completed"),
             "duration_label": duration_ms_text(s.get("duration_ms", 0)),
             "tokens_label": f"{count(s.get('total_tokens', 0))} tok",
-            "cost_label": usd_text(s.get("cost_usd", 0.0), s_billing, with_mode=False),
+            "cost_label": team_charge(s.get("cost_usd", 0.0), team_billing, team_data, with_mode=False, eur_per_usd=eur_per_usd),
             "cache_label": f"{decimal(float(s.get('cache_hit_percent') or 0.0), 0)}% cache",
             "start_pct": float(s.get("start_pct") or 0.0),
             "width_pct": float(s.get("width_pct") or 6.0),
@@ -688,7 +725,7 @@ def present_telemetry(
         })
 
     team_summary_rows = [
-        row(tr("Totale cumulativo sessione"), usd_text(team_data.get("total_cost_usd", 0.0), str(team_data.get("billing_mode") or billing_mode))),
+        row(tr("Totale cumulativo sessione"), team_total),
         row(tr("Efficienza Prompt Caching (Hit Rate)"), f"{decimal(float(team_data.get('cache_hit_percent') or 0.0), 1)} %"),
     ]
     team_trace_obj = {
@@ -697,17 +734,16 @@ def present_telemetry(
         "note": tr("Importi comunicati dal provider, con stime da listino quando mancano."),
         "wall_duration_label": duration_ms_text(team_data.get("wall_duration_ms", 0)),
         "total_tokens_label": count(team_data.get("total_tokens", 0)),
-        "total_cost_label": usd_text(
-            team_data.get("total_cost_usd", 0.0),
-            str(team_data.get("billing_mode") or billing_mode),
-        ),
+        "total_cost_label": team_total,
         "summary_rows": team_summary_rows,
         "spans": team_spans,
     }
     return {
         "cost_card": {
             "title": tr("Telemetria dei costi al centesimo"),
-            "note": tr("Importi comunicati dal provider, con stime da listino quando mancano."),
+            "note": (tr("Stima dei token a tariffa standard, escluse imposte e funzioni a pagamento come la ricerca web.")
+                     if resolved_backend == "openai_api"
+                     else tr("Importi comunicati dal provider, con stime da listino quando mancano.")),
             "rows": cost_rows,
         },
         "caching_card": {
@@ -741,6 +777,7 @@ class MetricsPresenter(QObject):
         return present_metrics(usage, resources, context)
 
     @Slot("QVariantMap", "QVariantMap", str, str, int, float, "QVariantMap", result="QVariantMap")
+    @Slot("QVariantMap", "QVariantMap", str, str, int, float, "QVariantMap", float, result="QVariantMap")
     def presentTelemetry(
         self,
         usage: dict[str, Any],
@@ -750,6 +787,7 @@ class MetricsPresenter(QObject):
         token_budget: int,
         cost_budget_usd: float,
         team_telemetry: dict[str, Any],
+        eur_per_usd: float = 0.0,
     ) -> dict[str, Any]:
         return present_telemetry(
             usage,
@@ -759,9 +797,11 @@ class MetricsPresenter(QObject):
             token_budget=token_budget,
             cost_budget_usd=cost_budget_usd,
             team_telemetry=team_telemetry,
+            eur_per_usd=eur_per_usd,
         )
 
     @Slot("QVariantMap", "QVariantMap", str, str, str, int, int, result="QVariantMap")
+    @Slot("QVariantMap", "QVariantMap", str, str, str, int, int, float, result="QVariantMap")
     def contextGauge(
         self,
         usage: dict[str, Any],
@@ -771,6 +811,7 @@ class MetricsPresenter(QObject):
         draft_text: str,
         transcript_tokens: int,
         catalog_window: int,
+        eur_per_usd: float = 0.0,
     ) -> dict[str, Any]:
         return present_context_gauge(
             usage,
@@ -780,5 +821,6 @@ class MetricsPresenter(QObject):
             draft_text=draft_text,
             transcript_tokens=transcript_tokens,
             catalog_window=catalog_window,
+            eur_per_usd=eur_per_usd,
         )
 

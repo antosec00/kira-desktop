@@ -47,7 +47,7 @@ servizio. Il servizio esegue un lavoro autonomo alla volta per ciascun progetto.
 ### Il modello ragiona, Kira esegue
 
 Il modello (quello che scegli tra i **provider** collegati: Ollama, Codex,
-OpenAI diretto, Google Cloud, Kira Cloud, DeepSeek, Claude Code, OpenRouter con chiave propria)
+OpenAI diretto, OpenAI API, Google Cloud, Kira Cloud, DeepSeek, Claude Code, OpenRouter con chiave propria)
 decide che cosa
 fare e scrive le risposte. Kira mette a disposizione gli strumenti — lettura e
 scrittura di file, comandi, browser, memoria, team — e li esegue entro i
@@ -208,6 +208,12 @@ In `/provider`, **Ctrl+A** apre l'account del provider scelto. Kira Cloud e
 Codex si collegano dal browser; per Codex c'è anche l'accesso con un codice da
 scrivere su qualsiasi dispositivo, utile via SSH. Se l'accesso a Codex non vale
 più, Kira lo dice e indica come rifarlo.
+
+Per **OpenAI API** usa `/provider` e **Ctrl+A** per inserire la chiave nel
+campo nascosto e verificare la connessione. Scegli un modello con `/modello`.
+Nello stesso pannello puoi impostare il cambio manuale **Euro per 1 USD**.
+Alla fine del turno Kira mostra i token comunicati da OpenAI e, se conosce le
+tariffe, il costo stimato dei token.
 
 Quando Kira chiede una decisione, niente di quello che scrivi la prende: le
 scelte si attivano dopo un secondo senza scrivere, e serve la lettera (**s**
@@ -395,7 +401,7 @@ esecuzioni, Team o browser manuali attivi.
 ### Collegare un provider
 
 Apri **Modelli** nella barra laterale. I provider sono una fila di pulsanti:
-**Kira Cloud**, **Ollama**, **Codex**, **OpenAI · ChatGPT**, **DeepSeek API**,
+**Kira Cloud**, **Ollama**, **Codex**, **OpenAI · ChatGPT**, **OpenAI API**, **DeepSeek API**,
 **DeepSeek Web**, **Claude Code**, **Google Cloud · Vertex AI**, **Kira Local
 (anteprima)**, **Endpoint compatibile OpenAI**, **Claude API** e
 **OpenRouter con chiave propria**. I pulsanti usano nomi brevi: nel resto dell'app e in questa
@@ -810,7 +816,7 @@ memoria](#contesto-e-memoria)).
 - Mentre nella stessa chat un turno è attivo, il pulsante diventa **Invia
   indicazioni**: il testo viene aggiunto al lavoro in corso senza fermare lo
   strumento già avviato. Le indicazioni sono solo testo, fino a 32.000 byte; gli
-  allegati richiedono una richiesta separata. Con OpenAI diretto, Google Cloud,
+  allegati richiedono una richiesta separata. Con OpenAI diretto, OpenAI API, Google Cloud,
   Kira Cloud, DeepSeek Account, Ollama e OpenRouter con chiave propria le indicazioni entrano nella prossima
   chiamata al modello, dopo la risposta o lo strumento in corso; con Codex Kira
   usa il suo invio al turno attivo, quando disponibile. Con DeepSeek Web e
@@ -868,7 +874,7 @@ provider solo insieme al messaggio. Puoi inviare anche solo immagini, o
 accodarle con il testo.
 
 Le immagini arrivano al modello come **contenuto visivo** con **Codex** (fino a
-quattro PNG), **OpenAI diretto · ChatGPT**, **Google Cloud · Vertex AI**,
+quattro PNG), **OpenAI diretto · ChatGPT**, **OpenAI API** (con modelli compatibili), **Google Cloud · Vertex AI**,
 **Kira Cloud** (solo con i modelli che nel catalogo dichiarano di accettare immagini),
 **DeepSeek Account** (solo con i modelli che nel catalogo dichiarano
 il supporto alle immagini), **DeepSeek Web** (con entrambi i suoi modelli),
@@ -1098,7 +1104,7 @@ privacy](https://kiradesktop.com/privacy#feedback-app).
 
 ### Il riepilogo del ragionamento
 
-Quando il provider lo fornisce (Codex, OpenAI diretto, Google Cloud · Vertex AI,
+Quando il provider lo fornisce (Codex, OpenAI diretto, OpenAI API, Google Cloud · Vertex AI,
 Kira Cloud con i modelli di ragionamento, DeepSeek Web con DeepSeek Reasoner
 e i modelli di ragionamento di OpenRouter con chiave propria),
 nella risposta di Kira, sotto l'intestazione, compare la riga chiusa
@@ -1289,7 +1295,7 @@ con lo stesso modello; se fallisce anche quello, il contesto precedente resta
 disponibile e l'errore viene segnalato. Nessun comando viene ripetuto per
 ricostruire il risultato.
 
-Con OpenAI diretto e DeepSeek Account, **Compatta ora** avvia una
+Con OpenAI diretto, OpenAI API e DeepSeek Account, **Compatta ora** avvia una
 compattazione esplicita a chat inattiva (termina il lavoro e completa o
 rimuovi le richieste in coda); con gli altri provider il pulsante non compare. Può usare risorse del piano e
 aggiungere attesa; non modifica file. Chiudere il pannello non annulla
@@ -1341,6 +1347,7 @@ durata totale.
 | **Kira Local** (anteprima) | Sì (strumenti verificati al primo uso) | Solo modelli con proiettore delle immagini | No | Sì | Sì, se il modello lo invia |
 | **Codex** | Sì | Sì (fino a 4 PNG) | Sì | Sì | Sì |
 | **OpenAI diretto · ChatGPT** | Sì | Sì (fino a 4) | Sì | Sì | Sì |
+| **OpenAI API** | Sì, Computer con visione | Fino a 4 con modelli compatibili | Sì | Sì | Se il modello lo fornisce |
 | **Google Cloud · Vertex AI** | Sì | Sì (fino a 4) | Sì | Sì | Sì |
 | **Kira Cloud** | Sì (screenshot e Computer con modelli che accettano immagini) | Sì, solo modelli che accettano immagini (fino a 4) | Sì | Sì | Sì, con i modelli che espongono il ragionamento |
 | **DeepSeek Account** (sperimentale) | Sì | Sì, solo modelli con visione | Sì | Sì | No |
@@ -1385,6 +1392,22 @@ scritture e rete secondo il runtime e non promettono che solo la cartella del
 progetto sia leggibile. L'avviso di configurazione della sessione e le altre
 conferme di routine del provider non compaiono nella chat; restano tra gli
 eventi registrati dell'esecuzione.
+
+**OpenAI API.** Apri **Modelli → OpenAI API → Attiva provider**. Incolla
+la chiave del progetto in **Chiave API OpenAI**, scegli **Salva chiave** e
+poi **Verifica connessione**. Con **Aggiorna** rileggi il catalogo. Se il
+progetto include **GPT-6.3 Astra**, selezionalo con **Usa modello**.
+OpenAI fattura separatamente le richieste API. Vedi [OpenAI API](PROVIDER.md#openai-api)
+per connetterti con una variabile d'ambiente e controllare i consumi.
+
+Con un modello OpenAI API dedicato alle immagini puoi creare un PNG o
+modificare fino a quattro riferimenti. Senza allegati Kira può rimandare
+a OpenAI l'ultima immagine generata con quel modello nella chat. Per un
+lavoro indipendente usa una chat nuova senza allegati. Con un modello vocale
+puoi far leggere fino a 4.096 caratteri e ottenere un WAV con voce generata
+con IA. Ogni invio può comportare un costo. Vedi [immagini e voce con OpenAI
+API](PROVIDER.md#immagini-e-voce-con-openai-api) per i controlli, il salvataggio
+e la disponibilità limitata dei modelli vocali.
 
 **OpenAI diretto · ChatGPT.** In **Modelli → OpenAI · ChatGPT** premi
 **Continua con ChatGPT**, autorizza Kira nel browser e
@@ -1538,7 +1561,9 @@ crediti, con la data della lettura e **Aggiorna**. Per **OpenAI diretto**:
 l'account della chat e i token registrati localmente; il collegamento non
 espone quote, quindi **Apri ChatGPT** porta alla pagina del piano e
 **Copia collegamento** ne copia l'indirizzo (verifica che il browser sia
-collegato allo stesso account). Per **Google Cloud** e **OpenRouter con chiave
+collegato allo stesso account). Per **OpenAI API** vedi il consumo locale e, se
+disponibile, la stima del costo dei token. Per gli addebiti del progetto scegli
+**Consumi OpenAI**. Per **Google Cloud** e **OpenRouter con chiave
 propria**: i token
 registrati per ingresso, uscita, cache e ragionamento con la stima di costo in
 USD (per OpenRouter ricavata anche dalle tariffe dinamiche del modello e dal
@@ -1587,10 +1612,11 @@ L'icona **⚙** apre le opzioni web della chat. L'agente può aprire il browser 
 solo quando serve: basta una richiesta come «leggi questo link». Un divieto di
 rete nelle istruzioni del progetto continua a valere.
 
-Con OpenAI diretto gli strumenti della chat devono essere attivi e nelle opzioni
+Con OpenAI diretto e OpenAI API gli strumenti della chat devono essere attivi e nelle opzioni
 web scegli la ricerca ospitata da OpenAI tra **Accesso live**, **Contenuti
 indicizzati** e **Ricerca disattivata** (dipende dal modello e dall'account; un
-rifiuto viene mostrato senza cambiare modello). Con gli altri provider la ricerca
+rifiuto viene mostrato senza cambiare modello). Con OpenAI API la ricerca ospitata è
+disattivata in partenza e può comportare costi aggiuntivi. Con gli altri provider la ricerca
 usa `browser.search`, che apre i risultati di Google nel browser isolato di
 Kira. Le fonti compaiono come link nelle risposte e le operazioni in
 **Attività**; se il provider conferma un'operazione web senza riportarne i
@@ -1658,7 +1684,7 @@ pagina cambia mentre il modello decide, l'azione sulla vecchia schermata viene
 rifiutata e il modello deve osservare di nuovo; le operazioni non confermate non
 vengono ripetute. Ogni richiesta dispone di al massimo 32 cicli visuali; le
 immagini originali restano negli artefatti privati e il modello mantiene le due
-più recenti. Con Kira Cloud, Ollama e OpenRouter con chiave propria serve un modello che accetti
+più recenti. Con Kira Cloud, OpenAI API, Ollama e OpenRouter con chiave propria serve un modello che accetti
 immagini; con DeepSeek Web il Computer non è disponibile.
 
 ## Team di agenti
@@ -1673,7 +1699,7 @@ assegna incarichi, i membri li eseguono e si scrivono tramite una casella di
 messaggi gestita da Kira. Le analisi indipendenti procedono in parallelo; le
 modifiche ai file le fa un membro alla volta. I ruoli indicano responsabilità,
 ma i permessi effettivi restano quelli del progetto e un lettore usa sempre la
-sola lettura. Funziona con Codex, OpenAI diretto, Google Cloud, Kira Cloud,
+sola lettura. Funziona con Codex, OpenAI diretto, OpenAI API, Google Cloud, Kira Cloud,
 Ollama, DeepSeek Account e OpenRouter con chiave propria; i dettagli sono in [Team](TEAM.md).
 
 ### Dalla vista Team
@@ -1697,9 +1723,9 @@ senza esiti registrati dei membri è segnato **Conclusione da verificare**.
 
 ### Dalla chat
 
-Con Codex, OpenAI diretto, Google Cloud, Kira Cloud, Ollama, DeepSeek Account
+Con Codex, OpenAI diretto, OpenAI API, Google Cloud, Kira Cloud, Ollama, DeepSeek Account
 o OpenRouter con chiave propria e gli strumenti attivi puoi chiedere un Team direttamente
-nella chat (con Kira Cloud, Ollama e OpenRouter con chiave propria il modello deve supportare gli
+nella chat (con Kira Cloud, OpenAI API, Ollama e OpenRouter con chiave propria il modello deve supportare gli
 strumenti), per esempio:
 «Organizza un team di tre membri: un coordinatore, un analista dei test e un
 revisore indipendente, in sola lettura». Claude Code e DeepSeek Web non eseguono
@@ -2203,7 +2229,7 @@ prima di inviare.
 
 **Ho allegato un'immagine ma il modello non la vede.**
 Con Ollama le immagini arrivano come percorso testuale. Le immagini come
-contenuto visivo richiedono Codex, OpenAI diretto, Google Cloud · Vertex AI,
+contenuto visivo richiedono Codex, OpenAI diretto, OpenAI API, Google Cloud · Vertex AI,
 Kira Cloud (modelli che accettano immagini), DeepSeek Account (modelli con
 visione), DeepSeek Web, Claude Code o OpenRouter con chiave propria (modelli che accettano immagini), e un modello che le
 supporti: Kira avvisa se il modello selezionato non supporta immagini.

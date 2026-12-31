@@ -173,6 +173,7 @@ Dialog {
                 DirectAccountPane { objectPrefix: "teamChatGPT"; visible: teamBackendBox.matchesDraft && teams.draft.backend === "openai_chatgpt" }
                 DeepSeekAccountPane { visible: teamBackendBox.matchesDraft && teams.draft.backend === "deepseek_account" }
                 GoogleCloudPane { visible: teamBackendBox.matchesDraft && teams.draft.backend === "google_cloud" }
+                OpenAIApiPane { objectPrefix: "teamOpenaiApi"; visible: teamBackendBox.matchesDraft && teams.draft.backend === "openai_api" }
                 OpenRouterPane { visible: teamBackendBox.matchesDraft && teams.draft.backend === "openrouter" }
                 Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; visible: teamBackendBox.matchesDraft; text: teams.providerText; textFormat: Text.PlainText; color: muted; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2) }
                 GridLayout {

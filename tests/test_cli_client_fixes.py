@@ -254,13 +254,13 @@ def test_browser_install_errors_are_reported_without_traceback(profile, capsys, 
 def test_doctor_reports_every_provider_even_when_one_fails(service, bootstrap_noop, capsys, cli):
     from kira.cli import DOCTOR_BACKENDS
 
-    assert DOCTOR_BACKENDS == PROVIDERS and len(PROVIDERS) == 12
+    assert DOCTOR_BACKENDS == PROVIDERS and len(PROVIDERS) == 13
     # OpenRouter (with your own key) is never listed next to Kira Cloud: last, as everywhere else.
     from kira.domain.providers import PROVIDERS as LISTED
 
     assert DOCTOR_BACKENDS == LISTED and DOCTOR_BACKENDS[-1] == "openrouter"
     assert {"google_cloud", "openrouter", "kira_cloud", "openai_compatible", "kira_local",
-            "claude_api"} <= set(DOCTOR_BACKENDS)
+            "claude_api", "openai_api"} <= set(DOCTOR_BACKENDS)
     def discover(params):
         if params["backend"] == "codex":
             return {"error": {"code": "UNAVAILABLE", "message": "Codex executable not found"}}

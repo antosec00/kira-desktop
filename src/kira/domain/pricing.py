@@ -83,6 +83,56 @@ def register_catalog_pricing(backend: str, models: Any) -> None:
         ))
 
 
+# OpenAI Standard text token estimates in USD per million, excluding tax,
+# hosted tools and non-standard service tiers. See developers.openai.com/api/docs/pricing.
+# Long context applies to the whole request, including cached prompt tokens.
+_OPENAI_LONG_RATES = {
+    # input, cache hit, output
+    "gpt-6.3-astra": (8.0, 0.4, 40.0),
+    "gpt-6.2-astra": (8.0, 0.4, 40.0),
+    "gpt-6-astra": (10.0, 1.0, 50.0),
+    "gpt-6.2-sol": (2.0, 0.1, 10.0),
+    "gpt-6.1-sol": (2.0, 0.1, 10.0),
+    "gpt-6-sol": (2.0, 0.2, 10.0),
+    "gpt-6.1-terra": (1.0, 0.05, 5.0),
+    "gpt-6-luna": (0.1, 0.01, 0.5),
+    "gpt-5.6-sol": (5.0, 0.5, 30.0),
+    "gpt-5.6-terra": (2.0, 0.2, 12.0),
+    "gpt-5.6-luna": (0.2, 0.02, 1.2),
+    "gpt-5.5": (5.0, 0.5, 30.0),
+    "gpt-5.5-pro": (30.0, 30.0, 180.0),
+    "gpt-5.4": (2.5, 0.25, 15.0),
+    "gpt-5.4-pro": (30.0, 30.0, 180.0),
+}
+_OPENAI_STANDARD_RATES = {
+    # input, cache hit, output, context window
+    "gpt-5.4-mini": (0.75, 0.075, 4.5, 400_000),
+    "gpt-5.4-nano": (0.20, 0.02, 1.25, 400_000),
+    "gpt-5.2": (1.75, 0.175, 14.0, 400_000),
+    "gpt-5.2-pro": (21.0, 21.0, 168.0, 400_000),
+    "gpt-5.1": (1.25, 0.125, 10.0, 400_000),
+    "gpt-4.1": (2.0, 0.5, 8.0, 1_047_576),
+    "gpt-4.1-mini": (0.4, 0.1, 1.6, 1_047_576),
+    "gpt-4o": (2.5, 1.25, 10.0, 128_000),
+    "gpt-4o-mini": (0.15, 0.075, 0.6, 128_000),
+}
+
+
+def openai_api_pricing(model: str, prompt_tokens: int = 0) -> ModelPricing | None:
+    """Return only published standard rates, including their dated snapshots."""
+    name = re.sub(r"-\d{4}-\d{2}-\d{2}$", "", model.strip().lower())
+    if name in _OPENAI_LONG_RATES:
+        base, read, output = _OPENAI_LONG_RATES[name]
+        if prompt_tokens > 272_000:
+            base, read, output = base * 2, read * 2, output * 1.5
+        write = base * 1.25 if name.startswith(("gpt-6", "gpt-5.6-")) else base
+        return ModelPricing(name, "api", base, read, write, output, 1_050_000)
+    if name in _OPENAI_STANDARD_RATES:
+        base, read, output, window = _OPENAI_STANDARD_RATES[name]
+        return ModelPricing(name, "api", base, read, base, output, window)
+    return None
+
+
 def resolve_model_pricing(backend: str, model: str = "") -> ModelPricing:
     """Return per-1M-token USD rates and default context window for a backend/model pair."""
     b = (backend or "").strip().lower()
@@ -98,6 +148,8 @@ def resolve_model_pricing(backend: str, model: str = "") -> ModelPricing:
 @lru_cache(maxsize=256)
 def _fallback_pricing(b: str, m: str) -> ModelPricing:
     """Only static prices are cached. Live catalog entries take precedence on every lookup."""
+    if b == "openai_api":
+        return openai_api_pricing(m) or ModelPricing("unknown", "api", 0, 0, 0, 0, 128_000)
     if b == "ollama":
         return ModelPricing(
             family=m or "ollama-local",
@@ -263,6 +315,10 @@ def claude_api_cost_usd(model: str, usage: Json) -> float | None:
 def _usage_pricing(usage: Json, backend: str, model: str) -> tuple[str, str, ModelPricing]:
     resolved_backend = str(usage.get("source") or backend or "").strip()
     resolved_model = str(usage.get("model") or model or "").strip()
+    if resolved_backend == "openai_api":
+        pricing = openai_api_pricing(resolved_model, _valid_int(usage.get("input_tokens")) or 0)
+        if pricing is not None:
+            return resolved_backend, resolved_model, pricing
     return resolved_backend, resolved_model, resolve_model_pricing(resolved_backend, resolved_model)
 
 
@@ -275,10 +331,14 @@ def _input_split(inputs: int | None, reads: int | None, writes: int | None) -> t
 
 
 def _token_costs(pricing: ModelPricing, uncached_tokens: int, cached_tokens: int,
-                 write_tokens: int, output_tokens: int) -> tuple[float, float, float, float]:
+                 write_tokens: int, output_tokens: int, usage: Json) -> tuple[float, float, float, float]:
     input_cost = (uncached_tokens / 1_000_000.0) * pricing.input_per_m
     cached_cost = (cached_tokens / 1_000_000.0) * pricing.cached_input_per_m
     write_cost = (write_tokens / 1_000_000.0) * pricing.cache_write_per_m
+    if pricing.family in _OPENAI_LONG_RATES and pricing.cache_write_per_m > pricing.input_per_m:
+        # A 12-hour cache write costs twice the 30-minute rate.
+        writes_12h = min(write_tokens, _valid_int(usage.get("cache_creation_12h_input_tokens")) or 0)
+        write_cost += (writes_12h / 1_000_000.0) * pricing.cache_write_per_m
     output_cost = (output_tokens / 1_000_000.0) * pricing.output_per_m
     return input_cost, cached_cost, write_cost, output_cost
 
@@ -299,7 +359,7 @@ def usage_amounts(event: Json, backend: str, model: str) -> tuple[int, float]:
         cached, written, uncached = _input_split(inputs, _valid_int(usage.get("cached_input_tokens")),
                                                  _valid_int(usage.get("cache_creation_input_tokens")))
         _, _, pricing = _usage_pricing(usage, backend, model)
-        parts = _token_costs(pricing, uncached, cached, written, outputs)
+        parts = _token_costs(pricing, uncached, cached, written, outputs, usage)
         charged = round(parts[0] + parts[1] + parts[2] + parts[3], 6)
     return tokens, float(charged)
 
@@ -321,7 +381,7 @@ def calculate_cost_telemetry(usage: Json, backend: str = "", model: str = "") ->
     total_tokens = raw_total if raw_total is not None else (input_tokens + output_tokens if measured else 0)
 
     input_cost, cached_cost, write_cost, output_cost = _token_costs(
-        pricing, uncached_tokens, cached_tokens, write_tokens, output_tokens)
+        pricing, uncached_tokens, cached_tokens, write_tokens, output_tokens, usage)
     total_cost = input_cost + cached_cost + write_cost + output_cost
     # A provider that reports what it actually charged is authoritative: list prices cannot know
     # cache-write surcharges, tiered rates or rounding.
@@ -347,7 +407,7 @@ def calculate_cost_telemetry(usage: Json, backend: str = "", model: str = "") ->
     )
 
     return {
-        "measured": measured,
+        "measured": measured and (pricing.family != "unknown" or charged is not None),
         "backend": resolved_backend,
         "model": resolved_model,
         "family": pricing.family,
@@ -450,6 +510,12 @@ def estimate_context_gauge(
         "measured": is_measured,
         "compact_threshold": compact_threshold,
     }
+
+
+def missing_api_price(backend: str, model: str, cost_budget_usd: float) -> bool:
+    """An explicit money limit cannot safely admit an unpriced automatic API request."""
+    return (cost_budget_usd > 0 and backend == "openai_api"
+            and resolve_model_pricing(backend, model).family == "unknown")
 
 
 def evaluate_budget(

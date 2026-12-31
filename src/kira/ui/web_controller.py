@@ -166,7 +166,7 @@ class WebController(QObject):
     def available(self) -> bool:
         return bool(self.workspace.connected and self.workspace.project.get("id")
                     and self.workspace.sessionId
-                    and self.workspace.backend in WEB_BACKENDS
+                    and self.workspace.backend in WEB_BACKENDS and not self.workspace.apiMediaSelected
                     and not self.workspace._session.get("team_id")
                     and not self.workspace.workbench.sessionArchived)
 
@@ -201,9 +201,14 @@ class WebController(QObject):
     def error(self) -> str:
         return str(refresh_ui(self._error))
 
+    def _defaults(self) -> Json:
+        if self.workspace.backend == "openai_api":
+            return {**DEFAULTS, "web_search": "disabled"}
+        return DEFAULTS
+
     @qt_property("QVariantMap", notify=changed)
     def settings(self) -> Json:
-        return {**DEFAULTS, **self._data.get("settings", {}), **self._edits}
+        return {**self._defaults(), **self._data.get("settings", {}), **self._edits}
 
     @qt_property("QVariantMap", notify=changed)
     def browser(self) -> Json:
@@ -229,7 +234,7 @@ class WebController(QObject):
     def _edit(self, key: str, value: Any) -> None:
         if not self.canEdit:
             return
-        saved = {**DEFAULTS, **self._data.get("settings", {})}
+        saved = {**self._defaults(), **self._data.get("settings", {})}
         if saved[key] == value:
             self._edits.pop(key, None)
         else:
@@ -332,7 +337,7 @@ class WebController(QObject):
                 failed({"message": tr("Impossibile leggere le impostazioni web ricevute.")})
                 return
             self._busy = False
-            self._data["settings"] = {key: settings.get(key, default) for key, default in DEFAULTS.items()}
+            self._data["settings"] = {key: settings.get(key, default) for key, default in self._defaults().items()}
             if browser_stamp == (self._browser_id, self._browser_cursor):
                 self._set_browser(browser)
             if method == "session.web.update" and not policy_only:
@@ -609,7 +614,7 @@ class WebController(QObject):
         if identifier != self._browser_id and identifier in self._seen_browsers:
             return False
         if isinstance(result.get("settings"), dict):
-            self._data["settings"] = {key: result["settings"].get(key, value) for key, value in DEFAULTS.items()}
+            self._data["settings"] = {key: result["settings"].get(key, value) for key, value in self._defaults().items()}
         stream = browser.get("input_stream_id")
         if isinstance(stream, str) and stream and len(stream) <= 128 and stream != self._input_stream:
             self._input_stream, self._input_sequence = stream, 0

@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from kira.ui.controller import Workspace
 
 Json = dict[str, Any]
-BACKENDS = ("codex", "openai_chatgpt", "ollama", "claude_code", "google_cloud", "deepseek_account",
+BACKENDS = ("codex", "openai_chatgpt", "openai_api", "ollama", "claude_code", "google_cloud", "deepseek_account",
             "kira_cloud", "openrouter")
 #: Credit windows of a Kira account: an amount of money, not a rate limit.
 KIRA_CREDIT_WINDOWS = frozenset({"kira_monthly_credit", "kira_extra_credit"})
@@ -230,7 +230,9 @@ def present_account_usage(data: Json, backend: str) -> Json:
         local_rows.insert(2, {"label": tr("Richieste per la gestione del contesto"),
                               "value": count(local["context_compaction_requests"])})
     # What Kira Cloud charged is the credit above; list prices would be invented here.
-    if local and backend != "kira_cloud":
+    # A weekly total spans different model prices. Token counts alone cannot
+    # establish the price or a cache saving for these accounts.
+    if local and backend not in {"kira_cloud", "openai_api"}:
         local_cost = calculate_cost_telemetry(local, backend=backend)
         has_both = number(local.get("input_tokens")) is not None and number(local.get("output_tokens")) is not None
         local_rows.append({
@@ -266,6 +268,8 @@ def present_account_usage(data: Json, backend: str) -> Json:
         note = tr("L’account di questa chat non è collegato. Accedi nelle impostazioni per consultarne l’utilizzo.")
     elif direct:
         note = tr("Il collegamento diretto non fornisce a Kira le quote settimanali o i crediti del piano. Controllali in ChatGPT.")
+    elif backend == "openai_api":
+        note = tr("Kira mostra l’uso registrato in questo profilo. Controlla gli addebiti del progetto nella console OpenAI.")
     elif backend == "ollama" or gcloud or deepseek or openrouter:
         note = tr("Ollama non fornisce quote di abbonamento. Sono disponibili le misure registrate da Kira.")
     elif claude and available:
@@ -276,7 +280,7 @@ def present_account_usage(data: Json, backend: str) -> Json:
         note = tr("Quote riportate dall'account collegato a Codex. L'account e i limiti possono essere diversi da quelli di OpenAI diretto.")
     else:
         note = tr("Quote dell'account Codex non disponibili. Verifica l'accesso e premi Aggiorna.")
-    account_status = (tr("Account non collegato") if (direct or gcloud or deepseek or openrouter or kira_cloud)
+    account_status = (tr("Account non collegato") if (direct or gcloud or deepseek or openrouter or kira_cloud or backend == "openai_api")
                       and account.get("connected") is False
                       else tr("Uso del piano non autorizzato") if direct and account.get("plan_enabled") is False
                       else "")
@@ -294,6 +298,7 @@ def present_account_usage(data: Json, backend: str) -> Json:
     return {"account_status": account_status, "loaded": bool(data), "available": available, "account": account_label,
             "plan": plan, "groups": groups, "note": note,
             "source": tr("Account Codex") if backend == "codex" else
+                      "OpenAI API" if backend == "openai_api" else
                       tr("Account OpenAI diretto") if direct else
                       tr("Claude Code") if claude else
                       tr("Google Cloud · Vertex AI") if gcloud else

@@ -24,7 +24,8 @@ KiraPanel {
             workspace.selectedModel || "",
             workspace.tokenBudget || 0,
             workspace.costBudgetUsd || 0.0,
-            typeof teams !== "undefined" ? teams.rawTelemetry : {}
+            typeof teams !== "undefined" ? teams.rawTelemetry : {},
+            (workspace.uiPreferences || {}).openai_api_eur_per_usd || 0
         )
     }
     readonly property string originalText: !visible || !rawVisible ? "" : qsTr("UTILIZZO DELL’ACCOUNT") + "\n" + accountUsage.rawText + "\n\n" + qsTr("USO DEL PROVIDER") + "\n" + workspace.usageText + "\n\n" + qsTr("RISORSE OSSERVATE") + "\n" + workspace.resourcesText

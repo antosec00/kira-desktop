@@ -168,7 +168,8 @@ class Receipts:
             target = values.get("action")
         elif name == "web_search":
             target = values.get("query")
-        elif name in {"kira_cloud.image_generation", "kira_cloud.audio_generation"}:
+        elif name in {"kira_cloud.image_generation", "kira_cloud.audio_generation",
+                      "openai_api.image_generation", "openai_api.audio_generation"}:
             # The saved file once the picture or audio exists; the model while it is being made.
             target = values.get("path") or values.get("model")
         elif name.startswith(cls.CLAUDE_CODE_PREFIX):
@@ -288,6 +289,8 @@ class Receipts:
         "computer.act": lambda: tr("Interazione con il browser"),
         "kira_cloud.image_generation": lambda: tr("Generazione dell’immagine"),
         "kira_cloud.audio_generation": lambda: tr("Lettura ad alta voce"),
+        "openai_api.image_generation": lambda: tr("Generazione dell’immagine"),
+        "openai_api.audio_generation": lambda: tr("Lettura ad alta voce"),
     }
     CODEX_TOOL_LABELS = {
         "commandExecution": lambda: tr("Esecuzione del comando"),

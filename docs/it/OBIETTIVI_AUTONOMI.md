@@ -148,6 +148,7 @@ Un comando ripetuto non crea un secondo obiettivo né un ciclo duplicato.
 | --- | --- |
 | **Codex** | Sì |
 | **OpenAI diretto · ChatGPT** | Sì |
+| **OpenAI API** | Sì |
 | **Google Cloud · Vertex AI** | Sì |
 | **Kira Cloud** | Sì |
 | **Ollama** | Sì |

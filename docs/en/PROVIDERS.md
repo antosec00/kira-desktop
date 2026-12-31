@@ -16,6 +16,7 @@ behind every answer.
 | **Ollama** | An Ollama server already installed; endpoint in **Settings → Connections → Ollama endpoint** | Kira | Yes (tools verified on first use; screenshots only with a model that accepts images); no Computer without vision | No (paths as text only) | Yes | Yes | Yes | No |
 | **Codex** | Codex installed separately; **Models → Codex → Sign in with Codex** | The provider (Codex native tools, observed by Kira) plus the Kira tools via MCP | Yes | Yes (up to 4 PNG) | Yes | Yes | Yes | Yes |
 | **Direct OpenAI · ChatGPT** | **Continue with ChatGPT** in **Models → OpenAI · ChatGPT** | Kira | Yes | Yes (up to 4 PNG/JPEG/WebP/static GIF) | Yes | Yes | Yes | Yes |
+| **OpenAI API** | **Models → OpenAI API** with the project key or `OPENAI_API_KEY` | Kira | Yes, Computer with vision | Up to 4 with compatible models | Yes | Yes | Yes | If the model provides it |
 | **Google Cloud · Vertex AI** | **Models → Google Cloud → Add / Switch Google account** (isolated OAuth2 PKCE), read-only system `gcloud` ADC, or API Key | Kira | Yes | Yes (PNG/JPEG/WebP/GIF) | Yes | Yes | Yes | Yes |
 | **Kira Cloud** | **Models → Kira Cloud → Sign in or sign up in the browser**: sign-in is confirmed in the browser, with no API keys | Kira | Yes (Computer with vision for models that accept images) | Yes, with models that accept images | Yes | Yes | Yes | Yes (for reasoning models) |
 | **OpenAI-compatible endpoint** | A local server already running (llama-server, LM Studio, Jan, vLLM); address and optional key in **Settings → Connections → OpenAI-compatible endpoint** | Kira | Yes (tools verified on first use; Computer only when the server declares vision) | No | No | Yes | Yes | Yes (when the server sends `reasoning_content`) |
@@ -27,7 +28,7 @@ behind every answer.
 | **OpenRouter with your own key** | **Models → OpenRouter with your own key → OpenRouter API key** (`sk-or-v1-...` stored in your local `0600` profile) or `OPENROUTER_API_KEY` env var | Kira | Yes (Computer with vision for multimodal models) | Yes, with models declaring `image` input in `/api/v1/models` | Yes | Yes | Yes | Yes (for models with `reasoning` / `thinking`) |
 
 The "Who executes the tools" column is the most important difference between
-providers. With Ollama, the OpenAI-compatible endpoint, Kira Local, Direct OpenAI, Google
+providers. With Ollama, the OpenAI-compatible endpoint, Kira Local, Direct OpenAI, OpenAI API, Google
 Cloud · Vertex AI, Kira Cloud, Claude API, DeepSeek and OpenRouter with your own key the model *asks* Kira to
 read a file, run a command or open a page, and Kira performs the operation
 applying the project's permissions, modes and approvals. With Codex and Claude
@@ -112,7 +113,7 @@ the model selected for the chat:
 **Credentials stay within the provider's official flow.** Kira does not read
 browser cookies, does not import authentication files from other applications
 and does not copy tokens into the database, the events, the exports or the
-diagnostics. When Kira manages a sign-in (ChatGPT, Google Cloud, Kira Cloud,
+diagnostics. When Kira manages a sign-in (ChatGPT, OpenAI API, Google Cloud, Kira Cloud,
 DeepSeek Account, DeepSeek Web, the optional key of the OpenAI-compatible
 endpoint, OpenRouter with your own key), the credentials live in private files of the Kira
 profile (`0600`), separate from the conversation data.
@@ -629,6 +630,106 @@ branches (**Continue from here**) work.
 **Disconnect account** in the panel removes the local tokens and requests
 remote revocation. Alternatively, revoke the authorization from the ChatGPT
 settings. Finish the direct work first and empty or complete the queue.
+
+## OpenAI API
+
+Choose **OpenAI API** to use your OpenAI project's key. Text chats use the
+Responses API. [OpenAI bills API usage separately from your ChatGPT
+plan](https://help.openai.com/en/articles/9039756). Kira Cloud credit is
+separate. To use your ChatGPT plan, choose
+[Direct OpenAI · ChatGPT](#direct-openai--chatgpt).
+
+### Connecting your key in Kira Desktop
+
+1. Open **Models → OpenAI API** and click **Enable provider** if it is off.
+2. Use **Manage keys** to open the [OpenAI API keys
+   dashboard](https://platform.openai.com/api-keys). Paste the key only in
+   the **OpenAI API key** field and click **Save key**.
+3. Click **Check connection**. Kira reads the [project
+   catalog](https://developers.openai.com/api/reference/resources/models/methods/list)
+   without sending a message. This check does not verify credit, limits or
+   access to every model feature.
+4. Click **Refresh** if needed. Choose a model with **Use model**, then
+   a reasoning level if available. To try it out, open a read-only chat
+   and send a short question. This request uses your API project.
+
+A saved key takes precedence over `OPENAI_API_KEY`. Kira keeps it in the
+private `openai-api/account.json` file in the profile's configuration
+directory. **Remove saved key** deletes the local copy. If the service can
+see the environment variable, it will use it from then on. After changing
+the variable, quit Kira and restart the service with the new environment.
+To revoke a key, use the OpenAI API keys dashboard.
+
+### Choosing a model and tracking usage
+
+The picker filters the catalog to chat, image and speech model families
+Kira recognizes. Transcription, embeddings and Realtime models are excluded. If a model is missing, check the project associated with
+the key and its permissions. A catalog entry does not guarantee every
+feature works. Image input, tools, reasoning summaries and web search also
+depend on the model and account.
+
+If available, [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+has ID `gpt-6.3-astra`. Kira offers `low`, `medium`, `high`, `xhigh` and
+`max` reasoning levels. With tools enabled, project permissions apply.
+Kira manages context, compaction and guidance during work. Desktop also
+supports Teams, goals and Research. OpenAI-hosted web search is off by
+default and may incur extra charges. Choose a mode in the chat's web options.
+
+Token estimates depend on reported usage and available prices for the
+model. For an estimate in euros, enter **Euros per 1 USD**. The exchange
+rate is manual and budgets remain in USD. Estimates may exclude hosted tool
+fees or special project terms. Open **OpenAI usage** to see amounts recorded
+by OpenAI. If you have set a USD budget and the model price is unknown,
+Kira pauses automatic goals, schedules and Teams subject to that budget.
+You can still send manual requests, which OpenAI may bill even when no
+estimate is available.
+
+### Images and speech with OpenAI API
+
+Choose a dedicated model in **Models → OpenAI API** or use `/model` in
+the terminal. Send manual requests one at a time. Chat features in the
+table such as Teams, goals, queues, web search and agent tools require
+a text model. Kira keeps the conversation transcript out of media requests.
+OpenAI can charge for each submission, including retries. Check **OpenAI
+usage** to review charges.
+
+- **Images.** With a compatible `gpt-image-*` model, describe an image
+  to generate or attach up to four images and describe the edit.
+  The result is a PNG. In the terminal, use `/attach path` for each
+  reference and `/attach --clear` to remove pending attachments.
+  **If you attach no images**, Kira may resend the last image generated by
+  the same model in the same chat to OpenAI as an editing reference.
+  To start without references, open a new chat and check for attachments.
+- **Speech.** With `gpt-4o-mini-tts`, `tts-1` or `tts-1-hd`, send up to
+  4,096 characters of text to read, without attachments. Kira generates a
+  WAV file. In Desktop use the **Voice** bar. In Terminal open `/providers`,
+  highlight **OpenAI API**, press **Ctrl+A** and select **Voice**.
+  You can adjust the speed and, with `gpt-4o-mini-tts`, the style.
+  Tell listeners that the voice is AI-generated. [OpenAI has announced that
+  these three models will shut down on January 6, 2027](https://developers.openai.com/api/docs/guides/text-to-speech).
+  Availability depends on the service and your API project.
+
+In **Execute** mode, if the project allows writes, Kira saves files in
+`generated_images/` or `generated_audio/`. If it cannot write to the project,
+Kira keeps them in the private profile. Kira Terminal shows how to open the
+saved file. With `--json`, the tool target includes the project path and
+internal profile paths remain hidden.
+
+### Connecting your key in Kira Terminal
+
+Open `/providers`, select **OpenAI API** and press **Enter** to enable it
+if needed. Press **Ctrl+A** to open the account. Choose **Enter OpenAI API
+key** and paste the key in the masked field. To check it, reopen the account
+and choose **Check connection**. Select the model and reasoning level with
+`/model`. For an OpenAI API chat, use **Web search for this chat** in the
+account panel. The setting applies to that chat alone.
+
+With the key already configured you can send a request from a Kira
+project folder. Pass only the model identifier on the command line.
+
+```sh
+kira -p "Reply only with OK" --model openai_api:gpt-6.3-astra
+```
 
 ## DeepSeek Account (experimental)
 
@@ -2028,7 +2129,7 @@ you will be able to send it only to a model that supports vision.
 encrypted native state and provider-specific capabilities. Kira passes the new
 provider a portable context within declared limits: with Codex, Ollama,
 Google Cloud, Kira Cloud, DeepSeek Web, Claude Code and OpenRouter with your own key an excerpt
-of the conversation and of the tool outcomes; with Direct OpenAI and DeepSeek
+of the conversation and of the tool outcomes; with Direct OpenAI, OpenAI API and DeepSeek
 Account the whole paginated archive in their persistent context. Project instructions, important notes and goal are supplied
 separately. Previous tool calls are historical data: they are never re-run
 during a switch.
@@ -2080,6 +2181,7 @@ it does not change the chat's provider.
 | --- | --- | --- |
 | Codex | Quota windows, percentages, reset, credits read from the Codex account (**Refresh**) | Tokens from the provider's last report |
 | Direct OpenAI | The chat's account and the **Plan usage ↗** link; no quota exposed | Tokens recorded in the last seven days for this profile |
+| OpenAI API | Key source and **OpenAI usage** | Tokens and estimated costs when the model price is known |
 | Google Cloud · Vertex AI | Active account (isolated or WSL2 system), `project_id` and region (`global`) | Input/cached/output tokens and estimated API cost telemetry on Vertex AI rates |
 | Kira Cloud | Account and plan, **Monthly quota** (percentage available and used, renewal date) and **Kira Eco today**, read from your Kira account (**Refresh**); with a service that still counts in credit, **Monthly plan credit** and **Extra credits** with the remaining and total amounts and the renewal date. The plan's request limits are in **Models → Kira Cloud** | Tokens recorded over the last seven days for this profile; no cost derived from list prices, because what counts is the monthly quota (or the credit) |
 | Ollama | No account | Tokens, durations and context loaded from the last response; model RAM/VRAM if Ollama reports them |
@@ -2137,6 +2239,7 @@ runs of the same chat.
 | --- | --- |
 | Codex | Yes |
 | Direct OpenAI · ChatGPT | Yes |
+| OpenAI API | Yes, when available for the model |
 | Google Cloud · Vertex AI | Yes (`includeThoughts` on Gemini 3.x / 4 and `thinking` blocks on Vertex Claude) |
 | Kira Cloud | Yes, with models that expose reasoning |
 | Ollama | No (the raw internal reasoning stays excluded) |

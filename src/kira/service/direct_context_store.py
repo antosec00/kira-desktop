@@ -22,7 +22,7 @@ MEMORY_KINDS = {"objective", "constraint", "decision", "correction", "result", "
 BOUNDARIES = {"bootstrap", "tools_complete", "response_complete"}
 #: Providers whose chat context Kira keeps and compacts (local model servers: local_context).
 #: The Claude API keeps its own append-only history there (backends/claude_history).
-MANAGED_BACKENDS = frozenset({"openai_chatgpt", "deepseek_account", "ollama", "openai_compatible", "kira_local",
+MANAGED_BACKENDS = frozenset({"openai_chatgpt", "openai_api", "deepseek_account", "ollama", "openai_compatible", "kira_local",
                               "claude_api"})
 PUBLIC_METRICS = {
     "context_window", "max_context_window", "capacity", "capacity_source", "capacity_provenance",
@@ -64,7 +64,7 @@ class DirectContextStore:
         backend = str(session.get("backend", ""))
         account_id = (str(session.get("settings", {}).get("openai_account_id", ""))
                       if backend == "openai_chatgpt" else
-                      self.account_identity(session) if backend == "deepseek_account"
+                      self.account_identity(session) if backend in {"deepseek_account", "openai_api"}
                       and self.account_identity is not None else
                       "deepseek_account" if backend == "deepseek_account" else "")
         return {"session_id": session["id"], "generation": generation,

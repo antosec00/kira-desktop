@@ -234,7 +234,7 @@ queue.
 ### How providers receive guidance
 
 - **Codex** uses its own delivery to the active turn, when the turn allows it.
-- **Direct OpenAI · ChatGPT**, **DeepSeek Account**, **Google Cloud · Vertex
+- **Direct OpenAI · ChatGPT**, **OpenAI API**, **DeepSeek Account**, **Google Cloud · Vertex
   AI**, **Kira Cloud**, **Ollama** and **OpenRouter with your own key** receive it at the **next request** to the
   model: the response or tool already in progress finishes normally, then the
   waiting text is added in order. Tools of a group not yet started can be
@@ -463,6 +463,7 @@ start or resume work.
 | --- | --- |
 | **Codex** | Yes, up to 4 PNGs |
 | **Direct OpenAI · ChatGPT** | Yes |
+| **OpenAI API** | Yes |
 | **Google Cloud · Vertex AI** | Yes |
 | **Kira Cloud** | Yes, with models whose catalog entry declares that they accept images |
 | **DeepSeek Account** (experimental) | Yes, only with the models whose catalog entry declares image support |
@@ -767,7 +768,7 @@ credentials.
 | **Show reasoning summaries** | yes / no | Shows or hides the **Reasoning** line in Kira's responses (and the incoming summary above the composer) without interrupting the work. |
 
 The **Reasoning summary** is the public summary that some providers (Codex,
-Direct OpenAI, Google Cloud, Kira Cloud, OpenRouter with your own key) supply during processing, or the
+Direct OpenAI, OpenAI API, Google Cloud, Kira Cloud, OpenRouter with your own key) supply during processing, or the
 reasoning that DeepSeek Web shows on its own site with DeepSeek Reasoner; it
 does not certify that an operation happened and is not the final response; with
 Ollama, DeepSeek Account and Claude Code it is not available. Themes, fonts,

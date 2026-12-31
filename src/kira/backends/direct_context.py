@@ -21,7 +21,7 @@ from kira.domain.context_policy import (
 from kira.domain.contracts import Json, KiraError, RunContext
 
 if TYPE_CHECKING:
-    from kira.backends.openai_chatgpt import OpenAIChatGPTBackend
+    from kira.backends.openai_chatgpt import ResponsesBackend
 
 MEMORY_KINDS = frozenset({"objective", "constraint", "decision", "correction", "result",
                           "open_question", "next_step"})
@@ -112,7 +112,7 @@ def validate_memory(value: Any, source_ids: set[str]) -> list[Json]:
 class DirectContext:
     """One admitted run's manager; the service owns identity and compare-and-swap."""
 
-    def __init__(self, backend: OpenAIChatGPTBackend, ctx: RunContext, account: str,
+    def __init__(self, backend: ResponsesBackend, ctx: RunContext, account: str,
                  instructions: str, tools: list[Json]):
         self.backend, self.ctx, self.account = backend, ctx, account
         self.instructions, self.tools = instructions, tools

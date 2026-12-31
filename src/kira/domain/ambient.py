@@ -14,11 +14,17 @@ from kira.domain.contracts import Json
 MAX_SELECTION_CHARS = 12_000
 
 
+def _helper_environment() -> dict[str, str]:
+    """Local selection and speech helpers do not need the OpenAI API credential."""
+    return {key: value for key, value in os.environ.items() if key.upper() != "OPENAI_API_KEY"}
+
+
 def _run_quick(cmd: list[str], timeout: float = 0.35) -> str:
     """Run a fast local inspection helper without blocking the UI or raising."""
     try:
         proc = subprocess.run(
             cmd,
+            env=_helper_environment(),
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -381,6 +387,7 @@ def transcribe_audio_file(wav_path: Path, *, language: str = "it") -> Json:
         try:
             proc = subprocess.run(
                 [binary, "-m", str(model), "-f", str(wav_path), "-l", code, "-nt"],
+                env=_helper_environment(),
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -401,7 +408,7 @@ def transcribe_audio_file(wav_path: Path, *, language: str = "it") -> Json:
                        "--output_dir", str(out_dir)]
             if code != "auto":
                 command += ["--language", code]
-            proc = subprocess.run(command, capture_output=True, text=True, timeout=45, check=False)
+            proc = subprocess.run(command, env=_helper_environment(), capture_output=True, text=True, timeout=45, check=False)
             txt_file = wav_path.with_suffix(".txt")
             if proc.returncode == 0 and txt_file.is_file():
                 text = txt_file.read_text(encoding="utf-8", errors="ignore").strip()

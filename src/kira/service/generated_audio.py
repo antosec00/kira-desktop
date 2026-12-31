@@ -1,6 +1,6 @@
-"""Audio produced by a Kira Cloud voice model: one file, kept like a generated picture.
+"""Audio produced by a voice model: one file, kept like a generated picture.
 
-The file keeps the bytes the service delivered, with its "AI-generated" marking. It is
+The file keeps the bytes the service delivered, including any provenance marking. It is
 written into the project (``generated_audio/``) when the turn may modify the project,
 otherwise next to the run's private records. Nothing is ever overwritten.
 """
@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from kira.service import openai_media
 from kira.domain.audio_files import MAX_AUDIO_BYTES, audio_type, wav_seconds
 from kira.domain.contracts import Json, KiraError, WRITE_PERMISSIONS
 from kira.service.generated_images import BACKENDS, _write_new
@@ -29,7 +30,7 @@ class GeneratedAudio:
         self.service = service
 
     def attach(self, session: Json, project: Json, run_id: str, mode: str, options: Json) -> Json:
-        if session["backend"] not in BACKENDS:
+        if session["backend"] not in BACKENDS and openai_media.kind(session) != "audio":
             return options
         options = dict(options)
         writable = mode == "execute" and project.get("permission") in WRITE_PERMISSIONS

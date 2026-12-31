@@ -293,8 +293,8 @@ def _fresh_profiles(request, monkeypatch):
 
 
 #: The providers Kira 0.41 had on in a profile without choices: every regular one.
-PROVIDERS_OF_041 = {f"{name}_enabled": name not in {"openai_compatible", "claude_api", "kira_local"}
-                    for name in ("ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
+PROVIDERS_OF_041 = {f"{name}_enabled": name not in {"openai_api", "openai_compatible", "claude_api", "kira_local"}
+                    for name in ("ollama", "codex", "openai_chatgpt", "openai_api", "deepseek_account", "deepseek_web",
                                  "claude_code", "google_cloud", "openrouter", "kira_cloud",
                                  "openai_compatible", "kira_local", "claude_api")}
 

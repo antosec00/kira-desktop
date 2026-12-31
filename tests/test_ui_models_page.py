@@ -166,8 +166,8 @@ def test_provider_enable_disable_toggle_button_saves_in_the_service_and_filters_
     answer_switch({"ollama_enabled": False})
 
     assert not workspace.isProviderEnabled("ollama")
-    # The OpenAI-compatible endpoint, the Claude API and Kira Local stay off until turned on.
-    assert workspace.disabledBackends == ["ollama", "openai_compatible", "kira_local", "claude_api"]
+    # OpenAI API, the OpenAI-compatible endpoint, Claude API and Kira Local stay off until turned on.
+    assert workspace.disabledBackends == ["ollama", "openai_api", "openai_compatible", "kira_local", "claude_api"]
     # The interface preference is no longer where the choice lives.
     assert read_preferences(workspace.paths.config)["disabled_backends"] == []
     assert toggle.property("text") == "Attiva provider"
@@ -181,7 +181,7 @@ def test_provider_enable_disable_toggle_button_saves_in_the_service_and_filters_
     answer_switch({"ollama_enabled": True})
 
     assert workspace.isProviderEnabled("ollama")
-    assert workspace.disabledBackends == ["openai_compatible", "kira_local", "claude_api"]
+    assert workspace.disabledBackends == ["openai_api", "openai_compatible", "kira_local", "claude_api"]
     assert toggle.property("text") == "Disattiva provider"
     assert ollama_pill.property("text") == "Ollama"
     assert "Ollama" in list(backend_box.property("model"))

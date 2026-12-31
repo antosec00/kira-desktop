@@ -234,6 +234,10 @@ exists: it chooses the context Kira starts llama-server with, and llama-server
 restarts when it changes. **Compact now** starts the model if it is stopped.
 Details in [Providers → Kira Local](PROVIDERS.md#kira-local-preview).
 
+### OpenAI API
+
+Kira uses the same durable Responses context and compaction described below for API keys. Native context is isolated by key and model. Summarization requests can incur API costs.
+
 ### Direct OpenAI · ChatGPT
 
 The direct provider uses a **persistent context** managed by Kira for each
@@ -376,7 +380,7 @@ Nothing changes for the other models.
 ## 6. Context and memory: compacting
 
 Open **Context and memory** from the **Context** button under the chat, from
-**Manage chat** or from the **Usage** panel. With Direct OpenAI, DeepSeek
+**Manage chat** or from the **Usage** panel. With Direct OpenAI, OpenAI API, DeepSeek
 Account, Claude API, Ollama and the OpenAI-compatible endpoint (with the other providers,
 and with local models when compaction is off, the button does not appear),
 **Compact now**

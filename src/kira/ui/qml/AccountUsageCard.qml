@@ -7,7 +7,7 @@ Rectangle {
     objectName: "accountUsageCard"
     readonly property var report: { localization.revision; return accountUsage.report }
     // Kira Cloud first and OpenRouter (with the person's own key) last, as on the Models page.
-    readonly property var providers: ["kira_cloud", "codex", "openai_chatgpt", "ollama", "claude_code", "google_cloud", "deepseek_account", "openrouter"]
+    readonly property var providers: ["kira_cloud", "codex", "openai_chatgpt", "openai_api", "ollama", "claude_code", "google_cloud", "deepseek_account", "openrouter"]
     readonly property bool chatgptLinks: accountUsage.backend === "codex" || accountUsage.backend === "openai_chatgpt"
     readonly property bool claudeLinks: accountUsage.backend === "claude_code"
     implicitHeight: column.implicitHeight + 28
@@ -30,7 +30,7 @@ Rectangle {
             KComboBox {
                 objectName: "usageProviderChoice"
                 Layout.fillWidth: true
-                model: [qsTr("Kira Cloud"), "Codex", qsTr("OpenAI diretto · ChatGPT"), "Ollama", qsTr("Claude Code"), qsTr("Google Cloud · Vertex AI"), qsTr("DeepSeek Account"), qsTr("OpenRouter con chiave propria")]
+                model: [qsTr("Kira Cloud"), "Codex", qsTr("OpenAI diretto · ChatGPT"), "OpenAI API", "Ollama", qsTr("Claude Code"), qsTr("Google Cloud · Vertex AI"), qsTr("DeepSeek Account"), qsTr("OpenRouter con chiave propria")]
                 currentIndex: card.providers.indexOf(accountUsage.backend)
                 Accessible.name: qsTr("Provider di cui mostrare l'utilizzo")
                 onActivated: accountUsage.setBackend(card.providers[currentIndex])
@@ -52,7 +52,7 @@ Rectangle {
             objectName: "usageAccountIdentity"
             Layout.fillWidth: true
             visible: card.report.loaded
-            text: card.report.source + " · " + card.report.account + "\n" + qsTr("Piano: %1").arg(card.report.plan)
+            text: accountUsage.backend === "openai_api" ? card.report.source : card.report.source + " · " + card.report.account + "\n" + qsTr("Piano: %1").arg(card.report.plan)
             font.bold: true
         }
         ReadText {
@@ -78,6 +78,13 @@ Rectangle {
             visible: (card.chatgptLinks && !!directAccount.usageMessage) || (card.claudeLinks && !!accountUsage.linkMessage)
             text: card.claudeLinks ? accountUsage.linkMessage : directAccount.usageMessage
             color: appearance.colors.muted
+        }
+        KButton {
+            objectName: "usageManageOpenaiApi"
+            visible: accountUsage.backend === "openai_api"
+            text: qsTr("Consumi OpenAI")
+            iconName: "external"
+            onClicked: Qt.openUrlExternally("https://platform.openai.com/usage")
         }
         RowLayout {
             visible: card.chatgptLinks

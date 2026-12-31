@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from kira.service import openai_media
 from kira.domain.contracts import Json, KiraError
 from kira.service.project_context import ProjectChats
 from kira.service.storage import now
@@ -63,6 +64,7 @@ class ChatLanes:
             session = ProjectChats(self.store).owned_session(project["id"], candidate["session_id"])
             # The same provider checks as run.start; they can yield, so every
             # identity and the admission are checked again afterwards.
+            openai_media.require_conversation(session)
             await self.service.prepare_provider(session["backend"], session["settings"])
             candidate = followups.prepare_candidate(team_id)
             if candidate is None:

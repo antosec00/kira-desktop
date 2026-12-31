@@ -63,6 +63,11 @@ Dialog {
                 visible: providerSwitch.backend === "kira_cloud"
                 Layout.fillWidth: true
             }
+            OpenAIApiPane {
+                objectPrefix: "switchOpenaiApi"
+                visible: providerSwitch.backend === "openai_api"
+                enabled: !providerSwitch.applying
+            }
             OpenRouterPane {
                 visible: providerSwitch.backend === "openrouter"
                 Layout.fillWidth: true

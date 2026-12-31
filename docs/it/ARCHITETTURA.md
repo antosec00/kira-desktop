@@ -20,7 +20,7 @@ flowchart LR
   Service --> DB[(SQLite in modalità WAL)]
   Service --> Artifacts[Artefatti, allegati e catture private]
   Service --> KiraCloud[Kira Cloud: modelli inclusi nel piano Kira]
-  Service --> Ollama[Ollama: interfaccia nativa del server] & OpenAI[OpenAI diretto: Responses HTTP/SSE]
+  Service --> Ollama[Ollama: interfaccia nativa del server] & OpenAIApi[OpenAI API · Responses HTTP/SSE] & OpenAI[OpenAI diretto: Responses HTTP/SSE]
   Service --> DSAccount[DeepSeek Account: accesso con l'account] & DSWeb[DeepSeek Web: sessione web]
   Service --> GCloud[Google Cloud: Vertex AI / Gemini]
   Service --> Endpoint[Endpoint compatibile OpenAI: server già avviato, locale, in rete o remoto] & ClaudeApi[Claude API: libreria anthropic]
@@ -28,7 +28,7 @@ flowchart LR
   Service --> OpenRouter[OpenRouter con chiave propria]
   Service --> Codex[Codex App Server gestito] & Claude[Claude Code via Agent SDK]
   Service --> Browser[Worker browser: Chromium su display Xvfb privato, senza finestra in Windows]
-  KiraCloud & Ollama & OpenAI & DSAccount & DSWeb & GCloud & Endpoint & ClaudeApi & KiraLocal & OpenRouter -->|richieste validate| Tools[Strumenti di Kira: file, comandi, browser, Computer]
+  KiraCloud & Ollama & OpenAI & OpenAIApi & DSAccount & DSWeb & GCloud & Endpoint & ClaudeApi & KiraLocal & OpenRouter -->|richieste validate| Tools[Strumenti di Kira: file, comandi, browser, Computer]
   Codex -->|ponte MCP temporaneo| KiraMcp[Strumenti kira via MCP]
   Claude -->|server MCP interno| KiraMcp
   Codex --> NativeTools[Strumenti nativi di Codex]
@@ -67,7 +67,7 @@ rispondono con una frase chiara invece di un errore
 
 I provider si dividono in due famiglie:
 
-- **Kira Cloud, Ollama, OpenAI diretto, DeepSeek Account, DeepSeek Web, Google
+- **Kira Cloud, Ollama, OpenAI diretto, OpenAI API, DeepSeek Account, DeepSeek Web, Google
   Cloud, l'endpoint compatibile OpenAI, Claude API, Kira Local (anteprima) e
   OpenRouter con chiave propria** fanno inferenza mentre Kira gestisce un
   piccolo ciclo di strumenti proprio: il modello chiede uno strumento, il servizio valida la

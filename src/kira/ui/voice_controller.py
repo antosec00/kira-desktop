@@ -1,4 +1,4 @@
-"""The «Voce» bar of the composer, shown when the chat's model is a Kira Cloud voice model.
+"""The «Voce» bar of the composer, shown when the chat's model is a voice model.
 
 The bar offers only the controls the catalog declares for the selected model, keeps the
 choices made for each model, estimates the cost of the message before it is sent and asks
@@ -67,9 +67,9 @@ class VoiceController(QObject):
         super().__init__(workspace)
         self.workspace = workspace
         #: The choices made for each voice model during this run of the app.
-        self._choices: dict[str, Json] = {}
+        self._choices: dict[tuple[str, str], Json] = {}
         self._voice_filter = ""
-        self._seen_sessions: set[str] = set()
+        self._seen_sessions: set[tuple[str, str, str]] = set()
         self._confirmed: tuple[str, str, str] | None = None
         self._pending: tuple[str, str] | None = None
         #: The service's own estimates (estimate_only), by model, text and choices.
@@ -87,7 +87,7 @@ class VoiceController(QObject):
 
     # ------------------------------------------------------------------ the selected model
     def _row(self) -> Json:
-        if self.workspace.backend != "kira_cloud":
+        if self.workspace.backend not in {"kira_cloud", "openai_api"}:
             return {}
         model = self.workspace.selectedModel
         row = next((item for item in self.workspace.models if item.get("id") == model), {})
@@ -104,14 +104,15 @@ class VoiceController(QObject):
         """The choices for the selected voice model; a chat opened with saved choices brings them back."""
         model = self.workspace.selectedModel
         session = getattr(self.workspace, "_session", {}) or {}
+        key = (self.workspace.backend, model)
         identity = str(session.get("id") or "")
-        if identity and identity not in self._seen_sessions:
-            self._seen_sessions.add(identity)
+        if identity and (*key, identity) not in self._seen_sessions:
+            self._seen_sessions.add((*key, identity))
             saved = (session.get("settings") or {}).get("voice")
             restored = voice.options_for(model, saved)
             if restored:
-                self._choices[model] = restored
-        return dict(self._choices.get(model, {}))
+                self._choices[key] = restored
+        return dict(self._choices.get(key, {}))
 
     def saved_setting(self) -> Json:
         """The chat setting that carries the choices to the service (with the model they belong to)."""
@@ -125,7 +126,7 @@ class VoiceController(QObject):
         if choices.get(key) == value:
             return
         choices[key] = value
-        self._choices[model] = choices
+        self._choices[self.workspace.backend, model] = choices
         self._confirmed = None
         self.changed.emit()
 
@@ -333,6 +334,8 @@ class VoiceController(QObject):
 
     @qt_property(str, notify=changed)
     def pricingNotice(self) -> str:
+        if self.workspace.backend == "openai_api" and self.active:
+            return tr("OpenAI API · costo non disponibile")
         notice = self._row().get("pricing_notice") or {}
         return str(notice.get(current_language()) or notice.get("it") or notice.get("en") or "")
 
@@ -370,11 +373,15 @@ class VoiceController(QObject):
 
     def remote(self, text: str) -> Json:
         """The service's estimate for exactly this text and these choices, if it has arrived."""
-        return self._remote.get(self._key(text), {})
+        return self._remote.get(self._key(text), {}) if self.workspace.backend == "kira_cloud" else {}
 
     @Slot()
     def _ask_service(self) -> None:
         wanted, self._wanted = self._wanted, None
+        if self.workspace.backend != "kira_cloud" or not self.active:
+            return
+        if wanted and wanted[0] != self._key(wanted[2]):
+            return
         if wanted is None or wanted[0] in self._remote or wanted[0] == self._asking or not self.workspace.connected:
             return
         if self._asking:
@@ -457,6 +464,10 @@ class VoiceController(QObject):
                         "confirm": bool(planned["confirm"]), "cost": "", "duration": ""}
         if planned["problem"] == "empty" or planned["body"] is None:
             return result
+        if self.workspace.backend == "openai_api":
+            result["confirm"] = False
+            result["source"] = "local"
+            return result
         key = self._key(text)
         remote = self._remote.get(key, {})
         if self._asking and time.monotonic() - self._asked_at > ESTIMATE_WAIT_S:
@@ -508,6 +519,8 @@ class VoiceController(QObject):
         if planned.get("problem"):
             self.workspace._problem(self.problem_text(planned))
             return False
+        if self.workspace.backend == "openai_api":
+            return True
         key = (prompt, self.workspace.selectedModel, repr(sorted(self.options().items())))
         # The service's estimate decides when it has arrived; the app's own otherwise.
         value = self._amount(planned, self.remote(prompt))
@@ -538,7 +551,7 @@ class VoiceController(QObject):
     @Slot()
     def confirmSend(self) -> None:
         pending, self._pending = self._pending, None
-        if pending is None:
+        if pending is None or self.workspace.backend != "kira_cloud":
             return
         prompt, mode = pending
         self._confirmed = (prompt, self.workspace.selectedModel, repr(sorted(self.options().items())))

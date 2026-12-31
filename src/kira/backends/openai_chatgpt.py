@@ -168,29 +168,27 @@ def _catalog(payload: Json) -> list[Json]:
     return result
 
 
-class OpenAIChatGPTBackend:
-    supports_durable_context = True
+class ResponsesBackend:
+    """Shared Responses execution. Each provider owns credentials and discovery."""
 
-    def __init__(self, auth: ChatGPTAuth, *, transport: httpx.AsyncBaseTransport | None = None):
-        self.auth = auth
+    supports_durable_context = True
+    provider_id: str
+    auth_error: str
+    default_web_search: str
+
+    def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None):
         self.client = httpx.AsyncClient(base_url=ENDPOINT, trust_env=False,
             follow_redirects=False, transport=transport,
             timeout=httpx.Timeout(180.0, connect=10.0))
 
     async def _account(self, chosen: Any = None) -> str:
-        if chosen is not None:
-            if not isinstance(chosen, str) or not chosen or len(chosen) > 256:
-                raise ResponsesError("A valid ChatGPT account must be selected", state="failed")
-            return chosen
-        status = await self.auth.status()
-        active = status.get("active_account_id")
-        if not isinstance(active, str) or not active:
-            raise KiraError("OPENAI_SIGN_IN_REQUIRED", "Sign in to ChatGPT in Kira first")
-        return active
+        raise NotImplementedError
 
     async def _headers(self, account: str) -> dict[str, str]:
-        token = await self.auth.access_token(account)
-        return {"Authorization": "Bearer " + token, "Accept-Encoding": "identity"}
+        raise NotImplementedError
+
+    def _reasoning(self, model: str) -> bool:
+        return True
 
     @staticmethod
     async def _bounded_body(response: httpx.Response, limit: int) -> bytes:
@@ -215,29 +213,9 @@ class OpenAIChatGPTBackend:
         raise provider_failure(payload, status=response.status_code,
                                request_id=response.headers.get("x-request-id"))
 
-    async def discover(self, account_id: str | None = None) -> Json:
-        try:
-            async with asyncio.timeout(20):
-                account = await self._account(account_id)
-                headers = await self._headers(account)
-                async with self.client.stream("GET", ENDPOINT + "/models", headers=headers) as response:
-                    await self._admission(response)
-                    models = _catalog(decode(await self._bounded_body(response, MAX_CATALOG_BYTES)))
-            return {"available": True, "models": models, "capabilities": dict(CAPABILITIES),
-                    "account": {"id": account, "connected": True, "plan_enabled": True}, "endpoint": ENDPOINT}
-        except KiraError as exc:
-            return {"available": False, "models": [], "capabilities": dict(CAPABILITIES),
-                    "error": "ChatGPT sign-in or plan permission is unavailable", "error_code": exc.code}
-        except ResponsesError as exc:
-            return {"available": False, "models": [], "capabilities": dict(CAPABILITIES),
-                    "error": str(exc), "error_details": exc.details}
-        except (httpx.HTTPError, TimeoutError):
-            return {"available": False, "models": [], "capabilities": dict(CAPABILITIES),
-                    "error": "OpenAI model catalog connection is unavailable"}
-
     async def run(self, ctx: RunContext) -> Json:
         pending_answers: set[str] = set()
-        summaries = PublicSummaries(ctx, "openai_chatgpt")
+        summaries = PublicSummaries(ctx, self.provider_id)
         try:
             return await cancellable(self._run(ctx, pending_answers, summaries), ctx.cancel)
         except asyncio.CancelledError:
@@ -250,7 +228,7 @@ class OpenAIChatGPTBackend:
         except GuidanceError as exc:
             return {"state": "interrupted", "error": str(exc)}
         except KiraError as exc:
-            return {"state": "failed", "error": "ChatGPT authentication or service request failed",
+            return {"state": "failed", "error": self.auth_error,
                     "outcome": {"code": exc.code}}
         except ClientToolError:
             return {"state": "failed", "error": "Kira client-tool configuration or delivery failed; inspect durable events"}
@@ -267,7 +245,7 @@ class OpenAIChatGPTBackend:
                       pending_answers: set[str], budget: list[int],
                       summaries: PublicSummaries | None = None) -> Json:
         hosted = next((tool for tool in body.get("tools", []) if tool.get("type") == "web_search"), None)
-        web = HostedWebEvents(ctx, round_, enabled=hosted is not None,
+        web = HostedWebEvents(ctx, round_, provider=self.provider_id, enabled=hosted is not None,
                               live=hosted is not None and hosted.get("external_web_access") is True)
         try:
             return await self._stream_observed(body, ctx, account, round_, pending_answers, budget, web, summaries)
@@ -278,6 +256,10 @@ class OpenAIChatGPTBackend:
                                pending_answers: set[str], budget: list[int],
                                web: HostedWebEvents, summaries: PublicSummaries | None = None) -> Json:
         body = browser_wire_request(body)
+        if not self._reasoning(str(body.get("model", ""))):
+            body = {**body, "include": [v for v in body.get("include", []) if v != "reasoning.encrypted_content"]}
+            if not body["include"]:
+                del body["include"]
         if len(encoded(body)) > MAX_INPUT_BYTES:
             raise ResponsesError("OpenAI request exceeds its transport byte limit", state="failed")
         streamed_bytes = 0
@@ -388,7 +370,7 @@ class OpenAIChatGPTBackend:
                     for tool in registered_namespace["tools"]]})
         if ctx.request_input is not None and ctx.read_input is not None:
             tools.append(question_tools())
-        hosted_web = web_search_tool(ctx.settings)
+        hosted_web = web_search_tool({"web_search": self.default_web_search, **ctx.settings})
         if hosted_web is not None:
             tools.append(hosted_web)
         inputs = _input_messages(ctx) if ctx.context_save is None else []
@@ -419,8 +401,11 @@ class OpenAIChatGPTBackend:
         recent: list[str] = []
         guidance = BoundaryGuidance(ctx)
         request_index = 0
-        summary_requested = True
-        await summaries.status("requested")
+        summary_requested = self._reasoning(ctx.model)
+        if summary_requested:
+            await summaries.status("requested")
+        else:
+            await summaries.status("unsupported", "model_without_reasoning")
         while True:
             if ctx.cancel.is_set():
                 raise asyncio.CancelledError
@@ -529,7 +514,8 @@ class OpenAIChatGPTBackend:
                 return {"state": "completed", "outcome": {"model": ctx.model,
                     "reasoning_effort": ctx.settings.get("reasoning_effort"), "tool_rounds": rounds,
                     "history_mode": "durable_compacted_context" if context is not None else
-                        "portable_local_transcript", "account_id": account,
+                        "portable_local_transcript",
+                    **({"account_id": account} if self.provider_id == "openai_chatgpt" else {}),
                     "requested_model": ctx.model,
                     "reported_model": machine_value(response.get("model")),
                     "reported_access_programs": self._access_programs(response),
@@ -801,12 +787,12 @@ class OpenAIChatGPTBackend:
         result = "".join(text)
         return with_citations(result, content) if citations else result
 
-    @staticmethod
-    async def _usage(ctx: RunContext, response: Json, round_: int) -> None:
+    @classmethod
+    async def _usage(cls, ctx: RunContext, response: Json, round_: int) -> None:
         usage = response.get("usage")
         if not isinstance(usage, dict):
             return
-        payload: Json = {"source": "openai_chatgpt", "measurement": "provider",
+        payload: Json = {"source": cls.provider_id, "measurement": "provider",
                          "scope": "last_request", "round": round_}
         for key in ("input_tokens", "output_tokens", "total_tokens"):
             number = usage.get(key)
@@ -817,6 +803,17 @@ class OpenAIChatGPTBackend:
             detail = usage.get(source)
             if isinstance(detail, dict) and type(detail.get(field)) is int and 0 <= detail[field] < 2**53:
                 payload[target] = detail[field]
+        if cls.provider_id == "openai_api":
+            payload["model"] = ctx.model
+        detail = usage.get("input_tokens_details")
+        if cls.provider_id == "openai_api" and isinstance(detail, dict):
+            writes = detail.get("cache_write_tokens")
+            if type(writes) is int and 0 < writes <= payload.get("input_tokens", 0):
+                payload["cache_creation_input_tokens"] = writes
+                ttl = detail.get("cache_write_tokens_details")
+                long = ttl.get("ttl_12h_tokens") if isinstance(ttl, dict) else None
+                if type(long) is int and 0 < long <= writes:
+                    payload["cache_creation_12h_input_tokens"] = long
         await ctx.emit("usage", payload)
 
     @staticmethod
@@ -874,3 +871,50 @@ class OpenAIChatGPTBackend:
 
     async def close(self) -> None:
         await self.client.aclose()
+
+
+class OpenAIChatGPTBackend(ResponsesBackend):
+    """ChatGPT OAuth is isolated from API billing and cannot fall back to a key."""
+
+    provider_id = "openai_chatgpt"
+    auth_error = "ChatGPT authentication or service request failed"
+    default_web_search = "live"
+
+    def __init__(self, auth: ChatGPTAuth, *, transport: httpx.AsyncBaseTransport | None = None):
+        super().__init__(transport=transport)
+        self.auth = auth
+
+    async def _account(self, chosen: Any = None) -> str:
+        if chosen is not None:
+            if not isinstance(chosen, str) or not chosen or len(chosen) > 256:
+                raise ResponsesError("A valid ChatGPT account must be selected", state="failed")
+            return chosen
+        status = await self.auth.status()
+        active = status.get("active_account_id")
+        if not isinstance(active, str) or not active:
+            raise KiraError("OPENAI_SIGN_IN_REQUIRED", "Sign in to ChatGPT in Kira first")
+        return active
+
+    async def _headers(self, account: str) -> dict[str, str]:
+        token = await self.auth.access_token(account)
+        return {"Authorization": "Bearer " + token, "Accept-Encoding": "identity"}
+
+    async def discover(self, account_id: str | None = None) -> Json:
+        try:
+            async with asyncio.timeout(20):
+                account = await self._account(account_id)
+                headers = await self._headers(account)
+                async with self.client.stream("GET", ENDPOINT + "/models", headers=headers) as response:
+                    await self._admission(response)
+                    models = _catalog(decode(await self._bounded_body(response, MAX_CATALOG_BYTES)))
+            return {"available": True, "models": models, "capabilities": dict(CAPABILITIES),
+                    "account": {"id": account, "connected": True, "plan_enabled": True}, "endpoint": ENDPOINT}
+        except KiraError as exc:
+            return {"available": False, "models": [], "capabilities": dict(CAPABILITIES),
+                    "error": "ChatGPT sign-in or plan permission is unavailable", "error_code": exc.code}
+        except ResponsesError as exc:
+            return {"available": False, "models": [], "capabilities": dict(CAPABILITIES),
+                    "error": str(exc), "error_details": exc.details}
+        except (httpx.HTTPError, TimeoutError):
+            return {"available": False, "models": [], "capabilities": dict(CAPABILITIES),
+                    "error": "OpenAI model catalog connection is unavailable"}

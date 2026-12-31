@@ -15,6 +15,7 @@ from kira.domain.providers import GOAL_BACKENDS
 from kira.domain.mentions import parse_inline_slash_command
 from kira.ui.presentation import refresh_ui, tr
 from kira.ui.actions import quick_actions
+from kira.ui.metrics import price_unavailable
 from kira.ui.drafts import MAX_PENDING
 from kira.ui.qt_properties import qt_property
 from kira.ui.service_errors import UNCERTAIN_ERRORS, service_error_text
@@ -358,7 +359,9 @@ class WorkbenchController(QObject):
 
     @qt_property(bool, notify=changed)
     def steeringAvailable(self) -> bool:
-        return (self.workspace.backend in {"openai_chatgpt", "ollama", "deepseek_account", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api", "kira_local"}
+        if self.workspace.apiMediaSelected:
+            return False
+        return (self.workspace.backend in {"openai_chatgpt", "openai_api", "ollama", "deepseek_account", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api", "kira_local"}
                 or self.workspace.backend == "codex" and self._capability("steering"))
 
     @qt_property(bool, notify=changed)
@@ -545,6 +548,9 @@ class WorkbenchController(QObject):
             self.workspace.ambient.openSpotlight()
             return True
         if cmd == "/research":
+            if self.workspace.apiMediaSelected:
+                self._fail({"message": tr("Per questo modello usa l’invio manuale di testo o immagini.")})
+                return True
             if clean_arg:
                 research_prompt = tr(
                     "[Direttiva /research · Indagine strutturata e verifica delle fonti]\n"
@@ -808,6 +814,9 @@ class WorkbenchController(QObject):
 
     @Slot(str)
     def enqueue(self, prompt: str) -> None:
+        if self.workspace.apiMediaSelected:
+            self._fail({"message": tr("Per questo modello usa l’invio manuale di testo o immagini.")})
+            return
         if ((not prompt.strip() and not self.workspace.draft_image_ids())
                 or not self.composerReady or not self.modeAvailable):
             return
@@ -1425,6 +1434,7 @@ class WorkbenchController(QObject):
                 **row,
                 "kindLabel": trigger_kind_label(kind),
                 "statusLabel": trigger_status_label(status, enabled),
+                "pauseLabel": price_unavailable() if row.get("pause_reason") == "price_unavailable" else "",
                 "fireCountLabel": fire_label,
             })
         return items
@@ -1440,7 +1450,8 @@ class WorkbenchController(QObject):
 
     @qt_property(str, notify=goalChanged)
     def triggerSummaryBadge(self) -> str:
-        if any(str(row.get("status", "")) == "budget_paused" for row in self._triggers):
+        if any(row.get("status") == "budget_paused" or row.get("pause_reason") == "price_unavailable"
+               for row in self._triggers):
             return tr("Trigger in pausa · budget")
         count = self.activeTriggerCount
         if count == 1:
@@ -1460,6 +1471,8 @@ class WorkbenchController(QObject):
 
     @Slot(str, str, str, int)
     def createTrigger(self, kind: str, schedule: str, prompt: str, max_fires: int = 0) -> None:
+        if self.workspace.apiMediaSelected:
+            return
         if not self.workspace.connected or not self.workspace.project or not self.workspace.sessionId:
             return
         clean_prompt = prompt.strip()
@@ -1478,6 +1491,8 @@ class WorkbenchController(QObject):
 
     @Slot(str, bool)
     def toggleTrigger(self, trigger_id: str, enabled: bool) -> None:
+        if enabled and self.workspace.apiMediaSelected:
+            return
         if not self.workspace.connected or not self.workspace.project or not trigger_id:
             return
         self._request(
@@ -1507,6 +1522,8 @@ class WorkbenchController(QObject):
 
     @Slot(str)
     def fireTriggerNow(self, trigger_id: str) -> None:
+        if self.workspace.apiMediaSelected:
+            return
         if not self.workspace.connected or not self.workspace.project or not trigger_id:
             return
 
@@ -1575,6 +1592,8 @@ class WorkbenchController(QObject):
             return ""
         if workspace.providersKnown and not workspace.providerReady:
             return tr("Attiva il provider della chat in Modelli prima di avviare un obiettivo.")
+        if workspace.apiMediaSelected:
+            return tr("Per questo modello usa l’invio manuale di testo o immagini.")
         if workspace.backend not in GOAL_BACKENDS:
             return tr("Questo provider non supporta gli obiettivi autonomi. Puoi salvare un obiettivo manuale.")
         if not workspace.selectedModel:
@@ -1596,6 +1615,8 @@ class WorkbenchController(QObject):
         reason = str(goal.get("waiting_reason") or "")
         if self.goalLimitReached:
             return tr("Limite di cicli raggiunto. Per proseguire, avvia un nuovo obiettivo.")
+        if reason == "price_unavailable" or goal.get("pause_reason") == "price_unavailable":
+            return price_unavailable()
         if reason == "budget_exceeded" or goal.get("pause_reason") == "budget_exceeded":
             return tr("Soglia della chat raggiunta. Controlla Uso e risorse prima di riprendere.")
         if goal.get("status") == "paused" and (goal.get("run") or {}).get("state") in {

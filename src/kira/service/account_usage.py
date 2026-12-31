@@ -90,10 +90,19 @@ class AccountUsage:
         measured_runs = len({identity for identity, _ in measured})
         manual_requests = 0
         manual_truncated = False
-        if backend == "openai_chatgpt" and account_id:
-            operations = store.db.execute("SELECT result FROM direct_context_operations WHERE account_id=? "
-                "AND created_at>=? AND created_at<=? ORDER BY created_at DESC LIMIT ?",
-                (account_id, since, observed_at, MAX_EVENTS + 1)).fetchall()
+        if backend == "openai_api" or (backend == "openai_chatgpt" and account_id):
+            if backend == "openai_api":
+                # As for ordinary API turns, this is local usage across keys. A
+                # later provider switch must not reattribute a manual compaction.
+                operations = store.db.execute(
+                    "SELECT o.result FROM direct_context_operations o JOIN sessions s ON s.id=o.session_id "
+                    "LEFT JOIN session_provider_generations g ON g.session_id=o.session_id AND g.generation=o.generation "
+                    "WHERE COALESCE(g.backend,s.backend)=? AND o.created_at>=? AND o.created_at<=? "
+                    "ORDER BY o.created_at DESC LIMIT ?", (backend, since, observed_at, MAX_EVENTS + 1)).fetchall()
+            else:
+                operations = store.db.execute("SELECT result FROM direct_context_operations WHERE account_id=? "
+                    "AND created_at>=? AND created_at<=? ORDER BY created_at DESC LIMIT ?",
+                    (account_id, since, observed_at, MAX_EVENTS + 1)).fetchall()
             manual_truncated = len(operations) > MAX_EVENTS
             rejected |= manual_truncated
             for operation in operations[:MAX_EVENTS]:
@@ -192,6 +201,14 @@ class AccountUsage:
                 "limits": [],
                 "reason": "not_exposed",
                 "local_usage": self.local(backend, None, observed_at),
+            }
+        if backend == "openai_api":
+            status = self.service.openai_api_accounts.auth.status()
+            return {
+                "available": True, "source": backend, "scope": "kira_recorded", "observed_at": observed_at,
+                "account": {"type": backend, "label": "OpenAI API", "plan_type": "API",
+                            "connected": bool(status.get("configured"))},
+                "limits": [], "reason": "not_exposed", "local_usage": self.local(backend, None, observed_at),
             }
         if backend == "openrouter":
             or_status = self.service.openrouter_accounts.auth.status()

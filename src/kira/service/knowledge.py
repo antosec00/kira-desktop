@@ -699,7 +699,7 @@ class Knowledge:
             return options
         self._scope(project["id"], session["id"])
         if not kira_tools_enabled(session) or session["backend"] not in {
-                "codex", "openai_chatgpt", "ollama", "deepseek_account", "deepseek_web",
+                "codex", "openai_chatgpt", "openai_api", "ollama", "deepseek_account", "deepseek_web",
                 "claude_code", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api", "kira_local"}:
             return options
         result = dict(options)

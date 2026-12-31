@@ -9,7 +9,9 @@ from pathlib import Path
 import re
 from typing import TYPE_CHECKING, Any
 
+from kira.service import openai_media
 from kira.domain.contracts import Json, KiraError
+from kira.domain.pricing import missing_api_price
 from kira.domain.providers import TEAM_BACKENDS
 from kira.domain.teams import (
     COORDINATOR_INSTRUCTIONS, DEFAULT_CONCURRENCY, DEFAULT_MAX_AGENTS, DEFAULT_ROUND_LIMIT,
@@ -187,6 +189,7 @@ class Teams:
             raise KiraError("ARCHIVED", "Restore the origin chat before starting its Team")
         generation = self.store.db.execute("SELECT COALESCE(MAX(generation),0) FROM session_provider_generations "
                                            "WHERE session_id=?", (identifier,)).fetchone()[0]
+        openai_media.require_conversation(session)
         signature = fingerprint({"generation": generation, "backend": session["backend"], "model": session["model"],
                                  "settings": {key: value for key, value in session["settings"].items() if key != "chat_title"}})
         if expected is not None and expected != signature:
@@ -200,6 +203,7 @@ class Teams:
     async def _prepare_provider(self, config: Json) -> None:
         """Check the same account and provider on both initial and continued work."""
         backend = config["backend"]
+        openai_media.require_conversation(config)
         if backend == "openai_chatgpt":
             # Keep the Team's existing account binding, including on continuation.
             self.service.providers.require(backend)
@@ -940,6 +944,9 @@ class Teams:
                     break
                 raw_settings = team.get("settings")
                 settings: Json = raw_settings if isinstance(raw_settings, dict) else {}
+                if missing_api_price(team["backend"], team["model"], float(settings.get("cost_budget_usd") or 0)):
+                    self.data.state(team_id, "paused", phase="awaiting_user", pause_reason="price_unavailable")
+                    break
                 if (settings.get("token_budget") or settings.get("cost_budget_usd")) and team["round_index"] > 0:
                     budget = self.data.telemetry(team_id).get("budget", {})
                     if budget.get("exceeded"):

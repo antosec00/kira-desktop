@@ -21,7 +21,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/licenza-MIT-2ea043" alt="Licenza MIT"></a>
   <a href="docs/it/INSTALLAZIONE.md"><img src="https://img.shields.io/badge/Linux-Ubuntu%2024.04%20%7C%2026.04%20(.deb)-3b82f6" alt="Pacchetti Ubuntu 24.04 e 26.04"></a>
   <a href="docs/it/INSTALLAZIONE.md#installazione-nativa-su-windows-10-e-11"><img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-0ea5e9" alt="Installer Windows 10 e 11"></a>
-  <a href="#provider"><img src="https://img.shields.io/badge/provider-12%20locali%20e%20cloud-8b5cf6" alt="12 provider locali e cloud"></a>
+  <a href="#provider"><img src="https://img.shields.io/badge/provider-13%20locali%20e%20cloud-8b5cf6" alt="13 provider locali e cloud"></a>
 </p>
 
 ![Kira Desktop: una chat di progetto con le ricevute degli strumenti, tabelle e il campo di scrittura](docs/images/chat-dark.png)
@@ -40,7 +40,7 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
 - **Niente esce dal tuo computer senza di te.** Progetti, chat, eventi delle
   esecuzioni, screenshot e allegati stanno in un database SQLite e in cartelle
   private del tuo profilo. Kira non legge cookie né credenziali di altre
-  applicazioni; i token e le chiavi degli accessi che gestisce (ChatGPT, Google
+  applicazioni; i token e le chiavi degli accessi che gestisce (ChatGPT, OpenAI API, Google
   Cloud, DeepSeek, Claude API, OpenRouter con chiave propria) restano in file privati del profilo (`0600`), fuori da
   database, esportazioni e diagnostica. L'unico segnale esterno è un conteggio
   anonimo e facoltativo delle versioni durante il controllo degli aggiornamenti —
@@ -50,7 +50,7 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
   **Impostazioni → Dati locali → Aggiornamenti** — senza mai inviare prompt,
   percorsi o dati personali.
 - **Porta il tuo modello.** Ollama sul tuo computer, OpenAI Codex, il tuo piano
-  ChatGPT, Google Cloud · Vertex AI (con i tuoi crediti o saldo GCP e multi-account
+  ChatGPT, OpenAI API con chiave personale, Google Cloud · Vertex AI (con i tuoi crediti o saldo GCP e multi-account
   isolato), DeepSeek, la Claude API con la tua chiave di Anthropic, Kira Local (anteprima:
   llama.cpp avviato da Kira con i tuoi modelli Ollama), un server locale
   compatibile OpenAI o OpenRouter con chiave propria (oltre 300 modelli con adattamento
@@ -122,6 +122,7 @@ più sicuro, e tu possa sempre vedere che cosa è successo davvero.
 | **Endpoint compatibile OpenAI** | Un server locale che avvii tu e che parla le Chat Completions di OpenAI (`llama-server` di llama.cpp, LM Studio, Jan, vLLM…); spento di serie | Kira |
 | **Codex** | OpenAI Codex App Server, con l'accesso ufficiale | Codex, con le sue sandbox; Kira osserva ogni operazione ed espone browser isolato, Computer e strumenti di progetto via MCP |
 | **OpenAI · ChatGPT** | Il tuo piano ChatGPT, con l'accesso ufficiale | Kira; immagini in ingresso, ricerca web ospitata, contesto gestito automaticamente |
+| **OpenAI API** | [Chiave del tuo progetto OpenAI](docs/it/PROVIDER.md#openai-api) o `OPENAI_API_KEY`, con fatturazione API separata | Kira · Responses, strumenti, immagini in ingresso, ricerca web facoltativa e Team |
 | **Google Cloud · Vertex AI** | Multi-account OAuth2 PKCE isolato in Kira, `gcloud` ADC di sistema (in sola lettura) o API Key | Kira; modelli nativi Google (`gemini-4-argon`, `gemini-3.8-flash`, `gemini-3.1-pro-preview`) e modelli Partner Claude su Vertex AI, visione e riepiloghi del ragionamento |
 | **Claude API** | La tua chiave API di Anthropic (nel profilo locale `0600`), `ANTHROPIC_API_KEY` o `ant auth login`; a consumo con i crediti API della Console; spento di serie | Kira; ragionamento adattivo con riassunti, cache dei prompt, storia solo in coda, immagini |
 | **Kira Cloud** | Account Kira con un piano attivo; accesso confermato nel browser, senza chiavi API | Kira; modelli già pronti, creazione e modifica di immagini (anche delle tue foto) con l'editor, conservazione dei dati indicata per ogni modello |

@@ -300,6 +300,11 @@ async def run_script(prompt: str, *, as_json: bool, allow: bool, continue_last: 
     else:
         if turn.final_text:
             out.write(turn.final_text.rstrip() + "\n")
+        if ok and workspace.backend == "openai_api" and workspace.api_media:
+            for step in turn.steps:
+                saved = step.saved_media_path
+                if saved and saved not in turn.final_text:
+                    out.write(hide_profile(saved, connection.paths) + "\n")
         if error:
             err.write(hide_profile(error["message"], connection.paths).rstrip() + "\n")
     out.flush()

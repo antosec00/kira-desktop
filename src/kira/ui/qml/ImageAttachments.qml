@@ -134,7 +134,7 @@ Item {
                                 EditButton {
                                     objectName: "editImage_" + imageCard.modelData.id
                                     // A picture Kira Cloud made, while Kira still holds its private copy.
-                                    visible: root.editorAvailable && imageEditor.canEdit(imageCard.modelData)
+                                    visible: root.editorAvailable && imageEditor.chatEditable && imageEditor.canEdit(imageCard.modelData)
                                     picture: imageCard.modelData
                                 }
                                 KButton {

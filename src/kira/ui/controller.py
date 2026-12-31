@@ -27,6 +27,7 @@ from kira.domain import updating
 from kira.domain.cloud_catalog import selection_missing
 from kira.domain.contracts import RUN_STATES, TERMINAL_STATES
 from kira.domain.paths import Paths
+from kira.backends.openai_media import media_kind
 from kira.domain.pricing import register_catalog_pricing
 from kira.domain.provider_choice import SETUP_KEY, SETUP_NEW, setup_state
 from kira.domain.providers import (LOCAL_MODEL_BACKENDS, PROVIDER_SWITCHES, WEB_BACKENDS,
@@ -40,6 +41,7 @@ from kira.ui.drafts import DraftStore, MAX_HISTORY
 from kira.ui.direct_account import DirectAccountController
 from kira.ui.deepseek_account import DeepSeekAccountController
 from kira.ui.google_account import GoogleAccountController
+from kira.ui.openai_api_account import OpenAIApiAccountController
 from kira.ui.openrouter_account import OpenRouterAccountController
 from kira.ui.kira_cloud_account import KiraCloudAccountController
 from kira.ui.claude_api_account import ClaudeApiAccountController, credential_text as claude_credential_text
@@ -779,6 +781,8 @@ class Workspace(QObject):
         self.deepseekAccount.changed.connect(self.accountChanged.emit)
         self.googleAccount = GoogleAccountController(self)
         self.googleAccount.changed.connect(self.accountChanged.emit)
+        self.openaiApiAccount = OpenAIApiAccountController(self)
+        self.openaiApiAccount.changed.connect(self.accountChanged.emit)
         self.openrouterAccount = OpenRouterAccountController(self)
         self.openrouterAccount.changed.connect(self.accountChanged.emit)
         self.kiraCloudAccount = KiraCloudAccountController(self)
@@ -863,6 +867,7 @@ class Workspace(QObject):
         self.directAccount.changed.emit()
         self.deepseekAccount.changed.emit()
         self.googleAccount.changed.emit()
+        self.openaiApiAccount.changed.emit()
         self.openrouterAccount.changed.emit()
         self.kiraCloudAccount.changed.emit()
         self.endpointAccount.changed.emit()
@@ -1784,7 +1789,7 @@ class Workspace(QObject):
                 "openrouter": tr("OpenRouter con chiave propria"),
                 "kira_cloud": tr("Kira Cloud"),
                 "openai_compatible": tr("Endpoint compatibile OpenAI"),
-                "claude_api": "Claude API",
+                "openai_api": "OpenAI API", "claude_api": "Claude API",
                 "kira_local": tr("Kira Local (anteprima)")}.get(backend, backend)
 
     @qt_property(str, notify=changed)
@@ -1799,7 +1804,7 @@ class Workspace(QObject):
                 "claude_code": tr("Claude Code"), "google_cloud": tr("Google Cloud"),
                 "openrouter": tr("OpenRouter"), "kira_cloud": tr("Kira Cloud"),
                 "openai_compatible": tr("Endpoint OpenAI"),
-                "claude_api": "Claude API",
+                "openai_api": "OpenAI API", "claude_api": "Claude API",
                 "kira_local": tr("Kira Local (anteprima)")}.get(self._backend, self._backend)
 
     def _switch_on(self, backend: str) -> bool:
@@ -1880,6 +1885,7 @@ class Workspace(QObject):
         if not self._switch_on(backend):
             return
         refresh: Any = {"openai_chatgpt": self.directAccount, "deepseek_account": self.deepseekAccount,
+                   "openai_api": self.openaiApiAccount,
                    "kira_cloud": self.kiraCloudAccount, "openrouter": self.openrouterAccount,
                    "google_cloud": self.googleAccount, "openai_compatible": self.endpointAccount,
                    "claude_api": self.claudeApiAccount, "kira_local": self.kiraLocal}.get(backend)
@@ -1897,7 +1903,7 @@ class Workspace(QObject):
             return  # Nothing is on: providerReady is false and nothing can be sent.
         self._backend, self._model, self._effort = chosen, "", ""
         self._tools = chosen in {
-            "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
+            "codex", "openai_chatgpt", "openai_api", "deepseek_account", "deepseek_web",
             "claude_code", "google_cloud", "openrouter", "kira_cloud", "claude_api",
         }
         self._tools_chosen = False
@@ -1940,7 +1946,7 @@ class Workspace(QObject):
                 self._notice = tr("Provider {provider} disattivato.", provider=label)
                 if hasattr(self, "teams") and self.teams._draft.get("backend") == backend:
                     team_choices = ("kira_cloud", "codex", "ollama", "openai_chatgpt", "deepseek_account",
-                                    "google_cloud", "openrouter")
+                                    "openai_api", "google_cloud", "openrouter")
                     self.teams._draft["backend"] = next(
                         (b for b in team_choices if self._switch_on(b)), self.teams._draft["backend"])
                     self.teams.changed.emit()
@@ -2028,7 +2034,14 @@ class Workspace(QObject):
         return _think_option(self._think)
 
     @qt_property(bool, notify=changed)
+    def apiMediaSelected(self) -> bool:
+        """A standalone OpenAI image/speech request is not an agent turn."""
+        return self._backend == "openai_api" and bool(media_kind(self._model))
+
+    @qt_property(bool, notify=changed)
     def toolsEnabled(self) -> bool:
+        if self.apiMediaSelected:
+            return False
         if self.sessionId:
             settings = self._session.get("settings") or {}
             return effective_tools(self._backend, settings.get("tools", True) is not False)
@@ -2050,7 +2063,7 @@ class Workspace(QObject):
             return True
         model = next((item for item in self.models if item.get("id") == self._model), {})
         capabilities = model.get("capabilities", {})
-        return (self._backend in {"deepseek_account", "deepseek_web", "openrouter", "kira_cloud", "claude_api"}
+        return (self._backend in {"deepseek_account", "deepseek_web", "openai_api", "openrouter", "kira_cloud", "claude_api"}
                 and isinstance(capabilities, dict) and capabilities.get("images") is True)
 
     @qt_property(bool, notify=changed)
@@ -2058,7 +2071,7 @@ class Workspace(QObject):
         """The chat's model answers with pictures instead of working with Kira's tools."""
         model = next((item for item in self.models if item.get("id") == self._model), {})
         capabilities = model.get("capabilities", {})
-        return (self._backend == "kira_cloud" and isinstance(capabilities, dict)
+        return (self._backend in {"kira_cloud", "openai_api"} and isinstance(capabilities, dict)
                 and capabilities.get("image_generation") is True)
 
     @qt_property(bool, notify=changed)
@@ -2162,7 +2175,7 @@ class Workspace(QObject):
 
     def ensure_direct_catalog(self) -> None:
         # Providers not probed at connection time are discovered once a chat selects them.
-        if (self.connected and self._backend in {"openai_chatgpt", "claude_code", "google_cloud", "openrouter", "kira_cloud",
+        if (self.connected and self._backend in {"openai_chatgpt", "openai_api", "claude_code", "google_cloud", "openrouter", "kira_cloud",
                                                  "openai_compatible", "claude_api", "kira_local"}
                 and self.provider_catalog() is None):
             self.discover(self._backend)
@@ -2216,6 +2229,8 @@ class Workspace(QObject):
                 return tr("Nessun modello Google Cloud disponibile; verifica Project ID o chiave API.")
             if self._backend == "kira_cloud":
                 return tr("Nessun modello Kira Cloud disponibile; verifica il tuo account Kira e aggiorna.")
+            if self._backend == "openai_api":
+                return tr("Nessun modello di chat disponibile. Verifica la chiave e aggiorna il catalogo OpenAI.")
             if self._backend == "openrouter":
                 return tr("Nessun modello OpenRouter disponibile; verifica la chiave API e aggiorna.")
             if self._backend == "claude_api":
@@ -2237,6 +2252,8 @@ class Workspace(QObject):
             return tr("{count} modelli Google Cloud / Vertex AI disponibili", count=len(self.models))
         if self._backend == "kira_cloud":
             return tr("{count} modelli Kira Cloud disponibili", count=len(self.models))
+        if self._backend == "openai_api":
+            return tr("{count} modelli OpenAI API disponibili", count=len(self.models))
         if self._backend == "openrouter":
             return tr("{count} modelli OpenRouter disponibili", count=len(self.models))
         if self._backend == "claude_api":
@@ -2261,7 +2278,8 @@ class Workspace(QObject):
         catalog = self.provider_catalog()
         if catalog is None:
             return "pending"
-        if catalog.get("error_code") == "CLAUDE_API_NO_CREDENTIAL":
+        if (catalog.get("error_code") == "CLAUDE_API_NO_CREDENTIAL"
+                or (self._backend == "openai_api" and catalog.get("error_code") == "AUTH_REQUIRED")):
             # Not configured yet: nothing is wrong, nothing to warn about.
             return "pending"
         if not catalog.get("available"):
@@ -2312,6 +2330,8 @@ class Workspace(QObject):
 
     @qt_property(bool, notify=changed)
     def canUseTools(self) -> bool:
+        if self.apiMediaSelected:
+            return False
         if self._backend in {"codex", "openai_chatgpt", "deepseek_account", "claude_code", "google_cloud", "openrouter",
                              "kira_cloud", "claude_api"}:
             return True
@@ -2931,6 +2951,7 @@ class Workspace(QObject):
                                  ("kira_cloud", self.kiraCloudAccount),
                                  # Only the saved address and window: the server is asked when chosen.
                                  ("openai_compatible", self.endpointAccount),
+                                 ("openai_api", self.openaiApiAccount),
                                  ("openrouter", self.openrouterAccount)):
             if self._switch_on(backend):
                 account.refresh()
@@ -3860,7 +3881,7 @@ class Workspace(QObject):
     def setBackend(self, backend: str) -> None:
         if self.busy:
             return
-        if backend not in {"ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
+        if backend not in {"ollama", "codex", "openai_chatgpt", "openai_api", "deepseek_account", "deepseek_web",
                            "claude_code", "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api",
                            "kira_local"}:
             return
@@ -3875,7 +3896,7 @@ class Workspace(QObject):
             self.changed.emit()
             return
         self._backend, self._model, self._effort = backend, "", ""
-        self._tools = backend in {"codex", "openai_chatgpt", "deepseek_account", "deepseek_web",
+        self._tools = backend in {"codex", "openai_chatgpt", "openai_api", "deepseek_account", "deepseek_web",
                                   "claude_code", "google_cloud", "openrouter", "kira_cloud", "claude_api"}
         self._tools_chosen = False
         self._num_ctx = 0
@@ -3887,6 +3908,8 @@ class Workspace(QObject):
             self.googleAccount.refresh()
         elif backend == "kira_cloud":
             self.kiraCloudAccount.refresh()
+        elif backend == "openai_api":
+            self.openaiApiAccount.refresh()
         elif backend == "openrouter":
             self.openrouterAccount.refresh()
         elif backend == "openai_compatible":
@@ -4114,6 +4137,12 @@ class Workspace(QObject):
         if code == "PROVIDER_DISABLED":
             text = tr("{provider} è spento: accendilo in Modelli con «Attiva provider».",
                       provider=self._backend_label_for(backend))
+        elif backend == "openai_api":
+            # Never render an authentication diagnostic or raw API payload in the Models panel.
+            text = (tr("Salva la tua chiave in Modelli → OpenAI API.")
+                    if code == "AUTH_REQUIRED" and not self.openaiApiAccount.configured
+                    else tr("Operazione non riuscita. Controlla la connessione e i permessi della chiave OpenAI."))
+            catalog = {"available": False, "models": [], "error_code": code}
         elif code.startswith("CLAUDE_API_"):
             text = claude_api_error_summary(code, catalog)
         elif code == "ENDPOINT_UNREACHABLE":
@@ -4134,6 +4163,7 @@ class Workspace(QObject):
             return
         self._catalog_pending.add(key)
         generation = self._catalog_generation
+        api_generation = self.openaiApiAccount.generation
         cloud_generation = self._cloud_catalog_generation
         if backend == "kira_cloud" and force:
             self._cloud_last_force = time.time()
@@ -4141,6 +4171,8 @@ class Workspace(QObject):
 
         def received(catalog: Json) -> None:
             if generation != self._catalog_generation:
+                return
+            if backend == "openai_api" and api_generation != self.openaiApiAccount.generation:
                 return
             if backend == "kira_cloud" and cloud_generation != self._cloud_catalog_generation:
                 return
@@ -4250,6 +4282,10 @@ class Workspace(QObject):
         if self.draft_image_ids() and not self.imageInputsEnabled:
             self._problem(tr("Il modello selezionato non supporta immagini. Cambia modello o rimuovi le immagini prima di inviare."))
             return
+        if self.apiMediaSelected and (self._session.get("team_id") or self._ambient.hasCapturedContext
+                                      or self._mentions.has_mentions(prompt)):
+            self._problem(tr("Per questo modello usa l’invio manuale di testo o immagini."))
+            return
         if self._voice.active and self.draft_image_ids():
             self._problem(tr("Un modello vocale legge solo il testo: rimuovi le immagini prima di inviare."))
             return
@@ -4355,7 +4391,9 @@ class Workspace(QObject):
             return tr("Attendi la riconnessione prima di avviare un nuovo lavoro.")
         if self._session.get("archived"):
             return tr("Ripristina la chat archiviata prima di inviare.")
-        params: Json = {"session_id": self._session["id"], "prompt": prompt, "mode": "execute",
+        # OpenAI media respects the composer's read-only modes even from the editor.
+        mode = self.workbench.mode if self._backend == "openai_api" else "execute"
+        params: Json = {"session_id": self._session["id"], "prompt": prompt, "mode": mode,
                         "attachments": list(attachments), "image_edit": image_edit}
         # Saved before sending, like every message: an unconfirmed reply cannot start it twice.
         submitted = self.workbench._intent("run.start", params)
@@ -4393,9 +4431,12 @@ class Workspace(QObject):
 
     def _save_voice_then_send(self, wanted: Json, prompt: str, mode: str) -> None:
         project_id, session_id = str(self._project.get("id", "")), self.sessionId
+        backend, model = self._backend, self._model
 
         def done(result: Json) -> None:
             session = result.get("session", {})
+            if (self._backend, self._model) != (backend, model) or session.get("backend", backend) != backend:
+                return
             if session.get("id") != session_id or project_id != self._project.get("id") or session_id != self.sessionId:
                 return
             self._session = session
@@ -5183,8 +5224,11 @@ class Workspace(QObject):
         self.client.request("system.resources", {}, received)
 
     def _receive_settings(self, result: Json) -> None:
+        api_enabled = self._switch_on("openai_api")
         cloud_enabled = self._switch_on("kira_cloud")
         self._settings = result.get("settings", {})
+        if api_enabled and not self._switch_on("openai_api"):
+            self.openaiApiAccount.close()
         if cloud_enabled and not self._switch_on("kira_cloud"):
             self._invalidate_cloud_catalog()
         if "mcp_servers" in result:
@@ -5234,6 +5278,7 @@ class Workspace(QObject):
         self.directAccount.close()
         self.deepseekAccount.close()
         self.googleAccount.close()
+        self.openaiApiAccount.close()
         self.openrouterAccount.close()
         self.kiraCloudAccount.close()
         self.endpointAccount.close()

@@ -237,6 +237,10 @@ richiesto** c'è: sceglie con quale contesto Kira avvia llama-server, che ripart
 se lo cambi. **Compatta ora** avvia il modello se è spento. Dettagli in
 [Provider → Kira Local](PROVIDER.md#kira-local-anteprima).
 
+### OpenAI API
+
+Con la chiave personale Kira usa lo stesso meccanismo Responses di contesto persistente e compattazione descritto qui sotto. Il contesto nativo è separato per chiave e modello. Le richieste di sintesi possono comportare costi API.
+
 ### OpenAI diretto · ChatGPT
 
 Il diretto usa un **contesto persistente** gestito da Kira per ogni chat,
@@ -384,7 +388,7 @@ nulla.
 ## 6. Contesto e memoria: compattare
 
 Apri **Contesto e memoria** dal pulsante **Contesto** sotto la chat, da
-**Gestisci chat** o dal pannello **Uso**. Con OpenAI diretto, DeepSeek Account, Claude API, Ollama e l'endpoint
+**Gestisci chat** o dal pannello **Uso**. Con OpenAI diretto, OpenAI API, DeepSeek Account, Claude API, Ollama e l'endpoint
 compatibile OpenAI (con gli altri provider, e con i modelli locali se la compattazione è spenta, il
 pulsante non compare), **Compatta ora** avvia una
 compattazione esplicita:

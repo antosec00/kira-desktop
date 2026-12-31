@@ -155,11 +155,12 @@ class Web:
         actor = self.actors.get(session["id"])
         preview = self.previews.get(session["id"], {})
         state = actor.state if actor and self._current(actor) else {}
+        defaults = {**WEB_DEFAULTS, "web_search": "disabled"} if session["backend"] == "openai_api" else WEB_DEFAULTS
         return {"project_id": session["project_id"], "session_id": session["id"],
                 "backend": session["backend"], "model": session["model"],
                 "account_id": session["settings"].get("openai_account_id", ""),
                 "provider_generation": self.service.provider_routing.current_generation(session["id"]),
-                "settings": {key: session["settings"].get(key, value) for key, value in WEB_DEFAULTS.items()},
+                "settings": {key: session["settings"].get(key, value) for key, value in defaults.items()},
                 "browser": {"available": bool(actor) or sys.platform == "win32" or engine_available(self.engine_path), "active": bool(actor and self._current(actor)),
                             "headed": self.headed(), "mode": "embedded", "browser_id": actor.id if actor else "",
                             "generation": actor.generation if actor else self.service.provider_routing.current_generation(session["id"]),

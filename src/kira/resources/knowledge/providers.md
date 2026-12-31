@@ -8,6 +8,12 @@ OpenAI direct uses Responses and Kira-owned function callbacks, with a durable
 working context and original-history recovery. Hosted web research is observed
 provider execution; it is distinct from the local isolated browser actor.
 
+OpenAI API (`openai_api`) uses the user's API project and Responses with a
+separate credential, model catalog and billing. The model picker lists chat
+candidates. Confirm a capability from the actual response. Hosted web search
+is off by default and may cost extra. Use Models → OpenAI API to verify or
+replace a key privately. Never ask for a key in chat.
+
 Codex uses its app-server transport and checked thread-local configuration. Kira
 callbacks may use the owned MCP relay so existing threads can resume. Registered
 Kira tools do not establish availability of every Codex-native feature or grant

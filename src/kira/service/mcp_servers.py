@@ -687,7 +687,7 @@ class McpServers:
         """Attach kira.mcp_tools to a run when at least one external MCP server is enabled."""
         enabled = self.enabled_servers()
         if (not enabled
-                or session["backend"] not in {"codex", "openai_chatgpt", "ollama",
+                or session["backend"] not in {"codex", "openai_chatgpt", "openai_api", "ollama",
                                               "deepseek_account", "deepseek_web", "claude_code",
                                               "google_cloud", "openrouter", "kira_cloud", "openai_compatible", "claude_api", "kira_local"}
                 or not kira_tools_enabled(session)

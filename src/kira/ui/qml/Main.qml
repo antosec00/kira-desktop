@@ -144,7 +144,8 @@ ApplicationWindow {
             workspace.selectedModel,
             prompt.text,
             workspace.transcriptTokenEstimate,
-            workspace.selectedModelContextWindow
+            workspace.selectedModelContextWindow,
+            workspace.uiPreferences.openai_api_eur_per_usd || 0
         )
     }
     // What this chat may do, as the composer's footnote and the work panel state it.
@@ -2801,7 +2802,7 @@ ApplicationWindow {
                                                     id: modelChipLabel; objectName: "modelControlsSummary"
                                                     // The chip names the model as the model lists do, and a reasoning level only when one was chosen;
                                                     // the tooltip and the accessible description keep the full label, the id and the provider default.
-                                                    readonly property bool effortShown: kformat.offersEffort(workspace.backend)
+                                                    readonly property bool effortShown: kformat.offersEffort(workspace.backend) && !workspace.apiMediaSelected
                                                     readonly property string modelName: workspace.selectedModelName || qsTr("Scegli un modello")
                                                     readonly property string modelIdNote: workspace.selectedModel.length > 0 && workspace.selectedModel !== workspace.selectedModelName ? " (" + workspace.selectedModel + ")" : ""
                                                     // A new chat never shows a provider that is off as its choice.
@@ -2968,7 +2969,7 @@ ApplicationWindow {
                                         KButton {
                                             objectName: "queueComposerButton"; text: qsTr("Accoda")
                                             subtle: true; cornerRadius: composerChips.controlHeight / 2; implicitHeight: composerChips.controlHeight
-                                            visible: workspace.busy || teams.busy || assistant.active || workbench.guidanceRetryAvailable
+                                            visible: !workspace.apiMediaSelected && (workspace.busy || teams.busy || assistant.active || workbench.guidanceRetryAvailable)
                                             toolTipText: qsTr("Accoda una richiesta separata; non cambia il turno attivo")
                                             enabled: workbench.composerReady && workbench.modeAvailable && !workbench.sessionArchived && !prompt.attachmentBusy && (prompt.text.trim().length > 0 || workspace.draftImages.length > 0 || mentions.hasActiveChips) && (workspace.draftImages.length === 0 || workspace.imageInputsEnabled) && workspace.selectedModel.length > 0 && workspace.providerReady
                                             onClicked: workbench.enqueue(prompt.text)
@@ -3049,12 +3050,12 @@ ApplicationWindow {
                                                     workspace.disabledBackends
                                                     const enabled = workspace.enabledBackends || []
                                                     // Only providers that are on; an open chat's own provider stays named even when off.
-                                                    const all = ["kira_cloud", "ollama", "codex", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openai_compatible", "claude_api", "kira_local", "openrouter"]
+                                                    const all = ["kira_cloud", "ollama", "codex", "openai_chatgpt", "openai_api", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openai_compatible", "claude_api", "kira_local", "openrouter"]
                                                     const list = all.filter(function(b) { return enabled.indexOf(b) >= 0 })
                                                     if (workspace.sessionId.length > 0 && workspace.backend && list.indexOf(workspace.backend) < 0) list.push(workspace.backend)
                                                     return list
                                                 }
-                                                Layout.preferredWidth: ["openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter", "openai_compatible", "claude_api", "kira_local"].indexOf(workspace.backend) >= 0 ? (chatColumn.width < 650 ? 160 : 255) : 110; implicitHeight: 35
+                                                Layout.preferredWidth: ["openai_chatgpt", "openai_api", "deepseek_account", "deepseek_web", "claude_code", "google_cloud", "openrouter", "openai_compatible", "claude_api", "kira_local"].indexOf(workspace.backend) >= 0 ? (chatColumn.width < 650 ? 160 : 255) : 110; implicitHeight: 35
                                                 model: availableBackendIds.map(function(b) { return kformat.providerLabel(b) })
                                                 currentIndex: availableBackendIds.indexOf(workspace.backend)
                                                 onActivated: { workspace.setBackend(availableBackendIds[currentIndex]); currentIndex = Qt.binding(function() { return backendBox.availableBackendIds.indexOf(workspace.backend) }) }
@@ -3099,7 +3100,7 @@ ApplicationWindow {
                                                 palette.dark: window.muted
                                                 id: effortBox; objectName: "effortBox"; model: [qsTr("Predefinito del provider")].concat(workspace.efforts)
                                                 Layout.preferredWidth: chatColumn.width < 650 ? 122 : 150; implicitHeight: 35
-                                                visible: kformat.offersEffort(workspace.backend) && !workspace.audioGenerationSelected
+                                                visible: kformat.offersEffort(workspace.backend) && !workspace.audioGenerationSelected && !workspace.apiMediaSelected
                                                 currentIndex: Math.max(0, workspace.efforts.indexOf(workspace.selectedEffort) + 1)
                                                 displayText: currentIndex === 0 && workspace.selectedEffort.length > 0 ? qsTr("%1 · salvato").arg(workspace.selectedEffort) : currentText
                                                 onActivated: workspace.setEffort(currentIndex === 0 ? "" : currentText)
@@ -3452,6 +3453,7 @@ ApplicationWindow {
                                 return
                             }
                             if (backend === "google_cloud") googleAccount.refresh()
+                            if (backend === "openai_api") openaiApiAccount.refresh()
                             if (backend === "openrouter") openrouterAccount.refresh()
                             if (backend === "kira_cloud") kiraCloudAccount.refresh()
                             if (backend === "openai_compatible") endpointAccount.refresh()
@@ -3480,6 +3482,7 @@ ApplicationWindow {
                             KButton { objectName: "ollamaBackendButton"; text: "Ollama" + (modelsPage.providerEnabled("ollama") ? "" : " · Off"); opacity: modelsPage.providerEnabled("ollama") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "ollama"; onClicked: modelsPage.show("ollama") }
                             KButton { objectName: "codexBackendButton"; text: "Codex" + (modelsPage.providerEnabled("codex") ? "" : " · Off"); opacity: modelsPage.providerEnabled("codex") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "codex"; onClicked: modelsPage.show("codex") }
                             KButton { objectName: "directBackendButton"; text: qsTr("OpenAI · ChatGPT") + (modelsPage.providerEnabled("openai_chatgpt") ? "" : " · Off"); opacity: modelsPage.providerEnabled("openai_chatgpt") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "openai_chatgpt"; onClicked: modelsPage.show("openai_chatgpt") }
+                            KButton { objectName: "openaiApiBackendButton"; text: "OpenAI API" + (modelsPage.providerEnabled("openai_api") ? "" : " · Off"); opacity: modelsPage.providerEnabled("openai_api") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "openai_api"; onClicked: modelsPage.show("openai_api") }
                             KButton { objectName: "deepseekBackendButton"; text: qsTr("DeepSeek API") + (modelsPage.providerEnabled("deepseek_account") ? "" : " · Off"); opacity: modelsPage.providerEnabled("deepseek_account") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "deepseek_account"; onClicked: modelsPage.show("deepseek_account") }
                             KButton { objectName: "deepseekWebBackendButton"; text: qsTr("DeepSeek Web") + (modelsPage.providerEnabled("deepseek_web") ? "" : " · Off"); opacity: modelsPage.providerEnabled("deepseek_web") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "deepseek_web"; onClicked: modelsPage.show("deepseek_web") }
                             KButton { objectName: "claudeCodeBackendButton"; text: qsTr("Claude Code") + (modelsPage.providerEnabled("claude_code") ? "" : " · Off"); opacity: modelsPage.providerEnabled("claude_code") || checked ? 1.0 : 0.55; cornerRadius: 17; checked: modelsPage.shownBackend === "claude_code"; onClicked: modelsPage.show("claude_code") }
@@ -3522,6 +3525,7 @@ ApplicationWindow {
                                 }
                             }
                         }
+                        OpenAIApiPane { objectName: "openaiApiPane"; objectPrefix: "openaiApi"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "openai_api"; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
                         DirectAccountPane { objectPrefix: "modelsChatGPT"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "openai_chatgpt"; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
                         DeepSeekAccountPane { visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "deepseek_account"; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
                         DeepSeekWebPane { objectName: "deepseekWebPane"; visible: modelsPage.shownProviderEnabled && modelsPage.shownBackend === "deepseek_web"; Layout.leftMargin: modelsPage.sideMargin; Layout.rightMargin: modelsPage.sideMargin }
@@ -3615,7 +3619,7 @@ ApplicationWindow {
                                         }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelMaker_" + modelCard.modelData.id; text: modelsPage.shownView.sort !== "recommended" && modelCard.modelData.group !== "__quick__" ? kformat.modelGroupLabel(modelCard.modelData.group) : ""; visible: text.length > 0; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2); Layout.fillWidth: true; elide: Text.ElideRight }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelDescription_" + modelCard.modelData.id; text: String(modelCard.modelData.description || ""); visible: text.length > 0; color: appearance.colors.text; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }
-                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelCapability_" + modelCard.modelData.id; text: modelsPage.shownBackend === "claude_code" ? qsTr("Agente Claude Code · azioni native osservate da Kira") : modelsPage.shownBackend === "deepseek_web" ? qsTr("Strumenti mediati da Kira · protocollo sperimentale") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.audio_generation === true ? qsTr("Legge ad alta voce il testo del messaggio · nessuno strumento, nessuna cronologia inviata") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.image_generation === true ? (modelCard.modelData.capabilities.images === true ? qsTr("Crea e modifica immagini · descrivi l'immagine o allegane una da modificare") : qsTr("Crea immagini da una descrizione")) : modelCard.modelData.tools_verified ? qsTr("Strumenti verificati") : modelCard.modelData.tools_metadata ? qsTr("Supporto strumenti dichiarato · verifica al primo uso") : modelsPage.shownBackend === "codex" ? qsTr("Agente Codex · l'accesso va confermato con un turno reale") : (["kira_cloud", "openai_chatgpt", "deepseek_account", "google_cloud"].indexOf(modelsPage.shownBackend) >= 0 || (modelsPage.shownBackend === "openrouter" && modelCard.modelData.capabilities && modelCard.modelData.capabilities.tools === true)) ? qsTr("Strumenti gestiti da Kira · verifica al primo uso") : qsTr("Conversazione"); color: appearance.colors.textSecondary; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }
+                                        Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelCapability_" + modelCard.modelData.id; text: modelsPage.shownBackend === "claude_code" ? qsTr("Agente Claude Code · azioni native osservate da Kira") : modelsPage.shownBackend === "deepseek_web" ? qsTr("Strumenti mediati da Kira · protocollo sperimentale") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.audio_generation === true ? qsTr("Legge ad alta voce il testo del messaggio · nessuno strumento, nessuna cronologia inviata") : modelCard.modelData.capabilities && modelCard.modelData.capabilities.image_generation === true ? (modelCard.modelData.capabilities.images === true ? qsTr("Crea e modifica immagini · descrivi l'immagine o allegane una da modificare") : qsTr("Crea immagini da una descrizione")) : modelCard.modelData.tools_verified ? qsTr("Strumenti verificati") : modelCard.modelData.tools_metadata ? qsTr("Supporto strumenti dichiarato · verifica al primo uso") : modelsPage.shownBackend === "codex" ? qsTr("Agente Codex · l'accesso va confermato con un turno reale") : (["kira_cloud", "openai_chatgpt", "deepseek_account", "google_cloud"].indexOf(modelsPage.shownBackend) >= 0 || (["openai_api", "openrouter"].indexOf(modelsPage.shownBackend) >= 0 && modelCard.modelData.capabilities && modelCard.modelData.capabilities.tools === true)) ? qsTr("Strumenti gestiti da Kira · verifica al primo uso") : qsTr("Conversazione"); color: appearance.colors.textSecondary; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1); Layout.fillWidth: true; wrapMode: Text.Wrap }
                                         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; textFormat: Text.PlainText; objectName: "modelSize_" + modelCard.modelData.id; visible: !!modelCard.modelData.size_bytes || modelsPage.shownBackend === "ollama"; text: modelCard.modelData.size_bytes ? qsTr("Dimensione modello: %1 GiB").arg(Number(modelCard.modelData.size_bytes / 1073741824).toLocaleString(Qt.locale(localization.language), "f", 2)) : qsTr("Dimensione / VRAM: consulta i dati disponibili sotto"); color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true; wrapMode: Text.Wrap }
                                         // Kira Cloud's quota: how much of it the model uses, in place of its price.
                                         ColumnLayout {

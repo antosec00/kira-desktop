@@ -1,4 +1,4 @@
-"""Edits of pictures in a Kira Cloud chat: what the model receives, and what Kira keeps.
+"""Edits of pictures in a supported chat: what the model receives, and what Kira keeps.
 
 The original of an edit is a picture an answer of the chat produced, a photo the user
 attached to one of its messages, or a photo still waiting in the composer. An edit is an
@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
+from kira.service import openai_media
 from kira.domain.contracts import Json, KiraError
 from kira.domain.edition import DESKTOP_ONLY, DESKTOP_ONLY_CODE, window_available
 from kira.domain.image_edit import ASPECT_RATIOS, MASK_TOOLS, RECOMPOSED_TOOLS, TOOLS, ratio_value
@@ -389,8 +390,8 @@ class ImageEdits:
 
     def check(self, session: Json, edit: Json, attachments: list[str]) -> None:
         """An edit's pictures: this chat's own, prepared for this source, in the editor's order."""
-        if session["backend"] != "kira_cloud":
-            raise KiraError("UNSUPPORTED_IMAGES", "Picture edits run in a Kira Cloud chat")
+        if session["backend"] != "kira_cloud" and openai_media.kind(session) != "image":
+            raise KiraError("UNSUPPORTED_IMAGES", "Picture edits require an image generation model")
         original = self.source(session["id"], edit["source"])
         source = original["id"]
         tool = edit["tool"]

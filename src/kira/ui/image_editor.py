@@ -1,12 +1,12 @@
-"""Kira's picture editor: a page over the chat to change a picture of a Kira Cloud chat.
+"""Kira's picture editor stays bound to the provider of the originating chat.
 
-The picture is one Kira Cloud made, or a photo the user attached: in the composer, before
+The picture is one the model made, or a photo the user attached: in the composer, before
 sending, or to a message already sent.
 
 Every edit is an ordinary turn of the same chat. Its message is the real instruction, written
 in the interface language; its pictures are explicit attachments; its cost, errors and
 retries are the chat's own. The service prepares the selection and the canvas, checks the
-turn and recomposes the answer. With Kira Cloud off the page opens, but nothing is sent.
+turn and recomposes the answer. With the provider off the page opens, but nothing is sent.
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ from kira.ui.service_errors import attachment_error_text
 if TYPE_CHECKING:
     from kira.ui.controller import Workspace
 
-BACKEND = "kira_cloud"
+IMAGE_PROVIDERS = {"kira_cloud", "openai_api"}
 #: The model Kira proposes when the one that made the picture cannot edit it.
 PREFERRED_MODEL = "nano-banana-3"
 #: Formats offered by Format, as in the examples the owner chose.
@@ -229,6 +229,7 @@ class ImageEditor(QObject):
         self._open = False
         self._project_id = ""
         self._session_id = ""
+        self._backend = ""
         self._versions: list[Json] = []
         self._root = ""
         self._selected = ""
@@ -279,12 +280,18 @@ class ImageEditor(QObject):
 
     @qt_property(bool, notify=changed)
     def chatEditable(self) -> bool:
-        """Photos are edited where the editor works: in a chat of Kira Cloud, never by switching provider.
+        """The provider is the composer's until the chat has been saved."""
+        return self._chat_backend() in IMAGE_PROVIDERS
 
-        A new chat is not saved yet: its composer's provider says where it will be.
-        """
-        session = self.workspace._session
-        return str(session.get("backend") if session else self.workspace._backend) == BACKEND
+    def _chat_backend(self) -> str:
+        return str(self.workspace._session.get("backend") or self.workspace.backend)
+
+    @qt_property(bool, notify=changed)
+    def openaiApi(self) -> bool:
+        return self._backend == "openai_api"
+
+    def _quota_active(self) -> bool:
+        return self._backend == "kira_cloud" and self.workspace.kiraCloudAccount.quotaActive
 
     @Slot("QVariantMap")
     def openPhoto(self, row: Json) -> None:
@@ -294,11 +301,14 @@ class ImageEditor(QObject):
 
     @Slot("QVariantMap")
     def openImage(self, row: Json) -> None:
+        if not self.chatEditable:
+            return
         if not self.canEdit(row):
             self.workspace._problem(tr("L'immagine non è più disponibile su questo computer."))
             return
         self._generation += 1
         self._open = True
+        self._backend = self._chat_backend()
         self._project_id = str(self.workspace.project.get("id", ""))
         self._session_id = self.workspace.sessionId
         draft = str(row.get("id") or "") in self.workspace.draft_image_ids()
@@ -322,8 +332,8 @@ class ImageEditor(QObject):
         self._run_id = ""
         self._last = {}
         self._render_overlay()
-        if self.workspace.isProviderEnabled(BACKEND) and self.workspace.provider_catalog(BACKEND) is None:
-            self.workspace.discover(BACKEND)
+        if self.providerOn and self.workspace.provider_catalog(self._backend) is None:
+            self.workspace.discover(self._backend)
         self._load_versions(first["id"])
         self.versionsChanged.emit()
         self.selectionChanged.emit()
@@ -348,7 +358,7 @@ class ImageEditor(QObject):
         if self._phase == "creating":
             # The chat of the photo is being saved for its first edit: that is no reason to leave.
             return
-        if self._open and (self.workspace.sessionId != self._session_id
+        if self._open and (self.workspace.sessionId != self._session_id or self._chat_backend() != self._backend
                            or str(self.workspace.project.get("id", "")) != self._project_id):
             self.close()
 
@@ -426,10 +436,10 @@ class ImageEditor(QObject):
                 share = row["cost"].get("quota")
                 currency = wanted if row["cost"].get(wanted.lower()) is not None else next(
                     (name.upper() for name in ("eur", "usd") if row["cost"].get(name) is not None), "")
-                if isinstance(share, (int, float)) and not isinstance(share, bool):
+                if not self.openaiApi and isinstance(share, (int, float)) and not isinstance(share, bool):
                     # Counted by quota: the share the service reported for this edit, never an amount.
                     parts.append(tr("{share} della quota", share=share_text(float(share))))
-                elif currency and not self.workspace.kiraCloudAccount.quotaActive:
+                elif currency and not self._quota_active():
                     parts.append(amount_text(float(row["cost"][currency.lower()]), currency))
             rows.append({**row, "previewUrl": self.workspace.imagePreview(row), "original": original,
                          "number": number, "title": " · ".join(parts), "detail": row["note"],
@@ -505,7 +515,7 @@ class ImageEditor(QObject):
 
     # ----------------------------------------------------------------------------- models
     def _catalog_rows(self) -> list[Json]:
-        catalog = self.workspace.provider_catalog(BACKEND) if self.kiraCloudOn else None
+        catalog = self.workspace.provider_catalog(self._backend) if self.providerOn else None
         rows = catalog.get("models") if isinstance(catalog, dict) else None
         return [row for row in rows if isinstance(row, dict) and isinstance(row.get("id"), str)
                 and isinstance(row.get("capabilities"), dict)
@@ -525,7 +535,8 @@ class ImageEditor(QObject):
         if any(row["id"] == self._model for row in rows):
             return self._model
         made_by = self._version(self._selected).get("model") or self._version(self._root).get("model") or ""
-        for candidate in (made_by, PREFERRED_MODEL):
+        preferred = self.workspace.selectedModel if self.openaiApi else PREFERRED_MODEL
+        for candidate in (made_by, preferred):
             row = next((item for item in rows if item["id"] == candidate), None)
             if row is not None and self._tools_of(row):
                 return str(candidate)
@@ -577,7 +588,7 @@ class ImageEditor(QObject):
     # ------------------------------------------------------------------------------ tools
     def _reason(self, tool: str, row: Json) -> str:
         if not row:
-            return tr("Scegli un modello di Kira Cloud")
+            return tr("Scegli un modello di immagini OpenAI API") if self.openaiApi else tr("Scegli un modello di Kira Cloud")
         listed = isinstance(row.get("image_edit_tools"), list)
         limit = reference_limit(row.get("max_reference_images"), listed=listed)
         if (row.get("capabilities") or {}).get("images") is not True or limit < 1:
@@ -961,7 +972,7 @@ class ImageEditor(QObject):
     def _quota_share(self) -> float | None:
         """Counted by quota: about how much of the month one edit uses, from the catalog's estimate
         of pictures per month; the pictures sent with it weigh as their price does."""
-        if not self.workspace.kiraCloudAccount.quotaActive:
+        if not self._quota_active():
             return None
         row = self._row()
         usage = row.get("usage_estimate")
@@ -977,7 +988,9 @@ class ImageEditor(QObject):
 
     @qt_property(str, notify=changed)
     def priceText(self) -> str:
-        if self.workspace.kiraCloudAccount.quotaActive:
+        if self.openaiApi:
+            return ""
+        if self._quota_active():
             # Counted by quota: a share of the month, never an amount.
             share = self._quota_share()
             return tr("circa {share} della quota", share=share_text(share)) if share is not None else ""
@@ -991,29 +1004,38 @@ class ImageEditor(QObject):
 
     # --------------------------------------------------------------------- can it be sent
     @qt_property(bool, notify=changed)
-    def kiraCloudOn(self) -> bool:
-        return self.workspace.isProviderEnabled(BACKEND)
+    def providerOn(self) -> bool:
+        return self._backend in IMAGE_PROVIDERS and self.workspace.isProviderEnabled(self._backend)
 
     @Slot()
-    def turnOnKiraCloud(self) -> None:
-        """The user's own request: turn Kira Cloud on, then read its models. Nothing is sent."""
+    def turnOnProvider(self) -> None:
+        """Enable only the provider the user saw when the editor opened."""
+        backend = self._backend
+        if not self._open or backend != self._chat_backend():
+            return
+
         def then() -> None:
-            if self.workspace.provider_catalog(BACKEND) is None:
-                self.workspace.discover(BACKEND)
+            if self.workspace.provider_catalog(backend) is None:
+                self.workspace.discover(backend)
             self.changed.emit()
 
-        self.workspace.turn_on_then(BACKEND, then)
+        self.workspace.turn_on_then(backend, then)
 
     @qt_property(str, notify=changed)
     def blocker(self) -> str:
         """Why no edit can be sent now (the page says it; empty when one can)."""
         if not self._open:
             return ""
-        if not self.kiraCloudOn:
-            return tr("Kira Cloud è spento")
-        if str(self.workspace._session.get("backend") or self.workspace._backend) != BACKEND:
-            return tr("Questa chat ora usa un altro provider: le modifiche si fanno in una chat di Kira Cloud.")
-        catalog = self.workspace.provider_catalog(BACKEND)
+        if self._backend != self._chat_backend():
+            return tr("Il provider della chat è cambiato. Riapri l’editor.")
+        if not self.providerOn:
+            return tr("OpenAI API è disattivato") if self.openaiApi else tr("Kira Cloud è spento")
+        catalog = self.workspace.provider_catalog(self._backend)
+        if self.openaiApi:
+            if catalog is None:
+                return tr("Rilevamento del provider…")
+            if not self._catalog_rows() or not catalog.get("available"):
+                return str(catalog.get("error") or tr("Nessun modello di immagini disponibile per questa chiave OpenAI."))
         if catalog is None:
             return tr("Leggo i modelli di Kira Cloud…")
         if isinstance(catalog, dict) and catalog.get("available") is False:
@@ -1227,6 +1249,10 @@ class ImageEditor(QObject):
         def go() -> None:
             if generation != self._generation:
                 return
+            if (self._backend != self._chat_backend() or not self.providerOn
+                    or self.workspace.selectedModel != last["id"]):
+                self.close()
+                return
             self._phase = "starting"
             self.changed.emit()
             reason = self.workspace.start_image_edit(last["prompt"], last["attachments"], last["image_edit"],
@@ -1283,6 +1309,8 @@ class ImageEditor(QObject):
         if code == "content_blocked":
             text = tr("Il modello ha rifiutato questa modifica per le sue regole sui contenuti. "
                       "Prova a descriverla in un altro modo.")
+        elif self.openaiApi:
+            text = tr("La modifica non è riuscita.")
         elif code == "image_failed":
             text = tr("Il modello non ha consegnato l'immagine e non è stato addebitato niente. "
                       "Kira non riprova da sola.")
@@ -1303,7 +1331,7 @@ class ImageEditor(QObject):
         self._error = {"code": code, "text": text, "retry": bool(self._last) and code not in FINAL,
                        "retryText": tr("Riprova · {price}", price=price) if price else tr("Riprova"),
                        "retryNote": tr("Ogni tentativo è una richiesta nuova e usa di nuovo la quota.")
-                       if self.workspace.kiraCloudAccount.quotaActive
+                       if self._quota_active()
                        else tr("Ogni tentativo è una richiesta nuova e si paga di nuovo.")}
         self.changed.emit()
 
@@ -1326,7 +1354,7 @@ class ImageEditor(QObject):
         kind = event.get("type")
         given = event.get("payload")
         payload: Json = given if isinstance(given, dict) else {}
-        if kind == "tool.completed" and payload.get("name") == "kira_cloud.image_generation":
+        if kind == "tool.completed" and payload.get("name") == f"{self._backend}.image_generation":
             answered = payload.get("result")
             result: Json = answered if isinstance(answered, dict) else {}
             reported = result.get("error")

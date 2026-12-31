@@ -381,7 +381,7 @@ Dialog {
                             KButton {
                                 objectName: "createTriggerButton"
                                 text: qsTr("Aggiungi trigger"); primary: true
-                                enabled: workspace.connected && workspace.sessionId.length > 0 && (triggerPromptField.text.trim().length > 0 || goalText.text.trim().length > 0) && !workbench.loading && !workbench.sessionArchived
+                                enabled: !workspace.apiMediaSelected && workspace.connected && workspace.sessionId.length > 0 && (triggerPromptField.text.trim().length > 0 || goalText.text.trim().length > 0) && !workbench.loading && !workbench.sessionArchived
                                 onClicked: {
                                     var promptToUse = triggerPromptField.text.trim().length > 0 ? triggerPromptField.text.trim() : goalText.text.trim()
                                     workbench.createTrigger(triggerCreator.selectedKind, triggerScheduleField.text, promptToUse, 0)
@@ -408,6 +408,15 @@ Dialog {
                                 Text { text: (modelData.kindLabel || "") + (modelData.schedule ? " · " + modelData.schedule : ""); font: appearance.uiFont; color: appearance.colors.accent; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText }
                                 Text { text: (modelData.statusLabel || "") + " · " + (modelData.fireCountLabel || ""); font: appearance.uiFont; color: modelData.status === "budget_paused" || modelData.status === "cooldown" ? appearance.colors.warning : (modelData.enabled ? appearance.colors.text : appearance.colors.muted); textFormat: Text.PlainText }
                             }
+                            Text {
+                                text: modelData.pauseLabel || ""
+                                visible: text.length > 0
+                                font: appearance.uiFont
+                                color: appearance.colors.warning
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
+                            }
                             Text { text: modelData.prompt || ""; font: appearance.uiFont; color: appearance.colors.text; Layout.fillWidth: true; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText }
                             RowLayout {
                                 visible: modelData.kind === "webhook" && Boolean(modelData.webhook_secret)
@@ -419,8 +428,8 @@ Dialog {
                                 Layout.fillWidth: true; spacing: 6
                                 Text { visible: Boolean(modelData.last_detail); text: modelData.last_detail || ""; font: appearance.uiFont; color: appearance.colors.muted; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText }
                                 Item { visible: !modelData.last_detail; Layout.fillWidth: true }
-                                KButton { objectName: "fireTriggerButton_" + modelData.id; text: qsTr("Esegui ora"); subtle: true; enabled: workspace.connected && !workbench.loading; onClicked: workbench.fireTriggerNow(modelData.id) }
-                                KButton { objectName: "toggleTriggerButton_" + modelData.id; text: modelData.enabled ? qsTr("Pausa") : qsTr("Attiva"); subtle: true; enabled: workspace.connected && !workbench.loading; onClicked: workbench.toggleTrigger(modelData.id, !modelData.enabled) }
+                                KButton { objectName: "fireTriggerButton_" + modelData.id; text: qsTr("Esegui ora"); subtle: true; enabled: !workspace.apiMediaSelected && workspace.connected && !workbench.loading; onClicked: workbench.fireTriggerNow(modelData.id) }
+                                KButton { objectName: "toggleTriggerButton_" + modelData.id; text: modelData.enabled ? qsTr("Pausa") : qsTr("Attiva"); subtle: true; enabled: (!workspace.apiMediaSelected || modelData.enabled) && workspace.connected && !workbench.loading; onClicked: workbench.toggleTrigger(modelData.id, !modelData.enabled) }
                                 KButton { objectName: "deleteTriggerButton_" + modelData.id; text: qsTr("Rimuovi"); subtle: true; enabled: workspace.connected && !workbench.loading; onClicked: workbench.deleteTrigger(modelData.id) }
                             }
                         }

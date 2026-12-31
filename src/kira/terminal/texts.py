@@ -13,7 +13,7 @@ from typing import Any
 from kira.ui.text import tr
 
 #: Providers whose chats use Kira's tools by default, as in the window (Workspace.setBackend).
-TOOL_BACKENDS = frozenset({"codex", "openai_chatgpt", "deepseek_account", "deepseek_web", "claude_code",
+TOOL_BACKENDS = frozenset({"codex", "openai_chatgpt", "openai_api", "deepseek_account", "deepseek_web", "claude_code",
                            "google_cloud", "openrouter", "kira_cloud", "claude_api"})
 PERMISSIONS = ("read_only", "project_write", "trusted_host", "full_access")
 #: Permissions that let Kira's commands run as the user: the window shows them as a warning.
@@ -31,6 +31,7 @@ def backend_label(backend: str) -> str:
     """The provider's name as the window writes it (Workspace._backend_label_for)."""
     return {"codex": "Codex", "ollama": "Ollama",
             "openai_chatgpt": tr("OpenAI diretto · ChatGPT"),
+            "openai_api": "OpenAI API",
             "deepseek_account": tr("DeepSeek Account"),
             "deepseek_web": tr("DeepSeek Web · sperimentale"),
             "claude_code": tr("Claude Code · uso personale"),
@@ -50,6 +51,7 @@ def provider_need(backend: str) -> str:
         "kira_cloud": tr("Accesso a Kira · piano Kira"),
         "codex": tr("Programma Codex · account OpenAI"),
         "openai_chatgpt": tr("Account ChatGPT"),
+        "openai_api": tr("Chiave API OpenAI"),
         "claude_code": tr("Programma Claude Code · uso personale"),
         "google_cloud": tr("Progetto Google Cloud · Vertex AI"),
         "claude_api": tr("Chiave API di Anthropic"),
