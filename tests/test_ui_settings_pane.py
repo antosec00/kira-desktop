@@ -86,8 +86,15 @@ def click(window, name):
 
 def choose(window, name, index):
     item = reveal(window, control(window, name))
+    # Keep hover from changing the highlighted row during keyboard navigation.
+    QTest.mouseMove(window, QPointF(2, 2).toPoint())
     item.forceActiveFocus()
     QTest.keyClick(window, Qt.Key.Key_Space)
+    for _ in range(100):
+        QTest.qWait(10)
+        if evaluate(item, "popup.opened"):
+            break
+    assert evaluate(item, "popup.opened"), name
     QTest.keyClick(window, Qt.Key.Key_Home)
     for _ in range(index):
         QTest.keyClick(window, Qt.Key.Key_Down)
