@@ -108,13 +108,18 @@ def newer(version: Any) -> bool:
     return bool(current and latest and latest > current)
 
 
-def latest(fetch: Callable[[], Json] | None = None) -> Json:
+def _channel(paths: Paths) -> str:
+    return "beta" if read_preferences(paths.config).get("update_channel") == "beta" else "stable"
+
+
+def latest(fetch: Callable[[], Json] | None = None, *, channel: str = "stable",
+           skipped_beta: str = "", quick: bool = False) -> Json:
     """The latest release, from GitHub (or KIRA_UPDATE_RELEASE_URL)."""
     if fetch is not None:
         return fetch()
     releases = _releases()
-    with releases.http_client() as client:
-        return dict(releases.latest_release(client))
+    with releases.http_client(timeout=NOTICE_SECONDS if quick else None) as client:
+        return dict(releases.channel_release(client, channel, edition(), releases.ubuntu_version(), skipped_beta))
 
 
 def has_own_file(release: Json) -> bool:
@@ -124,7 +129,7 @@ def has_own_file(release: Json) -> bool:
 
 
 def check(paths: Paths, *, force: bool = False, now: float | None = None,
-          fetch: Callable[[], Json] | None = None) -> Json:
+          fetch: Callable[[], Json] | None = None, quick: bool = False) -> Json:
     """``{"version", "url"}`` of a newer release, or {}; without ``force`` at most once a day.
 
     A version the person chose to skip in the window is not announced by the automatic check.
@@ -133,37 +138,48 @@ def check(paths: Paths, *, force: bool = False, now: float | None = None,
         # A profile copied from another system may still have a cached notice.
         return {}
     now = time.time() if now is None else now
+    channel = _channel(paths)
     state = read_state(paths)
-    checked = state.get("checked_at")
+    checked = state.get("checked_at") if state.get("channel", "stable") == channel else None
     if not force and isinstance(checked, (int, float)) and 0 <= now - checked < CHECK_SECONDS:
-        found = {"version": str(state.get("version") or ""), "url": str(state.get("url") or "")}
+        found: Json = {"version": str(state.get("version") or ""), "url": str(state.get("url") or "")}
+        if state.get("prerelease") is True:
+            found["prerelease"] = True
     else:
-        release = latest(fetch)
+        skipped = "" if force else str(read_preferences(paths.config).get("skipped_beta_version") or "")
+        release = (_quick_release() if quick and channel == "stable" else
+                   latest(fetch, channel=channel, skipped_beta=skipped, quick=quick))
         found = {"version": str(release.get("version") or ""), "url": str(release.get("url") or "")}
+        if release.get("prerelease") is True:
+            found["prerelease"] = True
         if not has_own_file(release):
             # A release without this edition's file for this system (its build failed, say):
             # nothing to install, so nothing to announce.
             found = {"version": "", "url": ""}
-        _write_state(paths, {"checked_at": now, **found})
+        _write_state(paths, {"checked_at": now, "channel": channel, **found})
+    if _channel(paths) != channel or (found.get("prerelease") and channel != "beta"):
+        return {}
     if not newer(found["version"]):
         return {}
     if not force:
         with contextlib.suppress(OSError, ValueError):
-            if read_preferences(paths.config).get("skipped_update_version") == found["version"]:
+            key = "skipped_beta_version" if found.get("prerelease") else "skipped_update_version"
+            if read_preferences(paths.config).get(key) == found["version"]:
                 return {}
     return found
 
 
 def notice_text(found: Json) -> str:
+    if found.get("prerelease"):
+        return tr("È disponibile la beta {version} di {product}. Per installarla esci e scrivi «kira update».",
+                  product=product(), version=str(found["version"]))
     return tr("È disponibile {product} {version}: per aggiornare esci e scrivi «kira update».",
               product=product(), version=str(found.get("version") or "?"))
 
 
 def _quick_release() -> Json:
     """The latest release for the start's notice: every phase of the request is short."""
-    releases = _releases()
-    with releases.http_client(timeout=NOTICE_SECONDS) as client:
-        return dict(releases.latest_release(client))
+    return latest(quick=True)
 
 
 def _in_daemon_thread(work: Callable[[], Any]) -> asyncio.Future[Any]:
@@ -200,7 +216,7 @@ async def startup_notice(paths: Paths) -> str:
     if not automatic_checks(paths):
         return ""
     try:
-        found = await asyncio.wait_for(_in_daemon_thread(lambda: check(paths, fetch=_quick_release)),
+        found = await asyncio.wait_for(_in_daemon_thread(lambda: check(paths, quick=True)),
                                        NOTICE_SECONDS)
     except Exception:
         return ""  # a check that fails says nothing at the start; /aggiorna says why
@@ -229,6 +245,23 @@ def command_text(paths: Paths, argument: str) -> tuple[str, str]:
                 else tr("Cronologia aggiornamenti disattivata.")), "info"
     if _releases().macos_package():
         return tr("Non c'è un pacchetto di Kira per questo sistema."), "info"
+    if words and words[0] in {"canale", "channel"}:
+        if _releases().install_kind()[0] != "package":
+            return tr("La scelta del canale richiede un pacchetto di Kira."), "info"
+        if len(words) > 1:
+            if len(words) != 2 or words[1] not in {"stable", "stabile", "beta"}:
+                return tr("Usa /aggiorna canale stabile oppure /aggiorna canale beta."), "error"
+            if updating.active(paths):
+                return updating.message(), "error"
+            try:
+                preferences = read_preferences(paths.config)
+                preferences["update_channel"] = "beta" if words[1] == "beta" else "stable"
+                write_preferences(paths.config, preferences)
+            except (OSError, ValueError):
+                return tr("Impostazione non salvata."), "error"
+        if _channel(paths) == "beta":
+            return tr("Canale beta. Include anche le versioni stabili. Le beta richiedono conferma."), "info"
+        return tr("Canale stabile. Kira propone solo versioni stabili più recenti di quella installata."), "info"
     word = argument.strip().casefold()
     if word.startswith("delta ") and word[6:].strip() in ON_WORDS | OFF_WORDS:
         if sys.platform != "win32" or _releases().install_kind()[0] != "package":
@@ -386,19 +419,26 @@ def main(*, ask: Callable[[str], str] | None = None, paths: Paths | None = None,
         _say(window_open_text(), error=True)
         return 1
     _say(tr("Controllo gli aggiornamenti di {product}…", product=product()))
+    channel = _channel(paths)
     try:
-        release = latest(fetch)
+        release = latest(fetch, channel=channel)
     except Exception as error:
         _say(_failure(error), error=True)
         return 1
     with contextlib.suppress(OSError):
-        _write_state(paths, {"checked_at": time.time(), "version": str(release.get("version") or ""),
+        _write_state(paths, {"checked_at": time.time(), "channel": channel,
+                             "prerelease": bool(release.get("prerelease")), "version": str(release.get("version") or ""),
                              "url": str(release.get("url") or "")})
+    if channel != _channel(paths) or (release.get("prerelease") and channel != "beta"):
+        _say(tr("Canale cambiato. Cerca aggiornamenti per vedere le versioni disponibili."), error=True)
+        return 1
     if not newer(release.get("version")):
         _say(tr("{product} è aggiornata: versione {version}.", product=product(), version=__version__))
         return 0
     _say(tr("È disponibile {product} {version} (ora hai la {current}).", product=product(),
             version=str(release["version"]), current=__version__))
+    if release.get("prerelease"):
+        _say(tr("Versione beta in prova. Potrebbe contenere errori."))
     _say(tr("Scarico il pacchetto e ne verifico la firma…"))
     cache = paths.data / "updates"
     try:
@@ -419,14 +459,17 @@ def main(*, ask: Callable[[str], str] | None = None, paths: Paths | None = None,
         _say(_failure(error) if isinstance(error, releases.UpdateError)
              else tr("Download non riuscito: non installo nulla."), error=True)
         return 1
+    if _channel(paths) != channel:
+        _say(tr("Canale cambiato. Cerca aggiornamenti per vedere le versioni disponibili."), error=True)
+        return 1
     _say(tr("Firma e impronta verificate: {path}", path=str(package)))
     def record() -> None:
         from kira.ui.update_receipts import record as receipt
         receipt(paths, release, digest)
 
     if sys.platform == "win32":
-        return _windows(package, digest, ask, paths, start_installer, stop, record)
-    return _linux(package, digest, ask, paths, run, stop, record)
+        return _windows(package, digest, ask, paths, start_installer, stop, record, channel)
+    return _linux(package, digest, ask, paths, run, stop, record, channel)
 
 
 def _windows_open(paths: Paths) -> int:
@@ -460,7 +503,7 @@ def _unchanged(package: Path, digest: str) -> str:
 
 def _linux(package: Path, digest: str, ask: Callable[[str], str] | None, paths: Paths,
            run: Callable[[list[str]], int] | None, stop: Callable[[Paths], str] | None,
-           record: Callable[[], None]) -> int:
+           record: Callable[[], None], channel: str) -> int:
     root = as_root()
     command = apt_command(package, digest, root=root)
     shown = deb_install.displayed(command, package)
@@ -475,6 +518,9 @@ def _linux(package: Path, digest: str, ask: Callable[[str], str] | None, paths: 
         _say(tr("Aggiornamento annullato: non ho cambiato nulla. Il file verificato resta in {path}.",
                 path=str(package)))
         return 0
+    if _channel(paths) != channel:
+        _say(tr("Canale cambiato. Cerca aggiornamenti per vedere le versioni disponibili."), error=True)
+        return 1
     refused = _stop(paths, stop)
     if refused:
         _say(refused, error=True)
@@ -502,7 +548,7 @@ def _linux(package: Path, digest: str, ask: Callable[[str], str] | None, paths: 
 
 def _windows(package: Path, digest: str, ask: Callable[[str], str] | None, paths: Paths,
              start_installer: Callable[[Path], None] | None, stop: Callable[[Paths], str] | None,
-             record: Callable[[], None]) -> int:
+             record: Callable[[], None], channel: str) -> int:
     if ask is None and not interactive():
         _say(tr("Per installarlo avvia il programma di installazione verificato:"))
         _say(f"  {package}")
@@ -512,6 +558,9 @@ def _windows(package: Path, digest: str, ask: Callable[[str], str] | None, paths
         _say(tr("Aggiornamento annullato: non ho cambiato nulla. Il file verificato resta in {path}.",
                 path=str(package)))
         return 0
+    if _channel(paths) != channel:
+        _say(tr("Canale cambiato. Cerca aggiornamenti per vedere le versioni disponibili."), error=True)
+        return 1
     refused = _stop(paths, stop)
     if refused:
         _say(refused, error=True)

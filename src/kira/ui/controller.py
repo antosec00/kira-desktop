@@ -918,9 +918,21 @@ class Workspace(QObject):
         if self._preferences.get(key) != value:
             self._save_preferences({key: value})
 
+    def refresh_update_channel(self, channel: str) -> None:
+        """Reflect an explicit Terminal change without rewriting its settings."""
+        if channel != self._preferences["update_channel"]:
+            self._preferences["update_channel"] = channel
+            self.preferencesChanged.emit()
+
     def _save_preferences(self, update: Json, *, emit: bool = True) -> None:
         preferences = deepcopy({**self._preferences, **update})
         try:
+            # Terminal may have changed update preferences while this window was open.
+            # Preserve explicit edits from this window and merge only the shared switches.
+            persisted = read_preferences(self.paths.config)
+            for key in ("update_channel", "update_history", "delta_updates"):
+                if key not in update:
+                    preferences[key] = persisted[key]
             write_preferences(self.paths.config, preferences)
         except (OSError, ValueError) as exc:
             self._problem(tr("Preferenze non salvate: {error}", error=preference_error_text(str(exc))))

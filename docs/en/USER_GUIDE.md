@@ -2063,6 +2063,18 @@ package, you can also turn on **Download updates in the background**. This optio
 checks. Kira prepares the latest stable version of your edition directly while
 you work.
 
+**Include beta releases** is off by default. The stable channel only offers
+new stable releases. The beta channel also includes compatible prereleases
+and uses the same signature checks. A beta may contain errors. Choose
+**Install beta** to install it. Even if you turned on background downloads
+and installation on exit, beta releases require confirmation. Switching back
+to stable leaves the installed version in place until a newer stable release
+is available. Changing channels does not install anything.
+
+In Terminal use `/update channel` to see your choice, `/update channel beta`
+to include prereleases and `/update channel stable` to exclude them. Desktop
+and Terminal share the channel in the same profile.
+
 **Keep update history on this computer** is off by default. Turn it on to
 record the last 20 installations initiated by Kira in this profile. Open
 **Update history** to see versions, dates, package types and sizes. The

@@ -7,6 +7,8 @@ network. The exit code is the result the installer checks.
 - ``stop-service <src>``: close Kira's window of that installation (also when it
   is hidden next to the clock) as «Esci da Kira» does, then stop an idle Kira
   service of any version, before its files are replaced or removed.
+- ``verify-start <src> <version> <edition>``: run the replacement runtime in a
+  disposable profile before the installer commits a folder swap.
 - ``configure <src> [--telemetry on|off]``: record the choice made on the privacy
   page in Kira's settings (``anonymous_telemetry``) and prepare the English
   interface catalog. Without ``--telemetry`` the setting is left as it is.
@@ -22,6 +24,8 @@ network. The exit code is the result the installer checks.
 from __future__ import annotations
 
 import os
+import subprocess
+import tempfile
 import sys
 import time
 from pathlib import Path
@@ -203,6 +207,87 @@ def update_user_path(folder: str, add: bool, key: str = ENVIRONMENT_KEY, announc
     return 0
 
 
+def _probe(source: str, version: str, edition: str) -> int:
+    """Start the actual service and load the edition without touching an existing profile."""
+    import asyncio
+
+    _use(source)
+    import kira
+    from kira.client import Client
+    from kira.domain.paths import Paths
+    from kira.service.server import Service
+    from kira.terminal.app import TerminalUI
+
+    if (kira.__version__ != version or edition not in {"desktop", "terminal"} or not callable(TerminalUI)
+            or Path(kira.__file__).resolve().parent != Path(source).resolve() / "kira"):
+        return 1
+    paths = Paths.from_env()
+
+    async def handshake() -> bool:
+        service = Service(paths)
+        await service.start()
+        try:
+            client = Client(paths=paths)
+            try:
+                hello = await client.connect()
+                return bool(hello["app_version"] == version and hello["pid"] == os.getpid())
+            finally:
+                await client.close()
+        finally:
+            await service.close()
+
+    if not asyncio.run(handshake()):
+        return 1
+    if edition == "desktop":
+        from kira.ui import app
+
+        app.QQuickStyle.setStyle("Basic")
+        gui = app.QApplication([])
+        workspace = app.Workspace(paths)
+        try:
+            engine = app.create_engine(workspace)
+            try:
+                gui.processEvents()
+                roots = engine.rootObjects()
+                if not roots or not isinstance(roots[0], app.QQuickWindow):
+                    return 1
+            finally:
+                engine.deleteLater()
+                app.QCoreApplication.sendPostedEvents(None, app.QEvent.Type.DeferredDelete)
+        finally:
+            workspace.close()
+    return 0
+
+
+def verify_start(source: str, version: str, edition: str) -> int:
+    """Supervise a separate process so import crashes and hangs fail the update too."""
+    program = Path(sys.executable)
+    if os.name == "nt":
+        program = program.with_name("KiraDesktop.exe")
+    with tempfile.TemporaryDirectory(prefix="kira-check-", ignore_cleanup_errors=True) as scratch:
+        # Keep the OS essentials, never provider credentials, user overrides or plugins.
+        keep = {"SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "SYSTEMDRIVE", "LANG", "LC_ALL"}
+        env = {k: v for k, v in os.environ.items() if k.upper() in keep}
+        env.update(HOME=scratch, USERPROFILE=scratch, APPDATA=scratch, LOCALAPPDATA=scratch,
+                   TEMP=scratch, TMP=scratch, TMPDIR=scratch, XDG_CACHE_HOME=scratch,
+                   KIRA_HOME=str(Path(scratch) / "profile"), KIRA_NETWORK="local",
+                   QT_QPA_PLATFORM="offscreen", QT_QUICK_BACKEND="software", QML_DISABLE_DISK_CACHE="1")
+        if os.name == "nt":
+            env["PATH"] = str(Path(env.get("SYSTEMROOT", r"C:\Windows")) / "System32")
+        try:
+            status = subprocess.run(
+                [str(program), "-I", "-B", str(Path(__file__).resolve()), "_probe",
+                 str(Path(source).resolve()), version, edition],
+                cwd=scratch, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=60, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return 1
+        # A plugin or import may exit with code zero before the check completes.
+        ready = Path(scratch) / "ready"
+        return 0 if status.returncode == 0 and ready.is_file() else 1
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         return 2
@@ -222,6 +307,18 @@ def main(argv: list[str]) -> int:
         except Exception:  # noqa: BLE001
             # The installer then checks itself whether Kira's files are still in use.
             return 1
+    if command == "verify-start" and len(options) == 2:
+        return verify_start(source, options[0], options[1])
+    if command == "_probe" and len(options) == 2:
+        if os.environ.get("KIRA_NETWORK") != "local" or not os.environ.get("KIRA_HOME"):
+            return 2
+        home = Path(os.environ["KIRA_HOME"])
+        if home != Path.cwd() / "profile" or not home.parent.name.startswith("kira-check-"):
+            return 2
+        status = _probe(source, options[0], options[1])
+        if status == 0:
+            (home.parent / "ready").touch(exist_ok=False)
+        return status
     if command == "configure":
         return configure(source, options)
     return 2

@@ -46,7 +46,9 @@ KiraPanel {
             Layout.rightMargin: 16; Layout.bottomMargin: 12
             visible: updates.state !== "manual"
             enabled: updates.canInstall && !dialog.busy && workspace.connected
-            text: updates.state === "failed" ? qsTr("Riprova") : qsTr("Aggiorna ora"); primary: true
+            text: updates.betaOffer ? qsTr("Installa beta")
+                  : updates.state === "failed" ? qsTr("Riprova") : qsTr("Aggiorna ora")
+            primary: true
             onClicked: updates.install()
         }
     }
@@ -103,6 +105,17 @@ KiraPanel {
                 color: appearance.colors.textSecondary; font: appearance.uiFont
                 lineHeight: 1.2
                 text: qsTr("Prima di aggiornare, Kira fa un backup coerente del database e aggiorna solo quando il servizio non ha lavoro in corso. Progetti, chat e impostazioni restano dove sono.")
+            }
+
+            Text {
+                objectName: "betaWarning"
+                visible: updates.betaOffer
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: appearance.colors.accent
+                font: appearance.uiFont
+                text: qsTr("Versione beta in prova. Potrebbe contenere errori.")
             }
 
             // What changes.

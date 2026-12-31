@@ -2119,6 +2119,18 @@ background**. Questa seconda opzione è disattivata
 in partenza e richiede i controlli automatici. Kira prepara direttamente
 l'ultima versione stabile della tua edizione mentre lavori.
 
+**Includi le versioni beta** è disattivato in partenza. Il canale stabile
+propone solo nuove versioni stabili. Il canale beta include anche le versioni
+di prova compatibili e usa lo stesso controllo della firma. Una beta può avere
+errori. Per installarla scegli **Installa beta**. Anche se hai attivato il
+download in background e l’installazione all’uscita, le beta richiedono
+conferma. Tornando al canale stabile mantieni la versione installata finché
+non esce una stabile più recente. Il cambio di canale non installa nulla.
+
+In Terminal usa `/aggiorna canale` per vedere la scelta, `/aggiorna canale beta`
+per includere le versioni di prova e `/aggiorna canale stabile` per escluderle.
+Il canale è condiviso con Desktop nello stesso profilo.
+
 **Conserva la cronologia degli aggiornamenti su questo computer** è
 disattivato in partenza. Attivalo per registrare le ultime 20 installazioni
 avviate da Kira in questo profilo. Apri **Cronologia aggiornamenti** per

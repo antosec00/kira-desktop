@@ -977,6 +977,18 @@ available can start the download immediately. Turning it off prevents new
 automatic downloads. A transfer in progress may finish. Preparation leaves the
 service running and creates no backups.
 
+**Include beta releases** is off by default. The stable channel only offers
+new stable releases. The beta channel also includes compatible prereleases
+and uses the same signature checks. A beta may contain errors. Choose
+**Install beta** to install it. Even if you turned on background downloads
+and installation on exit, beta releases require confirmation. Switching back
+to stable leaves the installed version in place until a newer stable release
+is available. Changing channels does not install anything.
+
+In Terminal use `/update channel` to see your choice, `/update channel beta`
+to include prereleases and `/update channel stable` to exclude them. Desktop
+and Terminal share the channel in the same profile.
+
 **Keep update history on this computer** is off by default. Turn it on to
 record the last 20 installations initiated by Kira in this profile. Open
 **Update history** to see versions, dates, package types and sizes. The
@@ -1151,6 +1163,19 @@ This procedure applies to both the package and the source.
    preferences and drafts.
 9. **Resume the queue** with **Queue → Resume queue** after checking the
    interrupted work. The queue stays paused until you do it.
+
+### Startup check during a Windows update
+
+Before removing both previous folders of a complete installation, the
+installer starts the new version in an isolated temporary profile. It checks
+the version, the service connection and the Terminal import. For Desktop it
+also loads the main window off screen. The check does not open the personal
+database or make provider requests. If the test process crashes, fails to
+confirm startup or takes more than 60 seconds, the installer attempts to
+restore `app` and `runtime` together before updating shortcuts and the registry.
+The check covers startup with an empty profile. Later problems, including
+ones specific to a project or personal profile, need separate diagnosis.
+The installer never automatically replaces the user's database with an older copy.
 
 ### Incomplete recovery on Windows
 

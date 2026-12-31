@@ -12,7 +12,7 @@ PACKAGING = Path(__file__).resolve().parents[1] / "packaging"
 NSIS = (PACKAGING / "windows/kira-desktop.nsi").read_text(encoding="utf-8")
 
 
-def swap(folders, faults=(), invalid=False):
+def swap(folders, faults=(), invalid=False, startup=True):
     """Trace the swap's actual NSIS labels and moves on an in-memory folder map."""
     body = NSIS.split("Function SwapFolders\n", 1)[1].split("FunctionEnd", 1)[0]
     lines = [line.strip() for line in body.splitlines() if line.strip() and not line.strip().startswith(";")]
@@ -24,7 +24,7 @@ def swap(folders, faults=(), invalid=False):
         line = lines[i]
         i += 1
         args = line.replace('"$INSTDIR\\', '').replace('"', '').split()
-        if line.endswith(":") or line.startswith("StrCpy $0"):
+        if line.endswith(":") or line.startswith(("StrCpy $0", "StrCpy $SwapFailure")):
             continue
         if line == "ClearErrors":
             error = False
@@ -54,6 +54,8 @@ def swap(folders, faults=(), invalid=False):
             folders.pop(args[2], None)
         elif line == "StrCpy $Update 0":
             update = False
+        elif line == "Call VerifyStartup":
+            error = not startup and "runtime.old" in folders and "app.old" in folders
         elif line == "Call Fail":
             return "restored" if update else "recovery"
         elif line == "Return":
@@ -135,3 +137,19 @@ def test_swap_compiles_in_both_installers_without_downloads(tmp_path, edition):
     subprocess.run(build.makensis_command("1.2.3", stage, tmp_path, output, edition=edition), check=True)
     for executable in (output, tmp_path / "uninstaller" / build.uninstaller_name(edition)):
         assert build.installer_properties(executable)["pe32_plus"]
+
+
+def test_failed_first_launch_restores_both_folders_before_any_registration():
+    initial = {"app": 1, "runtime": 1, "app.new": 2, "runtime.new": 2}
+    restored = initial.copy()
+    assert swap(restored, startup=False) == "restored"
+    assert restored == {"app": 1, "runtime": 1}
+    broken = initial.copy()
+    assert swap(broken, startup=False, faults={"app.old"}) == "recovery"
+    assert broken["app.old"] == broken["runtime.old"] == 1
+    body = NSIS.split("Function SwapFolders", 1)[1].split("FunctionEnd", 1)[0]
+    assert body.index("Call VerifyStartup") < body.index('RMDir /r "$INSTDIR\\runtime.old"')
+    section = NSIS.split('Section "-${PRODUCT}"', 1)[1].split("SectionEnd", 1)[0]
+    assert section.index("Call SwapFolders") < section.index("Call WriteRegistry")
+    probe = NSIS.split("Function VerifyStartup", 1)[1].split("FunctionEnd", 1)[0]
+    assert "verify-start" in probe and "IfErrors rejected" in probe and "SetErrors" in probe

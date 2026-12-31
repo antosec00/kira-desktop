@@ -151,6 +151,7 @@ Var WelcomeText
 Var Legacy          ; 1 when started by the in-app update of an earlier version
 Var Update          ; 1 when started by this Kira's in-app update
 Var WaitPid
+Var SwapFailure
 Var TelemetryState  ; ${BST_CHECKED} or ${BST_UNCHECKED}
 Var TelemetryArg    ; on, off or empty (leave the setting as it is)
 Var PrivacyCheck
@@ -279,6 +280,10 @@ LangString CloseKira ${LANG_ITALIAN} "${TEXT_CloseKira_IT}"
 LangString CloseKira ${LANG_ENGLISH} "${TEXT_CloseKira_EN}"
 LangString ErrorRunning ${LANG_ITALIAN} "${PRODUCT} è ancora in esecuzione: non ho cambiato nulla. Chiudila e riprova."
 LangString ErrorRunning ${LANG_ENGLISH} "${PRODUCT} is still running: nothing was changed. Close it and try again."
+LangString StepVerifyStart ${LANG_ITALIAN} "Verifica dell’avvio in un profilo temporaneo..."
+LangString StepVerifyStart ${LANG_ENGLISH} "Checking startup in a temporary profile..."
+LangString ErrorStartup ${LANG_ITALIAN} "La nuova versione non ha superato la verifica di avvio. Ho ripristinato la versione precedente."
+LangString ErrorStartup ${LANG_ENGLISH} "The new version failed its startup check. The previous version has been restored."
 LangString ErrorRecovery ${LANG_ITALIAN} "Ripristino incompleto. Conserva le cartelle .old in $INSTDIR e segui le istruzioni di ripristino prima di riprovare."
 LangString ErrorRecovery ${LANG_ENGLISH} "Recovery incomplete. Keep the .old folders in $INSTDIR and follow the recovery instructions before retrying."
 LangString ErrorInUse ${LANG_ITALIAN} "Alcuni file di ${PRODUCT} sono in uso: la versione installata è rimasta com'era. Chiudi Kira e riprova."
@@ -871,9 +876,31 @@ Function WaitForKira
   ${EndIf}
 FunctionEnd
 
+; Only a replacement with an intact old pair can be rolled back. Run before
+; publishing launchers, registration or preferences. A crash or missing binary
+; is a failure even when no exit code was returned.
+Function VerifyStartup
+  ClearErrors
+  IfFileExists "$INSTDIR\runtime.old\*.*" 0 done
+  IfFileExists "$INSTDIR\app.old\*.*" 0 done
+  DetailPrint "$(StepVerifyStart)"
+  StrCpy $SwapFailure "$(ErrorStartup)"
+  StrCpy $0 1
+  ClearErrors
+  ExecWait '"$INSTDIR\runtime\Scripts\pythonw.exe" -I -B "$INSTDIR\app\kira_setup.py" verify-start "$INSTDIR\app\src" "${VERSION}" "${EDITION}"' $0
+  IfErrors rejected
+  StrCmp $0 0 done rejected
+  rejected:
+    SetErrors
+    Return
+  done:
+    ClearErrors
+FunctionEnd
+
 ; Each successful move has a matching undo. Never update a locked app in
 ; place: a partial copy could leave code and runtime from different builds.
 Function SwapFolders
+  StrCpy $SwapFailure "$(ErrorInUse)"
   ClearErrors
   IfFileExists "$INSTDIR\runtime\*.*" 0 save_app
   Rename "$INSTDIR\runtime" "$INSTDIR\runtime.old"
@@ -890,14 +917,17 @@ Function SwapFolders
   IfErrors undo_runtime
   ${IfNot} ${FileExists} "$INSTDIR\runtime\Scripts\KiraDesktop.exe"
   ${OrIfNot} ${FileExists} "$INSTDIR\app\src\kira\__init__.py"
-    Rename "$INSTDIR\app" "$INSTDIR\app.new"
-    IfErrors incomplete
-    Goto undo_runtime
+    Goto undo_app
   ${EndIf}
+  Call VerifyStartup
+  IfErrors undo_app
   RMDir /r "$INSTDIR\runtime.old"
   RMDir /r "$INSTDIR\app.old"
   Return
 
+  undo_app:
+    Rename "$INSTDIR\app" "$INSTDIR\app.new"
+    IfErrors incomplete
   undo_runtime:
     Rename "$INSTDIR\runtime" "$INSTDIR\runtime.new"
     IfErrors incomplete
@@ -912,7 +942,7 @@ Function SwapFolders
   failed:
     RMDir /r "$INSTDIR\runtime.new"
     RMDir /r "$INSTDIR\app.new"
-    StrCpy $0 "$(ErrorInUse)"
+    StrCpy $0 "$SwapFailure"
     Call Fail
   incomplete:
     ; Preserve all remaining folders and suppress automatic relaunch.

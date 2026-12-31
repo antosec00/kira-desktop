@@ -15,6 +15,15 @@ name: Release packages
 # to it runs on runners hosted by GitHub.
 on:
   workflow_dispatch:
+    inputs:
+      channel:
+        description: "Draft channel (stable or beta)"
+        type: choice
+        required: true
+        default: stable
+        options:
+          - stable
+          - beta
 permissions:
   contents: read
 concurrency:
@@ -369,12 +378,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.packages.outputs.version }}
           TAG: ${{ needs.packages.outputs.tag }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
           cd release
+          case "$CHANNEL" in
+            stable) preview=false ;;
+            beta)
+              preview=true
+              # Generic installation URLs always point to stable. Pin the beta commands.
+              sed -i "s|https://kiradesktop.com/install\.|https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/install.|g" release-notes.md
+              sed -i '1i> **Beta** · Versione di prova / Preview build.\n' release-notes.md
+              ;;
+            *) exit 1 ;;
+          esac
           if state=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>&1); then
             if [ "$state" != "true" ]; then
               echo "::error::$TAG is already published; its files are never replaced. Raise the version."
+              exit 1
+            fi
+            if [[ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" != "$preview" ]]; then
+              echo "::error::Existing draft uses a different channel. Check its release settings before retrying."
               exit 1
             fi
             # Keep any notes already edited on the draft; refresh target and assets only.
@@ -385,7 +409,7 @@ jobs:
               echo "::error::Tag $TAG already exists without a release; refusing to reuse it"
               exit 1
             fi
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --prerelease="$preview" --target "$GITHUB_SHA" \
               --title "Kira Desktop $VERSION" --notes-file release-notes.md release-assets/*
           else
             echo "::error::Could not read release $TAG: $state"

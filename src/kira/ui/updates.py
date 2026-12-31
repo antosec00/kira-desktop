@@ -28,6 +28,7 @@ from PySide6.QtGui import QGuiApplication
 from kira import __version__
 from kira.domain import deb_install, updating
 from kira.domain.edition import edition
+from kira.ui.preferences import read_preferences
 from kira.ui.presentation import tr
 from kira.ui.qt_properties import qt_property
 # The release functions, without Qt, are always called through their module: a test that
@@ -56,6 +57,7 @@ class Updates(QObject):
         self._workspace = workspace
         self._kind, self._root = kind or releases.install_kind()
         self._manual_only = releases.macos_package(self._kind)
+        self._channel = "beta" if self.betaEnabled else "stable"
         self._state = "idle"
         self._latest: Json = {}
         self._message = ""
@@ -82,7 +84,45 @@ class Updates(QObject):
 
     @Slot()
     def _preferences_changed(self) -> None:
+        channel = "beta" if self.betaEnabled else "stable"
+        if channel != self._channel and self._state not in {"updating", "manual"}:
+            self._channel = channel
+            self._generation += 1
+            self._latest = {}
+            self._steps = {}
+            self._last_checked = self._ready_version = self._deferred = ""
+            self._set(state="idle", message=tr("Canale cambiato. Cerca aggiornamenti per vedere le versioni disponibili."))
+            return
         self.changed.emit()
+
+    @qt_property(bool, notify=changed)
+    def betaEnabled(self) -> bool:
+        return self.kind == "package" and self._workspace.uiPreferences.get("update_channel") == "beta"
+
+    @qt_property(bool, notify=changed)
+    def betaOffer(self) -> bool:
+        return self._latest.get("prerelease") is True
+
+    @Slot(bool)
+    def setBetaEnabled(self, enabled: bool) -> None:
+        if self.kind == "package" and self._state not in {"updating", "manual"}:
+            self._workspace.setUiPreference("update_channel", "beta" if enabled else "stable")
+
+    def _channel_current(self) -> bool:
+        """A separate Terminal may have changed the profile since this window opened."""
+        if self.kind != "package":
+            return True
+        channel = read_preferences(self._workspace.paths.config)["update_channel"]
+        if channel == self._channel:
+            return True
+        if self._state not in {"updating", "manual"}:
+            self._workspace.refresh_update_channel(str(channel))
+            if self._channel != channel:
+                self._preferences_changed()
+        return False
+
+    def _skip_key(self) -> str:
+        return "skipped_beta_version" if self.betaOffer else "skipped_update_version"
 
     # Background work and its delivery on the GUI thread.
 
@@ -104,6 +144,8 @@ class Updates(QObject):
     @Slot(object)
     def _deliver(self, message: tuple[str, int, tuple[bool, Any]]) -> None:
         kind, generation, (ok, value) = message
+        if kind in {"auto", "check", "prefetch"}:
+            self._channel_current()
         if generation != self._generation:
             if kind == "prefetch":
                 # Skip invalidates the offer, but its transfer may still be finishing.
@@ -233,7 +275,7 @@ class Updates(QObject):
 
     @qt_property(bool, notify=changed)
     def readyOnExit(self) -> bool:
-        return (self.installOnExit and self._state == "available" and not self._downloading
+        return (self.installOnExit and not self.betaOffer and self._state == "available" and not self._downloading
                 and bool(self._ready_version) and self._ready_version == self.latestVersion
                 and self.latestVersion not in {self._deferred, self._last_exit} and not self._latest.get("blocked")
                 and self.latestVersion != self._workspace.uiPreferences.get("skipped_update_version"))
@@ -254,7 +296,8 @@ class Updates(QObject):
 
     def before_quit(self, resume: Callable[[], None]) -> bool:
         """Only an already verified download may delay a user-requested exit."""
-        if not self.readyOnExit or updating.active(self._workspace.paths) or not self._workspace.connected:
+        if (not self.readyOnExit or not self._channel_current()
+                or updating.active(self._workspace.paths) or not self._workspace.connected):
             return False
         self._continue_quit = resume
         self._exit_timer.start(8000)
@@ -269,7 +312,7 @@ class Updates(QObject):
 
     def _prefetch(self) -> None:
         if (not self.prefetchEnabled or self._downloading or not self._latest
-                or self.latestVersion == self._workspace.uiPreferences.get("skipped_update_version")
+                or self.latestVersion == self._workspace.uiPreferences.get(self._skip_key())
                 or self._latest.get("blocked") or updating.active(self._workspace.paths)):
             return
         release = dict(self._latest)
@@ -321,6 +364,9 @@ class Updates(QObject):
         if self._manual_only:
             self._set(state="error", message=tr("Non c'è un pacchetto di Kira per questo sistema."))
             return
+        self._channel_current()
+        channel = self._channel
+        skipped = str(self._workspace.uiPreferences.get("skipped_beta_version") or "") if automatic else ""
         self._generation += 1
         self._set(state="checking", message="")
         # KIRA_NETWORK=local (the tests): no ping and no request beyond this computer.
@@ -341,14 +387,14 @@ class Updates(QObject):
                 if ping_enabled:
                     releases.ping_telemetry(data_dir, kind)
                 with releases.http_client() as client:
-                    return releases.latest_release(client)
+                    return releases.channel_release(client, channel, edition(), releases.ubuntu_version(), skipped)
             self._run("auto" if automatic else "check", work)
 
     def _checked(self, ok: bool, value: Any, *, automatic: bool) -> None:
         self._ready_version = ""
         self._last_checked = time.strftime("%Y-%m-%d %H:%M")
         if not ok:
-            if self._latest and self.kind == "package":
+            if self._latest and self.kind == "package" and not self.betaOffer:
                 self._set(state="available", message=tr("Controllo non riuscito. Mostro l’ultima versione rilevata."))
                 return
             self._latest = {}
@@ -365,7 +411,12 @@ class Updates(QObject):
             current, latest = parse_version(__version__), parse_version(value["version"])
             newer = bool(current and latest and latest > current)
             release = value
-        skipped = self._workspace.uiPreferences.get("skipped_update_version", "")
+        beta = release.get("prerelease") is True
+        if beta and not self.betaEnabled:
+            self._latest = {}
+            self._set(state="error", message=tr("Il canale stabile non accetta versioni beta."))
+            return
+        skipped = self._workspace.uiPreferences.get("skipped_beta_version" if beta else "skipped_update_version", "")
         if not newer or (automatic and self._kind != "source" and release["version"] == skipped):
             self._latest = {}
             self._set(state="current", message=tr("Kira è aggiornata."))
@@ -381,7 +432,7 @@ class Updates(QObject):
             return
         self._generation += 1
         if self._latest and self._kind != "source":
-            self._workspace.setUiPreference("skipped_update_version", self.latestVersion)
+            self._workspace.setUiPreference(self._skip_key(), self.latestVersion)
         self._latest = {}
         self._set(state="idle", message="")
 
@@ -411,7 +462,7 @@ class Updates(QObject):
 
     @Slot()
     def install(self) -> None:
-        if not self.canInstall or self._latest.get("blocked"):
+        if not self.canInstall or self._latest.get("blocked") or not self._channel_current():
             return
         if not self._workspace.connected:
             self._set(state="failed", message=tr("Attendi che il servizio sia collegato, poi riprova."))
@@ -432,6 +483,15 @@ class Updates(QObject):
             on_exit = self._continue_quit is not None
 
             def work() -> tuple[Path, str]:
+                if release.get("prerelease"):
+                    if on_exit:
+                        raise UpdateError(tr("Aggiornamento rimandato."))
+                    # Never use an old preview listing once a beta has been withdrawn.
+                    with releases.http_client() as client:
+                        current = releases.channel_release(client, "beta", edition(), version_id)
+                        if current["version"] != release["version"] or not current.get("prerelease"):
+                            raise UpdateError(tr("La beta è cambiata. Cerca di nuovo gli aggiornamenti."))
+                        return releases.prepare_package(client, current, version_id, cache, edition(), delta_root=delta_root)
                 if on_exit:
                     with releases.http_client(timeout=2.0) as client:
                         current = releases.latest_release(client)
@@ -463,6 +523,9 @@ class Updates(QObject):
         if not ok:
             self._fail("prepare", str(value) if isinstance(value, UpdateError) else tr("Preparazione non riuscita."))
             return
+        if not self._channel_current():
+            self._fail("prepare", tr("Aggiornamento rimandato."))
+            return
         if isinstance(value, tuple):
             self._package, self._package_digest = value
         if updating.active(self._workspace.paths):
@@ -485,7 +548,8 @@ class Updates(QObject):
         self._fail("backup", tr("Backup non riuscito: {error}", error=str(error.get("message", ""))))
 
     def _backed_up(self, result: Json) -> None:
-        if self._continue_quit is not None and (not self.installOnExit or self._workspace.desktop.working):
+        if not self._channel_current() or (
+                self._continue_quit is not None and (not self.installOnExit or self._workspace.desktop.working)):
             self._fail("backup", tr("Aggiornamento rimandato."))
             return
         if updating.active(self._workspace.paths):
@@ -527,7 +591,7 @@ class Updates(QObject):
 
     def _stopped(self, _result: Json) -> None:
         self._exit_timer.stop()
-        if self._continue_quit is not None and not self.installOnExit:
+        if not self._channel_current() or (self._continue_quit is not None and not self.installOnExit):
             self._fail("stop", tr("Aggiornamento rimandato."), resume_service=True)
             return
         self._steps.update(stop="done", install="running")

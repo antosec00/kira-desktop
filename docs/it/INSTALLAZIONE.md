@@ -982,6 +982,18 @@ Disattivarla evita nuovi download automatici. Un trasferimento in corso può
 terminare. Durante la preparazione Kira lascia attivo il servizio e non crea
 backup.
 
+**Includi le versioni beta** è disattivato in partenza. Il canale stabile
+propone solo nuove versioni stabili. Il canale beta include anche le versioni
+di prova compatibili e usa lo stesso controllo della firma. Una beta può avere
+errori. Per installarla scegli **Installa beta**. Anche se hai attivato il
+download in background e l’installazione all’uscita, le beta richiedono
+conferma. Tornando al canale stabile mantieni la versione installata finché
+non esce una stabile più recente. Il cambio di canale non installa nulla.
+
+In Terminal usa `/aggiorna canale` per vedere la scelta, `/aggiorna canale beta`
+per includere le versioni di prova e `/aggiorna canale stabile` per escluderle.
+Il canale è condiviso con Desktop nello stesso profilo.
+
 **Conserva la cronologia degli aggiornamenti su questo computer** è
 disattivato in partenza. Attivalo per registrare le ultime 20 installazioni
 avviate da Kira in questo profilo. Apri **Cronologia aggiornamenti** per
@@ -1165,6 +1177,20 @@ Questa procedura vale sia per il pacchetto sia per il sorgente.
    ragionamento, preferenze e bozze.
 9. **Riprendi la coda** con **Coda → Riprendi coda** dopo aver controllato il
    lavoro interrotto. La coda resta in pausa finché non lo fai tu.
+
+### Controllo di avvio durante un aggiornamento Windows
+
+Prima di eliminare le cartelle precedenti di un’installazione completa,
+l’installer avvia la nuova versione in un profilo temporaneo isolato. Controlla
+la versione, il collegamento al servizio e il caricamento di Terminal. Per
+Desktop carica anche la finestra principale fuori schermo. Il controllo non
+apre il database personale e non esegue richieste ai provider. Se il processo
+di prova si interrompe, non conferma l’avvio o supera 60 secondi, l’installer
+tenta di ripristinare insieme `app` e `runtime` prima di aggiornare
+collegamenti e registro. La verifica riguarda l’avvio in un profilo vuoto.
+Errori successivi, inclusi quelli specifici di un progetto o del profilo
+personale, richiedono una diagnosi separata. Il database dell’utente non
+viene mai sostituito automaticamente con una copia precedente.
 
 ### Ripristino incompleto su Windows
 

@@ -183,7 +183,7 @@ def test_builder_round_trip_and_corrupt_local_source(tmp_path):
 def test_only_authenticated_recipes_can_be_parsed(feed, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("No parsing before authentication")
-    monkeypatch.setattr(delta.lzma, "LZMAFile", forbidden)
+    monkeypatch.setattr(delta.lzma, "LZMADecompressor", forbidden)
     feed.files[feed.name] = b"corrupt"
     assert feed.prepare().digest == sha(feed.files[feed.full])
 
@@ -230,3 +230,79 @@ def test_terminal_downloads_only_the_delta_and_still_requires_confirmation(tmp_p
         assert len(started) == 1 and started[0].read_bytes() == image
         assert sum(url.endswith(patch) for url in server.requests) == 1
         assert not any(url.endswith(full) for url in server.requests)
+
+
+def test_reconstruction_reuses_the_clients_whole_file_verifier(feed, monkeypatch):
+    # The verified executable is read once before promotion. It is still
+    # rechecked with the same digest on every reuse and before installation.
+    checks = []
+    original = releases.file_sha256
+    def verify(path):
+        checks.append(path)
+        return original(path)
+    monkeypatch.setattr(releases, "file_sha256", verify)
+    result = feed.prepare()
+    assert result.digest == sha(feed.image) and len(checks) == 1
+    assert feed.prepare() == result and len(checks) == 2
+    releases.still_verified(*result)
+    assert len(checks) == 3
+
+
+def test_reconstruction_requires_the_exact_digest_returned_by_the_verifier(feed):
+    patch, target = feed.tmp_path / "patch", feed.tmp_path / "out"
+    patch.write_bytes(feed.patch)
+    verified = []
+
+    def mismatch(path):
+        verified.append(path.read_bytes())
+        return sha(b"wrong")
+
+    with pytest.raises(ValueError, match="does not match"):
+        delta.rebuild(patch, feed.root, target, sha(feed.patch), sha(feed.image), verify_image=mismatch)
+    assert verified == [feed.image] and not target.exists()
+
+
+def test_reconstruction_never_cleans_an_unowned_output(feed):
+    patch, target = feed.tmp_path / "patch", feed.tmp_path / "out"
+    patch.write_bytes(feed.patch)
+    target.write_bytes(b"busy")
+    with pytest.raises(FileExistsError):
+        delta.rebuild(patch, feed.root, target, sha(feed.patch), sha(feed.image))
+    assert target.read_bytes() == b"busy"
+
+
+def test_reconstruction_refuses_trailing_bytes_and_large_dictionaries(feed, monkeypatch):
+    patch, target = feed.tmp_path / "patch", feed.tmp_path / "out"
+    for extra in (b"garbage", lzma.compress(b"another stream", preset=0)):
+        patch.write_bytes(feed.patch + extra)
+        with pytest.raises(ValueError, match="Trailing"):
+            delta.rebuild(patch, feed.root, target, sha(feed.patch + extra), sha(feed.image))
+        assert not target.exists()
+    # Test the decoder limit without allocating a large dictionary.
+    patch.write_bytes(feed.patch)
+    monkeypatch.setattr(delta, "MAX_DECODER_MEMORY", 1024)
+    with pytest.raises(lzma.LZMAError):
+        delta.rebuild(patch, feed.root, target, sha(feed.patch), sha(feed.image))
+    assert not target.exists()
+
+
+def test_truncated_reference_cannot_resolve_a_shorter_path(feed, monkeypatch):
+    relative = b"runtime/python.dll"
+    raw = lzma.compress(delta.MAGIC + delta.RECORD.pack(len(feed.local), len(relative) + 1) + relative)
+    patch, target = feed.tmp_path / "patch", feed.tmp_path / "out"
+    patch.write_bytes(raw)
+    monkeypatch.setattr(delta, "source", lambda *_: pytest.fail("truncated path passed to filesystem"))
+    with pytest.raises(ValueError, match="Truncated reference"):
+        delta.rebuild(patch, feed.root, target, sha(raw), sha(feed.image))
+    assert not target.exists()
+
+
+def test_publisher_does_not_make_an_unusable_oversize_recipe(feed, monkeypatch, capsys):
+    from scripts import build_windows_delta as builder
+
+    image = feed.tmp_path / "image.exe"
+    image.write_bytes(feed.image)
+    monkeypatch.setattr(delta, "MAX_IMAGE", len(feed.image) - 1)
+    builder.publishable(image, feed.root, "desktop", "1.2.3", feed.tmp_path)
+    assert "full package only" in capsys.readouterr().out
+    assert not list(feed.tmp_path.glob("*.kdelta"))

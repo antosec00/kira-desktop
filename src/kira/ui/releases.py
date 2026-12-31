@@ -592,13 +592,92 @@ def latest_release(client: httpx.Client) -> Json:
         if not response.is_success:
             raise UpdateError(tr("GitHub ha risposto con l'errore HTTP {status}.", status=response.status_code))
         data = _json_object(b"".join(_bounded_body(response, MAX_RELEASE_BYTES)))
+    return _release_metadata(data)
+
+
+def _release_metadata(data: Json, *, beta: bool = False) -> Json:
     version = parse_version(data.get("tag_name"))
-    if version is None or data.get("draft") or data.get("prerelease"):
+    if version is None or data.get("draft") or data.get("prerelease", False) is not beta:
         raise UpdateError(tr("L'ultima release non ha un numero di versione valido."))
-    assets = {str(asset.get("name")): {"url": str(asset.get("browser_download_url")), "size": int(asset.get("size") or 0)}
-              for asset in data.get("assets") or [] if isinstance(asset, dict)}
+    assets = {asset["name"]: {"url": asset["browser_download_url"], "size": int(asset.get("size") or 0)}
+              for asset in data.get("assets") or [] if isinstance(asset, dict)
+              and isinstance(asset.get("name"), str) and isinstance(asset.get("browser_download_url"), str)
+              and asset.get("state", "uploaded") == "uploaded"}
     return {"version": ".".join(map(str, version)), "notes": plain_notes(str(data.get("body") or "")[:4 * MAX_NOTES_CHARS]),
-            "url": str(data.get("html_url") or f"https://github.com/{REPOSITORY}/releases"), "assets": assets}
+            "url": str(data.get("html_url") or f"https://github.com/{REPOSITORY}/releases"), "assets": assets,
+            "prerelease": beta}
+
+
+def channel_release(client: httpx.Client, channel: str, edition: str, system: str,
+                    skipped_beta: str = "") -> Json:
+    """Stable keeps the original single-request path. Beta can also take a newer stable.
+
+    Numeric versions are unique across channels. The prerelease flag comes from
+    GitHub; the signed index must cover the selected edition before a preview can
+    displace stable. Installation still authenticates the file and its identity.
+    """
+    if channel != "beta":
+        return latest_release(client)
+    stable = None
+    try:
+        stable = latest_release(client)
+    except (httpx.HTTPError, UpdateError, ValueError, TypeError):
+        pass  # There may only be prereleases on the configured mirror.
+    latest = httpx.URL(releases_url())
+    url = latest.copy_with(path=latest.path.rstrip("/").removesuffix("/latest") or "/").copy_set_param(
+        "per_page", "100")
+    try:
+        raw = download(client, str(url), 8 * MAX_RELEASE_BYTES)
+        rows = json.loads(raw)
+        if not isinstance(rows, list) or len(rows) > 100:
+            raise ValueError
+    except (httpx.HTTPError, UpdateError, ValueError, RecursionError):
+        if stable is not None:
+            return stable
+        raise UpdateError(tr("Impossibile leggere il canale beta.")) from None
+
+    # Ignore drafts, invalid tags and incomplete packages. Bound the number
+    # of manifest requests even if a mirror lists many broken previews.
+    candidates: list[tuple[tuple[int, int, int], bool, Json]] = []
+    floor = parse_version(__version__) or (0, 0, 0)
+    current: Json | None = None
+    if stable is not None and release_asset(stable, system, edition):
+        floor = max(floor, parse_version(stable["version"]) or floor)
+    for row in rows:
+        if not isinstance(row, dict) or row.get("draft") is not False or type(row.get("prerelease")) is not bool:
+            continue
+        version = parse_version(row.get("tag_name"))
+        if not version or version < floor:
+            continue
+        try:
+            candidate = _release_metadata(row, beta=row["prerelease"])
+        except (ValueError, TypeError, UpdateError, OverflowError):
+            continue
+        if version == floor:
+            current = candidate
+            continue
+        if row["prerelease"] and candidate["version"] == skipped_beta:
+            continue
+        if release_asset(candidate, system, edition):
+            candidates.append((version, not row["prerelease"], candidate))
+    for _, _, candidate in sorted(candidates, key=lambda x: x[:2], reverse=True)[:5]:
+        assets = candidate["assets"]
+        name = release_asset(candidate, system, edition)
+        if not all(assets.get(key, {}).get("url") and assets[key]["size"] > 0
+                   for key in (name, "SHA256SUMS", "SHA256SUMS.sig")):
+            continue
+        try:
+            sums = download(client, assets["SHA256SUMS"]["url"], MAX_SMALL_BYTES)
+            signature = download(client, assets["SHA256SUMS.sig"]["url"], MAX_SMALL_BYTES)
+            if name in verified_checksums(sums, signature):
+                return candidate
+        except (httpx.HTTPError, httpx.InvalidURL, UpdateError, ValueError):
+            continue
+    if stable is not None:
+        return stable
+    if current is not None:
+        return current
+    raise UpdateError(tr("Nessuna versione compatibile verificabile nel canale beta."))
 
 
 def private_folder(folder: Path) -> Path:
@@ -702,8 +781,8 @@ def _reconstruct(client: httpx.Client, assets: Json, offer: _Delta, root: Path,
                 shutil.disk_usage(target.parent).free < 2 * windows_delta.MAX_IMAGE + size):
             return None
         download(client, assets[offer.name]["url"], size, patch)
-        windows_delta.rebuild(patch, root, image, offer.patch_digest, offer.image_digest)
-        digest = verify(image)
+        windows_delta.rebuild(patch, root, image, offer.patch_digest, offer.image_digest, verify_image=verify)
+        digest = offer.image_digest
         os.replace(image, target)
         return Prepared(target, digest)
     except (OSError, ValueError, EOFError, lzma.LZMAError, httpx.HTTPError, UpdateError):

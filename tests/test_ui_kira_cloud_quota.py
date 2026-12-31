@@ -404,6 +404,8 @@ def test_editor_and_voices_say_a_share_of_the_quota(account, monkeypatch):
     workspace, _ = account
     engine = QQmlEngine()
     editor = ImageEditor(workspace, engine)
+    # openImage normally pins the provider of the source photo.
+    monkeypatch.setattr(editor, "_backend", "kira_cloud")
     picture = {"id": "picture", "pricing": {"currency": "EUR", "per_image": 0.05},
                "usage_estimate": {"month_images": 220}}
     monkeypatch.setattr(editor, "_row", lambda model=None: picture)
@@ -414,6 +416,8 @@ def test_editor_and_voices_say_a_share_of_the_quota(account, monkeypatch):
     assert editor.priceText == "circa 0,5% della quota"
     monkeypatch.setattr(editor, "_estimate", lambda: 0.10)
     assert editor.priceText == "circa 0,9% della quota"
+    monkeypatch.setattr(editor, "_backend", "openai_api")
+    assert editor.priceText == ""  # An API-key edit never inherits a Cloud price or quota.
     voice = VoiceController(workspace)
     monkeypatch.setattr(voice, "_row", lambda: {"usage_estimate": {"month_audio_hours": 140}})
     assert round(voice._quota_share(3600.0), 3) == round(100 / 140, 3)

@@ -1,0 +1,16 @@
+{
+  "Beta %1": "Beta %1",
+  "Canale beta. Include anche le versioni stabili. Le beta richiedono conferma.": "Beta channel. Stable releases are included. Beta installations require confirmation.",
+  "Canale cambiato. Cerca aggiornamenti per vedere le versioni disponibili.": "Channel changed. Check for updates to see available versions.",
+  "Canale stabile. Kira propone solo versioni stabili più recenti di quella installata.": "Stable channel. Kira offers only stable releases newer than the installed version.",
+  "Il canale stabile non accetta versioni beta.": "The stable channel does not accept beta versions.",
+  "Impossibile leggere il canale beta.": "Could not read the beta channel.",
+  "Includi le versioni beta": "Include beta releases",
+  "Installa beta": "Install beta",
+  "La beta è cambiata. Cerca di nuovo gli aggiornamenti.": "The beta has changed. Check for updates again.",
+  "La scelta del canale richiede un pacchetto di Kira.": "Channel selection requires a packaged Kira installation.",
+  "Nessuna versione compatibile verificabile nel canale beta.": "Could not verify a compatible release on the beta channel.",
+  "Usa /aggiorna canale stabile oppure /aggiorna canale beta.": "Use /update channel stable or /update channel beta.",
+  "Versione beta in prova. Potrebbe contenere errori.": "This beta version is in testing and may contain errors.",
+  "È disponibile la beta {version} di {product}. Per installarla esci e scrivi «kira update».": "Beta {version} of {product} is available. To install it, quit and run “kira update”."
+}

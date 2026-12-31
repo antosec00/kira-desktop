@@ -669,6 +669,26 @@ Item {
                         columns: 2
                         columnSpacing: 20
                         rowSpacing: 10
+                        Label {
+                            visible: updates.kind === "package"
+                            text: qsTr("Includi le versioni beta")
+                        }
+                        Toggle {
+                            objectName: "updateBetaChoice"
+                            visible: updates.kind === "package"
+                            enabled: updates.state !== "updating" && updates.state !== "manual"
+                            checked: updates.betaEnabled
+                            onToggled: updates.setBetaEnabled(checked)
+                            Accessible.name: qsTr("Includi le versioni beta")
+                        }
+                        Note {
+                            objectName: "updateChannelNote"
+                            visible: updates.kind === "package"
+                            Layout.columnSpan: 2
+                            text: updates.betaEnabled
+                                  ? qsTr("Canale beta. Include anche le versioni stabili. Le beta richiedono conferma.")
+                                  : qsTr("Canale stabile. Kira propone solo versioni stabili più recenti di quella installata.")
+                        }
                         Label { text: qsTr("Cerca aggiornamenti all’avvio e ogni giorno") }
                         Toggle {
                             objectName: "checkUpdatesChoice"
@@ -755,7 +775,9 @@ Item {
                         KButton {
                             objectName: "settingsOpenUpdate"
                             visible: updates.available
-                            text: qsTr("Aggiorna a %1").arg(updates.latestVersion); primary: true
+                            text: updates.betaOffer ? qsTr("Beta %1").arg(updates.latestVersion)
+                                                    : qsTr("Aggiorna a %1").arg(updates.latestVersion)
+                            primary: true
                             onClicked: settingsPage.updateRequested()
                         }
                     }
