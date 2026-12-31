@@ -211,6 +211,15 @@ recipient; you, as the project owner, see the whole shared history.
 
 ## Controlling a Team
 
+**Last event** shows the local time of the last activity recorded by the
+service. Some steps take time without producing events. When the window
+loses its connection, **Last known status** identifies previously received
+data. Kira catches up on missing events after reconnecting. Wait for sync
+to finish before deciding whether to intervene. **In progress** describes
+the current assignment. **Previous result** comes from an earlier task.
+An agent that has finished one assignment and has another pending appears
+as **Queued**.
+
 - **Stop team** requests that all tasks stop: no new task is scheduled and
   every child process is cancelled. Wait for the confirmation; until a process
   has really stopped, its write reservation stays active.

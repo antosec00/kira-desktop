@@ -137,7 +137,7 @@ Item {
                     }
                 }
             }
-            Text { font: appearance.uiFont; text: teams.evidenceError || teams.evidenceNotice; textFormat: Text.PlainText; visible: text.length > 0; color: teams.evidenceError ? appearance.colors.danger : muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            Text { font: appearance.uiFont; text: teams.evidenceError || teams.syncNotice || teams.evidenceNotice; textFormat: Text.PlainText; visible: text.length > 0; color: teams.evidenceError ? appearance.colors.danger : muted; wrapMode: Text.Wrap; Layout.fillWidth: true }
             RowLayout {
                 KButton { objectName: "teamLoadRunEvidence"; text: teams.evidenceLoading ? qsTr("Caricamento…") : teams.evidenceMore ? qsTr("Carica altri eventi") : qsTr("Aggiorna eventi"); enabled: workspace.connected && !teams.evidenceLoading; onClicked: teams.loadRunEvidence() }
                 Item { Layout.fillWidth: true }
@@ -163,7 +163,24 @@ Item {
                 Accessible.name: qsTr("Cronologia dei team del progetto")
             }
             KButton { id: configure; objectName: "configureTeamButton"; text: qsTr("Nuovo team"); primary: true; enabled: teams.hasProject; onClicked: editor.open() }
-            KButton { text: "↻"; implicitWidth: Math.ceil(38 * appearance.uiFont.pixelSize / 13); onClicked: { teams.refreshTeams(); teams.refresh() } Accessible.name: qsTr("Aggiorna team") }
+            KButton {
+                objectName: "refreshTeamButton"
+                enabled: workspace.connected && !teams.loading
+                iconName: "refresh"
+                toolTipText: qsTr("Aggiorna team")
+                Accessible.name: toolTipText
+                onClicked: { teams.refreshTeams(); teams.refresh() }
+            }
+        }
+        Text {
+            objectName: "teamSyncNotice"
+            text: teams.syncNotice
+            visible: text.length > 0
+            textFormat: Text.PlainText
+            color: appearance.colors.warning
+            font: appearance.uiFont
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
         }
         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; font.pixelSize: appearance.uiFont.pixelSize; text: teams.error; textFormat: Text.PlainText; color: appearance.colors.danger; visible: text.length > 0; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; Layout.fillWidth: true }
         RowLayout {
@@ -172,7 +189,17 @@ Item {
             KButton { objectName: "teamReadGoal"; text: qsTr("Leggi obiettivo"); subtle: true; visible: goalPreview.truncated; onClicked: goalDialog.open() }
         }
         RowLayout {
-            Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; objectName: "teamStateText"; text: teams.stateText; textFormat: Text.PlainText; color: page.stateColor(teams.team.state); Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1) }
+            Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; objectName: "teamStateText"; text: teams.syncNotice && teams.team.id ? qsTr("Ultimo stato noto · %1").arg(teams.stateText) : teams.stateText; textFormat: Text.PlainText; color: page.stateColor(teams.team.state); Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1) }
+            Text {
+                objectName: "teamLastActivity"
+                text: teams.lastActivity
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                color: page.muted
+                font: appearance.uiFont
+                Layout.maximumWidth: page.width * 0.35
+                elide: Text.ElideRight
+            }
             KButton { objectName: "cancelTeamButton"; text: qsTr("Ferma team"); destructive: true; visible: teams.canCancel; enabled: workspace.connected; onClicked: teams.cancelTeam() }
         }
         Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; objectName: "teamConfigurationText"; text: teams.team.id ? localization.format(qsTr("%1 · %2 · ragionamento %3 · concorrenza %4"), [kformat.providerLabel(teams.team.backend || "codex"), teams.team.model, (teams.team.settings || {}).reasoning_effort || qsTr("Predefinito del provider"), teams.team.concurrency]) : qsTr("Configurazione esplicita: modello e ragionamento sono condivisi da tutti gli agenti."); textFormat: Text.PlainText; color: muted; Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 2) }
@@ -217,13 +244,30 @@ Item {
                             Rectangle {
                                 width: 28; height: 28; radius: 8; x: 2; y: 12
                                 color: appearance.colors.surfaceAlt
-                                Text { anchors.centerIn: parent; text: (memberRow.record.name || memberRow.record.id || "").slice(0, 1).toUpperCase(); textFormat: Text.PlainText; font: appearance.uiFont; color: page.stateColor(memberRow.record.state) }
+                                Text { anchors.centerIn: parent; text: (memberRow.record.name || memberRow.record.id || "").slice(0, 1).toUpperCase(); textFormat: Text.PlainText; font: appearance.uiFont; color: page.stateColor(memberRow.record.display_state || memberRow.record.state) }
                             }
                             ColumnLayout {
                                 id: agentRow; anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12; anchors.leftMargin: 42; spacing: 5
                                 Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; text: record.name + " · " + (record.state_label || qsTr("In attesa")); textFormat: Text.PlainText; color: appearance.colors.text; Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: appearance.uiFont.pixelSize + 2 }
                                 ReadText { text: record.role || ""; color: muted; Layout.fillWidth: true; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1) }
                                 Text { font.family: appearance.uiFont.family; font.styleName: appearance.uiFont.styleName; font.weight: appearance.uiFont.weight; font.italic: appearance.uiFont.italic; text: record.access === "write" ? qsTr("Accesso massimo: scrittura secondo il progetto") : qsTr("Accesso massimo: lettura"); textFormat: Text.PlainText; color: muted; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 3); Layout.fillWidth: true; wrapMode: Text.Wrap }
+                                Text {
+                                    visible: !!record.active_step
+                                    text: qsTr("In corso · %1").arg(record.active_step || "")
+                                    textFormat: Text.PlainText
+                                    color: page.accent
+                                    font: appearance.uiFont
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                }
+                                Text {
+                                    visible: !!record.output_preview && ["running", "queued", "waiting"].includes(record.display_state)
+                                    text: qsTr("Risultato precedente")
+                                    color: page.muted
+                                    font: appearance.uiFont
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.Wrap
+                                }
                                 ReadText { textFormat: TextEdit.RichText; text: markdownRenderer.renderForAppearance(record.output_preview || "", appearance.revision); visible: Boolean(record.output_preview && record.output_preview.length > 0); Layout.fillWidth: true; font.pixelSize: Math.max(8, appearance.uiFont.pixelSize - 1) }
                                 KButton { text: qsTr("Dettagli esecuzione"); subtle: true; visible: Boolean(record.run_id); onClicked: teams.openRunEvidence(record.run_id); Accessible.name: qsTr("Evidenza di %1").arg(record.name) }
                             }

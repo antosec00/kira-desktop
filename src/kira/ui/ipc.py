@@ -237,12 +237,17 @@ class LocalClient(QObject):
     def _read_frames(self) -> None:
         self._buffer.extend(self.socket.readAll().data())
         connection = self._connection
-        while b"\n" in self._buffer and connection == self._connection:
-            line, _, remainder = self._buffer.partition(b"\n")
-            self._buffer = bytearray(remainder)
-            if len(line) > MAX_FRAME_BYTES:
+        while connection == self._connection:
+            end = self._buffer.find(b"\n")
+            if end < 0:
+                break
+            if end > MAX_FRAME_BYTES:
                 self._bad_frame(tr("Risposta del servizio troppo grande."))
                 return
+            # Consume before dispatch so a callback may safely disconnect.
+            # Deleting a prefix avoids copying the rest of a burst for every frame.
+            line = self._buffer[:end]
+            del self._buffer[:end + 1]
             try:
                 message = parse_frame(line)
             except IncompatibleFrame:

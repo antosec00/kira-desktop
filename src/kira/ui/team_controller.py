@@ -3,6 +3,7 @@
 import copy
 import json
 import uuid
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
@@ -95,6 +96,7 @@ class TeamController(QObject):
     providerChoicesChanged = Signal()
     messagesChanged = Signal()
     teamStarted = Signal()
+    activityTimeChanged = Signal()
     messageAccepted = Signal()
     evidenceChanged = Signal()
     evidenceOpened = Signal()
@@ -110,6 +112,7 @@ class TeamController(QObject):
         self._evidence_cursor = 0
         self._evidence_generation = 0
         self._evidence_loading = False
+        self._resume_evidence = False
         self._evidence_more = False
         self._evidence_error = ""
         self.memberModel = TeamListModel(self)
@@ -128,6 +131,15 @@ class TeamController(QObject):
         self._cursors: dict[str, int] = {}
         self._events: dict[int, Json] = {}
         self._subscribing = False
+        self._subscribed = False
+        self._sync_state = ""
+        self._read_errors: dict[str, str] = {}
+        self._stamp_seq = -1
+        self._timestamp = ""
+        self._clock_timer = QTimer(self)
+        self._clock_timer.setSingleShot(True)
+        self._clock_timer.setInterval(1000)
+        self._clock_timer.timeout.connect(self.activityTimeChanged)
         self._loading = False
         self._refresh_again = False
         self._error = ""
@@ -157,6 +169,8 @@ class TeamController(QObject):
 
     def retranslate(self) -> None:
         self._error = refresh_ui(self._error)
+        self._read_errors = {key: refresh_ui(value) for key, value in self._read_errors.items()}
+        self.activityTimeChanged.emit()
         self._evidence_error = refresh_ui(self._evidence_error)
         self.messages.retranslate()
         self.activity.retranslate()
@@ -204,6 +218,10 @@ class TeamController(QObject):
     @qt_property("QVariantList", notify=changed)
     def members(self) -> list[Json]:
         result = []
+        steps = self._team.get("steps", [])
+        pending = {step.get("member_id") for step in steps
+                   if step.get("state") in {"queued", "pending", "waiting"}}
+        running = {step.get("member_id"): step for step in steps if step.get("state") == "running"}
         for row in self._team.get("members", []):
             preview = str(row.get("last_output") or "")
             if row.get("id") == "coordinator":
@@ -223,8 +241,19 @@ class TeamController(QObject):
                 preview = preview[:-2].rstrip()
             elif preview.strip() == "}":
                 preview = ""
-            result.append({**row, "output_preview": preview,
-                           "state_label": state_label(str(row.get("state", "")))})
+            # A member's state describes its last run. Its next assignment may
+            # already be waiting on a dependency or the exclusive writer slot.
+            state = str(row.get("state", ""))
+            member_id = row.get("id")
+            if state == "completed" and self._team.get("state") == "running":
+                if member_id in pending:
+                    state = "queued"
+                elif member_id == "coordinator" and (pending or running) and self._team.get("phase") == "assignments":
+                    state = "waiting"
+            current = running.get(member_id, {}) if state == "running" else {}
+            result.append({**row, "output_preview": preview, "display_state": state,
+                           "active_step": str(current.get("title") or ""),
+                           "state_label": state_label(state)})
         return result
 
     @qt_property("QVariantList", notify=changed)
@@ -495,7 +524,40 @@ class TeamController(QObject):
 
     @qt_property(str, notify=changed)
     def error(self) -> str:
-        return self._error
+        return self._error or next(iter(self._read_errors.values()), "")
+
+    @qt_property(str, notify=changed)
+    def syncNotice(self) -> str:
+        if not self._project_id:
+            return ""
+        if self._sync_state == "offline":
+            return tr("Collegamento al servizio locale interrotto. Riconnessione in corso…")
+        if self._sync_state == "restoring" and not self._read_errors:
+            return tr("Servizio ricollegato. Recupero degli aggiornamenti del team…")
+        return ""
+
+    @qt_property(str, notify=activityTimeChanged)
+    def lastActivity(self) -> str:
+        if not self._timestamp:
+            return ""
+        try:
+            local = datetime.fromisoformat(self._timestamp).astimezone()
+        except (ValueError, OverflowError, OSError):
+            return ""
+        return tr("Ultimo evento · {time}", time=local.strftime("%H:%M:%S"))
+
+    def _record_activity(self, seq: int, timestamp: Any) -> None:
+        if seq > self._stamp_seq and isinstance(timestamp, str) and timestamp:
+            self._stamp_seq, self._timestamp = seq, timestamp
+            if not self._clock_timer.isActive():
+                self._clock_timer.start()
+
+    def _read_failed(self, key: str, error: Json, fallback: str) -> None:
+        if error.get("code") == "DISCONNECTED":
+            self._sync_state = "offline"
+        else:
+            self._read_errors[key] = service_error_text(error, fallback)
+        self.changed.emit()
 
     @qt_property(bool, notify=changed)
     def canCancel(self) -> bool:
@@ -639,6 +701,12 @@ class TeamController(QObject):
     def _clear_selection(self) -> None:
         self.closeRunEvidence()
         self._timer.stop()
+        self._clock_timer.stop()
+        self._timestamp = ""
+        self._stamp_seq = -1
+        self.activityTimeChanged.emit()
+        self._read_errors.clear()
+        self._subscribed = False
         self._refresh_again = False
         self._selected_id = ""
         self._team = {}
@@ -656,22 +724,34 @@ class TeamController(QObject):
     def _ready(self) -> None:
         self._enabled = True
         self._generation += 1
-        self._loading = self._subscribing = False
+        self._loading = self._subscribing = self._subscribed = False
         self._inflight.clear()
+        self._refresh_again = False
+        if self._sync_state:
+            self._sync_state = "restoring" if self._project_id else ""
+            self.changed.emit()
         if self._project_id:
+            selected = self._selected_id
             self.refreshTeams()
-            self.refresh()
+            if selected and selected == self._selected_id:
+                self.refresh()
+        if self._resume_evidence:
+            self._resume_evidence = False
+            self.loadRunEvidence()
         for key in list(self._pending):
             self._send_command(key)
 
     @Slot()
     def _disconnected(self) -> None:
+        self._sync_state = "offline"
+        self._subscribed = False
         self._generation += 1
         self._loading = self._subscribing = False
         self._inflight.clear()
         self._timer.stop()
         self._list_timer.stop()
         self._evidence_generation += 1
+        self._resume_evidence = self._resume_evidence or self._evidence_loading
         self._evidence_loading = False
         self.evidenceChanged.emit()
         self.changed.emit()
@@ -797,11 +877,12 @@ class TeamController(QObject):
     @Slot()
     def activate(self) -> None:
         self._enabled = True
-        previous = self._project_id
+        previous, selected = self._project_id, self._selected_id
         self._workspace_changed()
         if previous == self._project_id:
             self.refreshTeams()
-        self.refresh()
+            if selected and selected == self._selected_id:
+                self.refresh()
 
     @Slot()
     def refreshTeams(self) -> None:
@@ -821,14 +902,17 @@ class TeamController(QObject):
                     continue
                 prior = known.get(row["id"])
                 rows.append(prior if prior and prior.get("last_seq", 0) > row.get("last_seq", 0) else row)
+            self._read_errors.pop("list", None)
             self._teams = rows
+            if not rows and not self._selected_id:
+                self._sync_state = ""
             self.teamListModel.sync(self.teams)
             if not self._selected_id and self._teams:
                 self.selectTeam(str(self._teams[0]["id"]))
             self.changed.emit()
         def failed(error: Json) -> None:
             if generation == self._generation and attempt == self._list_attempt:
-                self._problem(str(error.get("message", tr("Team non disponibili."))))
+                self._read_failed("list", error, tr("Team non disponibili."))
         self.client.request("team.list", {"project_id": project_id}, done, failed)
 
     @Slot(str)
@@ -860,8 +944,11 @@ class TeamController(QObject):
             self._loading = False
             snapshot = result.get("team", {})
             if snapshot.get("id") == team_id and snapshot.get("project_id") == self._project_id:
-                self._apply_snapshot(snapshot)
-            self._subscribe()
+                if snapshot.get("last_seq", 0) >= self._snapshot_seq:
+                    self._read_errors.pop("snapshot", None)
+                    self._apply_snapshot(snapshot)
+                    if not self._subscribed or self._snapshot_seq > self._cursors.get(team_id, 0):
+                        self._subscribe()
             if self._refresh_again:
                 self._refresh_again = False
                 self._timer.start()
@@ -869,7 +956,7 @@ class TeamController(QObject):
         def failed(error: Json) -> None:
             if generation == self._generation:
                 self._loading = False
-                self._problem(str(error.get("message", tr("Team non disponibile."))))
+                self._read_failed("snapshot", error, tr("Team non disponibile."))
         self.client.request("team.snapshot", {"team_id": team_id}, done, failed)
 
     def _apply_snapshot(self, snapshot: Json) -> None:
@@ -877,6 +964,7 @@ class TeamController(QObject):
         if seq < self._snapshot_seq:
             return
         self._snapshot_seq = seq
+        self._record_activity(seq, snapshot.get("updated_at"))
         self._team = snapshot
         self.memberModel.sync(self.members)
         self.stepModel.sync(self.steps)
@@ -918,17 +1006,32 @@ class TeamController(QObject):
             self._subscribing = False
             if result.get("has_more") or (self._events and result.get("events")):
                 self._subscribe()
+                return
+            self._subscribed = True
+            recovered = self._read_errors.pop("events", None)
+            if self._sync_state == "restoring" and not self._events and self._cursors[team_id] >= self._snapshot_seq:
+                self._sync_state = ""
+                self.changed.emit()
+            elif recovered:
+                self.changed.emit()
         def failed(error: Json) -> None:
             if generation == self._generation:
-                self._subscribing = False
-                self._problem(str(error.get("message", tr("Aggiornamenti team non disponibili."))))
+                self._subscribing = self._subscribed = False
+                self._read_failed("events", error, tr("Aggiornamenti team non disponibili."))
         self.client.request("team.subscribe", {"team_id": team_id,
                             "after_seq": self._cursors.get(team_id, 0)}, done, failed)
+
+    @staticmethod
+    def _stream_fragment(event: Json) -> bool:
+        payload = event.get("payload") or {}
+        return bool(event.get("type") == "member.activity" and not payload.get("mailbox_error")
+                    and payload.get("event_type") in {"message.delta", "reasoning.summary.delta"})
 
     @Slot(dict)
     def _event(self, event: Json) -> None:
         if not self._selected_id or event.get("team_id") != self._selected_id:
-            if any(row.get("id") == event.get("team_id") for row in self._teams):
+            if (not self._list_timer.isActive() and not self._stream_fragment(event)
+                    and any(row.get("id") == event.get("team_id") for row in self._teams)):
                 self._list_timer.start()
             return
         seq = event.get("seq")
@@ -940,9 +1043,15 @@ class TeamController(QObject):
             return
         self._events[seq] = event
         cursor = self._cursors[self._selected_id]
+        refresh = False
         while cursor + 1 in self._events:
             item = self._events.pop(cursor + 1)
             kind = str(item.get("type", ""))
+            self._record_activity(cursor + 1, item.get("timestamp"))
+            # A text fragment advances replay and the activity clock but changes
+            # neither assignments nor approvals. Do not fetch a full team per token.
+            if cursor + 1 > self._snapshot_seq and not self._stream_fragment(item):
+                refresh = True
             payload = item.get("payload", {})
             # Token/stream references are read through run.events, not repeated as timeline rows.
             if kind != "member.activity" or payload.get("mailbox_error"):
@@ -961,7 +1070,7 @@ class TeamController(QObject):
                                      body=body, runId=self._selected_id)
             cursor += 1
         self._cursors[self._selected_id] = cursor
-        if cursor > self._snapshot_seq:
+        if refresh and not self._timer.isActive():
             self._timer.start()
         if self._events:
             self._subscribe()
@@ -1048,7 +1157,11 @@ class TeamController(QObject):
                 self._pending.pop(key, None)
             if command["project_id"] == self._project_id:
                 if command["selection"] == self._selected_id or command["method"] == "team.start":
-                    self._problem(service_error_text(error, tr("Richiesta team non riuscita.")))
+                    if error.get("code") == "DISCONNECTED":
+                        self._sync_state = "offline"
+                        self.changed.emit()
+                    else:
+                        self._problem(service_error_text(error, tr("Richiesta team non riuscita.")))
                 else:
                     self.changed.emit()
         self.client.request(command["method"], command["params"], done, failed)
@@ -1182,7 +1295,10 @@ class TeamController(QObject):
         def failed(error: Json) -> None:
             if generation == self._evidence_generation:
                 self._evidence_loading = False
-                self._evidence_error = str(error.get("message", tr("Evidenza non disponibile.")))
+                if error.get("code") == "DISCONNECTED":
+                    self._resume_evidence = True
+                else:
+                    self._evidence_error = str(error.get("message", tr("Evidenza non disponibile.")))
                 self.evidenceChanged.emit()
         self.client.request("run.events", {"run_id": run_id, "after_seq": self._evidence_cursor,
                                           "limit": 250}, done, failed)
@@ -1201,11 +1317,13 @@ class TeamController(QObject):
         self._evidence_generation += 1
         self._evidence_run_id = ""
         self._evidence_cursor = 0
+        self._resume_evidence = False
         self._evidence_loading = self._evidence_more = False
         self._evidence_error = ""
         self.evidence.clear()
         self.evidenceChanged.emit()
 
     def close(self) -> None:
+        self._clock_timer.stop()
         self._timer.stop()
         self._list_timer.stop()

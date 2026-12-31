@@ -217,6 +217,15 @@ tu, come proprietario del progetto, vedi tutta la cronologia condivisa.
 
 ## Controllare un Team
 
+**Ultimo evento** indica l’ora locale dell’ultima attività registrata dal
+servizio. Alcuni passaggi possono richiedere tempo senza produrre eventi.
+Se la finestra perde il collegamento, **Ultimo stato noto** identifica i dati
+già ricevuti. Kira recupera gli eventi mancanti alla riconnessione. Attendi
+la sincronizzazione prima di decidere se intervenire. Il campo **In corso**
+descrive l’incarico attivo. **Risultato precedente** proviene da un lavoro
+già concluso. Un agente che ha terminato un incarico e ne ha un altro da
+iniziare appare **In coda**.
+
 - **Ferma team** chiede l'arresto di tutti gli incarichi: nessun nuovo
   incarico viene programmato e ogni processo figlio viene annullato. Attendi la
   conferma; finché un processo non è davvero fermo, la sua prenotazione in

@@ -259,7 +259,8 @@ def fields(params: Json, allowed: set[str]) -> None:
 class Client:
     def __init__(self, writer: asyncio.StreamWriter) -> None:
         self.writer = writer
-        self.queue: asyncio.Queue[Json] = asyncio.Queue(maxsize=128)
+        self.queue: asyncio.Queue[Json | bytearray] = asyncio.Queue(maxsize=128)
+        self._stream_tail: bytearray | None = None
         self.runs: set[str] = set()
         self.team_ids: set[str] = set()
         self.browser_ids: set[str] = set()
@@ -273,8 +274,28 @@ class Client:
     def send(self, message: Json) -> None:
         if self.closed:
             return
+        # A burst of streamed text can arrive before pump() gets CPU time.
+        # Pack adjacent small references in one queue slot, keeping every
+        # newline-delimited frame in order. Never delay a frame to fill a batch.
+        event = message.get("team_event")
+        payload = event.get("payload") if isinstance(event, dict) and event.get("type") == "member.activity" else None
+        entry: Json | bytearray = message
+        if isinstance(payload, dict) and payload.get("event_type") in ("message.delta", "reasoning.summary.delta"):
+            try:
+                packet = encode(message).encode("utf-8") + b"\n"
+            except (ValueError, TypeError, RecursionError):
+                self.closed = True
+                self.writer.close()
+                return
+            limit = min(MAX_FRAME_BYTES, 16 * 1024)
+            if self._stream_tail is not None and len(self._stream_tail) + len(packet) <= limit:
+                self._stream_tail.extend(packet)
+                return
+            if len(packet) <= limit:
+                entry = bytearray(packet)
         try:
-            self.queue.put_nowait(message)
+            self.queue.put_nowait(entry)
+            self._stream_tail = entry if isinstance(entry, bytearray) else None
             self.ready.set()
         except asyncio.QueueFull:
             self.closed = True
@@ -299,12 +320,17 @@ class Client:
                     self.ready.clear()
                     await self.ready.wait()
                     continue
-                packet = encode(message).encode("utf-8") + b"\n"
-                if len(packet) > MAX_FRAME_BYTES:
-                    packet = (encode({"version": IPC_VERSION, "id": message.get("id"),
-                                      "error": {"code": "OUTPUT_LIMIT", "message":
-                                                "Response exceeds IPC frame limit; request bounded event replay"}})
-                              .encode() + b"\n")
+                if isinstance(message, bytearray):
+                    if message is self._stream_tail:
+                        self._stream_tail = None
+                    packet = bytes(message)
+                else:
+                    packet = encode(message).encode("utf-8") + b"\n"
+                    if len(packet) > MAX_FRAME_BYTES:
+                        packet = (encode({"version": IPC_VERSION, "id": message.get("id"),
+                                          "error": {"code": "OUTPUT_LIMIT", "message":
+                                                    "Response exceeds IPC frame limit; request bounded event replay"}})
+                                  .encode() + b"\n")
                 self.writer.write(packet)
                 await asyncio.wait_for(self.writer.drain(), 5)
         except Exception:

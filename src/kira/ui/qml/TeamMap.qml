@@ -67,7 +67,11 @@ ColumnLayout {
         Layout.fillWidth: true
         columnSpacing: 10
         rowSpacing: 8
-        columns: Math.max(1, Math.min(4, graph.members.length, Math.floor(graph.width / (graph.size * 14))))
+        // Balance the rows without squeezing the labels at larger font sizes.
+        readonly property int capacity: Math.max(1, Math.min(5,
+            Math.floor((graph.width + columnSpacing) / (graph.size * 15 + columnSpacing))))
+        columns: Math.max(1, Math.ceil(graph.members.length /
+            Math.max(1, Math.ceil(graph.members.length / capacity))))
         Repeater {
             model: teamMembersModel
             delegate: Button {
@@ -75,6 +79,7 @@ ColumnLayout {
                 required property var record
                 objectName: "teamNode_" + record.id
                 readonly property string title: record.name || record.id
+                readonly property string displayState: record.display_state || record.state || "waiting"
                 readonly property string status: record.state_label || qsTr("In attesa")
                 readonly property var tasks: graph.steps.filter(step => step.member_id === record.id)
                 readonly property int done: tasks.filter(step => step.state === "completed").length
@@ -102,10 +107,10 @@ ColumnLayout {
                         spacing: 7
                         StatusIndicator {
                             objectName: "teamStatus_" + node.record.id
-                            state: ["failed", "blocked", "interrupted"].includes(node.record.state) ? "error"
-                                : node.record.state === "planning" ? "running" : (node.record.state || "waiting")
+                            state: ["failed", "blocked", "interrupted"].includes(node.displayState) ? "error"
+                                : node.displayState === "planning" ? "running" : node.displayState
                             diameter: Math.max(14, graph.size)
-                            animate: true
+                            animate: !teams.syncNotice
                             Accessible.name: node.status
                         }
                         Text {
