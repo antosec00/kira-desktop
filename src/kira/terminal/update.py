@@ -214,6 +214,18 @@ def command_text(paths: Paths, argument: str) -> tuple[str, str]:
     if _releases().macos_package():
         return tr("Non c'è un pacchetto di Kira per questo sistema."), "info"
     word = argument.strip().casefold()
+    if word.startswith("delta ") and word[6:].strip() in ON_WORDS | OFF_WORDS:
+        if sys.platform != "win32" or _releases().install_kind()[0] != "package":
+            return tr("Aggiornamenti differenziali disponibili solo per i pacchetti Windows."), "info"
+        enabled = word[6:].strip() in ON_WORDS
+        try:
+            preferences = read_preferences(paths.config)
+            preferences["delta_updates"] = enabled
+            write_preferences(paths.config, preferences)
+        except (OSError, ValueError):
+            return tr("Impostazione non salvata."), "error"
+        return (tr("Aggiornamenti differenziali attivati.") if enabled
+                else tr("Aggiornamenti differenziali disattivati.")), "info"
     if word in ON_WORDS | OFF_WORDS:
         enabled = word in ON_WORDS
         if not set_automatic_checks(paths, enabled):
@@ -380,7 +392,13 @@ def main(*, ask: Callable[[str], str] | None = None, paths: Paths | None = None,
             package, digest = prepare(release, version_id, cache, edition())
         else:
             with releases.http_client() as client:
-                package, digest = releases.prepare_package(client, release, version_id, cache, edition())
+                delta_root = None
+                if version_id == "windows":
+                    with contextlib.suppress(OSError, ValueError):
+                        if read_preferences(paths.config).get("delta_updates") is True:
+                            delta_root = root
+                package, digest = releases.prepare_package(client, release, version_id, cache, edition(),
+                                                           delta_root=delta_root)
     except Exception as error:
         _say(_failure(error) if isinstance(error, releases.UpdateError)
              else tr("Download non riuscito: non installo nulla."), error=True)

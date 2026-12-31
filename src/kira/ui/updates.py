@@ -202,6 +202,15 @@ class Updates(QObject):
         return self.kind == "package" and sys.platform == "win32"
 
     @qt_property(bool, notify=changed)
+    def deltaEnabled(self) -> bool:
+        return self.supportsExitInstall and self._workspace.uiPreferences.get("delta_updates") is True
+
+    @Slot(bool)
+    def setDeltaEnabled(self, enabled: bool) -> None:
+        if self.supportsExitInstall:
+            self._workspace.setUiPreference("delta_updates", enabled)
+
+    @qt_property(bool, notify=changed)
     def installOnExit(self) -> bool:
         return (self.supportsExitInstall and self.prefetchEnabled
                 and self._workspace.uiPreferences.get("install_on_exit") is True)
@@ -263,12 +272,14 @@ class Updates(QObject):
         version_id = releases.ubuntu_version()
         paths = self._workspace.paths
         cache = paths.data / "updates"
+        delta_root = self._root if self.deltaEnabled else None
         self._downloading = True
         self._set(message=tr("Scarico e verifico l’aggiornamento. Puoi continuare a lavorare."))
 
         def work() -> releases.Prepared:
             with releases.http_client() as client:
-                prepared = releases.prepare_package(client, release, version_id, cache, edition(), background=True)
+                prepared = releases.prepare_package(client, release, version_id, cache, edition(),
+                                                    background=True, delta_root=delta_root)
             updating.prune_prefetch(paths, prepared.path)
             return prepared
 
@@ -413,6 +424,7 @@ class Updates(QObject):
             version_id = releases.ubuntu_version()
             cache = self._workspace.paths.data / "updates"
 
+            delta_root = self._root if self.deltaEnabled else None
             on_exit = self._continue_quit is not None
 
             def work() -> tuple[Path, str]:
@@ -422,9 +434,11 @@ class Updates(QObject):
                         if current["version"] != release["version"]:
                             raise UpdateError(tr("Aggiornamento rimandato."))
                         return releases.prepare_package(client, current, version_id, cache, edition(),
-                                                        background=True, cached_only=True)
+                                                        background=True, cached_only=True, delta_root=delta_root)
                 # The file and its signed checksum: checked again right before it is installed.
                 with releases.http_client() as client:
+                    if delta_root is not None:
+                        return releases.prepare_package(client, release, version_id, cache, edition(), delta_root=delta_root)
                     package, digest = releases.prepare_package(client, release, version_id, cache, edition())
                 return package, digest
             self._run("prepare", work)

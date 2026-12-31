@@ -2038,6 +2038,17 @@ package, you can also turn on **Download updates in the background**. This optio
 checks. Kira prepares the latest stable version of your edition directly while
 you work.
 
+**Use differential updates to reduce download size** is optional and off by
+default for Windows packages. In Kira Terminal use `/update delta on` or
+`/update delta off`. This setting applies to the same profile and does not
+enable automatic downloads or installation on exit.
+
+When a release offers a smaller compatible `.kdelta` file, Kira reuses parts of
+the local installation to rebuild a temporary installer. You can skip
+intermediate releases. This saves bandwidth but preparation may need more
+time and disk space. For manual downloads from the website always use the
+regular `.exe` file.
+
 On Windows you can also turn on **Install on exit when Kira is idle, without
 reopening it**. This separate option is off by default. It requires automatic
 checks and background downloads. Turning off either also turns off installation

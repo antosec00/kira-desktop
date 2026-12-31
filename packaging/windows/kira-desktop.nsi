@@ -24,8 +24,15 @@ Target amd64-unicode
 ManifestDPIAware true
 ManifestSupportedOS all
 RequestExecutionLevel user
-SetCompressor /SOLID lzma
-SetCompressorDictSize 64
+!ifdef KIRA_RECONSTRUCT
+  ; The delta builder removes verbatim runtime files from this local image.
+  ; The public standalone installer keeps its usual solid compression.
+  SetCompressor zlib
+  SetCompress off
+!else
+  SetCompressor /SOLID lzma
+  SetCompressorDictSize 64
+!endif
 CRCCheck force
 AllowSkipFiles off
 XPStyle on

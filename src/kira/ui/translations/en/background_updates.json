@@ -1,4 +1,8 @@
 {
+  "Aggiornamenti differenziali": "Differential updates",
+  "Aggiornamenti differenziali attivati.": "Differential updates enabled.",
+  "Aggiornamenti differenziali disattivati.": "Differential updates disabled.",
+  "Aggiornamenti differenziali disponibili solo per i pacchetti Windows.": "Differential updates are only available for Windows packages.",
   "Aggiornamento all’uscita riuscito. Versione {version} in uso.": "Update on exit succeeded. Running version {version}.",
   "Aggiornamento rimandato.": "Update deferred.",
   "Controllo non riuscito. Mostro l’ultima versione rilevata.": "Check failed. Showing the last known release.",
@@ -11,5 +15,6 @@
   "Installa all’uscita se Kira non sta lavorando, senza riaprirla": "Install on exit when Kira is idle, without reopening it",
   "La versione {version} non è stata installata all’uscita. Riprova con Aggiorna ora.": "Version {version} was not installed on exit. Try Update now.",
   "Scarica gli aggiornamenti in background": "Download updates in the background",
-  "Scarico e verifico l’aggiornamento. Puoi continuare a lavorare.": "Downloading and verifying the update. You can keep working."
+  "Scarico e verifico l’aggiornamento. Puoi continuare a lavorare.": "Downloading and verifying the update. You can keep working.",
+  "Usa aggiornamenti differenziali per ridurre il download": "Use differential updates to reduce download size"
 }

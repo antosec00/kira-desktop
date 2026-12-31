@@ -2093,6 +2093,17 @@ background**. Questa seconda opzione è disattivata
 in partenza e richiede i controlli automatici. Kira prepara direttamente
 l'ultima versione stabile della tua edizione mentre lavori.
 
+**Usa aggiornamenti differenziali per ridurre il download** è facoltativo e
+disattivato in partenza sui pacchetti Windows. In Kira Terminal usa
+`/aggiorna delta on` o `/aggiorna delta off`. La scelta vale per lo stesso
+profilo e non attiva né il download automatico né l’installazione all’uscita.
+
+Quando la release offre un file `.kdelta` compatibile e più piccolo, Kira
+riutilizza parti dell’installazione locale per ricostruire un installer
+temporaneo. Puoi saltare le versioni intermedie. Risparmi traffico, ma la
+preparazione può richiedere più tempo e spazio su disco. Per l’aggiornamento
+manuale dal sito scarica sempre il normale file `.exe`.
+
 Su Windows puoi anche attivare **Installa all’uscita se Kira non sta lavorando,
 senza riaprirla**. È una scelta separata, disattivata in partenza. Richiede
 i controlli automatici e il download in background. Disattivare una delle

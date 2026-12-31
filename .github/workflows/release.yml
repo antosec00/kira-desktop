@@ -266,11 +266,22 @@ jobs:
         # to releases/latest/download/): the version, each package's checksum and size and, for
         # Ubuntu, the public keys of packaging/. Before SHA256SUMS, so that they are signed with it.
         run: python3 scripts/build_install_scripts.py build/release-assets
+      # Never substitute a non-Authenticode image for a SignPath-signed installer.
+      - name: Rebuild and verify optional Windows differential packages
+        if: env.SIGN_WINDOWS != 'true'
+        run: PYTHONPATH=src python3 -m scripts.build_windows_delta build/release-assets
       - name: Write the checksums and the notes
         env:
           TAG: ${{ steps.version.outputs.tag }}
         run: |
-          (cd build/release-assets && sha256sum -- *.deb *.exe install.sh install.ps1 > SHA256SUMS && cat SHA256SUMS)
+          (
+            cd build/release-assets
+            sha256sum -- *.deb *.exe install.sh install.ps1 > SHA256SUMS
+            for patch in *.kdelta; do
+              if [ -f "$patch" ]; then sha256sum -- "$patch" >> SHA256SUMS; fi
+            done
+            cat SHA256SUMS
+          )
           # Documentation links name the built commit: the tag exists only once the
           # draft is published, so tag links would fail while the draft is reviewed.
           sed -e "s|__TAG__|$TAG|g" -e "s|__COMMIT__|$GITHUB_SHA|g" \

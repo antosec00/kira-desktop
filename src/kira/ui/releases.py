@@ -15,6 +15,7 @@ import hashlib
 import importlib.util
 import ipaddress
 import json
+import lzma
 import math
 import os
 import re
@@ -35,6 +36,7 @@ from cryptography.hazmat.primitives.serialization import load_pem_public_key
 import kira
 from kira import __version__
 from kira.domain import edition as editions
+from kira.domain import windows_delta
 from kira.domain.edition import DESKTOP, TERMINAL
 from kira.domain.package_identity import package_identity
 from kira.domain.paths import Paths
@@ -668,8 +670,54 @@ class Prepared(NamedTuple):
     digest: str
 
 
+class _Delta(NamedTuple):
+    name: str
+    patch_digest: str
+    image_digest: str
+
+
+def _delta_offer(root: Path, edition: str, version: str, assets: Json, full: str,
+                 checksums: dict[str, str]) -> _Delta | None:
+    try:
+        prefix = windows_delta.prefix(edition, version, root)
+    except (OSError, ValueError):
+        return None
+    for name, digest in checksums.items():
+        match = re.fullmatch(re.escape(prefix) + r"([a-f0-9]{64})\.kdelta", name)
+        if match and name in assets and 0 < assets[name]["size"] < assets[full]["size"]:
+            return _Delta(name, digest, match[1])
+    return None
+
+
+def _reconstruct(client: httpx.Client, assets: Json, offer: _Delta, root: Path,
+                 target: Path, verify: Callable[[Path], str]) -> Prepared | None:
+    # Each attempt owns its two partial files. Nothing in the application
+    # directory is written; a failed reconstruction never replaces the cache.
+    patch = target.with_name(f".{target.name}.{uuid.uuid4().hex}.part")
+    image = target.with_name(f".{target.name}.{uuid.uuid4().hex}.part")
+    try:
+        private_folder(target.parent)
+        size = assets[offer.name]["size"]
+        if (size > windows_delta.MAX_PATCH or
+                shutil.disk_usage(target.parent).free < 2 * windows_delta.MAX_IMAGE + size):
+            return None
+        download(client, assets[offer.name]["url"], size, patch)
+        windows_delta.rebuild(patch, root, image, offer.patch_digest, offer.image_digest)
+        digest = verify(image)
+        os.replace(image, target)
+        return Prepared(target, digest)
+    except (OSError, ValueError, EOFError, lzma.LZMAError, httpx.HTTPError, UpdateError):
+        # Only the independently signed full installer is eligible as fallback.
+        return None
+    finally:
+        for partial in (patch, image):
+            with contextlib.suppress(OSError):
+                partial.unlink(missing_ok=True)
+
+
 def prepare_package(client: httpx.Client, release: Json, version_id: str, cache: Path,
-                    edition: str = DESKTOP, *, background: bool = False, cached_only: bool = False) -> Prepared:
+                    edition: str = DESKTOP, *, background: bool = False, cached_only: bool = False,
+                    delta_root: Path | None = None) -> Prepared:
     """Download this system's file of ``edition``; accept it only with a valid signature and checksum.
 
     The signed checksum comes back with the file: :func:`still_verified` compares the file
@@ -688,7 +736,8 @@ def prepare_package(client: httpx.Client, release: Json, version_id: str, cache:
         raise UpdateError(tr("La release non è firmata: per sicurezza non la installo da Kira."))
     sums = download(client, assets["SHA256SUMS"]["url"], MAX_SMALL_BYTES)
     signature = download(client, assets["SHA256SUMS.sig"]["url"], MAX_SMALL_BYTES)
-    expected = verified_checksums(sums, signature).get(name)
+    checksums = verified_checksums(sums, signature)
+    expected = checksums.get(name)
     if expected is None:
         raise UpdateError(tr("Le impronte firmate non comprendono il pacchetto per questo sistema."))
     prefix = EDITION_PREFIX.get(edition, EDITION_PREFIX[DESKTOP])
@@ -699,8 +748,12 @@ def prepare_package(client: httpx.Client, release: Json, version_id: str, cache:
     else:
         target = cache / f"{prefix}{version}_ubuntu{version_id}_amd64.deb"
         product = f"kira-{edition}"
-    def verify(partial: Path) -> None:
-        if file_sha256(partial) != expected:
+    offer = (_delta_offer(delta_root, edition, version, assets, name, checksums)
+             if windows and delta_root is not None else None)
+
+    def verify(partial: Path) -> str:
+        digest = file_sha256(partial)
+        if digest != expected and (offer is None or digest != offer.image_digest):
             raise UpdateError(tr("L'impronta del pacchetto scaricato non corrisponde: non installo nulla."))
         try:
             identity = package_identity(partial, windows=windows)
@@ -709,6 +762,8 @@ def prepare_package(client: httpx.Client, release: Json, version_id: str, cache:
         if identity != (product, version):
             raise UpdateError(tr("Il pacchetto non corrisponde alla versione e all'edizione richieste."))
 
+        return digest
+
     # A previous download is only a candidate. The signed manifest above is
     # fetched again, and the cached package must pass the same identity checks.
     private_folder(cache)
@@ -716,21 +771,30 @@ def prepare_package(client: httpx.Client, release: Json, version_id: str, cache:
     for candidate in (target, staged):
         try:
             if (candidate.parent.is_symlink() or candidate.is_symlink() or not candidate.is_file()
-                    or candidate.stat().st_size > MAX_PACKAGE_BYTES):
+                    or candidate.stat().st_size > (windows_delta.MAX_IMAGE if offer else MAX_PACKAGE_BYTES)):
                 continue
-            verify(candidate)
+            digest = verify(candidate)
             if background:
-                return Prepared(candidate, expected)
+                return Prepared(candidate, digest)
             if candidate != target:
                 os.replace(candidate, target)
-            return Prepared(target, expected)
+            return Prepared(target, digest)
         except (OSError, UpdateError):
             continue  # Replace a damaged copy only after verifying the fresh download.
     if cached_only:
         raise UpdateError(tr("Il pacchetto verificato non è più disponibile."))
     if background:
         target = staged
-    download(client, assets[name]["url"], MAX_PACKAGE_BYTES, target, verify=verify)
+    if offer is not None and delta_root is not None:
+        rebuilt = _reconstruct(client, assets, offer, delta_root, target, verify)
+        if rebuilt is not None:
+            return rebuilt
+
+    def verify_full(path: Path) -> None:
+        if verify(path) != expected:
+            raise UpdateError(tr("Il pacchetto verificato non è più disponibile."))
+
+    download(client, assets[name]["url"], MAX_PACKAGE_BYTES, target, verify=verify_full)
     return Prepared(target, expected)
 
 

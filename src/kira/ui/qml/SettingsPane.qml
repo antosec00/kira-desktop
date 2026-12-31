@@ -700,6 +700,18 @@ Item {
                             onToggled: updates.setInstallOnExit(checked)
                             Accessible.name: qsTr("Installa all’uscita")
                         }
+                        Label {
+                            visible: updates.supportsExitInstall
+                            text: qsTr("Usa aggiornamenti differenziali per ridurre il download")
+                        }
+                        Toggle {
+                            objectName: "deltaUpdatesChoice"
+                            visible: updates.supportsExitInstall
+                            enabled: !updates.downloading && updates.state !== "updating"
+                            checked: updates.deltaEnabled
+                            onToggled: updates.setDeltaEnabled(checked)
+                            Accessible.name: qsTr("Aggiornamenti differenziali")
+                        }
                         Label { text: qsTr("Statistiche anonime di versione (ID casuale, versione e sistema operativo)") }
                         Toggle {
                             objectName: "anonymousTelemetryChoice"

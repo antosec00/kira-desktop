@@ -29,6 +29,14 @@ def test_background_download_switch_is_a_separate_persisted_choice(tmp_path, qap
         qtbot.wait(150)
         toggle = window.findChild(QObject, "prefetchUpdatesChoice")
         assert toggle.isVisible() and toggle.isEnabled() and not toggle.property("checked")
+        delta = window.findChild(QObject, "deltaUpdatesChoice")
+        assert delta.isVisible() == (sys.platform == "win32")
+        assert not delta.property("checked")
+        if sys.platform == "win32":
+            delta.forceActiveFocus()
+            QTest.keyClick(window, Qt.Key.Key_Space)
+            qtbot.waitUntil(lambda: workspace.uiPreferences["delta_updates"] is True)
+            assert not workspace.uiPreferences["prefetch_updates"]
         toggle.forceActiveFocus()
         QTest.keyClick(window, Qt.Key.Key_Space)
         qtbot.wait(80)

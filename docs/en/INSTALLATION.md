@@ -977,6 +977,26 @@ available can start the download immediately. Turning it off prevents new
 automatic downloads. A transfer in progress may finish. Preparation leaves the
 service running and creates no backups.
 
+**Use differential updates to reduce download size** is optional and off by
+default for Windows packages. In Kira Terminal use `/update delta on` or
+`/update delta off`. This setting applies to the same profile and does not
+enable automatic downloads or installation on exit.
+
+When a release offers a smaller compatible `.kdelta` file, Kira reuses parts of
+the local installation to rebuild a temporary installer. You can skip
+intermediate releases. This saves bandwidth but preparation may need more
+time and disk space. For manual downloads from the website always use the
+regular `.exe` file.
+
+Kira verifies the signature of `SHA256SUMS` and the differential file’s
+checksum before reading its instructions. Its signed name identifies the
+edition, version, dependencies and expected digest of the entire rebuilt
+installer. Kira also checks product and version in the executable. Rebuilding
+leaves the installed files untouched. If space is low, a local file is missing
+or reconstruction fails verification, Kira tries the independently verified
+full package. An invalid signature on the list blocks both. On exit, Kira
+defers the update instead of downloading files.
+
 On Windows you can also turn on **Install on exit when Kira is idle, without
 reopening it**. This separate option is off by default. It requires automatic
 checks and background downloads. Turning off either also turns off installation
