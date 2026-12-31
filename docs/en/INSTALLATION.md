@@ -977,6 +977,15 @@ available can start the download immediately. Turning it off prevents new
 automatic downloads. A transfer in progress may finish. Preparation leaves the
 service running and creates no backups.
 
+**Keep update history on this computer** is off by default. Turn it on to
+record the last 20 installations initiated by Kira in this profile. Open
+**Update history** to see versions, dates, package types and sizes. The
+difference from the full download compares published file sizes. Actual
+traffic also depends on caching and retries. Launch is confirmed only when
+the service starts on the expected version. Turning off history stops new
+entries and keeps previous records. In Terminal use `/update history on`,
+`/update history off` and `/update history` to review the entries.
+
 **Use differential updates to reduce download size** is optional and off by
 default for Windows packages. In Kira Terminal use `/update delta on` or
 `/update delta off`. This setting applies to the same profile and does not

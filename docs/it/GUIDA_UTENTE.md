@@ -2119,6 +2119,17 @@ background**. Questa seconda opzione è disattivata
 in partenza e richiede i controlli automatici. Kira prepara direttamente
 l'ultima versione stabile della tua edizione mentre lavori.
 
+**Conserva la cronologia degli aggiornamenti su questo computer** è
+disattivato in partenza. Attivalo per registrare le ultime 20 installazioni
+avviate da Kira in questo profilo. Apri **Cronologia aggiornamenti** per
+vedere le versioni, la data, il tipo di pacchetto e la sua dimensione. La
+differenza rispetto al pacchetto completo confronta i file pubblicati.
+Il traffico effettivo dipende anche dalla cache e dai tentativi ripetuti.
+L’avvio è confermato solo quando parte il servizio della versione attesa.
+Disattivare la cronologia interrompe la registrazione di nuove installazioni
+e conserva quelle precedenti. In Terminal usa `/aggiorna cronologia on`,
+`/aggiorna cronologia off` e `/aggiorna cronologia` per consultarla.
+
 **Usa aggiornamenti differenziali per ridurre il download** è facoltativo e
 disattivato in partenza sui pacchetti Windows. In Kira Terminal usa
 `/aggiorna delta on` o `/aggiorna delta off`. La scelta vale per lo stesso

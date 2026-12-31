@@ -32,7 +32,7 @@ from kira.ui.presentation import tr
 from kira.ui.qt_properties import qt_property
 # The release functions, without Qt, are always called through their module: a test that
 # replaces one replaces the only name the window uses (no copy of it lives here).
-from kira.ui import releases
+from kira.ui import releases, update_receipts
 from kira.ui.releases import REPOSITORY, UpdateError, parse_version
 
 if TYPE_CHECKING:
@@ -204,6 +204,10 @@ class Updates(QObject):
     @qt_property(bool, notify=changed)
     def deltaEnabled(self) -> bool:
         return self.supportsExitInstall and self._workspace.uiPreferences.get("delta_updates") is True
+
+    @Slot(result=str)
+    def historyText(self) -> str:
+        return update_receipts.history_text(self._workspace.paths)
 
     @Slot(bool)
     def setDeltaEnabled(self, enabled: bool) -> None:
@@ -577,6 +581,8 @@ class Updates(QObject):
             self._fail("install", str(value) if isinstance(value, UpdateError) else tr("Installazione non riuscita."),
                        resume_service=True)
             return
+        if self._kind == "package" and value in ("handoff", "installed"):
+            update_receipts.record(self._workspace.paths, self._latest, self._package_digest)
         if value == "handoff":
             if self._continue_quit is not None:
                 self._continue_quit = None

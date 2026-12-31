@@ -44,7 +44,7 @@ from kira.domain.loop_errors import install_quiet_pipe_resets
 from kira.domain import studio as studio_domain
 from kira.domain import provider_choice
 from kira.domain import service_stop
-from kira.domain import updating
+from kira.domain import update_history, updating
 from kira.domain.provider_choice import SETUP_KEY
 from kira.domain.providers import IN_PROCESS_BACKENDS, LOCAL_MODEL_BACKENDS, MANAGED_TOOL_BACKENDS, PROVIDER_SWITCHES
 from kira.service.provider_switches import (LOCAL_WHILE_OFF, OFF_MESSAGE as PROVIDER_OFF_MESSAGE,
@@ -513,6 +513,7 @@ class Service:
             # This version has really started: the packages that brought it (and older ones) go.
             with contextlib.suppress(OSError):
                 await asyncio.to_thread(updating.prune_packages, self.paths, __version__)
+                await asyncio.to_thread(update_history.confirm_start, self.paths, __version__)
             self._started = True
             self._closing = False
             self.stopping.clear()

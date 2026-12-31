@@ -211,6 +211,22 @@ def command_text(paths: Paths, argument: str) -> tuple[str, str]:
     """/aggiorna: (text, level). «acceso»/«spento» turn the automatic check on or off."""
     from kira.terminal.settings import OFF_WORDS, ON_WORDS
 
+    words = argument.strip().casefold().split()
+    if words and words[0] in {"history", "cronologia"}:
+        from kira.ui.update_receipts import history_text
+        if len(words) == 1:
+            return history_text(paths), "info"
+        if len(words) != 2 or words[1] not in ON_WORDS | OFF_WORDS:
+            return tr("Usa /aggiorna cronologia on oppure off."), "error"
+        enabled = words[1] in ON_WORDS
+        try:
+            preferences = read_preferences(paths.config)
+            preferences["update_history"] = enabled
+            write_preferences(paths.config, preferences)
+        except (OSError, ValueError):
+            return tr("Impostazione non salvata."), "error"
+        return (tr("Cronologia aggiornamenti attivata.") if enabled
+                else tr("Cronologia aggiornamenti disattivata.")), "info"
     if _releases().macos_package():
         return tr("Non c'è un pacchetto di Kira per questo sistema."), "info"
     word = argument.strip().casefold()
@@ -404,9 +420,13 @@ def main(*, ask: Callable[[str], str] | None = None, paths: Paths | None = None,
              else tr("Download non riuscito: non installo nulla."), error=True)
         return 1
     _say(tr("Firma e impronta verificate: {path}", path=str(package)))
+    def record() -> None:
+        from kira.ui.update_receipts import record as receipt
+        receipt(paths, release, digest)
+
     if sys.platform == "win32":
-        return _windows(package, digest, ask, paths, start_installer, stop)
-    return _linux(package, digest, ask, paths, run, stop)
+        return _windows(package, digest, ask, paths, start_installer, stop, record)
+    return _linux(package, digest, ask, paths, run, stop, record)
 
 
 def _windows_open(paths: Paths) -> int:
@@ -439,7 +459,8 @@ def _unchanged(package: Path, digest: str) -> str:
 
 
 def _linux(package: Path, digest: str, ask: Callable[[str], str] | None, paths: Paths,
-           run: Callable[[list[str]], int] | None, stop: Callable[[Paths], str] | None) -> int:
+           run: Callable[[list[str]], int] | None, stop: Callable[[Paths], str] | None,
+           record: Callable[[], None]) -> int:
     root = as_root()
     command = apt_command(package, digest, root=root)
     shown = deb_install.displayed(command, package)
@@ -474,12 +495,14 @@ def _linux(package: Path, digest: str, ask: Callable[[str], str] | None, paths: 
     if code != 0:
         _say(tr("L'installazione non è riuscita (codice {code}). Kira è rimasta com'era.", code=code), error=True)
         return 1
+    record()
     _say(tr("Fatto: {product} è aggiornata. Riapri Kira Terminal con «kira».", product=product()))
     return 0
 
 
 def _windows(package: Path, digest: str, ask: Callable[[str], str] | None, paths: Paths,
-             start_installer: Callable[[Path], None] | None, stop: Callable[[Paths], str] | None) -> int:
+             start_installer: Callable[[Path], None] | None, stop: Callable[[Paths], str] | None,
+             record: Callable[[], None]) -> int:
     if ask is None and not interactive():
         _say(tr("Per installarlo avvia il programma di installazione verificato:"))
         _say(f"  {package}")
@@ -504,6 +527,7 @@ def _windows(package: Path, digest: str, ask: Callable[[str], str] | None, paths
         updating.end(paths)
         _say(tr("L'installazione non è riuscita: {error}", error=type(error).__name__), error=True)
         return 1
+    record()
     # The installer holds the mark from now on: it ends when the installer has finished.
     if isinstance(installer, int) and installer > 0:
         updating.begin(paths, installer)

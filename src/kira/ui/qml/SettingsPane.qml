@@ -712,6 +712,17 @@ Item {
                             onToggled: updates.setDeltaEnabled(checked)
                             Accessible.name: qsTr("Aggiornamenti differenziali")
                         }
+                        Label {
+                            visible: updates.kind === "package"
+                            text: qsTr("Conserva la cronologia degli aggiornamenti su questo computer")
+                        }
+                        Toggle {
+                            objectName: "updateHistoryChoice"
+                            visible: updates.kind === "package"
+                            checked: workspace.uiPreferences.update_history === true
+                            onToggled: workspace.setUiPreference("update_history", checked)
+                            Accessible.name: qsTr("Cronologia aggiornamenti")
+                        }
                         Label { text: qsTr("Statistiche anonime di versione (ID casuale, versione e sistema operativo)") }
                         Toggle {
                             objectName: "anonymousTelemetryChoice"
@@ -747,6 +758,21 @@ Item {
                             text: qsTr("Aggiorna a %1").arg(updates.latestVersion); primary: true
                             onClicked: settingsPage.updateRequested()
                         }
+                    }
+                    KButton {
+                        objectName: "showUpdateHistory"
+                        visible: updates.kind === "package"
+                        text: historyPanel.visible ? qsTr("Nascondi cronologia") : qsTr("Cronologia aggiornamenti")
+                        subtle: true
+                        onClicked: {
+                            if (!historyPanel.visible) historyPanel.text = updates.historyText()
+                            historyPanel.visible = !historyPanel.visible
+                        }
+                    }
+                    Note {
+                        id: historyPanel
+                        objectName: "localUpdateHistory"
+                        visible: false
                     }
                     Note {
                         objectName: "settingsUpdateStatus"
